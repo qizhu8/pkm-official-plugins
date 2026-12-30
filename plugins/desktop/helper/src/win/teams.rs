@@ -72,7 +72,7 @@ fn walk(root: &IUIAutomationElement, names: bool) -> windows::core::Result<Vec<(
                 kind: kind_name(e.CachedControlType()?.0).into(),
                 id: e.CachedAutomationId()?.to_string(),
                 name: if names { e.CachedName()?.to_string() } else { String::new() },
-                invoke: e.GetCachedPropertyValue(UIA_IsInvokePatternAvailablePropertyId).ok().and_then(|v| bool::try_from(&v).ok()).unwrap_or(false),
+                invoke: e.GetCachedPropertyValue(UIA_IsInvokePatternAvailablePropertyId).ok().and_then(|v| super::truth(&v)).unwrap_or(false),
             };
             // No children is an error there, not an empty list.
             if let Ok(children) = e.GetCachedChildren() {

@@ -44,7 +44,7 @@ use windows::Win32::System::Registry::*;
 use windows::Win32::System::RemoteDesktop::{ProcessIdToSessionId, WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
 use windows::Win32::System::StationsAndDesktops::*;
 use windows::Win32::System::Threading::*;
-use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::System::Variant::{VARIANT, VT_BOOL, VT_I4};
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -67,6 +67,16 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
 /// The last button event of a named device on the overlay.
 static LAST_PHYSICAL_BUTTON: AtomicU64 = AtomicU64::new(0);
+
+/// Read where it lies: Wine has no `VariantToBoolean` and no `VariantToInt32`, and their absence ends the program that asks.
+pub(crate) fn truth(v: &VARIANT) -> Option<bool> {
+    let v = unsafe { &v.Anonymous.Anonymous };
+    (v.vt == VT_BOOL).then(|| unsafe { v.Anonymous.boolVal }.0 != 0)
+}
+fn whole(v: &VARIANT) -> Option<i32> {
+    let v = unsafe { &v.Anonymous.Anonymous };
+    (v.vt == VT_I4).then(|| unsafe { v.Anonymous.lVal })
+}
 
 fn rect_of(r: RECT) -> Rect {
     Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top }
@@ -307,8 +317,8 @@ fn current_element(e: &IUIAutomationElement) -> Element {
 
 /// On or off, chosen, open: what a look at the picture would tell.
 fn cached_state(e: &IUIAutomationElement) -> Option<&'static str> {
-    let number = |id| unsafe { e.GetCachedPropertyValueEx(id, true) }.ok().and_then(|v| i32::try_from(&v).ok());
-    let chosen = unsafe { e.GetCachedPropertyValueEx(UIA_SelectionItemIsSelectedPropertyId, true) }.ok().and_then(|v| bool::try_from(&v).ok());
+    let number = |id| unsafe { e.GetCachedPropertyValueEx(id, true) }.ok().and_then(|v| whole(&v));
+    let chosen = unsafe { e.GetCachedPropertyValueEx(UIA_SelectionItemIsSelectedPropertyId, true) }.ok().and_then(|v| truth(&v));
     match (number(UIA_ToggleToggleStatePropertyId), number(UIA_ExpandCollapseExpandCollapseStatePropertyId), chosen) {
         (Some(0), ..) => Some("off"),
         (Some(1), ..) => Some("on"),
