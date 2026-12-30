@@ -1,7 +1,7 @@
 // Tools › Desktop Control › Showroom: one line for each test, the runs before, and every tab in every language.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { MANUALS, PAGE, set, shown, SHOTS } from "./support/page.mjs";
+import { TREES, PAGE, set, shown, SHOTS } from "./support/page.mjs";
 
 // Each has a browser of its own.
 describe("showroom", { concurrency: 3 }, () => {
@@ -92,12 +92,12 @@ for (const [lang, width] of LOOK.slice(0, 3)) test(`Showroom while it runs, and 
 });
 
 for (const lang of ["de", "fr", "es", "it", "pt-br", "ru", "ja", "ko", "ar"]) test(`every tab in ${lang}, narrow and wide: all in that language, nothing cut off`, { timeout: 60_000 }, async t => {
-  const e = await shown(t, { lang, width: 320, before: `${SHOTS} window.manuals = ${JSON.stringify(MANUALS)}; window.manual1 = ${JSON.stringify(PAGE)};` }), { view, page } = e, english = await page.evaluate(async () => { let all; const PKM = { i18n: { register: (_l, o) => { all = o; } } }; new Function("PKM", await (await fetch("/ui/locales/en.js")).text())(PKM); return all; });
+  const e = await shown(t, { lang, width: 320, before: `${SHOTS} window.trees = ${JSON.stringify(TREES)}; window.manual1 = ${JSON.stringify(PAGE)};` }), { view, page } = e, english = await page.evaluate(async () => { let all; const PKM = { i18n: { register: (_l, o) => { all = o; } } }; new Function("PKM", await (await fetch("/ui/locales/en.js")).text())(PKM); return all; });
   assert.equal(await view.locator("html").getAttribute("dir"), lang === "ar" ? "rtl" : "ltr");
   for (const tab of ["room", "apps", "tasks"]) {
     await e.tab(tab);
     if (tab === "room") for (const id of ["text", "still"]) await view.locator(`#tests li[data-key="${id}"] .dc-line`).click();
-    if (tab === "apps") await view.locator('#app [data-key="sort"] .dc-line').click();
+    if (tab === "apps") { await view.locator('#app [data-key="sheets/#data"]').click(); await view.locator('#app [data-key="sheets/told:sort"]').click(); }
     await e.fits();
     const text = await view.locator("#main").innerText();
     assert.doesNotMatch(text, /\bdc\.[a-z]/);

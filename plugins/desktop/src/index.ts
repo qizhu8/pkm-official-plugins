@@ -33,8 +33,10 @@ import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
 import { Loop } from "./loop.js";
-import { copyOf, Explorer, modes, type Mode } from "./explore.js";
-import { forget as forgetLearned, functionText, groups, manuals as learnedManuals, tidy as tidyLearned } from "./store.js";
+import { attempts, dropRuns, fromTask, keepRun as keepLearned, putBack as putAttemptBack, sessions as learnRuns, undoable } from "./attempts.js";
+import { copyOf, Explorer, modes, type Mode, type Session } from "./explore.js";
+import { knownTree, sayOf } from "./known.js";
+import { careIs, type Danger, forget as forgetLearned, functionText, groups, idOf, manuals as learnedManuals, tidy as tidyLearned } from "./store.js";
 import { again, programName, proved, RECORD, Showing, showMethods, type Hands } from "./show/index.js";
 import { filled, type Node, type Tried } from "./show/steps.js";
 import { sentence, type Tongue } from "./show/words.js";
@@ -48,6 +50,8 @@ import { isChat, isPortal, NextTasks, Refused, whoAsks, type Who } from "./who.j
 
 export { HandsTest };
 export * as manual from "./manual.js";
+export * as known from "./known.js";
+export { attempts, fromTask } from "./attempts.js";
 export { review } from "./safety.js";
 export { Lines, Wire } from "./link.js";
 export { exitWords, startWords } from "./exit.js";
@@ -119,6 +123,32 @@ export function createPlugin(options: Options = {}) {
   const recordOf = async (id: string) => tasks.get(id)?.record ?? (await ctx.store.get<TaskRecord>(`task:${id}`).catch(() => null))?.value ?? undefined;
   /** Whole tasks that were just deleted, for the seconds in which it can be undone. */
   const deleted = new Map<string, TaskRecord[]>();
+
+  async function deleteTasks(ids: string[], whole: boolean, n?: number[]) {
+    const over = ids.filter(id => { const t = tasks.get(id); return !t || t.final; });
+    if (!over.length) throw new Error("the task still works; it can be deleted when it is over");
+    const r = await remove(ctx, over.map(task => ({ task, ...(whole || !n ? {} : { pictures: n }) })));
+    if (whole) {
+      const records = (await Promise.all(over.map(recordOf))).filter(x => x !== undefined);
+      await ctx.store.commit({ changes: over.map(id => ({ key: `task:${id}`, value: null })) });
+      for (const id of over) tasks.delete(id);
+      deleted.set(r.undo, records);
+      setTimeout(() => deleted.delete(r.undo), r.ms + 2000).unref?.();
+    }
+    return { ...r, tasks: over.length };
+  }
+  async function tasksBack(undo: string) {
+    const records = deleted.get(undo), back = await putBack(ctx, undo);
+    if (records?.length) await ctx.store.commit({ changes: records.map(r => ({ key: `task:${r.id}`, value: r })) });
+    deleted.delete(undo);
+    return back.length;
+  }
+  /** Every task that is kept, also the one at work. */
+  async function allTasks(most = 200): Promise<TaskRecord[]> {
+    const live = [...tasks.values()].map(t => t.view()), seen = new Set(live.map(t => t.id));
+    const { entries } = await ctx.store.list<TaskRecord>({ prefix: "task:", limit: 1000 }).catch(() => ({ entries: [] as Array<{ key: string; value: TaskRecord }> }));
+    return [...live, ...entries.map(e => e.value).filter(t => !seen.has(t.id))].sort((a, b) => b.createdAt - a.createdAt).slice(0, most);
+  }
 
   function persist(task: DesktopTask, durable: boolean) {
     const write = () => {
@@ -368,6 +398,9 @@ export function createPlugin(options: Options = {}) {
   }
   /** "Learn a program" (explore.ts): one at a time, inside a task of its own. */
   let learning: Explorer | null = null;
+  /** The run is kept while it goes on, so that a PKM that ends in the middle leaves what was found. */
+  let learnSaved = 0;
+  const keepLearning = (session: Session, now: boolean) => { if (now || Date.now() - learnSaved > 5000) { learnSaved = Date.now(); void keepLearned(ctx, session).catch(e => ctx.log.warn(`the learning run is not kept: ${(e as Error).message}`)); } };
   async function learnProgram(args: any): Promise<{ taskId: string }> {
     const title = clean(args?.app, 80), limit = Number(args?.limit), mode: Mode = args?.mode === "with" ? "with" : "own";
     if (!title) throw new Error("which program?");
@@ -376,13 +409,37 @@ export function createPlugin(options: Options = {}) {
     const s = await settings(), choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), apps = appLimit([title])!, app = apps.find(a => a !== "calculatorapp.exe") ?? apps[0];
     const task = await open({ goal: fill(words(lang).learnGoal, { app: title, limit }), apps: [title], hands: true }, s, choice.label, undefined, false);
     const mine = learning = new Explorer(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, title, limit: limit * 1e9, mode, about: clean(args?.about, 300) }, () => {
+      keepLearning(mine.session, !!mine.session.endedAt);
       void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
     });
     void (async () => {
       try { if (await task.requestGrant(choice.label, choice.source, choice.direct)) await mine.run(); else { mine.session.state = "stopped"; mine.session.why = task.record.reason; } } catch (error) { mine.session.state = "failed"; mine.session.why = (error as Error).message; await task.end("failed", (error as Error).message); }
+      mine.session.endedAt ??= Date.now();
+      keepLearning(mine.session, true);
       void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
     })();
     return { taskId: task.id };
+  }
+  /** `run`: its functions stand in the tree of its program, with what came of them. */
+  async function known(run?: Session) {
+    await (cleared ??= tidyLearned(ctx).catch(() => undefined));
+    const [books, told, all, runsKept] = await Promise.all([learnedManuals(ctx), manuals.list(ctx), allTasks(), learnRuns(ctx, learning?.session)]);
+    const names = (m: { data: Record<string, unknown> }) => Array.isArray(m.data.names) ? m.data.names as string[] : [], called = (app: string) => { const m = books.find(b => b.app === app), t = told.find(x => idOf(x.app) === app); return (m && (names(m)[0] ?? m.name)) || t?.title || undefined; };
+    let recorded: ReturnType<typeof showing.list> = [];
+    try { recorded = showing.list(); } catch { /* none here */ }
+    const tried = attempts({ sessions: runsKept, recordings: recorded, tasks: all, name: called }), keys = new Map<string, string>();
+    for (const b of books) keys.set(b.app, called(b.app)!);
+    for (const t of told) if (!keys.has(idOf(t.app))) keys.set(idOf(t.app), called(idOf(t.app)) ?? t.app.replace(/\.exe$/i, ""));
+    // One that was tried and of which nothing is known yet stands there too.
+    for (const a of tried) if (a.app && a.kind !== "task" && !keys.has(a.app)) keys.set(a.app, a.program);
+    if (run && !keys.has(idOf(run.app))) keys.set(idOf(run.app), run.title);
+    const trees = [...keys].map(([app, name]) => { const m = books.find(b => b.app === app) ?? null, t = told.find(x => idOf(x.app) === app) ?? null, its = tried.filter(a => a.app === app); return { ...knownTree(app, name, m, t, run && idOf(run.app) === app ? run : null), tried: its.length, learned: its.filter(a => a.kind !== "task").length, at: Math.max(m?.at ?? 0, t?.at ?? 0, its[0]?.at ?? 0), app: t?.app ?? app, version: m?.version ?? t?.version, names: m ? names(m) : [], mine: !!m, told: !!t }; }).sort((a, b) => b.at - a.at);
+    return { trees, attempts: tried };
+  }
+  async function runOf(id: string): Promise<{ session: Session; id: string }> {
+    const [, kind, key] = /^(learn|task):(.+)$/.exec(id) ?? [], session = kind === "learn" ? (await learnRuns(ctx, learning?.session)).find(s => s.id === key) : kind === "task" ? await recordOf(key).then(r => r && fromTask(r)) : null;
+    if (!session) throw new Error("no such run");
+    return { session, id };
   }
   /** What he showed, done once more by PKM (show/again.ts): an ordinary task for this one program, without a model. */
   async function showAgain(a: { id: string; first: string; only?: string; values: Record<string, string>; lang: Tongue }): Promise<void> {
@@ -882,34 +939,16 @@ export function createPlugin(options: Options = {}) {
         /** `n`: these pictures of one task; else all that was kept of these tasks, and with `what: "run"` the tasks themselves, too. */
         "seen.delete": async (args: any, _c, info) => {
           pageOnly(info);
-          const ids = args?.all === true ? (await runs(ctx)).filter(r => !r.keep).map(r => r.task) : (Array.isArray(args?.tasks) ? args.tasks : [args?.taskId]).map(String) as string[];
-          const over = ids.filter(id => { const t = tasks.get(id); return !t || t.final; });
-          if (!over.length) throw new Error("the task still works; it can be deleted when it is over");
-          const whole = args?.what === "run", n = Array.isArray(args?.n) ? args.n.map(Number) as number[] : undefined;
-          const r = await remove(ctx, over.map(task => ({ task, ...(whole || !n ? {} : { pictures: n }) })));
-          if (whole) {
-            const records = (await Promise.all(over.map(recordOf))).filter(x => x !== undefined);
-            await ctx.store.commit({ changes: over.map(id => ({ key: `task:${id}`, value: null })) });
-            for (const id of over) tasks.delete(id);
-            deleted.set(r.undo, records);
-            setTimeout(() => deleted.delete(r.undo), r.ms + 2000).unref?.();
-          }
-          return { ...r, tasks: over.length };
+          return deleteTasks(args?.all === true ? (await runs(ctx)).filter(r => !r.keep).map(r => r.task) : (Array.isArray(args?.tasks) ? args.tasks : [args?.taskId]).map(String) as string[], args?.what === "run", Array.isArray(args?.n) ? args.n.map(Number) as number[] : undefined);
         },
         "seen.undo": async (args: any, _c, info) => {
           pageOnly(info);
-          const undo = String(args?.undo), records = deleted.get(undo), back = await putBack(ctx, undo);
-          if (records?.length) await ctx.store.commit({ changes: records.map(r => ({ key: `task:${r.id}`, value: r })) });
-          deleted.delete(undo);
-          return { tasks: back.length };
+          return { tasks: await tasksBack(String(args?.undo)) };
         },
         "tasks.get": (args: any, _c, info) => { const task = findFor(args?.taskId, info); return { task: other(info) ? stateFor(task.record) : task.view() }; },
         "tasks.list": async (_args: any, _c, info) => {
           if (other(info)) return { tasks: [...tasks.values()].filter(t => t.record.asker?.id === info.caller).map(t => stateFor(t.record)) };
-          const live = [...tasks.values()].map(t => t.view());
-          const { entries } = await ctx.store.list<TaskRecord>({ prefix: "task:", limit: 50 }).catch(() => ({ entries: [] as Array<{ key: string; value: TaskRecord }> }));
-          const seen = new Set(live.map(t => t.id));
-          return { tasks: [...live, ...entries.map(e => withUsed(e.value)).filter(t => !seen.has(t.id))].sort((a, b) => b.createdAt - a.createdAt).slice(0, 50) };
+          return { tasks: (await allTasks(50)).map(withUsed) };
         },
         /** The user's own Teams chat (teams.ts). */
         "teams.state": async (_args: any, _c, info) => {
@@ -1009,6 +1048,36 @@ export function createPlugin(options: Options = {}) {
         "learn.copy": (_args: any, _c, info) => { pageOnly(info); if (!learning) throw new Error("nothing was learned yet"); return { text: copyOf(learning.session, ctx.manifest.version) }; },
         "learn.stop": async (args: any, _c, info) => { needUser(info, args); const t = learning && tasks.get(learning.session.taskId); if (t && !t.final) await t.end("stopped", "stopped by the user"); return {}; },
         "learn.forget": async (args: any, _c, info) => { needUser(info, args); await forgetLearned(ctx, String(args?.app)); return {}; },
+        /** The programs with what is known of them as trees, and everything that was done ("Attempts"). */
+        "known.list": async (_args: any, _c, info) => { pageOnly(info); return known(); },
+        /** One of them: the tree with what this run tried and changed. */
+        "tried.get": async (args: any, _c, info) => {
+          pageOnly(info);
+          const { session, id } = await runOf(String(args?.id)), { trees } = await known(session), live = learning?.session.id === session.id && !session.endedAt;
+          return { id, live, session: { ...session, log: undefined, limit: session.limit / 1e9, spent: session.spent / 1e9, ...(session.why ? { say: sayOf(session.why) } : {}) }, tree: trees.find(t => t.id === idOf(session.app)) ?? null };
+        },
+        "tried.copy": async (args: any, _c, info) => { pageOnly(info); return { text: copyOf((await runOf(String(args?.id))).session, ctx.manifest.version) }; },
+        "tried.delete": async (args: any, _c, info) => {
+          needUser(info, args);
+          const ids = (Array.isArray(args?.ids) ? args.ids : []).map(String) as string[], of = (kind: string) => ids.filter(i => i.startsWith(`${kind}:`)).map(i => i.slice(kind.length + 1));
+          if (!ids.length) throw new Error("which ones?");
+          if (learning && !learning.session.endedAt && of("learn").includes(learning.session.id)) throw new Error("PKM is still at it; stop it first");
+          // The task of a learning run goes with it: otherwise it would stand there as a run of its own.
+          const with_ = (await learnRuns(ctx)).filter(s => of("learn").includes(s.id)).map(s => s.taskId), its = [...new Set([...of("task"), ...with_])];
+          const tasksGone = its.length ? await deleteTasks(its, true).catch(e => { if (of("task").length) throw e; return null; }) : null, runsBack = await dropRuns(ctx, of("learn")), shown = of("rec").map(id => showing.away(id));
+          if (learning && of("learn").includes(learning.session.id)) learning = null;
+          return undoable(async () => { if (tasksGone) await tasksBack(tasksGone.undo); await runsBack(); for (const s of shown) s.back(); }, () => { for (const s of shown) s.forget(); });
+        },
+        "tried.undo": async (args: any, _c, info) => { needUser(info, args); await putAttemptBack(String(args?.undo)); return {}; },
+        /** A caution of the user's own, or one that he changes or takes away. */
+        "known.care": async (args: any, _c, info) => {
+          needUser(info, args);
+          const KINDS = ["loses", "final", "costs", "asks", "sends"], text = (v: unknown) => typeof v === "string" ? v : null, now = args?.now;
+          if (now?.kind !== undefined && !KINDS.includes(now.kind)) throw new Error("no such kind of caution");
+          await careIs(ctx, String(args?.app), { ...(args?.fn ? { fn: String(args.fn) } : {}), ...(args?.area ? { area: String(args.area) } : {}) }, text(args?.was), now ? { ...(now.kind ? { kind: now.kind as Danger } : {}), text: String(now.text ?? "") } : null);
+          void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
+          return {};
+        },
         /** One of the past runs with all that was measured, and the small picture of a drawing. */
         "hands.run": async (args: any, _c, info) => { pageOnly(info); return hands.one(String(args?.id)); },
         "hands.picture": async (args: any, _c, info) => { pageOnly(info); return hands.picture(String(args?.id), String(args?.test)); },

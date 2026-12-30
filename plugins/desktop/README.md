@@ -414,6 +414,11 @@ of the program is written beside it, and a newer one (first two numbers) makes i
   program stands beside the functions that speak of it. All behind one module, `src/manual.ts`.
 - A task is told a small manual whole. Of a large one it gets the cautions, the contents and the pages its goal is about, at most about 1,100 tokens, and
   asks for others one by one (tool `manual`, or `page` of `try_steps`).
+- The page shows a program as a **tree** (`src/known.ts` makes it, `ui/tree.js` draws it): areas, functions, and for each function a row of stages: where it is, how
+  it is done, how one sees it, how to undo it. All four have to be proven for a function to count as proven. What a program was seen to have but no function
+  speaks of yet stands under *Buttons found*. The user adds, changes and takes away cautions there; they are his (`by: "you"`).
+- **Attempts** (`src/attempts.ts`): learning runs (the newest hundred, one file each in `learn-runs/`), recordings and tasks in one list. A run is shown as the tree of its
+  program with what it tried and changed; the reason of a failure is a code with plain words (`sayOf`), the technical text goes into *Copy result* only.
 
 ## Showroom: the tests of mouse and keyboard
 
