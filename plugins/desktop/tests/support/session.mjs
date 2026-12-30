@@ -1,8 +1,11 @@
 // A Desktop Control task on the fake desktop: the real helper (--backend sim) over stdio, the plugin on the SDK test host,
 // a scripted vision model, and a stand-in for PKM's Needs You.
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { createTestHost } from "@pkm/sdk/testing";
 import { createPlugin } from "../../dist/index.js";
+import { corePlugin, removeScratch } from "../../../../test-support/pkm.mjs";
 import { fakeModel, simHelper, stdioLink } from "./sim.mjs";
 
 export const manifest = JSON.parse(fs.readFileSync(new URL("../../pkm-plugin.json", import.meta.url), "utf8"));
@@ -19,7 +22,10 @@ export async function setup(t, script, { lang = "en", timing = {}, needs, plugin
   });
   const model = fakeModel(script, usage);
   const values = () => ({ values: { ...settings } });
-  const host = await createTestHost([{ manifest, definition }, model.plugin, ...(needs ? [needs.plugin(values)] : []), ...plugins], { ...(needs ? {} : { "pkm.settings": { values } }), ...stubs });
+  // PKM_DESKTOP_LIBRARY=1 (with PKM_REPO): the same tests with the manuals in PKM's Library, the real Knowledge plugin.
+  const root = process.env.PKM_DESKTOP_LIBRARY ? fs.mkdtempSync(path.join(os.tmpdir(), "pkm-library-")) : null, library = root && !plugins.some(p => p.manifest.id === "pkm.knowledge") ? [await corePlugin("knowledge")] : [];
+  if (root) t.after(() => removeScratch(root));
+  const host = await createTestHost([{ manifest, definition }, ...library, model.plugin, ...(needs ? [needs.plugin(values)] : []), ...plugins], { ...(needs ? {} : { "pkm.settings": { values } }), ...(library.length ? { "pkm.attention": { set: () => ({}) } } : {}), ...stubs }, root ? { root } : undefined);
   t.after(async () => { for (const l of links) await l.kill(); await host.dispose(); });
   const helper = () => links[links.length - 1];
   const task = async id => (await host.call("pkm.desktop", "tasks.get", { taskId: id })).task;

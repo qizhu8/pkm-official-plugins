@@ -64,7 +64,7 @@ export function knownTree(key: string, name: string, m: Manual | null, told: Tol
     if (deep < 3) n.children = (f.parts ?? []).map(p => { const x = fns.find(y => y.id === p); return x ? made(x, "part", deep + 1) : node(`${key}/${f.id}/${idOf(p)}`, "part", p, { stages: [], done: { proven: 0, of: 0 } }); });
     return n;
   };
-  for (const f of fns) if (!parts.has(f.id) || f.steps.length) { const n = made(f); byId.set(f.id, n); area(f.area || "Other").children.push(n); }
+  for (const f of fns) if (!parts.has(f.id) || f.steps.length) { const n = made(f); for (const id of [f.id, ...f.also ?? []]) byId.set(id, n); area(f.area || "Other").children.push(n); }
   for (const e of told?.entries ?? []) if (!e.facts && !fns.some(f => low(f.name) === low(e.title))) area(e.area || "Other").children.push(count(node(`${key}/told:${e.id}`, "fn", e.title, { page: e.id, stages: ofEntry(e), ...(e.state === "again" ? { again: true as const } : {}) })));
 
   for (const i of run?.items ?? []) {

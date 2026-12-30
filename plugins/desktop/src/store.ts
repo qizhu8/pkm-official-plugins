@@ -1,9 +1,10 @@
 /**
  * User manuals as PKM learned them: one folder for each program, one function for each thing a user wants to do there, in the agreed format
- * (manual.md, <area>/<function>.md, _data/desktop.json). It has the methods of the contract `pkm.manuals` v1, so that the Knowledge plugin can
- * take its place: `index`, `function`, `learn`, `prove`, `data`. The text is made from the data each time, so that both always say the same.
+ * (manual.md, <area>/<function>.md, _data/desktop.json). Where PKM itself keeps user manuals (`pkm.manuals`, 5.1.62 or later) they stand in its
+ * Library (store-pkm.ts); what was learned here before is carried over once. With an older PKM they stand here, in the plugin's own folder, and
+ * the text is made from the data each time, so that both always say the same.
  *
- * Private from the first moment: only on this computer, for this user, in the plugin's own folder. Who found it out stands beside it.
+ * Private from the first moment. Who found it out stands beside it.
  */
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -12,6 +13,7 @@ import type { PluginContext } from "@pkm/sdk";
 import { mask } from "./mask.js";
 import { made } from "./made.js";
 import { clean } from "./request.js";
+import * as pkm from "./store-pkm.js";
 
 /** Loses data, cannot be undone, costs money, asks something, sends data out. */
 export type Danger = "loses" | "final" | "costs" | "asks" | "sends";
@@ -28,6 +30,7 @@ export interface Fn {
   sentence: string; state: State; why?: string; steps: string[]; check: string; cautions: Caution[]; unknown: string[]; sources: string[]; by: By; at: number; proof?: Proof;
   /** What a program needs to do it again: element signs, places, checks. Never given to a model as it is, never shared. */
   machine?: unknown; tasks?: string[]; does?: Way[];
+  /** Other ids it was learned under; the Library had it at another place. */ also?: string[];
   /** The functions it is made of (ids), or only names. */ parts?: string[];
 }
 export interface Manual { app: string; name: string; match: string[]; version?: string; at: number; about: string; cautions: Caution[]; functions: Fn[]; data: Record<string, unknown> }
@@ -43,29 +46,99 @@ export const again = (f: Fn, version?: string) => f.state === "proven" && !!f.pr
 let writing: Promise<unknown> = Promise.resolve();
 const inTurn = <T>(work: () => Promise<T>): Promise<T> => { const next = writing.then(work); writing = next.catch(() => undefined); return next; };
 
-export async function manual(ctx: PluginContext, app: string): Promise<Manual | null> {
+const tools: pkm.Tools = { idOf, digestOf };
+/** What this process knows of the Library: asked once while it is there, again after 5 s while it is not. */
+const library = new WeakMap<PluginContext["store"], { at: number; gone?: true; there: Promise<boolean> }>();
+/** Whether the manuals stand in PKM's Library. What was written here before, or while it was away for an update, is carried over first. */
+async function inLibrary(ctx: PluginContext): Promise<boolean> {
+  const was = library.get(ctx.store);
+  if (was && (!was.gone || Date.now() - was.at < 5_000)) return was.there;
+  const now: { at: number; gone?: true; there: Promise<boolean> } = { at: Date.now(), there: Promise.resolve(false) };
+  now.there = (async () => {
+    const there = await pkm.there(ctx).catch(error => { ctx.log.warn(`PKM's Library does not answer, the user manuals stay here for now: ${(error as Error).message}`); return false; });
+    if (there) await carry(ctx); else { now.at = Date.now(); now.gone = true; }
+    return there;
+  })();
+  library.set(ctx.store, now);
+  return now.there;
+}
+/** The Library, or this folder. An answer that it is gone (an update of PKM's part) is no reason to fail: it is looked for again. */
+async function either<T>(ctx: PluginContext, there: () => Promise<T>, here: () => Promise<T>): Promise<T> {
+  if (await inLibrary(ctx)) try { return await there(); } catch (error) {
+    if (!/no enabled plugin provides/i.test((error as Error).message)) throw error;
+    library.delete(ctx.store);
+  }
+  return here();
+}
+const withActions = (m: Manual | null) => { for (const f of m?.functions ?? []) if (f.state === "proven" && !f.does) f.does = made(m!.app, f); return m; };
+
+export const manual = (ctx: PluginContext, app: string): Promise<Manual | null> => !idOf(app) ? Promise.resolve(null) : either(ctx, async () => withActions(await pkm.manual(ctx, app, tools)), () => local(ctx, app));
+async function local(ctx: PluginContext, app: string): Promise<Manual | null> {
   const id = idOf(app);
   if (!id) return null;
-  try { const m = JSON.parse(await readFile(path.join(folder(ctx, id), "_data", "desktop.json"), "utf8")) as Manual; if (!Array.isArray(m.functions)) return null; for (const f of m.functions) if (f.state === "proven" && !f.does) f.does = made(m.app, f); return m; } catch { return null; }
+  try { const m = JSON.parse(await readFile(path.join(folder(ctx, id), "_data", "desktop.json"), "utf8")) as Manual; return Array.isArray(m.functions) ? withActions(m) : null; } catch { return null; }
 }
-export async function manuals(ctx: PluginContext): Promise<Manual[]> {
+export const manuals = (ctx: PluginContext): Promise<Manual[]> => either(ctx, async () => (await pkm.manuals(ctx, tools)).map(m => withActions(m)!), () => locals(ctx));
+async function locals(ctx: PluginContext): Promise<Manual[]> {
   const names = await readdir(folder(ctx)).catch(() => [] as string[]);
-  return (await Promise.all(names.map(n => manual(ctx, n)))).filter(m => m !== null).sort((a, b) => b.at - a.at);
+  return (await Promise.all(names.map(n => local(ctx, n)))).filter(m => m !== null).sort((a, b) => b.at - a.at);
 }
-export const forget = (ctx: PluginContext, app: string) => inTurn(() => idOf(app) ? rm(folder(ctx, idOf(app)), { recursive: true, force: true }) : Promise.resolve());
+export const forget = (ctx: PluginContext, app: string): Promise<void> => inTurn(async () => {
+  if (!idOf(app)) return;
+  await either(ctx, () => pkm.forget(ctx, app, tools), async () => undefined);
+  await rm(folder(ctx, idOf(app)), { recursive: true, force: true });
+});
 
-async function change(ctx: PluginContext, app: string, how: (m: Manual) => void): Promise<Manual> {
-  return inTurn(async () => {
-    const id = idOf(app);
-    if (!id) throw new Error("which program?");
-    const m = await manual(ctx, app) ?? { app: id, name: app.replace(/\.exe$/i, ""), match: [], at: 0, about: "", cautions: [], functions: [], data: {} };
-    how(m);
-    m.at = Date.now();
-    await write(ctx, m);
-    return m;
+/** What each write to the Library changed, for the list of a task (trail.ts). */
+const told = new WeakMap<Manual, pkm.Changes>();
+export const changesOf = (m: Manual): pkm.Changes => told.get(m) ?? [];
+
+interface Moved { at: number; /** Functions that say something else in the Library: the user's text there stayed. */ other?: string[] }
+/** What was learned in this folder goes into the Library: once, and again only what was learned here since. The folder stays as it is. */
+async function carry(ctx: PluginContext): Promise<void> {
+  await tidyHere(ctx).catch(() => undefined);
+  for (const mine of await locals(ctx)) {
+    const file = path.join(folder(ctx, mine.app), "_data", "moved.json"), moved = await readFile(file, "utf8").then(t => JSON.parse(t) as Moved, () => null);
+    if (moved && moved.at >= mine.at) continue;
+    try {
+      const since = moved?.at ?? 0, news = mine.functions.filter(f => f.at > since || (f.proof?.at ?? 0) > since);
+      const { manual: now } = await pkm.change(ctx, mine.app, m => {
+        if (!m.functions.length && !m.at) m.name = mine.name;
+        if (!m.about) m.about = mine.about;
+        if (mine.version && (!m.version || mine.version.localeCompare(m.version, "en", { numeric: true }) > 0)) m.version = mine.version;
+        m.match = [...new Set([...m.match, ...mine.match])];
+        m.cautions.push(...mine.cautions.filter(c => !m.cautions.some(x => pkm.careText(x) === pkm.careText(c))));
+        m.data = { ...m.data, ...mine.data };
+        for (const f of news) {
+          const was = m.functions.find(x => x.id === f.id || x.name.trim().toLowerCase() === f.name.trim().toLowerCase());
+          if (!was) m.functions.push(structuredClone(f));
+          else if (was.at >= f.at) Object.assign(was, { machine: was.machine ?? f.machine, does: was.does ?? f.does, role: was.role ?? f.role, tasks: was.tasks ?? f.tasks });
+          else Object.assign(was, structuredClone(f), { id: was.id, name: was.name, area: was.area, labels: [...new Set([...was.labels, ...f.labels])] });
+        }
+      }, tools);
+      const other = news.filter(f => { const x = now.functions.find(x => x.id === f.id || x.also?.includes(f.id) || x.name.trim().toLowerCase() === f.name.trim().toLowerCase()); return !x || f.steps.length > 0 && digestOf(x.steps, x.check) !== digestOf(f.steps, f.check); }).map(f => f.id);
+      await writeFile(file, JSON.stringify({ at: mine.at, ...(other.length ? { other } : {}) } satisfies Moved), { mode: 0o600 });
+      ctx.log.info?.(`the user manual of ${mine.name} is in PKM's Library now: ${news.length} functions${other.length ? `; the Library keeps its own text of ${other.join(", ")}` : ""}`);
+    } catch (error) { ctx.log.warn(`the user manual of ${mine.name} is not in PKM's Library yet: ${(error as Error).message}`); }
+  }
+}
+
+async function change(ctx: PluginContext, app: string, how: (m: Manual) => void, asked?: Map<string, string>): Promise<Manual> {
+  return inTurn(() => {
+    if (!idOf(app)) throw new Error("which program?");
+    return either(ctx, async () => { const r = await pkm.change(ctx, app, m => { withActions(m); how(m); }, tools, asked); told.set(withActions(r.manual)!, r.changes); return r.manual; }, () => changeHere(ctx, app, how));
   });
 }
-export interface Learned extends Partial<Omit<Fn, "id" | "at" | "proof" | "tasks" | "state">> { name: string; area: string; state?: Exclude<State, "proven">; /** The same task twice writes once. */ task?: string }
+async function changeHere(ctx: PluginContext, app: string, how: (m: Manual) => void): Promise<Manual> {
+  const id = idOf(app), m = await local(ctx, app) ?? { app: id, name: app.replace(/\.exe$/i, ""), match: [], at: 0, about: "", cautions: [], functions: [], data: {} };
+  how(m);
+  m.at = Date.now();
+  await write(ctx, m);
+  return m;
+}
+export interface Learned extends Partial<Omit<Fn, "id" | "at" | "proof" | "tasks" | "state">> { name: string; area: string; state?: Exclude<State, "proven">; /** The same task twice writes once. */ task?: string;
+  /** The digest (`digestOf`) of the steps that he saw there and wants replaced. Without it, steps he wrote himself in PKM's Library stay. */ replace?: string }
+const isIt = (id: string) => (f: Fn) => f.id === id || !!f.also?.includes(id);
 /** New knowledge in the place of old: by the function's id. It never makes a function proven, and what is proven stays so while its steps are the same. */
 export const learn = (ctx: PluginContext, app: string, more: { name?: string; match?: string[]; version?: string; about?: string; cautions?: Caution[]; functions?: Learned[] }): Promise<Manual> => change(ctx, app, m => {
   if (more.name) m.name = clean(more.name, 120);
@@ -73,19 +146,19 @@ export const learn = (ctx: PluginContext, app: string, more: { name?: string; ma
   if (more.version) m.version = more.version;
   m.match = [...new Set([...m.match, ...more.match ?? []])];
   for (const c of more.cautions ?? []) if (!m.cautions.some(x => x.text === c.text)) m.cautions.push(c);
-  for (const { task, ...f } of more.functions ?? []) {
-    const id = `${idOf(f.area) || "other"}/${idOf(f.name)}`, was = m.functions.find(x => x.id === id);
+  for (const { task, replace: _r, ...f } of more.functions ?? []) {
+    const id = `${idOf(f.area) || "other"}/${idOf(f.name)}`, was = m.functions.find(isIt(id));
     if (was && task && was.tasks?.includes(task)) continue;
-    const next: Fn = { labels: [], sentence: "", steps: [], check: "", cautions: [], unknown: [], sources: [], by: "pkm", ...was, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)), id, name: f.name, area: f.area, at: Date.now(),
+    const next: Fn = { labels: [], sentence: "", steps: [], check: "", cautions: [], unknown: [], sources: [], by: "pkm", ...was, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)), id: was?.id ?? id, name: f.name, area: f.area, at: Date.now(),
       state: f.state ?? (f.steps?.length ? "partly" : was?.state ?? "new"), ...(task ? { tasks: [...was?.tasks ?? [], task].slice(-20) } : {}) };
     if (was?.by && f.by && was.by !== f.by) next.by = "together";
     if (was?.proof && was.state === "proven" && next.state !== "absent" && digestOf(next.steps, next.check) === was.proof.digest) next.state = "proven"; else if (next.state !== "proven") delete next.proof;
     if (was) m.functions[m.functions.indexOf(was)] = next; else m.functions.push(next);
   }
-});
+}, new Map((more.functions ?? []).flatMap(f => f.replace ? [[`${idOf(f.area) || "other"}/${idOf(f.name)}`, f.replace] as const] : [])));
 /** Only for what a program saw (trial.ts); no agent and no model gets here. */
 export const prove = (ctx: PluginContext, app: string, id: string, p: { saw: string; version?: string; ms?: number }): Promise<Manual> => change(ctx, app, m => {
-  const f = m.functions.find(x => x.id === id);
+  const f = m.functions.find(isIt(id));
   if (!f) throw new Error(`no function ${id}`);
   f.state = "proven"; delete f.why;
   f.proof = { at: Date.now(), way: "desktop", saw: clean(p.saw, 300), digest: digestOf(f.steps, f.check), ...(p.version ? { version: p.version } : {}), ...(p.ms ? { ms: p.ms } : {}) };
@@ -93,16 +166,19 @@ export const prove = (ctx: PluginContext, app: string, id: string, p: { saw: str
   f.does = made(m.app, f).map(({ again: _, ...w }) => w);
 });
 /** The Actions of one function, and what a program needs for them. */
-export const change1 = (ctx: PluginContext, app: string, id: string, how: (f: Fn) => void) => change(ctx, app, m => { const f = m.functions.find(x => x.id === id); if (f) how(f); });
+export const change1 = (ctx: PluginContext, app: string, id: string, how: (f: Fn) => void) => change(ctx, app, m => { const f = m.functions.find(isIt(id)); if (f) how(f); });
 /** Of runs before 0.7.0-beta.18 in which no button could be pressed: what they wrote says nothing about the program. Proven functions, what he showed, and what stands where stay. */
-export async function tidy(ctx: PluginContext): Promise<void> {
-  for (const m of await manuals(ctx)) {
+export const tidy = (ctx: PluginContext): Promise<void> => either(ctx, async () => undefined, () => inTurn(() => tidyHere(ctx)));
+async function tidyHere(ctx: PluginContext): Promise<void> {
+  for (const m of await locals(ctx)) {
     if (!m.functions.some(f => f.state !== "proven" && /stale-target/.test(f.why ?? ""))) continue;
     const gone = m.functions.filter(f => f.by === "pkm" && f.state !== "proven");
-    await change(ctx, m.app, x => { x.functions = x.functions.filter(f => !gone.some(g => g.id === f.id)); });
+    await changeHere(ctx, m.app, x => { x.functions = x.functions.filter(f => !gone.some(g => g.id === f.id)); });
     await Promise.all(gone.map(f => rm(path.join(folder(ctx, m.app), `${f.id}.md`), { force: true })));
   }
 }
+/** What it is called when he chose it, and by what it is found. */
+export const called = (ctx: PluginContext, app: string, name: string, match: string[]) => change(ctx, app, m => { m.name = clean(name, 120) || m.name; m.match = [...new Set([...m.match, ...match])]; });
 export const setData = (ctx: PluginContext, app: string, data: Record<string, unknown>) => change(ctx, app, m => { m.data = { ...m.data, ...data }; });
 
 /** The user adds, changes or takes away a caution: of a function, of an area, or of the whole program. `was`: the text that stands there. */
