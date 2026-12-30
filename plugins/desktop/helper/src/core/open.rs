@@ -17,6 +17,19 @@ pub trait Shell {
     fn installed(&self, path: &str) -> bool;
 }
 
+/// The programs the user chose himself from Windows' list, by the name of their file: started by exactly that entry, never by a guess. They come
+/// with the task (`session.begin`), so nothing a model says gets here.
+static CHOSEN: std::sync::RwLock<Vec<(String, String)>> = std::sync::RwLock::new(Vec::new());
+pub fn choose(programs: &Value) {
+    let ok = |id: &str| id.len() < 1000 && !id.contains(['"', '<', '>', '|']) && !id.chars().any(char::is_control) && (local(id) && extension(id) == "exe" || !id.contains([':', '/']));
+    *CHOSEN.write().unwrap_or_else(|e| e.into_inner()) = programs.as_object().into_iter().flatten()
+        .filter_map(|(exe, id)| Some((exe.to_lowercase(), id.as_str().filter(|id| ok(id))?.to_string()))).collect();
+}
+fn chosen(exe: &str) -> Option<String> {
+    let all = CHOSEN.read().unwrap_or_else(|e| e.into_inner());
+    all.iter().find(|(e, _)| *e == exe).map(|(_, id)| if local(id) { id.clone() } else { format!("shell:AppsFolder\\{id}") })
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Verdict {
     Yes,
@@ -128,6 +141,7 @@ pub fn decide(a: &Value, shell: &dyn Shell, blocked: &[String], allowed: &[Strin
     }
     let mut review: Option<String> = None;
     let mut folder = false;
+    let entry = if target.is_empty() { chosen(&app.to_lowercase()) } else { None };
     if !target.is_empty() && !address(&target) {
         if target.contains("://") {
             return no(start, format!("only https addresses can be opened, not {target}"));
@@ -163,7 +177,8 @@ pub fn decide(a: &Value, shell: &dyn Shell, blocked: &[String], allowed: &[Strin
         if exe.contains(['\\', '/', '"', ':', '*', '?', '<', '>', '|']) {
             return no(start, format!("{app} is not the name of a program"));
         }
-        match shell.program(&exe) {
+        match if entry.is_some() { None } else { shell.program(&exe) } {
+            None if entry.is_some() => Some(exe),
             Some(path) => {
                 if !shell.installed(&path) {
                     review = Some(format!("{exe} is not one of the ordinary installed programs"));
@@ -193,7 +208,7 @@ pub fn decide(a: &Value, shell: &dyn Shell, blocked: &[String], allowed: &[Strin
                 (true, q) => Some(format!("{}new-window {}", if start.app == "firefox.exe" { "-" } else { "--" }, q.unwrap_or_default()).trim_end().into()),
                 (false, q) => q,
             };
-            start.file = path;
+            start.file = entry.unwrap_or(path);
         }
         _ => start.file = target,
     }

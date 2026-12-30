@@ -40,6 +40,7 @@ pub mod picture;
 pub mod pieces;
 pub mod placement;
 pub mod policy;
+pub mod programs;
 pub mod pops;
 pub mod reads;
 pub mod report;
@@ -269,6 +270,12 @@ pub trait Desktop: Send + open::Shell {
     fn about(&self, _pid: u32) -> Option<serde_json::Value> {
         None
     }
+    /// The programs of this computer, as Windows lists them.
+    fn programs(&self) -> Vec<programs::Program> { Vec::new() }
+    /// Its icon.
+    fn program_icon(&self, _id: &str) -> Option<frame::Bgra> { None }
+    /// He picks one as a file, in a window of Windows.
+    fn program_file(&self) -> Option<programs::Program> { None }
     /// The outermost window at a point: only its number, which is quick.
     fn root_at(&self, p: Point) -> isize;
     /// A way that may leave the user's pointer and the window in front alone: `pen`, `touch` and `messages` along `points`, `element`

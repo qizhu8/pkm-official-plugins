@@ -6,6 +6,7 @@
 //! No `uiAccess`, never elevated: Windows itself keeps our input out of admin windows, UAC and the secure desktop.
 
 pub mod teams;
+pub mod programs;
 pub mod show;
 pub mod mic;
 
@@ -1175,8 +1176,13 @@ impl Desktop for WinDesktop {
     }
 
     fn about(&self, pid: u32) -> Option<Value> {
-        about_program(pid)
+        let mut a = about_program(pid)?;
+        if let Some(id) = programs::id_of(pid) { a["id"] = json!(id); }
+        Some(a)
     }
+    fn programs(&self) -> Vec<crate::core::programs::Program> { programs::list() }
+    fn program_icon(&self, id: &str) -> Option<Bgra> { programs::icon(id) }
+    fn program_file(&self) -> Option<crate::core::programs::Program> { programs::file() }
 
     fn root_at(&self, p: Point) -> isize {
         unsafe {
@@ -2390,7 +2396,7 @@ fn about_program(pid: u32) -> Option<Value> {
         found.ok()?;
         let file = String::from_utf16_lossy(&path[..n as usize]);
         let exe = file.rsplit(['\\', '/']).next().unwrap_or("").to_string();
-        let mut out = json!({ "exe": exe });
+        let mut out = json!({ "exe": exe, "path": file });
         let name: Vec<u16> = file.encode_utf16().chain([0]).collect();
         let size = GetFileVersionInfoSizeW(PCWSTR(name.as_ptr()), None);
         let mut data = vec![0u8; size as usize];

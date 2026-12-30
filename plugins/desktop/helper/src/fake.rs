@@ -302,6 +302,10 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             sim.moving = p["at"].is_array().then(|| Rect { x: n(0), y: n(1), width: n(2), height: n(3) });
         }
         "nothing" => sim.windows.clear(),
+        "programs" => {
+            let t = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
+            sim.programs = p["programs"].as_array().into_iter().flatten().map(|v| crate::core::programs::Program { id: t(v, "id"), name: t(v, "name"), exe: t(v, "exe"), path: t(v, "path"), store: v["store"] == true }).collect();
+        }
         "littles" => sim.show_littles(p["front"].as_str().unwrap_or(crate::core::littles::LABELS)),
         "survey" => sim.show_survey(p["turned"] == true),
         "basics" => {
