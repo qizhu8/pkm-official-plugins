@@ -228,30 +228,32 @@ export class Loop {
     const missing = [...plan.before ?? [], ...plan.steps].flatMap(s => "press" in s ? [s.press] : []).find(k => { try { this.stage.thing(k); return false; } catch { return true; } });
     if (missing) return { yes: false, saw: "", why: no ?? "", kind: "missing", missing, before: "" };
     if (no) return { yes: false, saw: "", why: fill(this.w.refused, { why: no }), before: "" };
+    let edge: Array<number[] | null> = [];
     let before: Look | null = null, saw = "", began = false;
     try {
       const closed = await this.clear();
       if (closed) return { yes: false, saw, kind: "between", why: closed, before: "" };
       before = await this.remember(this.places(plan));
+      edge = await this.around(plan);
       const was = await this.stage.was(seen), start = { texts: [] as string[], was };
       for (const s of [...plan.before ?? [], ...plan.steps]) { began = true; await this.stage.step(s); }
       let r = await this.stage.is(seen, start);
       for (const end = Date.now() + 1500; !r.yes && Date.now() < end; r = await this.stage.is(seen, start)) await new Promise(x => setTimeout(x, 200));
-      if (r.yes) return { ...r, before: "" };
+      if (r.yes) { await this.free(plan, edge); return { ...r, before: "" }; }
       saw = r.saw;
       const news = { new: (await this.stage.look()).filter(x => !this.stage.things.some(b => same(b, x))).slice(0, 25).map(x => ({ role: x.role, name: x.name, state: x.state, value: x.value?.slice(0, 60) })) };
       const between = await this.clear();
-      await this.takeBack(before);
+      await this.takeBack(before, plan, edge);
       return { yes: false, saw, seen: news, before: "", ...(between ? { kind: "between" as const, why: between } : {}) };
     } catch (error) {
       if (error instanceof Halt || this.task.final) throw error instanceof Halt ? error : new Halt(this.w.stopped);
       if (error instanceof Interrupted) {
         if (!(await this.task.myTurn())) throw new Halt(this.w.stopped);
-        if (before && began) await this.takeBack(before).catch(e => { if (e instanceof Halt) throw e; });
+        if (before && began) await this.takeBack(before, plan, edge).catch(e => { if (e instanceof Halt) throw e; });
         return { yes: false, saw, kind: "hand", before: "" };
       }
       const why = clean((error as Error).message, 200), gone = /“(.+?)” is not there now/.exec(why)?.[1], between = await this.clear();
-      if (before && began) await this.takeBack(before);
+      if (before && began) await this.takeBack(before, plan, edge);
       return { yes: false, saw, why: between ?? why, before: "", ...(between ? { kind: "between" as const } : gone ? { kind: "missing" as const, missing: gone } : {}) };
     }
   }
@@ -281,8 +283,21 @@ export class Loop {
     const p = await this.stage.paper();
     return { places, colours: p.paper ? (await this.stage.paper(places.map(s => this.stage.spot(p, s)))).at : [], texts: (await this.stage.look()).filter(x => /^(document|edit)$/.test(x.role)).map(x => x.value ?? "").join("\n") };
   }
+  /** Just outside of a shape that is drawn with one drag: where its frame is, as long as it is still chosen. */
+  private async around(plan: Plan): Promise<Array<number[] | null>> {
+    const drags = plan.steps.flatMap(s => "drag" in s ? [s.drag] : []), p = drags.length === 1 && "ink" in plan.check && /^(rectangle|ellipse|line)$/.test(plan.check.ink) ? await this.stage.paper() : null;
+    if (!p?.paper) return [];
+    const [a, b] = [this.stage.spot(p, drags[0][0]), this.stage.spot(p, drags[0].at(-1)!)], x = [Math.min(a[0], b[0]), Math.max(a[0], b[0])], y = [Math.min(a[1], b[1]), Math.max(a[1], b[1])], ts = Array.from({ length: 24 }, (_, i) => (i + .5) / 24);
+    return (await this.stage.paper([3, 6, 9, 12, 15, 18].map(v => Math.round(v * p.scale)).flatMap(off => ts.flatMap(t => [[Math.round(x[0] + (x[1] - x[0]) * t), y[0] - off], [x[0] - off, Math.round(y[0] + (y[1] - y[0]) * t)]])))).at;
+  }
+  /** Such a frame is no ink: a click beside it lets the shape go. Without a frame nothing is clicked, for a pencil would leave a dot. */
+  private async free(plan: Plan, before: Array<number[] | null>) {
+    if (!before.length) return;
+    const now = await this.around(plan);
+    if (now.filter((c, i) => c && before[i] && c.reduce((n, v, k) => n + Math.abs(v - before[i]![k]), 0) > 90).length > 8) await this.stage.letGo(plan);
+  }
   /** Exactly as it was before this part: undone until it is so; when that does not come, what was undone is done again. */
-  private async takeBack(to: Look): Promise<boolean> {
+  private async takeBack(to: Look, plan: Plan, edge: Array<number[] | null>): Promise<boolean> {
     // How near it came, for whoever has to repair it.
     let nearest: { places: number; first: unknown[]; texts?: string[] } | null = null;
     const is = async () => {
@@ -292,6 +307,7 @@ export class Loop {
       return !text && odd.length <= 2 && odd.every(([p]) => to.places.indexOf(p as Spot) < NET);
     };
     if (await is()) return true;
+    await this.free(plan, edge);
     const key = async (...keys: string[]) => { await this.stage.send({ type: "keypress", keys }); await new Promise(r => setTimeout(r, 150)); };
     let n = 0;
     for (; n < 8; n++) { await key("CTRL", "Z"); if (await is()) return true; }
