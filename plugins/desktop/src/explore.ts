@@ -121,7 +121,7 @@ export class Explorer {
       if (round === 2 || !failed.length || !this.left()) break;
       this.is("thinks");
       const more = read(await this.think(askAgain(s.title, this.stage.things, paper, failed), 6000)), known = new Map(failed.map(f => [f.plan.name.toLowerCase(), f.plan]));
-      for (const b of more.bare) if (b.absent && known.has(b.name.toLowerCase())) { const i = this.item(b); if (i.state !== "proven") { i.state = "absent"; i.why = b.absent; await learn(this.ctx, s.app, { functions: [{ name: i.name, area: i.area, state: "absent", why: b.absent }] }); } }
+      for (const b of more.bare) if (b.absent && known.has(b.name.toLowerCase())) { const i = this.item(b); if (i.state !== "proven") { i.state = "partly"; i.why = `no way found yet: ${b.absent}`; await learn(this.ctx, s.app, { functions: [{ name: i.name, area: i.area, state: "partly", why: b.absent }] }); } }
       plans = more.plans.filter(p => known.has(p.name.toLowerCase())).map(p => { const was = known.get(p.name.toLowerCase())!; return { ...p, name: was.name, area: was.area, expect: p.expect || was.expect, ...(was.role ? { role: was.role } : {}), ...(was.cautions && !p.cautions ? { cautions: was.cautions } : {}) }; });
     }
   }

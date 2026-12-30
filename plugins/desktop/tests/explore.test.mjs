@@ -36,13 +36,13 @@ test("a drawing program: what works is proven by its ink, what does nothing or s
   ]; };
   const env = await learn(t, "Paint", [m => text(plans(m))(), m => { assert.match(JSON.stringify(m), /Choose blue.*not blue/); return text([{ name: "Magnify", absent: "it only has fixed sizes" }])(); }], { usage: () => ({ inputTokens: 3000, outputTokens: 900, copilotNanoAiu: 2e8 }) });
   assert.equal(env.s.state, "done", env.s.why);
-  assert.deepEqual(env.of, { "Draw a free line": "proven", "Choose red": "proven", "Choose blue": "partly", "Pick a colour": "partly", Fill: "proven", Undo: "proven", Magnify: "absent", "Save it": "not-tried", "Draw text": "expected" });
+  assert.deepEqual(env.of, { "Draw a free line": "proven", "Choose red": "proven", "Choose blue": "partly", "Pick a colour": "partly", Fill: "proven", Undo: "proven", Magnify: "partly", "Save it": "not-tried", "Draw text": "expected" });
   assert.deepEqual([env.s.calls, env.s.spent, env.s.limit], [2, .4, 100]);
   assert.match(env.s.items[0].saw, /13 of 13 places on the way have ink, 0 of 6 beside it/);
   const { manuals } = await env.call("learn.get"), [m] = manuals, line = m.functions.find(f => f.name === "Draw a free line");
   assert.deepEqual([m.name, m.functions.length, line.proof.saw.includes("13 of 13"), line.labels], ["Paint", 9, true, ["画线"]]);
   const dir = path.join(env.host.dataDir("pkm.desktop"), "user-manuals"), md = f => fs.readFileSync(path.join(dir, "mspaint", f), "utf8");
-  assert.match(md("manual.md"), /- \[x\] \[Undo\]\(edit\/undo\.md\).*\n[\s\S]*- \[-\] Magnify: not there/);
+  assert.match(md("manual.md"), /- \[x\] \[Undo\]\(edit\/undo\.md\).*\n[\s\S]*- \[\/\] \[Magnify\]/);
   assert.match(md("draw/draw-a-free-line.md"), /1\. Press \*\*Pencil\*\* \(button\)\n2\. Drag on the paper .*\n\nCheck: a straight line between both ends/);
   // Private, and with all that is needed to repair it, but no picture.
   assert.equal(fs.statSync(path.join(dir, "mspaint/_data/desktop.json")).mode & 0o77, 0);
