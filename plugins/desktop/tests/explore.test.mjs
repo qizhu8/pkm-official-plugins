@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { mayKey, mayPress, readPlans, wanted } from "../dist/index.js";
+import { mask, maskAll, mayKey, mayPress, readPlans, wanted } from "../dist/index.js";
 import { setup, skip } from "./support/session.mjs";
 
 const USER = { actor: "user:local", userAction: true }, text = functions => () => ({ text: `Here:\n${JSON.stringify({ about: "A program to draw.", functions })}` });
@@ -36,13 +36,13 @@ test("a drawing program: what works is proven by its ink, what does nothing or s
   ]; };
   const env = await learn(t, "Paint", [m => text(plans(m))(), m => { assert.match(JSON.stringify(m), /Choose blue.*not blue/); return text([{ name: "Magnify", absent: "it only has fixed sizes" }])(); }], { usage: () => ({ inputTokens: 3000, outputTokens: 900, copilotNanoAiu: 2e8 }) });
   assert.equal(env.s.state, "done", env.s.why);
-  assert.deepEqual(env.of, { "Draw a free line": "proven", "Choose red": "proven", "Choose blue": "partly", "Pick a colour": "partly", Fill: "proven", Undo: "proven", Magnify: "absent", "Save it": "not-tried", "Draw text": "expected" });
+  assert.deepEqual(env.of, { "Draw a free line": "proven", "Choose red": "proven", "Choose blue": "partly", "Pick a colour": "partly", Fill: "proven", Undo: "proven", Magnify: "partly", "Save it": "not-tried", "Draw text": "expected" });
   assert.deepEqual([env.s.calls, env.s.spent, env.s.limit], [2, .4, 100]);
   assert.match(env.s.items[0].saw, /13 of 13 places on the way have ink, 0 of 6 beside it/);
   const { manuals } = await env.call("learn.get"), [m] = manuals, line = m.functions.find(f => f.name === "Draw a free line");
   assert.deepEqual([m.name, m.functions.length, line.proof.saw.includes("13 of 13"), line.labels], ["Paint", 9, true, ["画线"]]);
   const dir = path.join(env.host.dataDir("pkm.desktop"), "user-manuals"), md = f => fs.readFileSync(path.join(dir, "mspaint", f), "utf8");
-  assert.match(md("manual.md"), /- \[x\] \[Undo\]\(edit\/undo\.md\).*\n[\s\S]*- \[-\] Magnify: not there/);
+  assert.match(md("manual.md"), /- \[x\] \[Undo\]\(edit\/undo\.md\).*\n[\s\S]*- \[\/\] \[Magnify\]/);
   assert.match(md("draw/draw-a-free-line.md"), /1\. Press \*\*Pencil\*\* \(button\)\n2\. Drag on the paper .*\n\nCheck: a straight line between both ends/);
   // Private, and with all that is needed to repair it, but no picture.
   assert.equal(fs.statSync(path.join(dir, "mspaint/_data/desktop.json")).mode & 0o77, 0);
@@ -53,6 +53,55 @@ test("a drawing program: what works is proven by its ink, what does nothing or s
   // Nobody but he starts it or sees it.
   await assert.rejects(env.host.call("pkm.desktop", "learn.start", { app: "Paint", limit: 100 }, undefined, { actor: "mcp:external/copilot:1" }), /only you/);
   await assert.rejects(env.host.call("pkm.desktop", "learn.get", {}, undefined, { actor: "mcp:external/copilot:1" }), /only the user/);
+});
+
+// What a recording of his Paint (11.2611, 2026-12-30) told: pictures without a name on the buttons, a button that is half a list, a cover over the window, sliders.
+test("the control tree of the real Paint: tools are pressed through their pictures, the brushes' list is found at its edge, a slider makes the line wider and goes back, and nothing is saved", { skip, timeout: 120_000 }, async t => {
+  let asked = "";
+  const env = await learn(t, "Paint", [m => { asked = JSON.stringify(m); const k = n => key(m, n); return text([
+    { name: "Draw a free line", area: "Draw", role: "draw", expect: "Draws.", steps: [{ press: k("Pencil") }, DRAG], check: { ink: "line" } },
+    { name: "Make the line wider", area: "Size", role: "size", expect: "A wider line.", steps: [{ press: k("Pencil") }, { set: k("Size"), to: .7 }, DRAG], check: { width: "more" } },
+    { name: "Erase", area: "Draw", role: "erase", expect: "Takes ink away.", steps: [{ press: k("Pencil") }, DRAG, { press: k("Eraser") }, DRAG], check: { gone: true } },
+    { name: "Draw with a marker", area: "Draw", expect: "Draws broad.", steps: [{ press: k("Marker") }, DRAG], check: { ink: "line" } },
+    { name: "Choose red", area: "Colour", role: "colour", expect: "Red.", steps: [{ press: k("Pencil") }, { press: k("Red") }, DRAG], check: { ink: "line", colour: "red" } },
+    { name: "The size does the colour", area: "Size", expect: "A lie.", steps: [{ press: k("Pencil") }, { press: k("Black") }, { set: k("Size"), to: .7 }, DRAG], check: { ink: "line", colour: "red" } },
+    { name: "Draw a rectangle", area: "Draw", expect: "A box.", steps: [{ press: k("Rectangle") }, DRAG], check: { ink: "rectangle" } },
+    { name: "Fill", area: "Draw", role: "fill", expect: "Fills.", steps: [{ press: k("Rectangle") }, DRAG, { press: k("Fill") }, { point: [.35, .45] }], check: { ink: "area" } },
+    { name: "Zoom in", area: "View", role: "zoom", expect: "Shows it larger.", steps: [{ press: k("Zoom in") }], check: { value: k("Zoom"), is: "more" } },
+    { name: "Draw after the zoom", area: "Draw", expect: "Draws.", steps: [{ press: k("Pencil") }, { drag: [[.2, .6], [.5, .3]] }], check: { ink: "line" } },
+    { name: "Make stickers", area: "Draw", expect: "Asks a service.", steps: [{ press: k("Generate stickers") }], check: { opens: "x" } },
+  ])(); }, m => text([])()], { scene: { real: true } });
+  assert.equal(env.s.state, "done", env.s.why);
+  const { text: all } = await env.call("learn.copy"), tried = JSON.parse(all.slice(all.indexOf("\n{"))).log.filter(x => x.what === "tried");
+  if (process.env.SHOW) console.log(tried.map(x => `${x.name}: ${x.verdict} | ${x.before} | ${x.saw} | ${x.why ?? ""} | ${x.back} | ${x.ms}`).join("\n"));
+  assert.deepEqual(env.of, { "Draw a free line": "proven", "Make the line wider": "proven", Erase: "proven", "Draw with a marker": "proven", "Choose red": "proven", "The size does the colour": "partly", "Draw a rectangle": "proven", Fill: "proven", "Zoom in": "proven", "Draw after the zoom": "proven", "Make stickers": "not-tried" }, JSON.stringify(env.s.items, null, 1));
+  assert.match(env.s.items[1].saw, /the line is \d\d px wide, \d px without this/);
+  assert.match(asked, /slider \\"Size\\" #|slider \\"Size\\" =\\"5 pixels\\"/);
+  const { windows, log = [] } = await env.helper().request("sim.state"), did = JSON.stringify([windows, log]);
+  assert.ok(!/NEVER/.test(did), did.match(/NEVER.{30}/)?.[0]);
+  // The first line is no proof of the pencil, as the brush draws it too: another tool makes the difference.
+  assert.match(tried[0].before, /with “\w[\w ]*” instead it does not come out/);
+  // His mail stands on a button: neither a model nor Copy result gets it.
+  for (const x of [asked, all]) { assert.ok(!/sam\.example/.test(x)); assert.match(x, /‹name›/); }
+  assert.ok(tried.every(x => !/ not$|^not$/.test(x.back)), JSON.stringify(tried.map(x => x.back)));
+});
+
+test("nothing can be pressed: it stops at the second time, asks no model again, and leaves nothing in the manual", { skip, timeout: 60_000 }, async t => {
+  const env = await learn(t, "Calculator", [m => text(["Seven", "Eight", "Nine", "Zero"].map(n => ({ name: `Use ${n}`, area: "Draw", expect: "x", steps: [{ press: key(m, n) }, DRAG], check: { ink: "line" } })))(), () => assert.fail("no second call")]);
+  assert.equal(env.s.state, "failed");
+  assert.match(env.s.why, /twice for the same reason/);
+  assert.deepEqual(Object.values(env.of), ["blocked", "blocked", "expected", "expected"]);
+  assert.deepEqual((await env.call("learn.get")).manuals, []);
+});
+
+test("what a version before wrote when it could press nothing is taken out; proven functions and what he showed stay", { skip, timeout: 60_000 }, async t => {
+  const env = await setup(t, [], {}), dir = path.join(env.host.dataDir("pkm.desktop"), "user-manuals"), f = (name, more) => ({ id: `draw/${name}`, name, area: "Draw", labels: [], sentence: "", steps: ["x"], check: "", cautions: [], unknown: [], sources: [], by: "pkm", at: 1, state: "partly", ...more });
+  const put = (app, functions) => { fs.mkdirSync(path.join(dir, app, "_data"), { recursive: true }); fs.mkdirSync(path.join(dir, app, "draw"), { recursive: true }); fs.writeFileSync(path.join(dir, app, "_data/desktop.json"), JSON.stringify({ app, name: app, match: [], at: 1, about: "", cautions: [], functions, data: {} })); for (const x of functions) fs.writeFileSync(path.join(dir, app, `${x.id}.md`), "x"); };
+  const bad = f("line", { why: "Tried, not seen: stale-target: Pencil is no longer there" });
+  put("mspaint", [bad, f("zoom", { why: "“125%” stands nowhere" }), f("erase", { by: "you" })]); put("other", [bad]); put("third", [f("undo", { why: "“x” stands nowhere" })]);
+  const { manuals } = await env.host.call("pkm.desktop", "learn.get", {}, undefined, USER);
+  assert.deepEqual(manuals.map(m => [m.app, m.functions.map(x => x.name)]).sort(), [["mspaint", ["erase"]], ["third", ["undo"]]]);
+  assert.deepEqual([fs.existsSync(path.join(dir, "mspaint/draw/line.md")), fs.existsSync(path.join(dir, "mspaint/draw/erase.md")), fs.existsSync(path.join(dir, "other"))], [false, true, false]);
 });
 
 test("an open document of his is never used: Notepad that gives a tab in his window is left alone", { skip, timeout: 60_000 }, async t => {
@@ -97,4 +146,9 @@ test("what is never pressed, whatever a plan says; and where ink has to be", () 
   const r = readPlans('x {"functions":[{"name":"A","steps":[{"press":"k1"}],"check":{"text":56}},{"name":"a","steps":[]},{"name":"B","steps":[{"delete":"all"}],"check":{"text":"x"}},{"name":"C","steps":[{"key":"B"}],"check":{"believe":true}}]} y');
   assert.deepEqual([r.plans.map(p => p.name), r.bare.map(p => p.name), r.odd.length], [["A"], ["B", "C"], 2]);
   assert.match(readPlans("sorry").odd[0], /no JSON/);
+});
+
+test("what tells who he is or what his files are called does not go out", () => {
+  for (const [is, want] of [["Signed in as sam@mail.example", "Signed in as ‹name›"], ["Account manager for Sam Example", "Account manager for ‹name›"], ["帐户：山姆", "帐户： ‹name›"], ["My tax 2026.png", "‹file›.png"], ["Recent: C:\\Users\\sam\\a.txt", "Recent: ‹path›"], ["Pencil", "Pencil"], ["2304 × 1296px", "2304 × 1296px"], ["Draw a line, 0.5 wide", "Draw a line, 0.5 wide"], ["Color 1: Black", "Color 1: Black"]]) assert.equal(mask(is), want);
+  assert.deepEqual(maskAll({ role: "window", name: "Letter to Ann - Paint" }), { role: "window", name: "‹title› - Paint" });
 });

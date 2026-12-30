@@ -32,8 +32,9 @@ import { forRow, rowKey } from "./routine.js";
 import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
+import { Loop } from "./loop.js";
 import { copyOf, Explorer, modes, type Mode } from "./explore.js";
-import { forget as forgetLearned, functionText, manuals as learnedManuals } from "./store.js";
+import { forget as forgetLearned, functionText, manuals as learnedManuals, tidy as tidyLearned } from "./store.js";
 import { RECORD, Showing, showMethods } from "./show/index.js";
 import * as manuals from "./manual.js";
 import { checksOf, emptyBin, keepRun, looks, onePage, pathOf, picture, putBack, remove, runs, shareRun, stillThere, tidySeen } from "./seen.js";
@@ -52,6 +53,7 @@ export { tidyActions } from "./tidy.js";
 import { readWays, type Way as Given } from "./ways.js";
 export { byNames, readWays, toolsFor, wayLine } from "./ways.js";
 export { mayKey, mayPress, wanted } from "./trial.js";
+export { mask, masked as maskAll } from "./mask.js";
 export { read as readPlans } from "./expect.js";
 export type { HelperLink } from "./link.js";
 
@@ -187,6 +189,7 @@ export function createPlugin(options: Options = {}) {
   const showHost = { ctx: () => ctx, get version() { return ctx.manifest.version; }, start: async () => (await readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays }))).link,
     busy: () => current && !current.final ? words(lang).hands.busy : hands.now ? "you test mouse and keyboard just now" : null };
   const showing = new Showing(showHost);
+  let cleared: Promise<void> | null = null;
 
   const teams = new TeamsAccess(() => ctx, async () => {
     if (options.teams) return options.teams(ctx);
@@ -348,6 +351,17 @@ export function createPlugin(options: Options = {}) {
       setTimeout(() => own.delete(task.id), 30 * 60_000).unref?.();
     })();
     return task;
+  }
+  /** A task from the User manual (loop.ts), inside a task of its own. */
+  let working: Loop | null = null;
+  async function workFromManual(args: any): Promise<{ taskId: string }> {
+    const goal = clean(args?.goal, 2000), title = clean(args?.app, 80), credits = Math.min(300, Math.max(1, Number(args?.credits) || 20)), minutes = Math.min(60, Math.max(1, Number(args?.minutes) || 10));
+    if (!goal || !title) throw new Error("what, and in which program?");
+    const s = await settings(), choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), apps = appLimit([title])!, app = apps.find(a => a !== "calculatorapp.exe") ?? apps[0];
+    const task = await open({ goal: fill(words(lang).loop.goal, { app: title, goal, credits, minutes }), apps: [title], hands: true }, s, choice.label, undefined, false);
+    const mine = working = new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal, limits: { nano: credits * 1e9, minutes } }, lang);
+    void (async () => { try { if (await task.requestGrant(choice.label, choice.source, choice.direct)) await mine.run(); } catch (error) { await task.end("failed", (error as Error).message); } })();
+    return { taskId: task.id };
   }
   /** "Learn a program" (explore.ts): one at a time, inside a task of its own. */
   let learning: Explorer | null = null;
@@ -941,13 +955,18 @@ export function createPlugin(options: Options = {}) {
           hands.begin({ ...(Array.isArray(args?.tests) ? { tests: args.tests.map(String) } : {}), ...(args?.limits === true ? { limits: true } : {}), ...(Number.isInteger(args?.seed) ? { seed: Number(args.seed) } : {}) });
           return { begun: true };
         },
+        // A task from the User manual: he starts it on the page.
+        "loop.start": async (args: any, _c, info) => { needUser(info, args); return workFromManual(args); },
+        "loop.copy": (_args: any, _c, info) => { pageOnly(info); if (!working) throw new Error("nothing was done yet"); return { text: JSON.stringify(working.log) }; },
+        /** An answer to the one question of a running task. */
+        "trail.answer": async (args: any, _c, info) => { needUser(info, args); return { answered: tasks.get(String(args?.taskId))?.trail.answered(String(args?.ask), String(args?.button)) ?? false }; },
         // "Learn a program": the user starts it, on the plugin's page.
         "learn.start": async (args: any, _c, info) => { needUser(info, args); return learnProgram(args); },
         "learn.get": async (_args: any, _c, info) => {
           pageOnly(info);
           const s = learning?.session;
           return { possible: possibleHere(), modes: modes(), session: s ? { ...s, log: undefined, limit: s.limit / 1e9, spent: s.spent / 1e9 } : null,
-            manuals: (await learnedManuals(ctx)).map(m => ({ app: m.app, name: m.name, version: m.version, about: m.about, at: m.at, cautions: m.cautions, functions: m.functions.map(({ machine: _m, tasks: _t, ...f }) => ({ ...f, text: functionText(m, { ...f } as never) })) })) };
+            manuals: (await (cleared ??= tidyLearned(ctx).catch(() => undefined)), await learnedManuals(ctx)).map(m => ({ app: m.app, name: m.name, version: m.version, about: m.about, at: m.at, cautions: m.cautions, functions: m.functions.map(({ machine: _m, tasks: _t, ...f }) => ({ ...f, text: functionText(m, { ...f } as never) })) })) };
         },
         "learn.copy": (_args: any, _c, info) => { pageOnly(info); if (!learning) throw new Error("nothing was learned yet"); return { text: copyOf(learning.session, ctx.manifest.version) }; },
         "learn.stop": async (args: any, _c, info) => { needUser(info, args); const t = learning && tasks.get(learning.session.taskId); if (t && !t.final) await t.end("stopped", "stopped by the user"); return {}; },
@@ -1049,6 +1068,8 @@ export function createPlugin(options: Options = {}) {
 export default createPlugin();
 
 export { panel, result, PanelSender } from "./panel.js";
+export { counts, Trail } from "./trail.js";
+export { stepsOf as trailSteps, summary } from "./bar.js";
 export { Doer, rowIn, stepsOf, treeOfSteps } from "./doer.js";
 export { listedIn } from "./list.js";
 export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";

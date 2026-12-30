@@ -289,7 +289,7 @@ PKM.i18n.register("zh-hans", {
   "dc.state.denied": "没有允许",
   "dc.steps": "步骤（{n}）",
   "dc.stop": "停止",
-  "dc.learn.title": "学习一个程序", "dc.learn.text": "PKM 在新的空白窗口里试程序的功能，并写成使用手册。只有程序读回了结果，才算“已验证”。也可以由您来做，边做边说，PKM 把步骤记下来。", "dc.learn.own": "自己探索", "dc.learn.with": "我来教", "dc.learn.which": "哪个程序？例如 画图", "dc.learn.most": "最多", "dc.learn.limit": "最多 {n} 点", "dc.learn.stop": "停止", "dc.learn.copy": "复制结果", "dc.learn.asks": "{app}：等您允许。", "dc.learn.opens": "正在打开 {app} 的新窗口。", "dc.learn.looks": "正在看 {app} 里有什么。", "dc.learn.thinks": "正在计划怎么试 {app}。", "dc.learn.tries": "正在试 {app}。动一下鼠标就由您接手。", "dc.learn.done": "{app}：完成。", "dc.learn.stopped": "{app}：已停止。{why}", "dc.learn.failed": "{app}：没有成功。{why}", "dc.learn.atLimit": "已到上限。", "dc.learn.count": "{of} 个功能里试了 {tried} 个，验证了 {proven} 个。", "dc.learn.spent": "用了 {n} / {of} 点。", "dc.learn.manual": "使用手册：{name}", "dc.learn.proven": "{of} 个里验证了 {n} 个", "dc.learn.forget": "删除“{name}”的使用手册？", "dc.learn.s.expected": "待试", "dc.learn.s.trying": "正在试", "dc.learn.s.proven": "已验证", "dc.learn.s.partly": "没看到效果", "dc.learn.s.absent": "没有这个功能", "dc.learn.s.not-tried": "没有试",
+  "dc.learn.title": "学习一个程序", "dc.learn.text": "PKM 在新的空白窗口里试程序的功能，并写成使用说明书。只有程序读回了结果，才算“已验证”。也可以由你来做，边做边说，PKM 把步骤记下来。", "dc.learn.own": "自己探索", "dc.learn.with": "我来教", "dc.learn.which": "哪个程序？例如 画图", "dc.learn.most": "最多", "dc.learn.limit": "最多 {n} credits", "dc.learn.stop": "停止", "dc.learn.copy": "复制结果", "dc.learn.asks": "{app}：等你允许。", "dc.learn.opens": "正在打开 {app} 的新窗口。", "dc.learn.looks": "正在看 {app} 里有什么。", "dc.learn.thinks": "正在计划怎么试 {app}。", "dc.learn.tries": "正在试 {app}。动一下鼠标就由你接手。", "dc.learn.done": "{app}：完成。", "dc.learn.stopped": "{app}：已停止。{why}", "dc.learn.failed": "{app}：没有成功。{why}", "dc.learn.atLimit": "已到上限。", "dc.learn.count": "{of} 个功能里试了 {tried} 个，验证了 {proven} 个。", "dc.learn.spent": "用了 {n} / {of} credits。", "dc.learn.manual": "使用说明书：{name}", "dc.learn.proven": "{of} 个里验证了 {n} 个", "dc.learn.forget": "删除“{name}”的使用说明书？", "dc.learn.s.expected": "待试", "dc.learn.s.trying": "正在试", "dc.learn.s.proven": "已验证", "dc.learn.s.partly": "没看到效果", "dc.learn.s.absent": "没有这个功能", "dc.learn.s.blocked": "没能操作", "dc.learn.s.not-tried": "没有试",
   "dc.tab.tasks": "任务",
   "dc.tab.room": "展示厅",
   "dc.tab.apps": "使用说明书",
@@ -321,5 +321,6 @@ PKM.i18n.register("zh-hans", {
   "dc.what.still": "照着照片画铅笔素描，每次截取的部分都不同。",
   "dc.what.own": "在屏幕上随便截一张图，PKM 在原图旁边把它画出来：打点、先描边再填色，或者铅笔素描。关掉窗口图就没了，除非你点“存到 PKM”。",
   "dc.what.pops": "图形一闪而过，越来越短，一直到 PKM 有一半以上打不中为止。",
-  "dc.what.packet": "消息不断进来。红包一出现，PKM 马上点开，别的都不碰。"
+  "dc.what.packet": "消息不断进来。红包一出现，PKM 马上点开，别的都不碰。",
+  "dc.loop.title": "照说明书来做", "dc.loop.what": "要在这个程序里做什么？", "dc.loop.app": "程序", "dc.loop.note": "步骤会显示在屏幕上的提示栏里，每一步都由程序检查；说明书写错了会顺便改正。不保存、不发送、不删除任何内容。"
 });

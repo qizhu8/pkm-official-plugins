@@ -4,12 +4,12 @@
   const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
   const icon = name => el("span", { className: `codicon codicon-${name}`, ariaHidden: "true" }), words = error => error?.message ?? String(error), show = (id, on) => { $(id).hidden = !on; };
   const zh = () => /^zh/i.test(document.documentElement.lang), OVER = ["done", "stopped", "failed"], n = v => Number(v).toLocaleString(document.documentElement.lang || undefined, { maximumFractionDigits: 2 });
-  const ICON = { expected: "circle-outline", trying: "loading codicon-modifier-spin", proven: "pass ok", partly: "question", absent: "circle-slash", "not-tried": "shield", new: "circle-outline" };
+  const ICON = { expected: "circle-outline", trying: "loading codicon-modifier-spin", proven: "pass ok", partly: "question", absent: "circle-slash", "not-tried": "shield", blocked: "warning", new: "circle-outline" };
   let state = null;
-  const row = i => el("li", {}, icon(ICON[i.state]), el("div", {}, el("span", { textContent: zh() && i.zh ? i.zh : i.name, dir: "auto" }), el("span", { className: "pkm-muted", textContent: [t(`dc.learn.s.${i.state}`), i.state === "proven" ? i.saw : i.why ?? ""].filter(Boolean).join(" · "), dir: "auto" })));
+  const row = i => el("li", {}, icon(ICON[i.state]), el("div", {}, el("span", { textContent: zh() && i.zh ? i.zh : i.name, dir: "auto" }), el("div", { className: "pkm-muted", textContent: [t(`dc.learn.s.${i.state}`), i.state === "proven" ? i.saw : i.why ?? ""].filter(Boolean).join(" · "), dir: "auto" })));
   function book(m) {
     const proven = m.functions.filter(f => f.state === "proven").length, areas = [...new Set(m.functions.map(f => f.area))];
-    const one = f => el("details", { className: "dc-manual" }, el("summary", {}, icon(ICON[f.state] ?? "question"), ` ${zh() && f.labels?.[0] ? f.labels[0] : f.name}`), el("pre", { textContent: f.text.replace(/^---[\s\S]*?---\s*/, ""), dir: "auto" }));
+    const one = f => el("details", { className: "dc-manual", id: `manual:${m.app}:${f.id}` }, el("summary", {}, icon(ICON[f.state] ?? "question"), ` ${zh() && f.labels?.[0] ? f.labels[0] : f.name}`), el("pre", { textContent: f.text.replace(/^---[\s\S]*?---\s*/, "").replace(/^# .*\n+/, "").replace(/^## /gm, "").replace(/\*\*/g, ""), dir: "auto" }));
     const remove = el("button", { type: "button", className: "pkm-btn", textContent: t("dc.jobs.delete") });
     remove.onclick = async () => { if (await PKM.confirm({ title: t("dc.learn.forget", { name: m.name }), ok: t("dc.jobs.delete"), danger: true })) { await call("learn.forget", { app: m.app }).catch(e => PKM.toast(words(e), { icon: "error" })); await refresh(); } };
     return el("div", { className: "dc-item dc-job" }, el("details", {}, el("summary", { textContent: `${t("dc.learn.manual", { name: m.name })} · ${t("dc.learn.proven", { n: proven, of: m.functions.length })}` }), ...(m.about ? [el("p", { textContent: m.about, dir: "auto" })] : []),

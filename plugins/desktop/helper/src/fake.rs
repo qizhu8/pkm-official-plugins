@@ -89,6 +89,10 @@ pub fn asked(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String>
             let windows: Vec<Value> = desktop.windows().into_iter().map(|(_, w, r)| json!({ "app": w.app, "at": [r.x, r.y, r.width, r.height] })).collect();
             Ok(json!({ "tabs": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.tabs.clone()), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
         }
+        // How the list looks: every stroke of it, in units.
+        // The colours at parts of Paint's paper: `at` as [[x, y], …] from 0 to 1.
+        "sim.paper" => Ok(json!(lock(&shared.desktop).as_sim().and_then(|s| s.basics.as_ref()).map(|b| p["at"].as_array().into_iter().flatten().map(|q| b.at(q[0].as_f64().unwrap_or(0.0), q[1].as_f64().unwrap_or(0.0))).collect::<Vec<_>>()))),
+        "sim.ink" => Ok(shared.overlay.inks()),
         "sim.fault" => match p["kind"].as_str().unwrap_or("") {
             "exit" => {
                 report::stderr(p["stderr"].as_str().unwrap_or(""));
@@ -215,6 +219,7 @@ impl Desktop for SimBox {
     fn foreground(&self) -> crate::core::WindowInfo { self.0.foreground() }
     fn window_at(&self, p: Point) -> crate::core::WindowInfo { self.0.window_at(p) }
     fn element_at(&self, p: Point) -> Option<crate::core::Element> { self.0.element_at(p) }
+    fn holder_at(&self, p: Point) -> Option<crate::core::Element> { self.0.holder_at(p) }
     fn focused(&self) -> Option<crate::core::Element> { self.0.focused() }
     fn field_text(&self) -> Option<String> { self.0.field_text() }
     fn reads(&self) -> &crate::core::reads::Reads { self.0.reads() }
@@ -301,9 +306,12 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         "survey" => sim.show_survey(p["turned"] == true),
         "basics" => {
             sim.show_basics(p["loses"].as_str().and_then(|s| s.chars().next()), p["nameless"] == true);
+            if let (Some(b), true) = (sim.basics.as_mut(), p["real"] == true) { b.real = Some(crate::core::paint11::Real::new()) }
             // He left another colour in Paint.
             if let (Some(b), true) = (sim.basics.as_mut(), p["colour"] == "Red") { b.colour = [237, 28, 36] }
         }
+        // Paint is not as it was: a button has another name, a tip comes in between.
+        "paint-changes" => sim.paint_changes(p["was"].as_str().zip(p["is"].as_str()), p["tip"].as_u64().map(|n| n as usize)),
         "cover-corner" => sim.cover_corner_after(p["after"].as_u64().unwrap_or(0) as usize),
         "steal-focus" => sim.steal_focus_after(p["after"].as_u64().unwrap_or(0) as usize),
         "file-dialogs" => sim.show_file_dialogs(),
@@ -500,6 +508,17 @@ impl Overlay for Recorded {
         self.apply(Cmd::DragTo(at));
         self.apply(Cmd::Drop(at));
         lock(&self.view).0.place_value()
+    }
+    fn inks(&self) -> Value {
+        use crate::core::ink::Ink;
+        let v = lock(&self.view);
+        let one = |win: Win| v.0.ink(win).map(|(at, inks, scale)| json!({ "at": [at.x, at.y, at.width, at.height], "scale": scale, "ink": inks.iter().map(|i| match i {
+            Ink::Round { rect: r, radius, color, alpha } => json!({ "is": "round", "at": [r.x, r.y, r.width, r.height], "radius": radius, "color": color, "alpha": alpha }),
+            Ink::Icon { icon, rect: r, color } => json!({ "is": "icon", "icon": format!("{icon:?}"), "at": [r.x, r.y, r.width, r.height], "color": color }),
+            Ink::Line { text, rect: r, size, bold, color, center, .. } => json!({ "is": "line", "text": text, "at": [r.x, r.y, r.width, r.height], "size": size, "bold": bold, "color": color, "center": center }),
+            _ => Value::Null,
+        }).collect::<Vec<_>>() }));
+        json!({ "panel": one(Win::Panel), "strip": one(Win::Strip) })
     }
     fn snapshot(&self) -> Value {
         let mut s = lock(&self.state).clone();

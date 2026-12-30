@@ -1,0 +1,106 @@
+// A task from the User manual on the fake desktop: the real helper, a scripted model, a manual made by "Learn a program". What was done is judged from the
+// program itself (its paper, its text), never from what the task says.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setup, skip } from "./support/session.mjs";
+
+const USER = { actor: "user:local", userAction: true }, say = functions => ({ text: JSON.stringify({ about: "A program to draw.", functions }) });
+const key = (messages, name) => { const l = messages.map(m => typeof m.content === "string" ? m.content : "").join("\n").split("\n").find(x => /^k\d+ /.test(x) && x.includes(` "${name}"`)); assert.ok(l, `${name} is in the list`); return l.split(" ")[0]; };
+const drag = (a, b) => ({ drag: [a, b] }), WAY = drag([.2, .3], [.5, .6]), RED = [237, 28, 36];
+const MANUAL = m => { const k = n => key(m, n); return say([
+  { name: "Draw a free line", zh: "画线", area: "Draw", role: "draw", expect: "Draws where the pointer goes.", steps: [{ press: k("Pencil") }, WAY], check: { ink: "line" } },
+  { name: "Draw in red", area: "Colour", role: "colour", expect: "Draws in red.", before: [{ press: k("Black") }], steps: [{ press: k("Pencil") }, { press: k("Red") }, WAY], check: { ink: "line", colour: "red" } }]); };
+const red = (k, name, a, b) => ({ name, use: ["colour/draw-in-red"], area: "Colour", steps: [{ press: k("Pencil") }, { press: k("Red") }, drag(a, b)], check: { ink: "line", colour: "red" } });
+const TWO = m => { const k = n => key(m, n); return say([red(k, "Draw the upper line", [.1, .2], [.7, .2]), red(k, "Draw the lower line", [.1, .7], [.7, .7])]); };
+
+async function learned(t, script, { credits = 20, lang, usage, goal = "two red lines", change, during } = {}) {
+  let first = true;
+  const env = await setup(t, [m => first ? (first = false, MANUAL(m)) : assert.fail(), ...script], { usage, lang }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
+  await call("learn.start", { app: "Paint", limit: 100 });
+  await env.helper().request("sim.scene", { show: "basics" });
+  await env.click("grant", "allow");
+  for (let s; !["done", "failed", "stopped"].includes(s); await new Promise(r => setTimeout(r, 30))) s = (await call("learn.get")).session.state;
+  const again = async (what = goal, how = change, act = during) => {
+    const { taskId } = await call("loop.start", { app: "Paint", goal: what, credits });
+    await env.helper().request("sim.scene", { show: "basics" });
+    if (how) await env.helper().request("sim.scene", { show: "paint-changes", ...how });
+    await env.click("grant", "allow");
+    const acted = act?.({ ...env, call, taskId });
+    const r = await env.until(taskId, x => ["done", "failed", "stopped"].includes(x.state), 60_000);
+    await acted;
+    const ink = async at => (await env.helper().request("sim.paper", { at })).map(c => c.join());
+    if (process.env.LOG) console.error(JSON.stringify(JSON.parse((await call("loop.copy")).text).filter(x => x.what !== "model"), null, 0).replaceAll('},{"t"', '},\n{"t"'));
+    return { r, ink, steps: r.trail.steps, manual: r.trail.manual };
+  };
+  return { ...env, call, again, ...(await again()) };
+}
+const BOTH = [[.2, .2], [.4, .2], [.6, .2], [.2, .7], [.4, .7], [.6, .7]], isRed = c => c === RED.join();
+
+test("each part follows the manual and is checked; the same words again need no model", { skip, timeout: 90_000 }, async t => {
+  const e = await learned(t, [TWO, () => assert.fail("no other question")]);
+  assert.equal(e.r.state, "done", e.r.result?.summary);
+  assert.deepEqual((await e.ink(BOTH)).filter(c => !isRed(c)), []);
+  assert.deepEqual(e.steps.map(s => [s.words, s.state, s.how, s.name, s.ref.function]), [["Draw the upper line", "done", "manual", "Paint › Draw in red", "colour/draw-in-red"], ["Draw the lower line", "done", "manual", "Paint › Draw in red", "colour/draw-in-red"]]);
+  assert.match(e.r.how, /^2 steps: 2 from the manual · 0:\d\d/);
+  const calls = e.model.state.calls, two = await e.again();
+  assert.deepEqual([two.r.state, e.model.state.calls, (await two.ink(BOTH)).every(isRed)], ["done", calls, true]);
+});
+
+test("a button with another name: only that is looked at again, every function that uses it is corrected, and he sees what changed", { skip, timeout: 90_000 }, async t => {
+  const e = await learned(t, [TWO, m => say([red(n => key(m, n === "Pencil" ? "Pen" : n), "Draw the upper line", [.1, .2], [.7, .2])]), () => assert.fail("asked once")], { change: { was: "Pencil", is: "Pen" } });
+  assert.equal(e.r.state, "done", e.r.result?.summary);
+  assert.deepEqual((await e.ink(BOTH)).filter(c => !isRed(c)), []);
+  assert.deepEqual(e.manual.filter(c => c.what === "changed").map(c => [c.function.id, c.differences.map(d => [d.was, d.now])]), [
+    ["draw/draw-a-free-line", [["Press **Pencil** (button)", "Press **Pen** (button)"]]], ["colour/draw-in-red", [["Press **Pencil** (button)", "Press **Pen** (button)"]]]]);
+  assert.deepEqual([e.steps[0].turns.length > 0, e.steps[1].turns, e.steps[1].how], [true, [], "manual"], "the second part knows it");
+  const fn = (await e.call("learn.get")).manuals[0].functions.find(f => f.id === "colour/draw-in-red");
+  assert.deepEqual([fn.state, fn.steps.includes("Press **Pen** (button)")], ["proven", true]);
+});
+
+test("a tip in between is closed and costs no try and no model", { skip, timeout: 90_000 }, async t => {
+  const e = await learned(t, [TWO, () => assert.fail("no other question")], { change: { tip: 3 } });
+  assert.equal(e.r.state, "done", e.r.result?.summary);
+  assert.deepEqual((await e.ink(BOTH)).filter(c => !isRed(c)), []);
+  assert.match(e.steps.flatMap(s => s.turns).join(), /closed what came in between: Tip of the day/);
+});
+
+test("a wrong line in the manual: once more, another way, corrected; what was wrong is taken back and the part before it stays", { skip, timeout: 90_000 }, async t => {
+  // The parts follow a function whose colour is the wrong one: the ink is not red.
+  const wrong = m => { const k = n => key(m, n), p = red(k, "Draw the lower line", [.1, .7], [.7, .7]); p.steps[1] = { press: k("Indigo") }; return say([red(k, "Draw the upper line", [.1, .2], [.7, .2]), p]); };
+  const e = await learned(t, [wrong, m => { assert.match(JSON.stringify(m), /not red/); return say([red(n => key(m, n), "Draw the lower line", [.1, .7], [.7, .7])]); }]);
+  assert.equal(e.r.state, "done", e.r.result?.summary);
+  assert.deepEqual((await e.ink(BOTH)).filter(c => !isRed(c)), []);
+  assert.deepEqual([e.steps[1].turns, e.steps[1].how], [["it did not come out, once more", "another way"], "manual"]);
+});
+
+test("never without end: two more tries, then one line to him; left out is said and is no success", { skip, timeout: 90_000 }, async t => {
+  const bad = m => { const k = n => key(m, n); return say([{ ...red(k, "Draw the upper line", [.1, .2], [.7, .2]), steps: [{ press: k("Pencil") }, { press: k("Black") }, drag([.1, .2], [.7, .2])] }]); };
+  const e = await learned(t, [bad, bad, () => assert.fail("no third way")], { goal: "one red line", during: async ({ call, taskId, task }) => {
+    let asks; while (!(asks = (await task(taskId)).trail?.asks)) await new Promise(r => setTimeout(r, 30));
+    assert.match(asks.text, /I can't get this done: Draw the upper line/);
+    assert.equal((await call("trail.answer", { taskId, ask: asks.id, button: "skip" })).answered, true);
+  } });
+  assert.deepEqual([e.r.state, e.steps[0].state], ["failed", "failed"]);
+  assert.match(e.r.result.summary, /0 of 1 parts are done. Left out: Draw the upper line/);
+  assert.deepEqual((await e.ink(BOTH)).filter(c => c !== "255,255,255"), [], "nothing wrong stays on the paper");
+});
+
+test("the credits end it before they are passed, in the middle of a part, too", { skip, timeout: 90_000 }, async t => {
+  const bad = m => { const k = n => key(m, n); return say([{ ...red(k, "Draw the upper line", [.1, .2], [.7, .2]), steps: [{ press: k("Pencil") }, { press: k("Black") }, drag([.1, .2], [.7, .2])] }]); };
+  const e = await learned(t, [bad, () => assert.fail("no money for a second call")], { credits: 5, usage: () => ({ inputTokens: 1, outputTokens: 1, copilotNanoAiu: 3e9 }), during: async ({ call, taskId, task }) => {
+    let asks; while (!(asks = (await task(taskId)).trail?.asks)) await new Promise(r => setTimeout(r, 30));
+    await call("trail.answer", { taskId, ask: asks.id, button: "stop" });
+  } });
+  assert.deepEqual([e.r.state, e.r.usage.copilotNanoAiu], ["failed", 3e9]);
+});
+
+test("his hand in the middle: it waits, takes back the half part and goes on; Stop ends it", { skip, timeout: 90_000 }, async t => {
+  const e = await learned(t, [TWO, () => assert.fail("no other question")], { during: async ({ helper, until, taskId }) => {
+    await until(taskId, x => x.trail?.steps[1]?.state === "now", 20_000);
+    await helper().request("sim.physical", { kind: "mouse" });
+  } });
+  assert.equal(e.r.state, "done", e.r.result?.summary);
+  assert.deepEqual((await e.ink(BOTH)).filter(c => !isRed(c)), []);
+  const stopped = await e.again("two red lines", undefined, async ({ call, until, taskId }) => { await until(taskId, x => x.trail?.steps[0]?.state === "now", 20_000); await call("tasks.stop", { taskId }); });
+  assert.equal(stopped.r.state, "stopped");
+});
