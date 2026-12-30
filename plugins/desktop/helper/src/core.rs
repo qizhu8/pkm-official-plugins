@@ -8,6 +8,7 @@ pub mod canvas;
 pub mod drawings;
 pub mod engine;
 pub mod frame;
+pub mod games;
 pub mod guard;
 pub mod hands;
 pub mod held;

@@ -6,6 +6,7 @@ use super::keys::Key;
 use super::placement::Placed;
 use super::screens::{self, Monitor};
 use super::{Button, Desktop, Element, Front, Node, Point, Rect, WindowInfo};
+use serde_json::{json, Value};
 
 static NEXT: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(1);
 
@@ -89,6 +90,8 @@ pub struct SimDesktop {
     pub stuck: bool,
     pub canvas: Option<super::canvas::Canvas>,
     pub hand: Option<super::canvas::Hand>,
+    /// The figures in the window of the self-test, where they are, and those on the screen now.
+    game: Option<(super::games::Board, Rect, Vec<super::games::Shown>)>,
     /// A program that tells no names (core/viewer.rs).
     pub viewer: Option<super::viewer::Viewer>,
     /// Calculator, Notepad and Paint (core/basics.rs).
@@ -132,7 +135,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, queue: None, free_at: 0 }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, queue: None, free_at: 0, game: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -347,6 +350,24 @@ impl SimDesktop {
         }
     }
 
+    pub fn test_game(&mut self, ask: Option<&Value>) -> Value {
+        let Some(ask) = ask else { return self.game.take().map(|(b, ..)| b.report()).unwrap_or_default() };
+        let (n, t) = (|i: usize| ask["at"][i].as_i64().unwrap_or(0) as i32, self.now() / 1000);
+        let at = Rect { x: n(0), y: n(1), width: n(2), height: n(3) };
+        let board = super::games::Board::new(ask["seed"].as_u64().unwrap_or(0), (at.width, at.height), 1.0, t);
+        let ends = board.ends();
+        self.game = Some((board, at, Vec::new()));
+        json!({ "began": t, "ends": ends })
+    }
+    fn game_turn(&mut self) {
+        let t = self.now() / 1000;
+        if let Some((b, _, shown)) = self.game.as_mut() {
+            let now = b.shown(t);
+            b.drew(shown, &now, t);
+            *shown = now;
+        }
+    }
+
     pub fn elsewhere(&mut self, on: bool) {
         self.windows.retain(|w| w.title != "Elsewhere");
         if on {
@@ -493,6 +514,11 @@ impl Desktop for SimDesktop {
         self.looks.set(self.looks.get() + 1);
         self.canvas_rows();
         self.captured.push(area);
+        if self.game.is_some() && self.clock.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+            // Where a test has its own clock a picture takes 8 ms.
+            self.clock.fetch_add(8000, std::sync::atomic::Ordering::SeqCst);
+        }
+        self.game_turn();
         if self.secure {
             return Err("secure-desktop: Windows shows a secure screen (sign-in, UAC or lock); PKM waits".into());
         }
@@ -524,6 +550,12 @@ impl Desktop for SimDesktop {
                 for (x, y) in (0..r.width).flat_map(|x| (0..r.height).map(move |y| (x, y))) {
                     paint(Rect { x: r.x + x, y: r.y + y, width: 1, height: 1 }, dot(x, y));
                 }
+            }
+        }
+        for (at, s) in self.game.iter().flat_map(|(_, at, shown)| shown.iter().map(move |s| (at, s))) {
+            let (edge, r) = (s.edge(), s.rect());
+            for p in (r.y..r.y + r.height).flat_map(|y| (r.x..r.x + r.width).map(move |x| Point { x, y })).filter(|p| super::games::inside(&edge, *p)) {
+                paint(Rect { x: at.x + p.x, y: at.y + p.y, width: 1, height: 1 }, s.colour);
             }
         }
         if let Some(w) = &self.over {
@@ -659,6 +691,11 @@ impl Desktop for SimDesktop {
             self.canvas_down(self.cursor);
             self.paper_down(self.cursor);
             self.viewer_down(self.cursor);
+            self.game_turn();
+            let (p, t) = (self.cursor, self.now() / 1000);
+            if let Some((b, at, shown)) = self.game.as_mut() {
+                b.down(Point { x: p.x - at.x, y: p.y - at.y }, shown, t);
+            }
             let twice = b == Button::Left && self.clicked.is_some_and(|(p, at)| p == self.cursor && self.now() - at < 500_000);
             self.reach(&format!("{}:{name}", if twice { "double" } else { "down" }), 0, 0);
             return;
