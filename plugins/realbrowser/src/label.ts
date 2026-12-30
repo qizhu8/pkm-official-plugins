@@ -3,7 +3,7 @@
  * (frame.ts) or in the page (badge.ts), and knows for each tab what was read back.
  *
  * - One painting of a window at a time, each with the state of the moment it is sent. What a tab showed is forgotten before a
- *   painting starts, so a call that begins meanwhile waits for the next one: "No Agent Attached" never comes last.
+ *   painting starts, so a call that begins meanwhile waits for the next one: "Agents can help" never comes last while one works.
  * - `confirm` (asked before every command of an agent) is satisfied only by "Agent Controlled", read back, and still valid.
  * - What is shown is valid for VALID_MS and renewed while it is so. When PKM is gone, it runs out by itself.
  */
@@ -11,6 +11,7 @@ import { asPkm } from "./acting.js";
 import { BADGE_WORLD, badgeSource, type BadgeLook, type BadgeState, type Place } from "./badge.js";
 import { control, WORDS, type State } from "./control.js";
 import type { Frame, Painted } from "./frame.js";
+import { modes } from "./modes.js";
 import type { BrowserWindow } from "./window.js";
 
 export const VALID_MS = Number(process.env.PKM_REALBROWSER_VALID_MS) || 30_000;
@@ -26,10 +27,11 @@ const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-dig
 
 /** What a tab of a window shows. Null: nothing, PKM adds nothing to it. */
 export function viewOf(window: string, tab: string | null, access: number | null): View {
-  const s = control.state(window), recording = s.recording ? " · Recording" : "";
-  if (tab && s.hidden.has(tab)) return { state: "hidden", words: WORDS.hidden, title: `${WORDS.hidden}\nAgents cannot see this tab. Click: let agents see it`, group: true };
-  if (s.controlled) return { state: "controlled", words: WORDS.controlled + recording, title: `${WORDS.controlled}${recording}\nBy ${s.who.map(who).join(", ")}. Click: hide this tab from agents`, group: !!tab && s.tabs.has(tab) };
-  return { state: "none", words: WORDS.none, title: `${WORDS.none}\n${access ? `Agents may use this window ${access === Infinity ? "for the task you allowed" : `until ${clock(access)}`}` : "Agents may not use this window"}. Click: hide this tab from agents`, group: false };
+  const s = control.state(window), recording = s.recording ? " · Recording" : "", M = modes(), title = (first: string, more: string) => `${first}\n${more}\n${M.click}`;
+  if (tab && s.hidden.has(tab)) return { state: "hidden", words: WORDS.hidden, title: title(M.blind, M.unseen), group: true };
+  if (s.controlled) return { state: "controlled", words: WORDS.controlled + recording, title: title(WORDS.controlled + recording, M.by(s.who.map(who).join(", "))), group: !!tab && s.tabs.has(tab) };
+  if (control.isKept(window)) return { state: "none", words: WORDS.none, title: title(M.kept, M.out), group: false };
+  return { state: "none", words: WORDS.none, title: title(M.help, `${M.none} ${access ? access === Infinity ? M.task : M.until(clock(access)) : M.ask}`), group: false };
 }
 
 interface Shown { key: string | null; title: string; until: number; by: "frame" | "page"; rect: BadgeLook["rect"] }
@@ -140,7 +142,7 @@ export class Label {
   }
 
   private stateOf(v: View | null, until: number): BadgeState | null {
-    return v && { state: v.state, words: v.words, title: v.title.replace(/ Click: .*$/, ""), until: v.state === "none" ? null : until, none: WORDS.none, place: this.place };
+    return v && { state: v.state, words: v.words, title: v.title.split("\n").slice(0, -1).join("\n"), until: v.state === "none" ? null : until, none: WORDS.none, place: this.place };
   }
   private async inPage(tab: string, v: View | null, until: number): Promise<BadgeLook | null> {
     await this.adding.get(tab);

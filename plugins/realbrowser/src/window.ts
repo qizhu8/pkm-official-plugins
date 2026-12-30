@@ -108,6 +108,9 @@ export class BrowserWindow {
   onAccessOver: (() => void) | null = null;
   /** The user pressed the eye. */
   onEye: ((tab: string, want: "hide" | "show") => void) | null = null;
+  /** The same eye: from now on by hand only, all of this browser. */
+  onHand: (() => Promise<void>) | null = null;
+  canHand: (() => boolean) | null = null;
   onPlace: ((place: Place) => void) | null = null;
   /** Says who drives it (not for windows opened only to read cookies). */
   labelled = false;

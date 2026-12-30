@@ -37,13 +37,13 @@ async function open(t, env = {}) {
   /** Every tab in order: [what the eye says, the words around it]. */
   const strip = () => ask(`(async () => Promise.all((await chrome.tabs.query({})).map(async t => [(await chrome.action.getTitle({ tabId: t.id })).split("\\n")[0], t.groupId < 0 ? null : (await chrome.tabGroups.get(t.groupId)).title])))()`);
   /** The user's click on the eye, for the tab in front. */
-  const press = async () => ask(`chrome.tabs.query({ active: true }).then(([t]) => chrome.action.onClicked.dispatch(t))`);
+  const press = async () => ask(`chrome.tabs.query({ active: true }).then(([t]) => pkmChoose(t.id, said.hidden[t.id] ? "help" : "blind"))`);
   const grant = () => rb("grants.grant", { identityId: id, kinds: ["control"], minutes: 5, sites: "any" });
   const shot = async name => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await new Promise(r => setTimeout(r, 600)); photo(display, path.join(shots, `${name}.png`)); } };
   return { scratch, tap, k, rb, site, id, w, eyes, tool, state, tab, ask, strip, press, grant, shot };
 }
 const shows = (p, want) => until(async () => { const s = await p.strip(); if (JSON.stringify(s) === JSON.stringify(want)) return true; throw new Error(JSON.stringify(s)); }, JSON.stringify(want));
-const NONE = ["No Agent Attached", null], RED = ["Agent Controlled", "Agent Controlled"], DARK = ["Agent Blind", "Agent Blind"];
+const NONE = ["Agents can help", null], RED = ["Agent Controlled", "Agent Controlled"], DARK = ["Agents blind for this tab", "Agent Blind"];
 
 test("in the browser's frame: the eye and the words follow the agents, the user's tabs keep their places, a click hides", options, async t => {
   const p = await open(t);
@@ -68,7 +68,7 @@ test("in the browser's frame: the eye and the words follow the agents, the user'
   assert.equal((await p.tool("read", { tab: tabs[0] })).title, "Home");
   assert.equal((await p.tool("read", { tab: tabs[1] })).title, "Env");
   assert.equal((await slow).status, "completed");
-  await shows(p, [NONE, ["No Agent Attached", "Mine"], ["No Agent Attached", "Mine"], NONE]);
+  await shows(p, [NONE, ["Agents can help", "Mine"], ["Agents can help", "Mine"], NONE]);
   assert.deepEqual(await order(), was);
 
   // Folding the words away brings them back, and the tab with them.
@@ -80,12 +80,12 @@ test("in the browser's frame: the eye and the words follow the agents, the user'
   // One click on the eye.
   await p.press();
   assert.equal((await again).error, "TAB_HIDDEN");
-  await shows(p, [RED1, MINE, MINE, DARK].map(x => x === DARK ? x : ["No Agent Attached", x[1]]));
+  await shows(p, [RED1, MINE, MINE, DARK].map(x => x === DARK ? x : ["Agents can help", x[1]]));
   await p.shot("blind");
   assert.equal((await p.tool("snapshot", { tab: tabs[3] })).error, "TAB_HIDDEN");
   await p.rb("view.navigate", { window: p.w.windowId, tab: tabs[3], url: p.site.url("/store.html") });
   await p.grant();
-  await shows(p, [NONE, ["No Agent Attached", "Mine"], ["No Agent Attached", "Mine"], DARK]);
+  await shows(p, [NONE, ["Agents can help", "Mine"], ["Agents can help", "Mine"], DARK]);
   // A tab from it starts hidden, one from another tab does not.
   await p.eyes.evaluate(tabs[3], `document.getElementById("pop").click()`);
   await until(async () => (await p.state()).tabs.find(x => !tabs.includes(x.targetId))?.hidden, "hidden from the start");
@@ -116,7 +116,7 @@ test("PKM is gone: the frame says so by itself; closed and opened again, no word
   await until(async () => !(await p.rb("state")).windows.length, "closed");
   await p.rb("launch", { identity: p.id });
   const eyes = await p.tap.connect(), worker = await until(async () => (await eyes.targets()).find(x => x.type === "service_worker" && x.url.includes(EXTENSION)), "the eye is there again");
-  await until(async () => (await eyes.evaluate(worker.targetId, "chrome.action.getTitle({})")).startsWith("No Agent Attached"), "it says so");
+  await until(async () => (await eyes.evaluate(worker.targetId, "chrome.action.getTitle({})")).startsWith("Agents can help"), "it says so");
   await new Promise(r => setTimeout(r, 1000)); // Edge opens what was grouped again, by itself
   assert.deepEqual(await eyes.evaluate(worker.targetId, "Promise.all([chrome.tabGroups.query({}), chrome.tabs.query({})]).then(([g, t]) => [g.length, t.length])"), [0, 1]);
 });
@@ -182,4 +182,30 @@ test("a job's tab opens behind the user's, with the words around it; what is hid
   await p.ask("chrome.tabs.query({ index: 1 }).then(([t]) => chrome.tabs.update(t.id, { active: true }))");
   await until(async () => { const [x] = await blind(); return x.hidden && x.title === ""; }, "now it is in sight");
   assert.ok((await desktop("heard", {})).heard.some(h => h[0] === "realbrowser.blind.changed"));
+});
+
+test("the eye opens the three states by name: blind for this tab, and by hand only for the whole browser", options, async t => {
+  const p = await open(t, {}, { plain: true });
+  if (!p) return;
+  const popup = async () => {
+    await p.ask("chrome.action.openPopup().then(() => 1)");
+    const { targetId } = await until(async () => (await p.eyes.targets()).find(x => x.url === `chrome-extension://${EXTENSION}/menu.html`), "the choices");
+    await until(() => p.eyes.evaluate(targetId, "document.querySelectorAll('button').length"), "drawn");
+    return { rows: await p.eyes.evaluate(targetId, "[...document.querySelectorAll('button')].map(b => [b.querySelector('span').textContent, b.getAttribute('aria-checked')])"), press: what => p.eyes.evaluate(targetId, `document.querySelector("[data-what=${what}]").click(), 1`), gone: () => until(async () => !(await p.eyes.targets()).some(x => x.targetId === targetId), "closed again") };
+  };
+  const tabs = (await p.state()).tabs.length, first = await popup();
+  assert.deepEqual(first.rows, [["Agents can help", "true"], ["Agents blind for this tab", "false"], ["By hand only (whole browser)", "false"]]);
+  assert.equal((await p.state()).tabs.length, tabs, "it is no tab of his");
+  await p.shot("eye-choices");
+  await first.press("blind"); await first.gone();
+  await shows(p, [DARK]);
+  const second = await popup();
+  assert.deepEqual(second.rows.map(r => r[1]), ["false", "true", "false"]);
+  await second.press("help"); await second.gone();
+  await shows(p, [NONE]);
+  await (await popup()).press("hand");
+  const i = await until(async () => { const s = await p.rb("state"); return !s.windows.length && s.identities.find(x => x.id === p.id).byHand; }, "by hand only", 25_000);
+  assert.ok(i.since);
+  await p.shot("by-hand");
+  await p.rb("close", { identity: p.id });
 });

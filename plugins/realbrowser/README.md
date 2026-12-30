@@ -62,10 +62,23 @@ that site's reasons.)
 **A browser the user opens himself is started by hand only** (`src/byhand.ts`, `open`, setting `ownByHand`): the program with its profile
 folder and, if he set one, his proxy; no pipe or port, no connection, script, extension or emulation. PKM knows its process and
 whether it runs, nothing of what is in it. Agents cannot see or use it (`BY_HAND`); Desktop Control gets it as hidden. When he lets an agent in
-(`open_window` asks him, *Allow agents*, *Let agents help* = `control`) it is asked to close, never ended by force (Windows: a close message to its windows, so
-pages may still ask him; Linux and macOS: a request to end), and started with control and `--restore-last-session`: the same pages, and sign-ins that last until the browser closes. *Continue by hand only* (`byhand`) is the way
+(`open_window` asks him, *Allow agents*, *Agents can help* = `control`) it is asked to close, never ended by force (Windows: a close message to its windows, so
+pages may still ask him; Linux and macOS: a request to end), and started with control and `--restore-last-session`: the same pages, and sign-ins that last until the browser closes (one that is less
+than half a minute old can be lost on a very busy computer: 3 of 144 in our tests; the browser writes cookies down that late, also when a person closes it). *By hand only (whole browser)* (`byhand`) is the way
 back; agents' access ends with it. Started with control from the beginning: browsers that pretend to be somewhere else, that use the agents'
 sound, that an agent may use already, those of other plugins, those without a window, and the Search browser.
+
+**The switch is an eye, at the browser and in PKM**, with three states by the same names everywhere (`src/modes.ts`, `ui/locales`): *Agents can help*,
+*Agents blind for this tab*, *By hand only (whole browser)*. A click on it shows the three; one more changes it. What closes the window for a moment says so in that list.
+
+- With control: the eye beside the address bar, of our small extension (`extension/menu.html`).
+- By hand only, on Windows: a closed blue eye at the right of the title bar, with the words when there is room (`eye/`, `src/eye.ts`). It is a small program of its own with a
+  small window of its own. It asks Windows where the browser's windows are and, as the mouse does, which place in the title bar is free. It reads nothing in the browser,
+  sends it nothing, and no page can tell. It ignores clicks made by programs. It goes when the browser or PKM goes. If PKM starts again meanwhile, so does the eye.
+- By hand only, on macOS and Linux: only in PKM, in the list and above the browser's page.
+
+Not chosen for by hand only: our eye as an ordinary extension. Measured, it changes none of the 39 properties below, but he would have to install it himself in every
+profile. An entry of the taskbar shows no state, and a shortcut is found by nobody.
 
 **What PKM does not do, not as an option either:** it does not hide that a browser is or can be controlled, does not change what a browser says
 about itself to look like another, and does not answer, click or pass on checks for people, by program or through a service. Such a check asks
@@ -104,7 +117,7 @@ your own can (free, about five minutes; Cloudflare's dummy keys always pass or a
 (`src/record.ts`, `src/trackpage.ts` in the page, `src/recordbar.ts`; `src/repeats.ts`, `src/replay.ts`).
 
 - **Only his click begins it** (`record.start`, `user:*` only; no agent and no plugin). It takes control: a browser that was by hand only is asked about in one
-  line and opened again with the same pages; *Continue by hand only* ends the recording and keeps what there is. Agents are out of this window
+  line and opened again with the same pages; *By hand only* ends the recording and keeps what there is. Agents are out of this window
   meanwhile and are not asked about either (`USER_RECORDS`).
 - **He sees it**: a red frame and a bar with *Pause*, *Undo* and *Stop* in the page, out of the page's reach. A tab that cannot show them is not recorded.
 - **A step** has its start and end (milliseconds since 1970, one clock for everything), the call an agent would make for it (`act`, `navigate`, `tab`, `upload`), the element by
@@ -226,7 +239,7 @@ it. `node tests/perf/attach.mjs` (what each kind of attachment costs), `window.m
 
 Every tool is exposed by the kernel MCP gateway as `pkm_realbrowser__<tool>`. **Nothing works until the user grants
 access** in the view: per identity or per window, 1–240 min (`maxGrantMinutes`), kinds `control` (always),
-`audio`, `cookies`. While granted, the window says "Agent Controlled" or "No Agent Attached" (below) and the view shows a robot icon; one click revokes. Without a grant a tool answers
+`audio`, `cookies`. While granted, the window says "Agent Controlled" or "Agents can help" (below) and the view shows a robot icon; one click revokes. Without a grant a tool answers
 `{ code: "ACCESS_REQUIRED", needs }` and the view gets `realbrowser.access.requested`. Every call is audited
 (`audit.jsonl`, typed text and cookie values redacted).
 
@@ -383,7 +396,8 @@ personalKnowledge.openEntry`), where you launch. Identities live on the machine 
 
 ## Build and test (inside this folder)
 
-`npm run build` (tsc, esbuild → `dist/index.js`, `dist/launcher.js`, pin) · `npm test`. Unit tests
+`npm run build` (tsc, esbuild → `dist/index.js`, `dist/launcher.js`, pin) · `npm test`. The eye for Windows (`eye/`, Rust) is built with `node scripts/build-eye.mjs` into
+`bin/win32-x64/` and tried under Wine with `tests/perf/eye-wine.mjs`, at a window that answers like a browser's. Unit tests
 (`tests/unit.test.mjs`) need only Node and esbuild. End-to-end tests start a real kernel (`PKM_KERNEL_BIN`,
 `PKM_PLUGIN_HOST`, `PKM_UI_SHELL`; default: this monorepo's builds) and the engine, downloaded once by the plugin's own
 code into `$PKM_REALBROWSER_ENGINE_CACHE` (default `~/.cache/pkm-realbrowser-test`; Linux x64): `install` (consent and

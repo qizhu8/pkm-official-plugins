@@ -15,7 +15,7 @@ export const AGENT_SHOWN_MS = Number(process.env.PKM_REALBROWSER_SHOWN_MS) || 60
 export const MAX_JOB_MS = 120_000;
 
 export type State = "controlled" | "none" | "hidden";
-export const WORDS: Record<State, string> = { controlled: "Agent Controlled", none: "No Agent Attached", hidden: "Agent Blind" };
+export const WORDS: Record<State, string> = { controlled: "Agent Controlled", none: "Agents can help", hidden: "Agent Blind" };
 
 const fail = (message: string, code: string, extra: Record<string, unknown> = {}) => Object.assign(new Error(message), { code }, extra);
 export const tabHidden = () => fail("the user hides this tab; do not ask or work around it; use another tab or wait", "TAB_HIDDEN");

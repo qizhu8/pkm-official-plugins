@@ -1,10 +1,10 @@
 // The label in the browser's own frame: the eye in the toolbar and a tab group with the words. It decides nothing: Real
 // Browser (src/frame.ts) tells it what is true, over DevTools, and reads back what is shown. A state has an end; when nobody
-// renews it (PKM is gone), it becomes "No Agent Attached". A click on the eye is only passed on.
+// renews it (PKM is gone), it becomes "Agents can help". A click on the eye opens menu.html; what the user chooses there is only passed on.
 const OURS = /^(Agent Controlled|Agent Blind)( · Recording)?$/;
-const NONE = "No Agent Attached";
+const NONE = "Agents can help";
 const INK = { none: "#7a7f87", controlled: "#d01f1f", hidden: "#15171a" };
-let said = { until: null, all: { state: "none", title: NONE }, hidden: {}, hiddenTitle: "Agent Blind", groups: {}, words: {} };
+let said = { until: null, all: { state: "none", title: NONE }, hidden: {}, hiddenTitle: "Agent Blind", groups: {}, words: {}, menu: null };
 let turn = Promise.resolve(), expiry = null, first = true;
 const made = new Set();
 
@@ -111,7 +111,14 @@ chrome.alarms.onAlarm.addListener(() => void queued(async () => {
   if (first) { await eye(); await words(); } else await end();
 }));
 
-chrome.action.onClicked.addListener(tab => say({ click: tab.id, want: said.hidden[tab.id] ? "show" : "hide" }));
+// The page behind the eye asks what is so for a tab, and says what the user chose.
+globalThis.pkmChoose = (tab, what) => say(what === "hand" ? { hand: true } : { click: tab, want: what === "blind" ? "hide" : "show" });
+globalThis.pkmRefuse = why => chrome.runtime.sendMessage({ refused: why }).then(() => true, () => false);
+chrome.runtime.onMessage.addListener((m, from, answer) => {
+  if (from.id !== chrome.runtime.id) return;
+  if (m.menu) answer({ menu: said.menu, now: said.hidden[m.menu] ? "blind" : "help" });
+  else if (m.choose) pkmChoose(m.tab, m.choose);
+});
 
 // Leftovers of the last time: Edge opens the groups again that were open when its window closed, with their tabs. Those tabs
 // come back only for the label, unless this browser is set to open all its pages again (`keep`).

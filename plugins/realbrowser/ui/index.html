@@ -110,6 +110,13 @@
     .rb-ok { color: var(--pkm-ok); }
     .rb-err { color: var(--pkm-err); }
     .rb-trunc { display: inline-block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+    .rb-mode { display: inline-flex; align-items: center; gap: 5px; }
+    .rb-mode[data-mode=hand] { color: var(--pkm-accent); }
+    #list li { position: relative; }
+    #list li:has(.rb-mode) { padding-inline-end: 38px; }
+    #list .rb-mode { position: absolute; inset-inline-end: 6px; top: calc(50% - 13px); }
+    /* The closed eye: the same drawing as at the browser itself (extension/menu.js, eye/src/draw.rs). */
+    .rb-lid { display: inline-block; width: 16px; height: 16px; background: currentColor; flex: none; --lid: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M1.8 6.2Q8 13.4 14.2 6.2M3.9 9L2.5 11M8 10.2V12.7M12.1 9L13.5 11'/%3E%3C/svg%3E"); -webkit-mask: var(--lid) center / contain no-repeat; mask: var(--lid) center / contain no-repeat; }
   </style>
 </head>
 <body>
@@ -142,6 +149,7 @@
           <div class="rb-head">
             <h2 id="name"></h2>
             <span class="pkm-chip ok" id="state" data-i18n="rb.state.open">Open</span>
+            <button class="pkm-btn rb-mode" id="mode" type="button" aria-haspopup="menu" hidden></button>
             <span class="pkm-chip" id="label" hidden></span>
             <button class="pkm-btn icon rb-program" id="headProgram" type="button" aria-haspopup="menu" hidden></button>
             <span class="rb-grow"></span>
@@ -149,11 +157,12 @@
             <button class="pkm-btn icon" id="menu" type="button" data-i18n-title="rb.more" title="More" aria-haspopup="menu"><span class="codicon codicon-ellipsis"></span></button>
           </div>
           <p id="usedBy" class="pkm-muted" hidden></p>
+          <div class="pkm-banner" id="firstMode" hidden><span id="firstModeText"></span><button class="pkm-btn" id="firstModeOk" type="button" data-i18n="rb.mode.seen">Got it</button></div>
           <div class="pkm-banner" id="pretend" hidden><span class="codicon codicon-globe"></span><span id="pretendText"></span>
             <button class="pkm-btn" id="pretendOff" type="button" data-i18n="rb.pretend.off">Turn off</button></div>
           <div class="pkm-banner" id="agentBar" hidden><span class="codicon codicon-robot"></span><span id="agentText"></span>
             <button class="pkm-btn" id="agentShow" type="button" data-i18n="rb.own.front">Show window</button>
-            <button class="pkm-btn" id="agentHand" type="button" data-i18n="rb.hand.go">Continue by hand only</button>
+            <button class="pkm-btn" id="agentHand" type="button" data-i18n="rb.mode.hand">By hand only (whole browser)</button>
             <button class="pkm-btn" id="agentResume" type="button" data-i18n="rb.resume">Hand back to the agent</button>
             <button class="pkm-btn" id="agentTake" type="button" data-i18n="rb.take">Take over</button>
             <button class="pkm-btn danger" id="agentStop" type="button" data-i18n="rb.stop">Stop agents</button></div>
@@ -183,15 +192,14 @@
               <p data-i18n="rb.own.text">Open in its own window.</p>
               <button class="pkm-btn primary" id="ownFront" type="button"><span class="codicon codicon-link-external"></span><span data-i18n="rb.own.front">Show window</span></button>
               <button class="pkm-btn primary" id="ownHere" type="button" data-i18n="rb.own.here" hidden>Show it here</button>
-              <div class="rb-row"><button class="pkm-btn" id="toHand" type="button" data-i18n="rb.hand.go">Continue by hand only</button><button class="pkm-btn" id="toUsual" type="button" data-i18n="rb.hand.usual">Open in my usual browser</button></div>
-              <button class="pkm-btn" id="ownEye" type="button"><span class="codicon codicon-eye"></span><span></span></button>
+              <div class="rb-row"><button class="pkm-btn" id="toUsual" type="button" data-i18n="rb.hand.usual">Open in my usual browser</button></div>
               <details class="pkm-details" id="ownTabs" hidden><summary><span id="ownTabsText"></span></summary><ul class="pkm-list" id="tabs"></ul></details>
             </div>
             <div class="rb-one" id="handWindow" hidden>
-              <span class="codicon codicon-account"></span>
+              <span class="rb-lid"></span>
               <h3 data-i18n="rb.hand.title">Open, by hand only</h3>
               <p data-i18n="rb.hand.text">Agents cannot use this window.</p>
-              <button class="pkm-btn" id="toControl" type="button" data-i18n="rb.hand.back">Let agents help</button>
+              <button class="pkm-btn" id="toControl" type="button" data-i18n="rb.mode.help">Agents can help</button>
               <p class="pkm-muted" id="handHint" hidden></p>
             </div>
             <div class="rb-browser" id="liveBody" hidden>

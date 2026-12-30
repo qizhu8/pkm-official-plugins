@@ -14,7 +14,7 @@ test("a browser that was by hand only is asked about once and comes back with it
   // By hand only until now: asked in one line, then the same pages come back with the red frame.
   await rb("byhand", { identity: p.id });
   await view.locator("#recordStart").click();
-  await view.locator("#dialogText", { hasText: "The window closes and opens again with the same pages; save what you are writing first." }).waitFor();
+  await view.locator("#dialogText", { hasText: "The window opens again with the same pages. Save what you are writing first." }).waitFor();
   await shot("steps-ask-by-hand");
   await view.locator("#dialogCancel").click();
   assert.ok((await rb("state")).identities[0].byHand, "no: nothing changes");
