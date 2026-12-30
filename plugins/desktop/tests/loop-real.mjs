@@ -17,13 +17,16 @@ const call = (m, a = {}) => host.call("pkm.desktop", m, a, undefined, USER), wai
 const begin = async scene => { await link().request("sim.scene", { show: "basics", ...scene }); };
 const allow = () => link().request("sim.physical", { kind: "card", card: "grant", button: "allow" });
 
-for (const app of ["Paint", "Notepad"]) {
+// MANUALS=<folder>: what was learned once is used again.
+const store = path.join(host.dataDir("pkm.desktop"), "user-manuals"), keep = process.env.MANUALS;
+if (keep && fs.existsSync(keep)) { fs.mkdirSync(path.dirname(store), { recursive: true }); fs.cpSync(keep, store, { recursive: true }); } else for (const app of ["Paint", "Notepad"]) {
   const from = Date.now(), n = nano;
   await call("learn.start", { app, limit: 100 }); await begin({ alone: true }); await allow();
   let s; do { await wait(200); s = (await call("learn.get")).session; } while (!["done", "failed", "stopped"].includes(s.state));
   console.log(`learned ${app}: ${s.state}${s.why ? ` (${s.why})` : ""}, ${s.items.filter(i => i.state === "proven").length} of ${s.items.length} proven · ${((nano - n) / 1e9).toFixed(3)} credits · ${((Date.now() - from) / 1000).toFixed(0)} s`);
   if (process.env.COPY) fs.writeFileSync(`${process.env.COPY}-${app}.txt`, (await call("learn.copy")).text);
 }
+if (keep && !fs.existsSync(keep)) fs.cpSync(store, keep, { recursive: true });
 const COLOURS = { black: [0, 0, 0], red: [237, 28, 36], indigo: [63, 72, 204] }, WORDS = ["Buy milk and bread", "Call Anna on Friday", "The train leaves at 8:42", "Room 214, second floor", "Thank you for the pictures"], NAMES = { Pencil: "Pen", Red: "Crimson", Indigo: "Dark blue", Black: "Ink", Shapes: "Figures" };
 /** Numbers from a seed. */
 const dice = seed => { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
@@ -65,6 +68,7 @@ async function run(way, t, seed) {
     // Nobody is there to help: what needs him is not done.
     if (x.trail?.asks) { asked++; await call("trail.answer", { taskId: id, ask: x.trail.asks.id, button: "stop" }); } else if (x.request || x.confirm) { asked++; await call("user.control", { taskId: id, op: "stop" }).catch(() => undefined); }
   }
+  if (!["done", "failed", "stopped", "denied"].includes(x.state)) { console.log("HANGS", JSON.stringify({ state: x.state, banner: x.banner, reason: x.reason, waiting: x.waiting, asks: x.trail?.asks, steps: x.trail?.steps?.map(s => [s.words, s.state]) })); await call("user.control", { taskId: id, op: "stop" }).catch(() => undefined); await wait(500); }
   const wrong = await judge(t), row = { way, seed, app: t.app, fault: t.fault, parts: t.things?.length ?? 1, says: x.state, done: !wrong, wrong, asked, credits: (nano - n) / 1e9, calls: calls - c, seconds: (Date.now() - from) / 1000, how: x.how, why: x.state === "done" ? undefined : x.result?.summary ?? x.reason };
   if (way === "manual" && process.env.COPY && (wrong || x.state !== "done")) fs.writeFileSync(`${process.env.COPY}-${seed}.json`, JSON.stringify({ t, row, log: JSON.parse((await call("loop.copy")).text) }, null, 1));
   // Each task meets the manual as it was learned.

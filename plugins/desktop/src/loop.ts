@@ -12,7 +12,7 @@ import type { DesktopTask } from "./desktop.js";
 import { askAgain, read } from "./expect.js";
 import type { Chooser } from "./explore.js";
 import { clean } from "./request.js";
-import { follows, type Part, planOf, readParts, signs, splitQuestion } from "./split.js";
+import { follows, measured, type Part, planOf, readParts, signs, splitQuestion } from "./split.js";
 import { type Fn, learn, type Manual, manual, prove, setData } from "./store.js";
 import { fill, words, type Lang } from "./text.js";
 import type { ManualChange } from "./trail.js";
@@ -85,7 +85,9 @@ export class Loop {
   private key() { return this.o.goal.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 300); }
   /** A new window, else the one that is there; what is in it is his until he says so. */
   private async open() {
-    try { await this.stage.open(this.o.app); } catch (error) {
+    const there = (await this.stage.windows()).some(w => this.m.match.some(a => a.toLowerCase() === w.app.toLowerCase()));
+    // One that is open may only get another tab.
+    try { await this.stage.open(this.o.app, there ? 4000 : 15_000); } catch (error) {
       const mine = (await this.stage.windows()).find(w => w.front && this.m.match.some(a => a.toLowerCase() === w.app.toLowerCase()));
       if (!mine || this.task.final) throw error;
       [this.stage.window, this.stage.app] = [mine.window!, mine.app];
@@ -100,11 +102,11 @@ export class Loop {
   private async parts(): Promise<Part[]> {
     const before = (this.m.data.tasks as Record<string, Part[]> | undefined)?.[this.key()];
     if (before?.length) { this.note("as before"); return structuredClone(before); }
-    const ask = () => this.think(splitQuestion(this.o.goal, this.m, this.stage.things, this.paper, words(this.lang).loop.language), 4000);
+    const ask = () => this.think(splitQuestion(this.o.goal, this.m, this.stage.things, this.paper, words(this.lang).loop.language, { gone: this.gone, fresh: this.gone.length ? this.stage.things.filter(t => !(this.m.data.elements as Thing[]).some(e => e.k === t.k)).slice(0, 30) : [] }), 4000);
     let r = readParts(await ask());
     if (!r.parts.length && !r.cannot.length || r.odd.length) { this.note("odd", { odd: r.odd }); r = readParts(await ask()); }
     // Not known is not the same as not there: looked at once, with what its buttons open.
-    if (r.cannot.length && await this.survey(this.stage.things.filter(t => /button/.test(t.role) && !t.via && !this.m.functions.some(f => signs(planOf(f)?.steps ?? []).includes(`press ${t.k}`))).slice(0, 12).map(t => t.k))) { this.note("looked again", { cannot: r.cannot }); r = readParts(await ask()); }
+    if (r.cannot.length && await this.survey(r.look.slice(0, 4))) { this.note("looked again", { cannot: r.cannot }); r = readParts(await ask()); }
     if (r.cannot.length) throw new Error(fill(this.w.cannot, { what: r.cannot.join(", ") }));
     if (!r.parts.length || r.odd.length) throw new Error(this.w.noPlan);
     return r.parts;
@@ -124,10 +126,11 @@ export class Loop {
     const failed: Array<{ plan: Plan; tried: Tried }> = [];
     let tries = 0, between = 0, hands = 0, looked = false, came: Came;
     const another = async (survey: boolean): Promise<boolean> => {
-      if (survey) await this.survey(signs(part.plan.steps).filter(s => s.startsWith("press ")).map(s => s.slice(6)));
+      const pressed = signs(part.plan.steps).filter(s => s.startsWith("press ")).map(s => s.slice(6));
+      if (survey || pressed.some(k => !this.opened.has(k))) await this.survey(pressed, survey);
       const r = read(await this.think(askAgain(this.title, this.stage.things, this.paper, failed.slice(-2)), 2500)), next = r.plans[0];
       if (!next) return false;
-      part.plan = { ...next, name: part.plan.name, area: part.plan.area, check: this.goalOf(part.plan, next) };
+      part.plan = { ...next, steps: placed(next.steps, part.aim), name: part.plan.name, area: part.plan.area, check: this.goalOf(part.plan, next) };
       return true;
     };
     for (;;) {
@@ -161,7 +164,7 @@ export class Loop {
     return "done";
   }
   /** What must be seen stays what the task wanted: a new way may name another place, but no weaker check. */
-  private goalOf(was: Plan, next: Plan): Plan["check"] { return "ink" in was.check || "text" in was.check ? was.check : next.check; }
+  private goalOf(was: Plan, next: Plan): Plan["check"] { return "ink" in was.check || "text" in was.check ? was.check : measured(next.check); }
   private sawWords(plan: Plan, saw: string) { const c = plan.check; return "text" in c || "opens" in c ? saw : this.stage.checkWords(c); }
 
   private async once(plan: Plan, aim: Step[]): Promise<Came> {
@@ -235,13 +238,16 @@ export class Loop {
 
   // ---- the manual ----
 
-  /** What is in the window now, under the numbers the manual has; what is new gets its own. */
-  private async survey(also: string[] = []): Promise<boolean> {
+  /** What is in the window now (`whole`), and what buttons open that do not say so; under the numbers the manual has; what is new gets its own. */
+  private async survey(also: string[] = [], whole = true): Promise<boolean> {
     const was = this.stage.things, names = also.map(k => was.find(t => t.k === k)).filter(t => t !== undefined);
-    await this.stage.survey(() => undefined);
+    if (whole) await this.stage.survey(() => undefined);
+    // One that nobody knew yet may be the old one under a new name, or open what is missing.
+    if (whole) names.push(...this.stage.things.filter(t => /button/.test(t.role) && !t.via && !was.some(b => same(b, t))).slice(0, 4));
     // A button that opens something does not always say that it can: these are pressed, and what appears belongs to them.
     for (const b of names) {
       const t = this.stage.things.find(x => same(x, b));
+      this.opened.add(b.k);
       if (!t || this.stage.things.some(x => x.via === t.k) || !mayPress(t.name)) continue;
       const before = await this.stage.look();
       try { await this.stage.step({ press: t.k }); await new Promise(r => setTimeout(r, 300)); } catch (error) { if (error instanceof Halt || error instanceof Interrupted) throw error; continue; }
@@ -252,10 +258,12 @@ export class Loop {
     for (const t of now) number.set(t.k, was.find(b => same(b, t))?.k ?? "");
     for (const [k, v] of number) if (!v) number.set(k, free());
     this.stage.things = now.map(t => ({ ...t, k: number.get(t.k)!, ...(t.via ? { via: number.get(t.via) } : {}) }));
-    this.gone = was.filter(b => !this.stage.things.some(t => t.k === b.k));
+    if (whole) this.gone = was.filter(b => !this.stage.things.some(t => t.k === b.k));
     return this.stage.things.some(t => !was.some(b => b.k === t.k));
   }
   private gone: Thing[] = [];
+  /** Buttons that were pressed to see what they open. */
+  private readonly opened = new Set<string>();
 
   /** What the part proved: its functions, or a new one; and a control with another name in every function that uses it. */
   private async writeBack(part: Part, corrected: boolean, saw: string, step: string) {
@@ -300,6 +308,13 @@ export class Loop {
     if (!own) this.m = await learn(this.ctx, this.o.app, { functions: [{ name: f.name, area: f.area, steps, check, machine: { ...(f.machine as object), plan }, by: "pkm", task: this.task.id }] });
     return [{ id: randomUUID(), at: Date.now(), what: "changed", app: this.m.app, appName: this.title, function: { id: f.id, name: this.nameOf(f) }, differences, because, ...(own ? { proposed: true as const } : {}) }];
   }
+}
+/** Another way to the same place: where a drag or a click goes is the task's, not the new plan's. */
+function placed(steps: Step[], aim: Step[]): Step[] {
+  const goes = (s: Step) => "drag" in s || "point" in s, own = steps.filter(goes);
+  if (own.length !== aim.length || own.some((s, i) => "drag" in s !== "drag" in aim[i])) return steps;
+  let n = 0;
+  return steps.map(s => goes(s) ? aim[n++] : s);
 }
 const CLOSES = /^(ok|okay|close|got it|no,? thanks|not now|skip|later|maybe later|dismiss|关闭|知道了|确定|好的?|以后再说|暂不|跳过)$/i;
 const same = (a: Thing, b: Thing) => a.role === b.role && a.name === b.name && (a.id ?? "") === (b.id ?? "");

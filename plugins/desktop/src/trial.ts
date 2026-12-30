@@ -88,11 +88,11 @@ export class Stage {
   }
 
   /** A new window of the program, or why there is none: a document of his that is open is never touched. */
-  async open(app: string): Promise<void> {
+  async open(app: string, ms = 15_000): Promise<void> {
     const before = new Set((await this.windows()).map(w => w.window));
     await this.send({ type: "open", app });
-    for (const end = Date.now() + 15_000; ; await new Promise(r => setTimeout(r, 250))) {
-      const now = await this.windows(), mine = now.find(w => !before.has(w.window) && (w.front || now.length === 1)) ?? (Date.now() > end - 9000 ? now.find(w => !before.has(w.window)) : undefined);
+    for (const end = Date.now() + ms; ; await new Promise(r => setTimeout(r, 250))) {
+      const now = await this.windows(), mine = now.find(w => !before.has(w.window) && (w.front || now.length === 1)) ?? (Date.now() > end - ms * .6 ? now.find(w => !before.has(w.window)) : undefined);
       if (mine) { this.window = mine.window!; this.app = mine.app; await new Promise(r => setTimeout(r, 700)); return; }
       if (Date.now() > end) throw new Error(now.some(w => before.has(w.window)) ? "it opened no new window: it is open already. Close it first, so that PKM touches nothing of yours." : "it opened no window");
     }
@@ -142,6 +142,8 @@ export class Stage {
     }
   }
   private async click(t: Thing) {
+    // Into a text, to write there: that changes nothing.
+    if (/^(document|edit)$/.test(t.role)) return this.send({ type: "click", x: t.at[0], y: t.at[1], space: "screen" });
     if (!PRESSABLE.test(t.role)) throw new Error(`“${t.name}” is no button`);
     if (!mayPress(t.name)) throw new Error(`“${t.name}” may save, open, send or delete something`);
     await this.send({ type: "click", x: t.at[0], y: t.at[1], space: "screen", verify: { name: t.name, role: t.role } });
@@ -162,7 +164,7 @@ export class Stage {
   /** Why this plan is not carried out, before anything is done; null: it may. */
   refuses(plan: Plan): string | null {
     for (const s of [...plan.before ?? [], ...plan.steps, ...plan.undo ?? []]) {
-      if ("press" in s) { let t: Thing; try { t = this.thing(s.press); } catch (error) { return (error as Error).message; } for (let x: Thing | undefined = t; x; x = x.via ? this.things.find(y => y.k === x!.via) : undefined) if (!mayPress(x.name)) return `“${x.name}” may save, open, send or delete something`; }
+      if ("press" in s) { let t: Thing; try { t = this.thing(s.press); } catch (error) { return (error as Error).message; } for (let x: Thing | undefined = t; x; x = x.via ? this.things.find(y => y.k === x!.via) : undefined) if (!/^(document|edit)$/.test(x.role) && !mayPress(x.name)) return `“${x.name}” may save, open, send or delete something`; }
       if ("key" in s && !mayKey(s.key)) return `${s.key} may save, open, close or send something`;
       if ("type" in s && (typeof s.type !== "string" || s.type.length > 80)) return "too much text";
     }

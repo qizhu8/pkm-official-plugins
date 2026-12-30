@@ -50,6 +50,12 @@ impl SimDesktop {
         self.basics_draw();
     }
 
+    /// What stands in his Notepad now.
+    pub fn notes(&mut self) -> Option<Vec<(String, String)>> {
+        self.basics_keep();
+        self.basics.as_ref().map(|b| b.tabs.clone())
+    }
+
     pub fn paint_changes(&mut self, renamed: Option<(&str, &str)>, tip: Option<usize>) {
         if let Some(b) = self.basics.as_mut() {
             b.renamed = renamed.map(|(was, is)| (was.into(), is.into()));
