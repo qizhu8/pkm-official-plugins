@@ -88,6 +88,13 @@ fn cell(v: &Value) -> Rect {
     Rect { x: n(0, 0), y: n(1, 0), width: n(2, 100), height: n(3, 100) }
 }
 
+/// The original and what is drawn beside it, on the screen.
+fn both(shown: &Value) -> Rect {
+    let all: Vec<Rect> = shown["places"].as_array().into_iter().flatten().map(cell).collect();
+    let (x, y) = (all.iter().map(|r| r.x).min().unwrap_or(0), all.iter().map(|r| r.y).min().unwrap_or(0));
+    Rect { x, y, width: all.iter().map(|r| r.x + r.width).max().unwrap_or(1) - x, height: all.iter().map(|r| r.y + r.height).max().unwrap_or(1) - y }
+}
+
 impl Test<'_> {
     fn asks(&mut self, what: Value) -> Is<Value> {
         self.target.ask(self.desktop, &what).map_err(End::Broken)
@@ -100,7 +107,7 @@ impl Test<'_> {
     }
     /// The head of the window, over all of its width.
     fn heads(&mut self, title: String, line: String, seconds: f64) -> Is<()> {
-        (self.progress)(&title);
+        (self.progress)(json!({ "text": title }));
         self.target.show(&json!({ "title": title, "line": line, "wide": true, "done": [], "from": 0.0, "to": if seconds > 0.0 { 1.0 } else { 0.0 }, "seconds": seconds, "left": if seconds > 0.0 { json!(seconds) } else { Value::Null } })).map_err(End::Broken)
     }
     /// Until he clicked a button of the window. His hand is free all that time.
@@ -258,20 +265,27 @@ impl Test<'_> {
             let last = drawn.last().filter(|_| !stopped && ways.len() == 1);
             let line = last.map_or_else(|| self.say(if stopped { "touched" } else { "compare" }, &[]), |r| self.result(r));
             self.heads(self.say(if stopped { "stopped" } else { "ready" }, &[]), line, 0.0)?;
+            // As it stands there now, whatever he looks at afterwards; it is only given on when he says so.
+            let shot = if drawn.is_empty() || stopped { Value::Null } else { self.shot(both(&shown), super::hands::SHOT * 2) };
             // What he can look at in another way, then what comes next.
             let mut ids = Vec::new();
             if ways.len() == 1 {
                 ids.extend(["over", "differences"]);
                 ids.extend((ways[0] == "sketch").then_some("grey"));
             }
+            ids.extend((!shot.is_null()).then_some("keep"));
             ids.extend(["another", "other", "close"]);
             let (gap, high) = (px(6.0), px(46.0));
             let wide = ((area.0 - px(24.0) - gap * (ids.len() as i32 - 1)) / ids.len() as i32).min(px(300.0));
             let left = (area.0 - (wide + gap) * ids.len() as i32 + gap) / 2;
-            let buttons: Vec<Value> = ids.iter().enumerate().map(|(i, id)| json!({ "id": id, "text": self.say(id, &[]), "at": [left + i as i32 * (wide + gap), area.1 - high - px(6.0), wide, high], "size": 20, "toggle": matches!(*id, "over" | "differences" | "grey") })).collect();
-            self.asks(json!({ "op": "buttons", "buttons": buttons, "end": true }))?;
             loop {
+                let buttons: Vec<Value> = ids.iter().enumerate().map(|(i, id)| json!({ "id": id, "text": self.say(id, &[]), "at": [left + i as i32 * (wide + gap), area.1 - high - px(6.0), wide, high], "size": 20, "toggle": matches!(*id, "over" | "differences" | "grey") })).collect();
+                self.asks(json!({ "op": "buttons", "buttons": buttons, "end": true }))?;
                 match self.choice()?.as_str() {
+                    "keep" => {
+                        if let Some(d) = drawn.last_mut() { d["shot"] = shot.clone() }
+                        ids.iter_mut().filter(|i| **i == "keep").for_each(|i| *i = "kept");
+                    }
                     "another" => return Ok(true),
                     "other" => break,
                     "close" => return Ok(false),
@@ -502,15 +516,16 @@ impl Test<'_> {
         Ok(r)
     }
     /// The self-test: the photo of a cup and an apple as a pencil sketch, the photo beside it all the time. Both stay in the window until the end.
-    pub(super) fn draws_photo(&mut self) -> Is<Value> {
+    pub(super) fn draws_photo(&mut self) -> Is<(Value, Value)> {
         self.asks(json!({ "op": "room", "name": self.say("photo", &[]) }))?;
         self.asks(json!({ "op": "photo", "seed": self.seed }))?;
         let shown = self.asks(json!({ "op": "cells", "n": 1 }))?;
         let pic = unpacked(&shown).ok_or_else(|| End::Broken("window: the photo did not arrive".into()))?;
         let r = self.draws_way("sketch", 0, cell(&shown["boards"][0]), &pic, PHOTO);
+        let shot = if r.is_ok() { self.shot(both(&shown), super::hands::SHOT * 2) } else { Value::Null };
         // Also after a stop: the window is as it was, and what is drawn stays to be looked at.
         self.asks(json!({ "op": "keep" }))?;
-        r
+        r.map(|r| (r, shot))
     }
     /// What is on the paper now, as the screen shows it.
     fn paper(&mut self, at: Rect) -> Is<Pic> {
@@ -562,7 +577,7 @@ mod tests {
         desktop.reads.begin(Vec::new(), &[TEST_APP.into()]);
         let mut target = SimTarget(Vec::new(), clicks.iter().map(|c| c.to_string()).collect());
         let r = Test { desktop: &mut desktop, target: &mut target, interrupt: &interrupt, app: TEST_APP.into(), touched: &|| 0, again: &|| interrupt.clear(), sleep: &|ms| add(ms * 1000), now: &|| clock.load(std::sync::atomic::Ordering::SeqCst) / 1000, pause: &add, progress: &|_| {}, dies: &|| None,
-            words: &json!({}), asks: 0, known: &json!({}), limits: false, done: Vec::new(), seed: 7, everything: false, only: Vec::new(), pictures: Vec::new() }.picture();
+            words: &json!({}), asks: 0, known: &json!({}), limits: false, done: Vec::new(), seed: 7, only: Vec::new(), pictures: Vec::new() }.picture();
         (r, target.0, desktop)
     }
 
@@ -590,7 +605,7 @@ mod tests {
         let clicks = ["take".to_string(), format!("way:{way}"), format!("time:{seconds}"), "draw".into(), "close".into()];
         let mut target = SimTarget(Vec::new(), clicks.into_iter().collect());
         let r = Test { desktop: &mut desktop, target: &mut target, interrupt: &interrupt, app: TEST_APP.into(), touched: &|| 0, again: &|| interrupt.clear(), sleep: &|ms| add(ms * 1000), now: &|| clock.load(SeqCst) / 1000, pause: &add, progress: &|_| {}, dies: &|| None,
-            words: &json!({}), asks: 0, known: &json!({}), limits: false, done: Vec::new(), seed: 7, everything: false, only: Vec::new(), pictures: Vec::new() }.picture();
+            words: &json!({}), asks: 0, known: &json!({}), limits: false, done: Vec::new(), seed: 7, only: Vec::new(), pictures: Vec::new() }.picture();
         let e = desktop.easel.as_ref().unwrap();
         let (w, h) = (e.board.width as usize, e.board.height as usize);
         (r, pic.scaled(w, h), Pic::new(w, h, e.paper.clone()))
@@ -675,6 +690,15 @@ mod tests {
             let last = &e.paper[e.paper.len() * 9 / 10..];
             assert!(last.iter().filter(|c| **c != [255; 3]).count() > last.len() / 8, "{way}: the lower part is empty");
         }
+    }
+
+    #[test]
+    fn his_own_picture_is_given_on_only_when_he_keeps_it() {
+        let (r, ..) = runs(&["take", "way:dots", "draw", "close"], None);
+        assert!(r["drawn"][0]["shot"].is_null() && !r.to_string().contains("/9j/"));
+        let (r, shown, _) = runs(&["take", "way:dots", "draw", "keep", "close"], None);
+        assert!(r["drawn"][0]["shot"].as_str().is_some_and(|s| s.starts_with("/9j/")), "{r}");
+        assert!(shown.iter().any(|s| s["buttons"].as_array().is_some_and(|b| b.iter().any(|b| b["id"] == "kept"))));
     }
 
     #[test]

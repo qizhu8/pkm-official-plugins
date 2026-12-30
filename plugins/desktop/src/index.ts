@@ -32,7 +32,7 @@ import { forRow, rowKey } from "./routine.js";
 import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
-import { forgetGuide, guides } from "./guide.js";
+import * as manuals from "./manual.js";
 import { checksOf, emptyBin, keepRun, looks, onePage, pathOf, picture, putBack, remove, runs, shareRun, stillThere, tidySeen } from "./seen.js";
 import { checksFor, type Check } from "./checks.js";
 import { OwnHands, Refusal, tidy, type StretchArgs, type Stretched } from "./own.js";
@@ -40,6 +40,8 @@ import { planWeb, Web, type TabState, type WebPlan } from "./web.js";
 import { total, used } from "./usage.js";
 import { isChat, isPortal, NextTasks, Refused, whoAsks, type Who } from "./who.js";
 
+export { HandsTest };
+export * as manual from "./manual.js";
 export { review } from "./safety.js";
 export { Lines, Wire } from "./link.js";
 export { exitWords, startWords } from "./exit.js";
@@ -668,7 +670,7 @@ export function createPlugin(options: Options = {}) {
         if (job?.save && !web!.features?.includes("download")) throw new Error("this Real Browser cannot save files for a job yet; the user has to update it (0.10 or later)");
         const chat = isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? "");
         const checks = checksFor(goal, args?.checks);
-        const start = (job: Job | undefined, by: Who): Promise<DesktopTask> => startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}), ...(most ? { most } : {}), ...(typeof args?.guide === "string" && args.guide.trim() ? { given: args.guide.trim().slice(0, 8000) } : {}), ...(checks && !job ? { checks: structuredClone(checks) } : {}), ...(ways ? { ways } : {}) }, chat, by, table ? again : undefined);
+        const start = (job: Job | undefined, by: Who): Promise<DesktopTask> => startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}), ...(most ? { most } : {}), ...(typeof args?.guide === "string" && args.guide.trim() ? { given: args.guide.trim().slice(0, 40_000) } : {}), ...(checks && !job ? { checks: structuredClone(checks) } : {}), ...(ways ? { ways } : {}) }, chat, by, table ? again : undefined);
         // The user's click on the end of the job: the same for the rows that were left out. It is asked on their screen again.
         const again = async (names: string[]) => {
           const rows = readTable(args.job, await rowsOf(String(args.job.title ?? "").trim()));
@@ -722,7 +724,7 @@ export function createPlugin(options: Options = {}) {
       },
       try_steps: async (args: any) => {
         const mine = ownOf(args?.taskId);
-        return mine.tryOut({ window: await windowOf(mine, args), survey: args?.survey === true, click: args?.click !== false, names: args?.names, tries: args?.tries, guide: typeof args?.guide === "string" ? args.guide : undefined });
+        return mine.tryOut({ window: await windowOf(mine, args), survey: args?.survey === true, click: args?.click !== false, names: args?.names, tries: args?.tries, guide: typeof args?.guide === "string" ? args.guide : undefined, ...(typeof args?.page === "string" ? { page: args.page } : {}) });
       },
       read_back: async (args: any) => { const mine = ownOf(args?.taskId); return mine.readBack({ window: await windowOf(mine, args), region: args?.region, points: args?.points, controls: args?.controls === true, file: args?.file === true }); },
       desktop_task_steer: async (args: any) => {
@@ -871,9 +873,10 @@ export function createPlugin(options: Options = {}) {
           return { decided: true };
         },
         /** How jobs are done, as PKM keeps it: the names of their steps; all of it can be deleted. */
-        /** What is known of programs (guide.ts): for PKM's own pages only, it says which programs he uses. */
-        "guides.list": async (_args: any, _c, info) => { pageOnly(info); return { guides: (await guides(ctx)).map(g => ({ app: g.app, title: g.title, at: g.at, lines: g.lines, given: g.given, buttons: g.buttons.map(({ look: _, ...b }) => b) })) }; },
-        "guides.forget": async (args: any, _c, info) => { pageOnly(info); await forgetGuide(ctx, String(args?.app ?? "")); return {}; },
+        /** The manuals of programs (manual.ts): for PKM's own pages only, it says which programs he uses. */
+        "manuals.list": async (_args: any, _c, info) => { pageOnly(info); return { manuals: await manuals.list(ctx) }; },
+        "manuals.page": async (args: any, _c, info) => { pageOnly(info); const p = await manuals.page(ctx, String(args?.app ?? ""), String(args?.id ?? "")); if (!p) throw new Error("no such function"); return p; },
+        "manuals.forget": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); await manuals.forget(ctx, String(args?.app ?? ""), args?.id === undefined ? undefined : String(args.id)); return {}; },
         "ways.list": async (_args: any, _c, info) => {
           if (other(info)) throw new Error("only PKM's own pages show this");
           const { entries } = await ctx.store.list<Concept>({ prefix: TREE, limit: 200 });
@@ -904,9 +907,14 @@ export function createPlugin(options: Options = {}) {
         "hands.test": (args: any, _c, info) => {
           needUser(info, args);
           if (current && !current.final) throw new Error(words(lang).hands.busy);
-          hands.begin(args?.picture === true ? { picture: true } : { ...(args?.limits === true ? { limits: true } : {}), ...(args?.everything === true ? { everything: true } : {}), ...(Number.isInteger(args?.seed) ? { seed: Number(args.seed) } : {}) });
+          hands.begin({ ...(Array.isArray(args?.tests) ? { tests: args.tests.map(String) } : {}), ...(args?.limits === true ? { limits: true } : {}), ...(Number.isInteger(args?.seed) ? { seed: Number(args.seed) } : {}) });
           return { begun: true };
         },
+        /** One of the past runs with all that was measured, and the small picture of a drawing. */
+        "hands.run": async (args: any, _c, info) => { pageOnly(info); return hands.one(String(args?.id)); },
+        "hands.picture": async (args: any, _c, info) => { pageOnly(info); return hands.picture(String(args?.id), String(args?.test)); },
+        "hands.forget": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); return hands.forget(String(args?.id)); },
+        "hands.back": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); await hands.back(String(args?.id)); return {}; },
         "hands.stop": async () => { await hands.stop(); return {}; },
         "ways.forget": async (args: any, _c, info) => {
           needUser(info, args);
