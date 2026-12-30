@@ -8,7 +8,7 @@ import { credits } from "./usage.js";
 export interface Badge { kind: How; text: string }
 export interface HowShown { how?: Badge; right?: string; under?: Array<{ is: "note" | "wrote" | "gone" | "came"; text: string }> }
 export interface TrailPanel { now: string; how?: Badge; sum: string; news?: true; mouse?: true; keys?: true; asks?: string }
-type Shown = HowShown & { state: "done" | "failed" | "now" | "next" | "waits"; text: string; inner?: boolean };
+export type Shown = HowShown & { /** What a click on the badge opens. */ ref?: TrailStep["ref"] } & { state: "done" | "failed" | "now" | "next" | "waits"; text: string; inner?: boolean };
 /** So long a change of a manual stands in the bar. */
 export const NEWS_MS = 2500;
 
@@ -37,16 +37,16 @@ export function withHow(r: TaskRecord, lang: Lang): Shown[] {
       under.push({ is: "wrote", text: wroteLine(c, w) });
       if (c.what === "changed") for (const d of c.differences.slice(0, 3)) { if (d.was) under.push({ is: "gone", text: `${d.line}: ${d.was}` }); if (d.now) under.push({ is: "came", text: `${d.line}: ${d.now}` }); }
     }
-    return { state: s.state === "skipped" ? "failed" : s.state, text: clean(s.words, 500), ...(s.under ? { inner: true } : {}), how: badge(s, w), ...(secs ? { right: [secs, s.nano ? credits(s.nano, lang) : ""].filter(Boolean).join(" · ") } : {}), ...(under.length ? { under } : {}) };
+    return { state: s.state === "skipped" ? "failed" : s.state, text: clean(s.words, 500), ...(s.under ? { inner: true } : {}), how: badge(s, w), ...(s.ref ? { ref: s.ref } : {}), ...(secs ? { right: [secs, s.nano ? credits(s.nano, lang) : ""].filter(Boolean).join(" · ") } : {}), ...(under.length ? { under } : {}) };
   });
 }
 
-export function trailPanel(r: TaskRecord, lang: Lang, ms: number, otherwise: string): TrailPanel {
+export function trailPanel(r: TaskRecord, lang: Lang, ms: number, now: string, his: boolean): TrailPanel {
   const w = words(lang).trail, all = stepsOf(r).filter(s => !s.under), at = all.findLast(s => s.state === "now" || s.state === "waits"), over = all.filter(s => s.state === "done" || s.state === "failed").length, planned = !!r.trail?.steps.some(s => !s.under) && all.length > 1;
   const n = over + (at ? 1 : 0), news = r.trail?.manual.at(-1), wrote = r.trail?.manual.filter(c => !c.proposed && !c.undone).length ?? 0, u = r.usage;
   const sum = [n ? planned ? fill(w.of, { n, all: all.length }) : fill(w.step, { n }) : "", clock(ms), u.creditCalls ? cost(u.copilotNanoAiu ?? 0, w, lang) : "", wrote ? fill(w.manuals, { n: wrote }) : ""].filter(Boolean).join(" · ");
-  const fresh = news && Date.now() - news.at < NEWS_MS, works = r.state === "running";
-  return { now: works && at ? clean(at.words, 300) : otherwise, ...(works && at ? { how: badge(at, w) } : {}), sum: fresh ? wroteLine(news, w) : sum, ...(fresh ? { news: true } : {}), ...(works && at && r.way !== "browser" ? { mouse: true } : {}), ...(r.way !== "browser" ? { keys: true } : {}), ...(r.trail?.asks ? { asks: r.trail.asks.text } : {}) };
+  const fresh = news && Date.now() - news.at < NEWS_MS, works = r.state === "running" && !his && !r.waiting && !!at;
+  return { now: works && !at.id.startsWith("hand:") ? clean(at.words, 300) : now, ...(works ? { how: badge(at, w) } : {}), sum: fresh ? wroteLine(news, w) : sum, ...(fresh ? { news: true } : {}), ...(works && r.way !== "browser" ? { mouse: true } : {}), ...(r.way !== "browser" ? { keys: true } : {}), ...(r.trail?.asks ? { asks: r.trail.asks.text } : {}) };
 }
 
 /** The last line: "7 steps: 3 Actions, 1 Recipe, 2 from the manual, 1 worked out · 0:41 · 3 credits · manual: 3 added, 1 corrected". */

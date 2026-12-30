@@ -272,5 +272,6 @@ PKM.i18n.register("fr", {
   "dc.what.still": "Un croquis au crayon d’une photo, chaque fois une autre partie.",
   "dc.what.own": "Prenez une image de n’importe quoi sur votre écran. PKM la dessine à côté de l’original : en points, en contours remplis ou au crayon. Elle disparaît quand vous fermez la fenêtre, sauf si vous choisissez de la garder.",
   "dc.what.pops": "Des figures surgissent, chaque fois plus brièvement, jusqu’à ce que PKM en manque plus de la moitié.",
-  "dc.what.packet": "Des messages arrivent. PKM ouvre aussitôt l’enveloppe rouge et ne touche à rien d’autre."
+  "dc.what.packet": "Des messages arrivent. PKM ouvre aussitôt l’enveloppe rouge et ne touche à rien d’autre.",
+  "dc.loop.title": "Avec un mode d’emploi", "dc.loop.what": "Que doit faire PKM dans ce programme ?", "dc.loop.app": "Programme", "dc.loop.note": "PKM montre les étapes dans la barre à l’écran, vérifie chacune et corrige le mode d’emploi s’il est faux. Rien n’est enregistré, envoyé ni supprimé."
 });
