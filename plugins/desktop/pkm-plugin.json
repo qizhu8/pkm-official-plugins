@@ -1670,10 +1670,10 @@
   },
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
-    "bin/win32-x64/pkm-desktop-helper.exe": "9538834f1e8d02c0b49ea093aa0e552084e572fbe83ad51b2b974524738dae06",
-    "dist/index.js": "94b89b6843722fe7a4ace0215a7478464cef3f4f1cc8db42669cddd41460d6ab",
+    "bin/win32-x64/pkm-desktop-helper.exe": "4038d3d0600d8170f8ae38564cd5972d23b6a1ce97119a503b8e37102bace9d9",
+    "dist/index.js": "454727ea506c60087444125f262ef1988df64abf074f1c8d317b8bfc1da2a4c1",
     "ui/app.js": "ec6b814c347d12949ce1d922daa67c0e3515809cc152fd0226214591b6e429d1",
-    "ui/index.html": "7ff1182cfa79dbe8271eeeaee8eca688a2ae860468350c34728b75be074faf84",
+    "ui/index.html": "5a67b4e559025c0aadf1a2dd039a364e1d67ffc207e923660d084912eaf934b3",
     "ui/learn.js": "1b4cc1531278a996b428a424a6f21c154334d3c7ca197df8d79e4d03ceb01475",
     "ui/locales/ar.js": "00e08ea7f41cf8fc35ba9c8f2c9cf7bfac70db76029b4e2b5f8c85d47d63aed0",
     "ui/locales/de.js": "8971ca9d6014ed8f0992fcf82831beef802a86129c5d380671a9fd2d22f5d58b",

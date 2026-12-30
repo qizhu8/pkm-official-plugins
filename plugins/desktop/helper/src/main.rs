@@ -103,6 +103,10 @@ pub trait Overlay: Send + Sync {
     fn options(&self) -> Value {
         Value::Null
     }
+    /// For pictures of it: every stroke, on the fake desktop.
+    fn inks(&self) -> Value {
+        Value::Null
+    }
     fn snapshot(&self) -> Value {
         Value::Null
     }
@@ -1318,7 +1322,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         // After `off` a late one must not bring the panel back.
         "panel" if !shared.shown.load(Ordering::SeqCst) => Err("the panel belongs to a session, and none is shown now".into()),
-        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "sees": p["sees"], "steps": p["steps"], "tools": p["tools"], "part": p["part"], "short": p["short"], "copy": p["copy"] })).map(|()| json!({ "shown": true })),
+        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "sees": p["sees"], "steps": p["steps"], "tools": p["tools"], "part": p["part"], "short": p["short"], "copy": p["copy"], "trail": p["trail"] })).map(|()| json!({ "shown": true })),
         // What the page looks like now, for the list on this screen; it is kept nowhere.
         "panel.picture" if !shared.shown.load(Ordering::SeqCst) => Err("the list belongs to a session, and none is shown now".into()),
         "panel.picture" => match p["data"].as_str() {

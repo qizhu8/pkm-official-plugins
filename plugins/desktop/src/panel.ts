@@ -2,6 +2,7 @@ import type { TaskRecord } from "./desktop.js";
 import { clean, shortOf } from "./request.js";
 import { progress, type Item } from "./job.js";
 import { fill, words, type Lang } from "./text.js";
+import { type HowShown, type TrailPanel, trailPanel, withHow } from "./bar.js";
 import { head, used } from "./usage.js";
 
 export type PanelPhase = "looking" | "choosing";
@@ -15,7 +16,9 @@ export interface PanelContent {
   sees?: string;
   /** Buttons for how it goes in a page (watch.ts). */
   tools?: Array<{ id: string; label: string }>;
-  steps: Array<{ state: "done" | "failed" | "now" | "next" | "row" | "waits"; text: string; /** A step of the row above it. */ inner?: boolean }>;
+  steps: Array<{ state: "done" | "failed" | "now" | "next" | "row" | "waits"; text: string; /** A step of the row above it. */ inner?: boolean } & HowShown>;
+  /** How each step is done, and one question (trail.ts). */
+  trail?: TrailPanel;
   /** How much of a job is done, 0 to 1. */
   part?: number;
   /** For the folded list: how far it is, and the row. */
@@ -54,6 +57,11 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
     : record.state === "running" && record.waiting ? record.waiting
     : record.state === "running" ? running && `${running.intent}${way(running, w)}${running.moved ? w.movedHere : ""}` || (phase === "looking" ? w.panelLooking : w.panelChoosing)
     : w.panelYourTurn;
+  if (!job && record.trail) {
+    const t = trailPanel(record, lang, ms, line(now) || w.panelChoosing), asks = t.asks ? record.trail.asks : null;
+    return { op: "panel", stop: record.way === "browser" ? w.web.panelStop : w.panelStop, title: clean(record.goal, 1000), usage: head(record, ms, lang), trail: t, steps: withHow(record, lang),
+      tools: [...(asks?.buttons ?? []).map(b => ({ id: `ask:${b.id}`, label: b.label })), ...(record.teaches && !asks ? [{ id: "teach", label: w.trail.teach }] : [])] };
+  }
   const asks = !!record.request || record.state === "confirm" || record.state === "handoff" || record.reason === "user:looks" || !!watch?.waiting;
   steps.push({ state: asks ? "waits" : "now", text: line(now) || w.panelChoosing, ...inner });
   if (record.next?.trim()) steps.push({ state: "next", text: line(record.next), ...inner });
@@ -75,15 +83,28 @@ export function result(record: TaskRecord, lang: Lang, left: Item[], again: bool
 }
 
 /** Latest-value throttle: panel failures and slow replies never hold up desktop work. */
+const STAYS_MS = 800;
 export class PanelSender {
+  private later: ReturnType<typeof setTimeout> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private lastAt = -Infinity;
   private last = "";
   private pending: PanelContent | undefined;
   private closed = false;
   constructor(private readonly send: (content: PanelContent) => Promise<unknown>) {}
+  private said = { now: "", how: undefined as TrailPanel["how"], at: 0 };
   update(content: PanelContent) {
     if (this.closed) return;
+    // A line stays long enough to be read; a question does not wait.
+    const t = content.trail;
+    if (t && t.now !== this.said.now) {
+      const left = this.said.at + STAYS_MS - Date.now();
+      if (left > 0 && !t.asks) {
+        clearTimeout(this.later);
+        (this.later = setTimeout(() => this.update(content), left)).unref?.();
+        content = { ...content, trail: { ...t, now: this.said.now, how: this.said.how } };
+      } else this.said = { now: t.now, how: t.how, at: Date.now() };
+    } else clearTimeout(this.later);
     const key = JSON.stringify(content);
     this.pending = key === this.last ? undefined : content;
     if (!this.pending || this.timer) return;
@@ -102,6 +123,7 @@ export class PanelSender {
   close() {
     this.closed = true;
     clearTimeout(this.timer);
+    clearTimeout(this.later);
     this.pending = undefined;
   }
 }
