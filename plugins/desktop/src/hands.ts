@@ -55,6 +55,16 @@ export class HandsTest {
   }
 
   private async run(started: (version: string) => void) {
+    // Something runs that would be lost: an update waits for it.
+    const { executions } = this.ctx(), made = await executions.create({ kind: "desktop-test", start: true, leaseMs: 60_000, title: { en: words("en").hands.title, "zh-hans": words("zh-hans").hands.title } } as never).catch(() => null);
+    const beat = made && setInterval(() => void executions.heartbeat(made.execution.id, made.lease!.epoch, { leaseMs: 60_000 }).catch(() => undefined), 20_000);
+    try { await this.measure(started); } finally {
+      if (beat) clearInterval(beat);
+      if (made) await executions.update(made.execution.id, made.lease!.epoch, { state: "succeeded", result: {} }).catch(() => undefined);
+    }
+  }
+
+  private async measure(started: (version: string) => void) {
     const { link, version } = await this.start(), w = words(this.lang).hands, running = this.running!;
     running.link = link;
     started(version);

@@ -40,7 +40,7 @@ PKM.i18n.register("zh-hans", {
   "dc.hands.typed": "打字（含中文和表情）", "dc.hands.right": "{of} 个字符，没有错误，每秒 {rate} 个。", "dc.hands.wrong": "{of} 个字符里错了 {n} 个。",
   "dc.saw": "它看到了什么", "dc.saw.text": "模型收到的截图，以及它从中读到的内容。只保存在这台电脑上，保留多久可在设置里改。", "dc.saw.none": "没有截图了。", "dc.saw.words": "另有 {n} 次只读取了按钮和输入框的名称，没有截图。", "dc.saw.total": "{n} 个任务 · {size}", "dc.saw.total1": "1 个任务 · {size}",
   "dc.saw.size": "{n} 张截图 · {size}", "dc.saw.size1": "1 张截图 · {size}", "dc.saw.mb": "{n} MB", "dc.saw.pictures": "删除截图", "dc.saw.tasks": "删除任务", "dc.saw.all": "删除全部截图",
-  "dc.saw.undo": "撤销", "dc.saw.deleted": "已删除 {size}", "dc.saw.keep": "一直保留，直到我删除", "dc.saw.kept": "会一直保留，直到你删除", "dc.saw.stays": "一直保留", "dc.saw.start": "开始时", "dc.saw.first": "第一项之前",
+  "dc.saw.undo": "撤销", "dc.saw.deleted": "已删除 {size}", "dc.saw.keep": "一直保留，直到我删除", "dc.saw.kept": "会一直保留，直到你删除", "dc.saw.share": "把这 {n} 张截图给{who}看", "dc.saw.asks": "{who}想看这 {n} 张截图。", "dc.saw.noshare": "不给看", "dc.saw.shared": "{who}可以看这些截图。", "dc.saw.unshare": "收回", "dc.saw.stays": "一直保留", "dc.saw.start": "开始时", "dc.saw.first": "第一项之前",
   "dc.saw.sheet": "所有按钮试过一遍", "dc.saw.unread": "这一项没有读到内容。", "dc.saw.like": "还有 {n} 张差不多的", "dc.saw.like1": "还有 1 张差不多的", "dc.saw.large": "{step}：放大查看", "dc.saw.tick": "选择：{step}",
   "dc.saw.chosen": "已选 {n} 张", "dc.saw.copy": "复制", "dc.saw.copied": "已复制，可以粘贴了。", "dc.saw.save": "保存选中的", "dc.saw.delete": "删除", "dc.saw.file": "全部保存成一个文件",
   "dc.saw.before": "上一张", "dc.saw.after": "下一张", "dc.saw.close": "关闭",

@@ -48,7 +48,7 @@ pub struct SimDesktop {
     pub cursor: Point,
     /// What happened, in words: `click Send`, `keys CTRL+S`, `typed 7 characters`, `sent`, …
     pub log: Vec<String>,
-    focus: Option<(String, String)>,
+    pub(super) focus: Option<(String, String)>,
     held_keys: Vec<Key>,
     held_buttons: Vec<Button>,
     chord_logged: bool,
@@ -91,6 +91,8 @@ pub struct SimDesktop {
     pub hand: Option<super::canvas::Hand>,
     /// A program that tells no names (core/viewer.rs).
     pub viewer: Option<super::viewer::Viewer>,
+    /// Calculator, Notepad and Paint (core/basics.rs).
+    pub basics: Option<super::basics::Basics>,
 }
 
 /// Its program.
@@ -127,7 +129,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -364,6 +366,16 @@ impl SimDesktop {
         self.reached.push(super::hands::Got { ms: super::now_ms(), kind: kind.into(), x, y, flags });
     }
 
+    pub(super) fn put_text(&mut self, text: &str) {
+        let all = std::mem::take(&mut self.selected);
+        if let Some(e) = self.focused_mut() {
+            if all {
+                e.value = None;
+            }
+            e.value.get_or_insert_with(String::new).push_str(text);
+        }
+    }
+
     pub(super) fn focused_mut(&mut self) -> Option<&mut Element> {
         let (title, name) = self.focus.clone()?;
         self.windows.iter_mut().find(|w| w.title == title)?.elements.iter_mut().find(|e| e.name == name)
@@ -504,6 +516,7 @@ impl Desktop for SimDesktop {
                 paint(Rect { x: e.rect.x + 2, y: e.rect.y + 6, width: len, height: 8 }, [20, 20, 20]);
             }
             self.viewer_paint(win.id, &mut paint);
+            self.paper_paint(&win.app, win.rect, &mut paint);
             if let Some((_, r, dot)) = self.canvas_pixels().filter(|c| c.0 == win.id) {
                 for (x, y) in (0..r.width).flat_map(|x| (0..r.height).map(move |y| (x, y))) {
                     paint(Rect { x: r.x + x, y: r.y + y, width: 1, height: 1 }, dot(x, y));
@@ -561,6 +574,10 @@ impl Desktop for SimDesktop {
         let mut e = self.windows.iter().find(|w| w.title == title)?.elements.iter().find(|e| e.name == name)?.clone();
         e.focused = true;
         Some(e)
+    }
+
+    fn field_text(&self) -> Option<String> {
+        self.focused().filter(|e| !e.password && matches!(e.role.as_str(), "edit" | "document")).map(|e| e.value.unwrap_or_default())
     }
 
     fn ui_tree(&self, max_nodes: usize, _depth: usize) -> Option<Vec<Node>> {
@@ -625,6 +642,7 @@ impl Desktop for SimDesktop {
         if self.held_buttons.is_empty() || now - self.last_move >= self.loses.max(self.busy) {
             self.reach("move", 0, 0);
             self.canvas_move(p);
+            self.paper_move(p);
         }
         self.viewer_move(p);
         self.last_move = now;
@@ -636,6 +654,7 @@ impl Desktop for SimDesktop {
             self.log.push(format!("press in {}", self.window_at(self.cursor).app));
             self.held_buttons.push(b);
             self.canvas_down(self.cursor);
+            self.paper_down(self.cursor);
             self.viewer_down(self.cursor);
             let twice = b == Button::Left && self.clicked.is_some_and(|(p, at)| p == self.cursor && self.now() - at < 500_000);
             self.reach(&format!("{}:{name}", if twice { "double" } else { "down" }), 0, 0);
@@ -643,6 +662,7 @@ impl Desktop for SimDesktop {
         }
         self.reach(&format!("up:{name}"), 0, 0);
         self.canvas_up();
+        self.paper_up();
         self.clicked = Some((self.cursor, self.now()));
         self.held_buttons.retain(|x| *x != b);
         self.log.push(format!("release in {}", self.window_at(self.cursor).app));
@@ -671,6 +691,7 @@ impl Desktop for SimDesktop {
             }
             self.selected = false;
             self.focus = Some((self.windows[0].title.clone(), e.name.clone()));
+            self.basics_click(&e.name);
         }
     }
 
@@ -698,11 +719,21 @@ impl Desktop for SimDesktop {
             if !self.chord_logged {
                 let chord: Vec<String> = self.held_keys.iter().map(|k| Self::key_name(*k)).collect();
                 self.log.push(format!("keys {}", chord.join("+")));
+                if self.basics.is_some() {
+                    // As an editor does it.
+                    match (chord.join("+").as_str(), self.selected) {
+                        ("ENTER", _) => self.put_text("\n"),
+                        ("DELETE" | "BACKSPACE" | "VK8", true) => { self.put_text(""); }
+                        ("BACKSPACE" | "VK8", false) => if let Some(v) = self.focused_mut().and_then(|e| e.value.as_mut()) { v.pop(); },
+                        _ => {}
+                    }
+                }
                 self.selected = matches!(chord.join("+").as_str(), "CTRL+A" | "CTRL+SHIFT+VK23");
                 if let Some(c) = self.canvas.as_mut().filter(|_| chord == ["ESC"]) {
                     c.menu = false;
                 }
                 self.viewer_keys(&chord.join("+"));
+                self.basics_keys(&chord.join("+"));
                 if chord.join("+") == "CTRL+Z" {
                     self.canvas_undo();
                 }
@@ -718,12 +749,8 @@ impl Desktop for SimDesktop {
 
     fn text(&mut self, text: &str) {
         let n = text.chars().count();
-        let all = std::mem::take(&mut self.selected);
-        if let Some(e) = self.focused_mut() {
-            if all {
-                e.value = None;
-            }
-            e.value.get_or_insert_with(String::new).push_str(text);
+        if !self.basics_text(text) {
+            self.put_text(text);
         }
         self.log.push(format!("typed {n} characters"));
         self.log.push(format!("text in {}", self.foreground().app));
@@ -761,6 +788,9 @@ impl Desktop for SimDesktop {
         self.log.push(format!("start {} {}", name(file), argument.unwrap_or("")).trim_end().into());
         let is_app = file.to_lowercase().ends_with(".exe");
         let app = if is_app { name(file) } else { self.handler_of(file) };
+        if self.basics_start(&app) {
+            return Ok(());
+        }
         let page = argument.map(|a| name(a.split("window ").last().unwrap_or(a))).unwrap_or_else(|| if is_app { "New".into() } else { name(file) });
         let mut w = win(&app, &format!("{page} - {}", app.trim_end_matches(".exe")), Rect { x: 120, y: 90, width: 900, height: 560 }, [255, 255, 255], vec![el("edit", "Address", 130, 100, 700, 28), el("button", "Continue", 140, 300, 120, 30), el("edit", "Name", 140, 240, 300, 28), el("check box", "Remember me", 140, 340, 200, 24)]);
         w.elements[0].value = Some(argument.unwrap_or(file).into());
@@ -799,6 +829,8 @@ impl super::open::Shell for SimDesktop {
             "msedge.exe" => r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe".into(),
             "notepad.exe" => r"C:\Windows\System32\notepad.exe".into(),
             "explorer.exe" => r"C:\Windows\explorer.exe".into(),
+            "calc.exe" => r"C:\Windows\System32\calc.exe".into(),
+            "mspaint.exe" => r"C:\Program Files\WindowsApps\Paint\mspaint.exe".into(),
             "code.exe" => r"C:\Program Files\Microsoft VS Code\Code.exe".into(),
             _ => return None,
         })

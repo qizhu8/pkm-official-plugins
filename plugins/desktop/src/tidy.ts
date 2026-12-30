@@ -16,7 +16,8 @@ const same = (a: Raw | null, b: Raw | null) => JSON.stringify(a) === JSON.string
 function one(a: Raw): Raw[] {
   const at = target(a);
   switch (a.type) {
-    case "keypress": {
+    // Small models call it so, too.
+    case "keys": case "key": case "press": case "keypress": {
       const press = { type: "keypress", keys: [...list(a.keys), ...list(a.keys === undefined ? a.key : undefined)].flatMap(split) };
       return at ? [{ type: "click", ...at }, press] : [press];
     }

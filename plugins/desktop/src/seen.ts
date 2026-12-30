@@ -15,7 +15,7 @@ export interface Look { n: number; at: number; window: string; /** What the pict
   /** What had been done just before it. */ step?: string; /** What the model read there, and for which of the task's numbered checks. */ read?: string; check?: number;
   /** The very same picture as that one: it is stored once. */ same?: number; /** Nearly nothing in it is different from the picture before. */ like?: boolean;
   /** More than the window of the task. */ whole?: boolean; /** Not of the window: many buttons and what each does. */ sheet?: boolean }
-export interface Run { task: string; title: string; goal: string; at: number; app?: string; /** Who started the task; and whether the user lets them see its pictures. */ asker?: string; shared?: boolean; /** Kept until the user deletes it. */ keep?: boolean }
+export interface Run { task: string; title: string; goal: string; at: number; app?: string; /** Who started the task; and whether the user lets them see its pictures. */ asker?: string; /** As the user knows them. */ askerName?: string; shared?: boolean; /** They asked for the pictures then; the user said no then. */ asks?: number; refused?: number; /** Kept until the user deletes it. */ keep?: boolean }
 export interface Listed extends Run { pictures: number; bytes: number }
 
 const folder = (ctx: PluginContext) => path.join(ctx.dataDir, "seen");
@@ -67,7 +67,7 @@ export class Seen {
     await mkdir(dir, { recursive: true, mode: 0o700 }).catch(() => undefined);
     // What he chose on the page meanwhile stays.
     const now = await about(this.ctx, this.run.task);
-    await save(path.join(dir, "run.json"), { ...this.run, ...(now?.keep ? { keep: true } : {}) }).catch(() => undefined);
+    await save(path.join(dir, "run.json"), { ...this.run, ...(now?.keep ? { keep: true } : {}), ...(now?.shared ? { shared: true } : {}) }).catch(() => undefined);
   }
   /** One call of the model; what came of it is added with the returned function. A full disk is no reason to stop the task. */
   async keep(look: Omit<Look, "n" | "at" | "read" | "check" | "same" | "like"> & { read?: string }, jpeg?: Buffer, frame?: { seq: number; like?: number[] }): Promise<(outcome: string) => Promise<void>> {
@@ -112,6 +112,15 @@ export async function keepRun(ctx: PluginContext, task: string, keep: boolean, o
   const run = await about(ctx, task) ?? (old ? { task, title: old.goal, goal: old.goal, at: old.createdAt } : null);
   if (!run) throw new Error("no such task");
   await save(path.join(of(ctx, task), "run.json"), { ...run, keep });
+}
+
+/** Whether whoever asked for the task may see its pictures (`shared`), or that they ask for it. */
+export async function shareRun(ctx: PluginContext, task: string, change: Pick<Run, "shared" | "asks" | "refused">): Promise<Run> {
+  const run = await about(ctx, task);
+  if (!run?.asker) throw new Error("nobody else asked for this task");
+  const next = { ...run, asks: undefined, ...change };
+  await save(path.join(of(ctx, task), "run.json"), next);
+  return next;
 }
 
 /** Too old, or too much: the oldest first. What he keeps and what works now stays. */

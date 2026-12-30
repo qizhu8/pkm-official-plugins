@@ -311,8 +311,8 @@ Slack, browsers) notice that. VS Code may then show *Screen Reader Optimized* an
   each and what was read in it, sorted by the numbered checks of the goal; those with nothing new are folded, and the same picture is stored once.
   Copy (one picture, through the helper: a page cannot), save or delete some of them, all of a task, or the task; ten seconds to undo.
   Methods for this answer PKM's own pages only.
-- **The agent that asked** gets none of these pictures, unless you tick that on the card of its task: then `desktop_task_seen` lists them as text and
-  gives single ones, to the same agent session, Chat or machine only, and never one of the whole screen.
+- **The agent that asked** gets none of these pictures, unless you tick that on the card of its task, or allow it at the pictures when it asks for them:
+  then `desktop_task_seen` lists them as text and gives single ones, to the same agent session, Chat or machine only, and never one of the whole screen.
 - For PKM and the model themselves frames are **memory-only kernel blobs**, deleted after the
   call (60 s at most), and only the model you chose gets them. Nothing else leaves the machine.
 - **Most steps send no picture.** The model gets one at the first look, when a window tells nothing about its elements (games, remote
@@ -435,6 +435,15 @@ Pen and touch of Windows' own making are tried in the test window; whether anoth
   same words or the same clicks from the same screen are refused, three times end the task. Typing, scrolling and dragging go on and are not counted.
 - **The head of the list** (`usage.ts`, `head`) is no row of the list: credits, model, pictures and time are never scrolled away.
 
+- **After each action** the helper compares the window before and after (`change.rs`): nothing, only a part, or another window. A caret, what lights up
+  under the pointer and what moves by itself do not count; it waits up to a second for a slow program. Nothing: the model is told so in words, without a
+  picture (`usage.looks.nothingChanged`), and a harmless button is pressed once more in its middle. A part, in a window without names: only that part.
+- **Typing is read back** by the helper from the field itself (`engine.rs`, `compared`). Where the field tells nothing, nothing is claimed.
+- **Checks** (`src/checks.ts`): `checks` of `desktop_task`, else the numbered questions of the goal. A check is proven when its words stand in the elements
+  of the window, or were typed and read back; in a window without names a model can only note what it read, and the result says so. `done` with an
+  open check is refused three times, then the task ends as "please check".
+- **Drawing** (`src/draw.ts`, `core/paper.rs`): in Paint the model gets `draw` with places in percent of the paper. The paper is the largest field of one
+  even colour, white before others. Lines count when 9 of 10 places on them changed; a fill that runs out over the paper is undone.
 - **At a limit nothing that was found is lost.** In a program without names the model writes down what it reads with every picture (`seen`), stored at
   once (`found`). At 75 % and at the last picture it is told so; at the caller's limit one last call without a picture says from these lines
   what is answered and what is open. The call before leaves enough credits for it.

@@ -1,0 +1,296 @@
+//! Calculator, Notepad and Paint of Windows 11 on the fake desktop, as far as a task meets them: the calculator's program is not the one that is
+//! started, Notepad has tabs (one of them is the user's), and Paint's paper has no name, lies somewhere in a grey field and is not what a click
+//! reaches while one of its menus is open.
+
+use super::sim::{el, win, SimDesktop};
+use super::{Point, Rect};
+
+pub const CALC: &str = "CalculatorApp.exe";
+const NOTE: &str = "Notepad.exe";
+const PAINT: &str = "mspaint.exe";
+const PAPER: Rect = Rect { x: 96, y: 170, width: 640, height: 340 };
+const TOOLS: [&str; 7] = ["Select", "Pencil", "Fill", "Text", "Eraser", "Color picker", "Magnifier"];
+
+pub struct Basics {
+    sum: (String, String, char),
+    fresh: bool,
+    display: String,
+    /// Title, text; the first one is his.
+    pub tabs: Vec<(String, String)>,
+    tab: usize,
+    asks: bool,
+    pub paper: Vec<[u8; 3]>,
+    history: Vec<Vec<[u8; 3]>>,
+    pub tool: String,
+    colour: [u8; 3],
+    last: Option<Point>,
+    menu: bool,
+    /// Notepad loses this character: as an editor that corrects what is typed.
+    pub loses: Option<char>,
+    /// Paint's tools have other names here.
+    pub nameless: bool,
+}
+
+impl SimDesktop {
+    /// VS Code is in front, his Notepad is open; the others are started.
+    pub fn show_basics(&mut self, loses: Option<char>, nameless: bool) {
+        self.windows.clear();
+        self.basics = Some(Basics { sum: Default::default(), fresh: true, display: "0".into(), tabs: vec![("mine.txt".into(), "my own words".into())], tab: 0, asks: false, paper: vec![[255; 3]; (PAPER.width * PAPER.height) as usize],
+            history: Vec::new(), tool: "Brushes".into(), colour: [0; 3], last: None, menu: false, loses, nameless });
+        self.windows.push(win("Code.exe", "work - Visual Studio Code", Rect { x: 0, y: 0, width: 1280, height: 780 }, [30, 30, 30], Vec::new()));
+        self.windows.push(win(NOTE, "mine.txt - Notepad", Rect { x: 60, y: 40, width: 700, height: 480 }, [250, 250, 250], Vec::new()));
+        self.basics_draw();
+    }
+
+    /// Whether it was one of them.
+    pub(super) fn basics_start(&mut self, app: &str) -> bool {
+        if self.basics.is_none() {
+            return false;
+        }
+        let (app, title, at, colour) = match app.to_lowercase().as_str() {
+            "calc.exe" => (CALC, "Calculator", Rect { x: 700, y: 60, width: 340, height: 520 }, [243, 243, 243]),
+            "mspaint.exe" => (PAINT, "Untitled - Paint", Rect { x: 40, y: 20, width: 1000, height: 640 }, [249, 249, 249]),
+            "notepad.exe" => {
+                // It opens another tab in the window that is there.
+                if let Some(b) = self.basics.as_mut() {
+                    b.tabs.push(("Untitled".into(), String::new()));
+                    b.tab = b.tabs.len() - 1;
+                }
+                if let Some(i) = self.windows.iter().position(|w| w.app == NOTE) {
+                    let w = self.windows.remove(i);
+                    self.windows.insert(0, w);
+                }
+                self.basics_draw();
+                self.focus_text();
+                return true;
+            }
+            _ => return false,
+        };
+        self.windows.insert(0, win(app, title, at, colour, Vec::new()));
+        self.basics_draw();
+        true
+    }
+
+    fn focus_text(&mut self) {
+        let title = self.windows.iter().find(|w| w.app == NOTE).map(|w| w.title.clone());
+        self.focus = title.map(|t| (t, "Text editor".into()));
+    }
+
+    /// What is typed in the editor, back into its tab.
+    fn basics_keep(&mut self) {
+        let text = self.windows.iter().find(|w| w.app == NOTE).and_then(|w| w.elements.iter().find(|e| e.name == "Text editor")).and_then(|e| e.value.clone());
+        if let (Some(b), Some(t)) = (self.basics.as_mut(), text) {
+            let at = b.tab;
+            if let Some(tab) = b.tabs.get_mut(at) {
+                tab.1 = t;
+            }
+        }
+    }
+
+    fn basics_draw(&mut self) {
+        let Some(b) = self.basics.as_ref() else { return };
+        for w in &mut self.windows {
+            let (x, y) = (w.rect.x, w.rect.y);
+            match w.app.as_str() {
+                CALC => {
+                    w.elements = vec![el("text", &format!("Display is {}", b.display), x + 10, y + 60, 300, 50), el("button", "Equals", x + 250, y + 460, 70, 40)];
+                    for (i, n) in ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Multiply by"].iter().enumerate() {
+                        w.elements.push(el("button", n, x + 10 + i as i32 % 4 * 80, y + 200 + i as i32 / 4 * 60, 70, 50));
+                    }
+                }
+                NOTE => {
+                    let (title, text) = b.tabs.get(b.tab).cloned().unwrap_or_default();
+                    w.title = format!("{title} - Notepad");
+                    w.elements = b.tabs.iter().enumerate().map(|(i, t)| { let mut e = el("tab item", &t.0, x + 10 + i as i32 * 110, y + 4, 100, 26); e.state = (i == b.tab).then_some("selected"); e }).collect();
+                    w.elements.push(el("button", "Add New Tab", x + 640, y + 4, 30, 26));
+                    let mut e = el("document", "Text editor", x + 4, y + 70, 690, 400);
+                    e.value = Some(text);
+                    w.elements.push(e);
+                    if b.asks {
+                        w.elements.push(el("text", &format!("Do you want to save changes to {title}?"), x + 150, y + 200, 400, 30));
+                        for (i, n) in ["Save", "Don't save", "Cancel"].iter().enumerate() {
+                            w.elements.push(el("button", n, x + 150 + i as i32 * 130, y + 250, 120, 32));
+                        }
+                    }
+                }
+                PAINT => {
+                    w.elements = TOOLS.iter().enumerate().map(|(i, n)| el("button", if b.nameless { "" } else { n }, x + 20 + i as i32 * 40, y + 60, 34, 34)).collect();
+                    w.elements.push(el("split button", "Brushes", x + 320, y + 60, 50, 50));
+                    w.elements.push(el("button", "Shapes", x + 400, y + 60, 60, 50));
+                    if b.menu {
+                        for (i, n) in ["Line", "Oval", "Rectangle"].iter().enumerate() {
+                            w.elements.push(el("list item", n, x + 400 + i as i32 * 40, y + 114, 34, 30));
+                        }
+                    }
+                    for (i, n) in ["Black", "Red", "Blue"].iter().enumerate() {
+                        w.elements.push(el("button", n, x + 700 + i as i32 * 30, y + 60, 26, 26));
+                    }
+                    w.elements.push(el("text", "640 × 340px", x + 20, y + 610, 120, 20));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub(super) fn basics_click(&mut self, name: &str) {
+        self.basics_keep();
+        let front = self.windows[0].app.clone();
+        let Some(b) = self.basics.as_mut() else { return };
+        match (front.as_str(), name) {
+            (NOTE, "Add New Tab") => {
+                b.tabs.push(("Untitled".into(), String::new()));
+                b.tab = b.tabs.len() - 1;
+            }
+            (NOTE, "Don't save") => {
+                b.asks = false;
+                b.tabs.remove(b.tab);
+                b.tab = b.tab.saturating_sub(1);
+            }
+            (NOTE, "Cancel") => b.asks = false,
+            (PAINT, "Shapes") => b.menu = !b.menu,
+            (PAINT, "Black" | "Red" | "Blue") => b.colour = match name { "Red" => [237, 28, 36], "Blue" => [0, 122, 204], _ => [0; 3] },
+            (PAINT, _) => (b.tool, b.menu) = (name.into(), false),
+            (CALC, _) => {
+                let digit = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"].iter().position(|n| *n == name);
+                let c = digit.map(|d| (b'0' + d as u8) as char).unwrap_or(if name == "Equals" { '=' } else { '*' });
+                b.calculate(c);
+            }
+            _ => {}
+        }
+        self.basics_draw();
+        if front == NOTE {
+            self.focus_text();
+        }
+    }
+
+    /// Whether it took the text.
+    pub(super) fn basics_text(&mut self, text: &str) -> bool {
+        let front = self.windows.first().map(|w| w.app.clone()).unwrap_or_default();
+        let Some(b) = self.basics.as_mut() else { return false };
+        if front != CALC {
+            if let (NOTE, Some(c)) = (front.as_str(), b.loses.filter(|c| text.contains(*c))) {
+                b.loses = None;
+                let less = text.replacen(c, "", 1);
+                self.put_text(&less);
+                return true;
+            }
+            return false;
+        }
+        text.chars().for_each(|c| b.calculate(c));
+        self.basics_draw();
+        true
+    }
+    pub(super) fn basics_keys(&mut self, chord: &str) {
+        self.basics_keep();
+        let front = self.windows.first().map(|w| w.app.clone()).unwrap_or_default();
+        let Some(b) = self.basics.as_mut() else { return };
+        match (front.as_str(), chord) {
+            (NOTE, "CTRL+N" | "CTRL+T" | "CTRL+VK78" | "CTRL+VK84") => {
+                b.tabs.push(("Untitled".into(), String::new()));
+                b.tab = b.tabs.len() - 1;
+            }
+            (NOTE, "CTRL+W" | "CTRL+VK87") => {
+                if b.tabs[b.tab].1.is_empty() { b.tabs.remove(b.tab); b.tab = b.tab.saturating_sub(1) } else { b.asks = true }
+            }
+            (PAINT, "CTRL+Z" | "CTRL+VK90") => if let Some(p) = b.history.pop() { b.paper = p },
+            (PAINT, "ESC") => b.menu = false,
+            (CALC, "ENTER") => b.calculate('='),
+            (CALC, "ESC") => (b.sum, b.display, b.fresh) = (Default::default(), "0".into(), true),
+            (CALC, k) => {
+                if let Some(c) = k.strip_prefix("VK").and_then(|n| n.parse::<u8>().ok()).and_then(|n| match n { 48..=57 => Some(n as char), 96..=105 => Some((n - 48) as char), 106 => Some('*'), 107 => Some('+'), _ => None }) {
+                    b.calculate(c);
+                }
+            }
+            _ => return,
+        }
+        self.basics_draw();
+        if front == NOTE {
+            self.focus_text();
+        }
+    }
+
+    fn on_paper(&self, p: Point) -> Option<Point> {
+        let w = self.windows.iter().find(|w| w.rect.contains(p)).filter(|w| w.app == PAINT)?;
+        let q = Point { x: p.x - w.rect.x - PAPER.x, y: p.y - w.rect.y - PAPER.y };
+        (q.x >= 0 && q.y >= 0 && q.x < PAPER.width && q.y < PAPER.height).then_some(q)
+    }
+    pub(super) fn paper_down(&mut self, p: Point) {
+        let at = self.on_paper(p);
+        let Some(b) = self.basics.as_mut() else { return };
+        let Some(q) = at else { return };
+        // The first click only closes the menu.
+        if std::mem::take(&mut b.menu) {
+            self.basics_draw();
+            return;
+        }
+        b.history.push(b.paper.clone());
+        match b.tool.as_str() {
+            "Fill" => {
+                let i = |q: Point| (q.y * PAPER.width + q.x) as usize;
+                let (was, colour) = (b.paper[i(q)], b.colour);
+                let mut todo = vec![q];
+                while let Some(q) = todo.pop() {
+                    if q.x < 0 || q.y < 0 || q.x >= PAPER.width || q.y >= PAPER.height || b.paper[i(q)] != was || was == colour {
+                        continue;
+                    }
+                    b.paper[i(q)] = colour;
+                    todo.extend([(1, 0), (-1, 0), (0, 1), (0, -1)].map(|(dx, dy)| Point { x: q.x + dx, y: q.y + dy }));
+                }
+            }
+            "Pencil" | "Brushes" => { b.last = Some(q); b.dot(q) }
+            _ => {}
+        }
+    }
+    pub(super) fn paper_move(&mut self, p: Point) {
+        let at = self.on_paper(p);
+        let Some(b) = self.basics.as_mut() else { return };
+        if let (Some(from), Some(to)) = (b.last, at) {
+            let n = (to.x - from.x).abs().max((to.y - from.y).abs()).max(1);
+            (0..=n).for_each(|i| b.dot(Point { x: from.x + (to.x - from.x) * i / n, y: from.y + (to.y - from.y) * i / n }));
+            b.last = Some(to);
+        }
+    }
+    pub(super) fn paper_up(&mut self) {
+        if let Some(b) = self.basics.as_mut() {
+            b.last = None;
+        }
+    }
+    pub(super) fn paper_paint(&self, app: &str, home: Rect, paint: &mut dyn FnMut(Rect, [u8; 3])) {
+        let Some(b) = self.basics.as_ref().filter(|_| app == PAINT) else { return };
+        paint(Rect { x: home.x, y: home.y + 150, width: home.width, height: home.height - 190 }, [205, 214, 226]);
+        for y in 0..PAPER.height {
+            for x in 0..PAPER.width {
+                paint(Rect { x: home.x + PAPER.x + x, y: home.y + PAPER.y + y, width: 1, height: 1 }, b.paper[(y * PAPER.width + x) as usize]);
+            }
+        }
+    }
+}
+
+impl Basics {
+    fn dot(&mut self, q: Point) {
+        let wide = if self.tool == "Pencil" { 0 } else { 2 };
+        for (dx, dy) in (-wide..=wide).flat_map(|dx| (-wide..=wide).map(move |dy| (dx, dy))) {
+            let (x, y) = (q.x + dx, q.y + dy);
+            if x >= 0 && y >= 0 && x < PAPER.width && y < PAPER.height {
+                self.paper[(y * PAPER.width + x) as usize] = self.colour;
+            }
+        }
+    }
+    fn calculate(&mut self, c: char) {
+        let shown = |n: &str| { let d: Vec<char> = n.chars().rev().collect(); d.chunks(3).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join(",").chars().rev().collect::<String>() };
+        match c {
+            '0'..='9' => {
+                if std::mem::take(&mut self.fresh) { self.sum.1.clear() }
+                self.sum.1.push(c);
+                self.display = shown(&self.sum.1);
+            }
+            '*' | '+' | '-' | '×' => (self.sum.0, self.sum.2, self.fresh) = (self.sum.1.clone(), c, true),
+            '=' => {
+                let (a, b): (i64, i64) = (self.sum.0.parse().unwrap_or(0), self.sum.1.parse().unwrap_or(0));
+                let r = match self.sum.2 { '+' => a + b, '-' => a - b, '*' | '×' => a * b, _ => b };
+                (self.sum, self.display, self.fresh) = ((String::new(), r.to_string(), ' '), shown(&r.to_string()), true);
+            }
+            _ => {}
+        }
+    }
+}

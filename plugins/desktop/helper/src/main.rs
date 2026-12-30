@@ -13,6 +13,7 @@
 
 mod core;
 mod own;
+mod change;
 mod tries;
 #[cfg(windows)]
 mod crash;
@@ -314,6 +315,8 @@ pub struct Shared {
     /// A program that is tried out, and its buttons that were learned.
     pub(crate) tries: Mutex<Option<tries::Tries>>,
     pub(crate) marks: Mutex<tries::Marks>,
+    /// How the window was before the action.
+    pub(crate) change: Mutex<Option<change::Before>>,
     /// The program's window the task looked at last: it comes to the front again after a question to the user.
     works_in: Mutex<Option<isize>>,
     /// He answered something, perhaps in another window, which is in front now. That is no part of the task.
@@ -981,6 +984,10 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     let region = match what {
         // Nothing beside it: what is around the window is not the task's.
         "window" => front.filter(|_| here).map(|f| f.area),
+        "area" if image["at"].is_array() => {
+            let n = |i: usize| image["at"][i].as_i64().unwrap_or(0) as i32;
+            Some(Rect { x: n(0), y: n(1), width: n(2), height: n(3) })
+        }
         "area" => {
             let (a, b) = (before.to_screen(number("x"), number("y")), before.to_screen(number("x") + number("width"), number("y") + number("height")));
             Some(Rect { x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y })
@@ -1504,10 +1511,35 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             let (level, why) = match what.verdict { Verdict::Yes => ("ok", None), Verdict::Review(why) => ("review", Some(why)), Verdict::No(why) => ("refused", Some(why)) };
             Ok(json!({ "level": level, "why": why, "app": what.app, "shown": what.shown }))
         }
+        "change.mark" => change::mark(shared),
+        "change.look" => change::look(shared, p),
         "tries.begin" => tries::begin(shared),
         "tries.after" => tries::after(shared, p),
         "tries.back" => tries::back(shared, p),
         "pictures.copy" => tries::copy(shared, p),
+        // Where the paper of the drawing program in front is, and the colours at places of the screen.
+        "paper" => (|| {
+            let mut desktop = lock(&shared.desktop);
+            let front = desktop.front().ok_or("no window is in front")?;
+            let info = desktop.foreground();
+            let s = lock(&shared.session);
+            if let Some(why) = policy::refusal(&info, &s.blocked, &s.allowed).or_else(|| policy::outside(&info, &s.only)) {
+                return Err(why);
+            }
+            drop(s);
+            let monitors = desktop.monitors();
+            let screen = screens::of_window(&monitors, front.rect);
+            let area = screen.and_then(|m| m.bounds.intersect(front.rect)).ok_or("the window is outside of the screens")?;
+            let shot = desktop.capture(area)?;
+            let n = |r: Rect| json!([r.x, r.y, r.width, r.height]);
+            let one = |x: i64, y: i64| { let (x, y) = (x - area.x as i64, y - area.y as i64); (x >= 0 && y >= 0 && x < shot.width as i64 && y < shot.height as i64).then(|| { let i = (y as usize * shot.width + x as usize) * 4; [shot.data[i + 2], shot.data[i + 1], shot.data[i]] }) };
+            let found = crate::core::paper::find(&shot);
+            // A thin line on a screen of 150 % may be a pixel beside: what is least like the paper counts.
+            let paper = found.map_or([255; 3], |f| f.1);
+            let colour = |x: i64, y: i64| (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (dx, dy))).filter_map(|(dx, dy)| one(x + dx, y + dy)).max_by_key(|c| c.iter().zip(paper).map(|(a, b)| a.abs_diff(b) as u32).sum::<u32>());
+            Ok(json!({ "window": n(front.rect), "app": info.app, "scale": screen.map(|m| m.scale), "paper": found.map(|(r, _)| n(Rect { x: r.x + area.x, y: r.y + area.y, ..r })), "colour": found.map(|f| f.1),
+                "at": p["points"].as_array().into_iter().flatten().map(|q| colour(q[0].as_i64().unwrap_or(-1), q[1].as_i64().unwrap_or(-1))).collect::<Vec<_>>() }))
+        })(),
         "tries.tip" => tries::tip(shared),
         "tries.sheet" => tries::sheet(shared, p),
         "tries.end" => { *lock(&shared.tries) = None; Ok(json!({})) }
@@ -1663,7 +1695,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             let mut desktop = lock(&shared.desktop);
             let (log, looks, captured, asked) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get(), s.captured.clone(), s.asked.borrow().clone())).unwrap_or_default();
             let windows: Vec<Value> = desktop.windows().into_iter().map(|(_, w, r)| json!({ "app": w.app, "at": [r.x, r.y, r.width, r.height] })).collect();
-            Ok(json!({ "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
+            Ok(json!({ "tabs": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.tabs.clone()), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
         }
         "sim.fault" if shared.backend == "sim" => match p["kind"].as_str().unwrap_or("") {
             "exit" => {
@@ -1704,6 +1736,7 @@ impl Desktop for SimBox {
     fn window_at(&self, p: Point) -> crate::core::WindowInfo { self.0.window_at(p) }
     fn element_at(&self, p: Point) -> Option<crate::core::Element> { self.0.element_at(p) }
     fn focused(&self) -> Option<crate::core::Element> { self.0.focused() }
+    fn field_text(&self) -> Option<String> { self.0.field_text() }
     fn reads(&self) -> &crate::core::reads::Reads { self.0.reads() }
     fn stops_reading(&self) { self.0.stops_reading() }
     fn may_ask_front(&self) -> bool { self.0.may_ask_front() }
@@ -1777,6 +1810,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         }
         "nothing" => sim.windows.clear(),
         "survey" => sim.show_survey(p["turned"] == true),
+        "basics" => sim.show_basics(p["loses"].as_str().and_then(|s| s.chars().next()), p["nameless"] == true),
         "cover-corner" => sim.cover_corner_after(p["after"].as_u64().unwrap_or(0) as usize),
         "steal-focus" => sim.steal_focus_after(p["after"].as_u64().unwrap_or(0) as usize),
         "file-dialogs" => sim.show_file_dialogs(),
@@ -1958,7 +1992,7 @@ fn main() {
 fn build(backend: &'static str) -> Result<Shared, String> {
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
         out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
-        desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), tries: Mutex::new(None), marks: Mutex::default(), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
+        desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false),
         mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), unwatched: None,
     };

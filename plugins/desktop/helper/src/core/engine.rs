@@ -129,6 +129,8 @@ struct Run<'a, 'd> {
     found: bool,
     /// Of a path: so many of the looked at places did not change; and how many of its points were sent.
     unseen: Option<usize>,
+    /// What came of typing (`compared`).
+    typed: Option<Value>,
     at: usize,
 }
 
@@ -518,6 +520,7 @@ impl Run<'_, '_> {
             "type" => {
                 let mut seen = self.keyboard_ok(true)?;
                 let text = a["text"].as_str().unwrap_or("");
+                let was = self.desktop.field_text();
                 let exact = a["exact"] == true;
                 let gap = if exact { a["gapUs"].as_u64().unwrap_or(self.ctx.pace.character) } else { self.ctx.speed.char_delay() * 1000 };
                 let delay = gap / 1000;
@@ -527,7 +530,8 @@ impl Run<'_, '_> {
                 if delay == 0 && !exact && !self.limited() {
                     self.sent = true;
                     self.desktop.text(text);
-                    return self.check();
+                    self.check()?;
+                    return self.read_back(was, text);
                 }
                 let mut buf = [0u8; 4];
                 for c in text.chars() {
@@ -538,7 +542,7 @@ impl Run<'_, '_> {
                     self.at += 1;
                     self.pause(gap)?;
                 }
-                Ok(())
+                self.read_back(was, text)
             }
             "keypress" => {
                 let names: Vec<&str> = a["keys"].as_array().map(|k| k.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
@@ -617,6 +621,22 @@ impl Run<'_, '_> {
         }
     }
 
+    /// What stands in the field now, compared with what was typed: at once, or when a slow program has it.
+    fn read_back(&mut self, was: Option<String>, text: &str) -> Result<(), Halt> {
+        let Some(was) = was else { return Ok(()) };
+        for round in 0..14 {
+            self.wait(if round == 0 { 20 } else { 80 })?;
+            let Some(is) = self.desktop.field_text() else { return Ok(()) };
+            let v = compared(&was, text, &is);
+            let same = v["same"] == true;
+            self.typed = Some(v);
+            if same {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     /// Starts a program, a document or an address, and brings its window to the front on the agent's screen.
     fn open(&mut self, a: &Value) -> Result<(), Halt> {
         let mut what = open::decide(a, &*self.desktop, self.ctx.blocked, self.ctx.allowed, self.ctx.only);
@@ -692,11 +712,11 @@ pub fn point_of(map: &Mapping, a: &Value) -> Option<Point> {
 }
 
 pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outcome {
-    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false, found: false, unseen: None, at: 0 };
+    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false, found: false, unseen: None, typed: None, at: 0 };
     let mut results = Vec::new();
     for (index, a) in actions.iter().enumerate() {
         let kind = a["type"].as_str().unwrap_or("?").to_string();
-        (run.sent, run.found, run.unseen, run.at) = (false, false, None, 0);
+        (run.sent, run.found, run.unseen, run.typed, run.at) = (false, false, None, None, 0);
         match run.one(a) {
             Ok(()) => {
                 let mut r = json!({ "index": index, "type": kind, "status": "done" });
@@ -705,6 +725,9 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
                 }
                 if let Some(n) = run.unseen {
                     r["unseen"] = json!(n);
+                }
+                if let Some(v) = run.typed.take() {
+                    r["typed"] = v;
                 }
                 results.push(r)
             }
@@ -745,6 +768,23 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
     Outcome { status: "completed", results, reason: None, handoff: None }
 }
 
+/// Whether `text` was added to what stood there before: `{same}`, or where the first difference is and what stands there.
+fn compared(was: &str, text: &str, is: &str) -> Value {
+    let plain = |s: &str| s.replace("\r\n", "\n").replace(['\r', '\u{2028}', '\u{2029}'], "\n").replace('\u{a0}', " ");
+    // Many editors end with a line of their own.
+    let (was, text, is) = (plain(was), plain(text), plain(is));
+    if is.matches(&text).count() > was.matches(&text).count() || is.trim_end_matches('\n') == text.trim_end_matches('\n') {
+        return json!({ "same": true, "all": is.trim_end_matches('\n').chars().take(600).collect::<String>() });
+    }
+    // It was put somewhere in what was there: what is in front of it is the same as before.
+    let (old, new): (Vec<char>, Vec<char>) = (was.chars().collect(), is.chars().collect());
+    let front = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let at = (0..=front).rev().max_by_key(|k| new[*k..].iter().zip(text.chars()).take_while(|(a, b)| **a == *b).count()).unwrap_or(0);
+    let right = new[at..].iter().zip(text.chars()).take_while(|(a, b)| **a == *b).count();
+    let part = |s: String| s.chars().skip(right.saturating_sub(5)).take(20).collect::<String>();
+    json!({ "same": false, "at": right + 1, "wanted": part(text.clone()), "there": part(new[at..].iter().collect()) })
+}
+
 /// Up to 40 places of a path, as they were before it.
 struct Looks(Vec<(Point, [u8; 3])>);
 
@@ -781,6 +821,22 @@ mod tests {
         static ONE: std::sync::OnceLock<Vec<Monitor>> = std::sync::OnceLock::new();
         Context { speed: Speed::Fast, pace: Pace::default(), pause: &|_| {}, blocked, allowed: &[], only: &[], interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
             point: &|_| 0, on_drag: &|_| {}, on_act: &|_, _| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
+    }
+
+    #[test]
+    fn what_was_typed_is_compared_with_what_stands_there() {
+        assert_eq!(compared("", "a\nb", "a\rb\r")["same"], true);
+        assert_eq!(compared("abc ", "abc", "abc abc")["same"], true);
+        assert_eq!(compared("xabc", "abc", "xabc")["same"], false, "it stood there before");
+        let v = compared("old ", "Hello 你好", "old Hell 你好");
+        assert_eq!((&v["at"], &v["wanted"], &v["there"]), (&json!(5), &json!("Hello 你好"), &json!("Hell 你好")), "{v}");
+        let mut d = scene();
+        d.show_basics(Some('l'), false);
+        d.reads.begin(Vec::new(), &[]);
+        let i = Interrupt::default();
+        let out = run(&mut d, &[json!({ "type": "open", "app": "notepad" }), json!({ "type": "type", "text": "Hello" }), json!({ "type": "type", "text": " 你好 🙂" })], &ctx(&i, &[]));
+        assert_eq!((&out.results[1]["typed"]["at"], &out.results[2]["typed"]["same"]), (&json!(4), &json!(true)), "{out:?}");
+        assert_eq!(d.basics.as_ref().unwrap().tabs[0].1, "my own words");
     }
 
     #[test]

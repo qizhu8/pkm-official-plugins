@@ -3,6 +3,7 @@
 //! fake desktop (`sim`) implement `Desktop`.
 
 pub mod apart;
+pub mod basics;
 pub mod canvas;
 pub mod engine;
 pub mod frame;
@@ -21,6 +22,7 @@ pub mod open;
 pub mod overlay;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod panel;
+pub mod paper;
 pub mod pieces;
 pub mod placement;
 pub mod policy;
@@ -212,6 +214,8 @@ pub trait Desktop: Send + open::Shell {
     }
     fn element_at(&self, p: Point) -> Option<Element>;
     fn focused(&self) -> Option<Element>;
+    /// All that stands in the field that gets the keys. None: a password, or it does not tell.
+    fn field_text(&self) -> Option<String>;
     /// None: the window in front is no window of the task and was not asked.
     fn ui_tree(&self, max_nodes: usize, depth: usize) -> Option<Vec<Node>>;
     /// The outermost window at a point: only its number, which is quick.

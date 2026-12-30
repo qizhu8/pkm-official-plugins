@@ -127,7 +127,7 @@ for (const [lang, width] of [["en", 860], ["zh-hans", 860], ["zh-hans", 380]]) t
     window.jpeg = c.toDataURL("image/jpeg").split(",")[1];
     const picture = { width: 900, height: 560, bytes: 130000 }, look = (n, more) => ({ n, at: n, window: "viewer.exe — Part", picture, ...more });
     window.looks = { state: "stopped", summary: `1. ${say.r[0]}\n2. ${say.r[1]}`, checks: say.c.map((text, i) => ({ n: i + 1, text })), looks: [look(1), look(2, { step: say.s[0], read: say.r[0], check: 1 }), look(3, { step: say.s[0], like: true }), look(4, { step: say.s[0], same: 3 }), { n: 5, at: 5, window: "x" }, look(6, { step: say.s[1], read: say.r[1], check: 2 }), look(7, { step: say.s[2] }), look(8, { sheet: true, step: say.s[2] })] };
-    window.runs = ["r1", "r2", "r3"].map((task, i) => ({ task, title: i ? `${say.goal} ${i + 1}` : say.goal, at: 1798600000000 - i * 9e6, pictures: i ? 16 : 7, bytes: i ? 2.1e6 : 9e5, keep: i === 2, running: false }));
+    window.runs = ["r1", "r2", "r3"].map((task, i) => ({ task, title: i ? `${say.goal} ${i + 1}` : say.goal, at: 1798600000000 - i * 9e6, pictures: i ? 16 : 7, bytes: i ? 2.1e6 : 9e5, keep: i === 2, running: false, ...(i ? {} : { askerName: "Linux (A6000)", asks: 1 }) }));
     tasks = [{ id: "r1", goal: say.goal, state: "stopped", createdAt: Date.now(), steps: [], reason: "x", usage: { calls: 2 } }];
     event("desktop.task.ended");
   }, say);
@@ -148,6 +148,12 @@ for (const [lang, width] of [["en", 860], ["zh-hans", 860], ["zh-hans", 380]]) t
   assert.ok(width < 500 ? wide > 120 : wide > 170 && wide < 230, `${wide} px`);
   await e.picture("saw");
   await e.fits();
+  // The agent asks: answered where the pictures are.
+  assert.match(await view.locator(".dc-asks").innerText(), en ? /Linux \(A6000\) asks to see these 7 pictures/ : /Linux \(A6000\)想看这 7 张截图/);
+  await view.locator(".dc-asks button").first().click();
+  assert.match((await e.calls("seen\\.share", 1))[0], /"on":true/);
+  await page.waitForTimeout(600);
+  await tile.first().locator("img[src]").waitFor();
   // Large, and on with the arrows.
   await tile.nth(1).locator(".dc-thumb").click();
   const large = view.locator("#large");
