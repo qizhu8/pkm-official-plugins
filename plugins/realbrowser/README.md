@@ -62,11 +62,25 @@ that site's reasons.)
 **A browser the user opens himself is started by hand only** (`src/byhand.ts`, `open`, setting `ownByHand`): the program with its profile
 folder and, if he set one, his proxy; no pipe or port, no connection, script, extension or emulation. PKM knows its process and
 whether it runs, nothing of what is in it. Agents cannot see or use it (`BY_HAND`); Desktop Control gets it as hidden. When he lets an agent in
-(`open_window` asks him, *Allow agents*, *Agents can help* = `control`) it is asked to close, never ended by force (Windows: a close message to its windows, so
-pages may still ask him; Linux and macOS: a request to end), and started with control and `--restore-last-session`: the same pages, and sign-ins that last until the browser closes (one that is less
+(`open_window` asks him, *Allow agents*, *Agents can help* = `control`) it is asked to end, never by force (Windows: as at sign-out, `WM_ENDSESSION`, by the
+eye's program; Linux and macOS: a request to end), and started with control and `--restore-last-session`: the same pages, and sign-ins that last until the browser closes (one that is less
 than half a minute old can be lost on a very busy computer: 3 of 144 in our tests; the browser writes cookies down that late, also when a person closes it). *By hand only (whole browser)* (`byhand`) is the way
 back; agents' access ends with it. Started with control from the beginning: browsers that pretend to be somewhere else, that use the agents'
 sound, that an agent may use already, those of other plugins, those without a window, and the Search browser.
+
+**No page is lost when a window opens again** (`src/kept.ts`).
+
+- Asked to close, window after window, a browser keeps only the last one for "continue where you left off" (Chromium's `SessionService::WindowClosing`; 3 of 6 pages came back). Asked to end, it
+  saves them all. So that is how it is ended. Where the eye's program is not there (Windows on ARM), its windows are closed, and the end of its session file, "closed, closed", is taken off again.
+- Before: PKM waits until the browser's session file has been quiet for 3 seconds (at most 25). With control it writes down all addresses itself. From by hand only it reads them from
+  that file, on his click only and after the browser ended (on Windows nobody can read it before).
+- After: it compares. What is missing is opened by its address, a missing window as a window. What still is missing, or cannot be known (an encrypted file), is said on the browser's page, with the
+  addresses. They stand in `pages.json` beside the profile, for his account only, until all are back.
+- `restores.json` remembers whether all came back by themselves, per program. Until that was seen, on Windows, the choice says that pages may not come back.
+- Private windows are never in that file, never come back, and that is said. What was typed into a page may be lost: said too.
+
+Measured with Chrome 159 and Edge 159 on Linux, both directions twice, 1, 5 and 20 pages in 1 and 2 windows: 0 of 624 lost; on a disk made slow 0 of 360; with company policies for
+the start page (`RestoreOnStartup` 1, 4, 5) 0 of 264 (`tests/perf/pages-matrix.mjs`). Windows Chrome 120 under Wine: 0 of 152, with both ways to close. Edge on Windows: not measured here.
 
 **The switch is an eye, at the browser and in PKM**, with three states by the same names everywhere (`src/modes.ts`, `ui/locales`): *Agents can help*,
 *Agents blind for this tab*, *By hand only (whole browser)*. A click on it shows the three; one more changes it. What closes the window for a moment says so in that list.
@@ -316,7 +330,7 @@ tab in that identity's window (grant required), `observe`, `act`, `session.close
 
 - `pkm.realbrowser` v1 — the view's API, **user only** (`user:*` actors): `state`, `engine.status|download|remove`,
   `identities.create|update|program|rename|clone|delete|preset`, `proxy.parse|set|check`, `consistency`, `launch`, `close`,
-  `mute`, `cookies.export|import|clear|count`, `grants.list|grant|revoke` (`grant {…, sites?: "ask" | "any" | [sites]}`),
+  `mute`, `cookies.export|import|clear|count`, `pages.get|open|done`, `grants.list|grant|revoke` (`grant {…, sites?: "ask" | "any" | [sites]}`),
   `sites.list|add|remove`, `layout.set`, `identities.holds`, `window.current|front|memory|restart`,
   `view.frame|input|navigate|tab|fit|selection|stop`, `cookies.list|value|set|delete|preview`, `site.clear`,
   `storage.summary|items|value|clear`, `history.list|clear`, `downloads.list|get|clear`, `network.list|stop|clear|har`,

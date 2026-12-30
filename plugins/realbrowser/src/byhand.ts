@@ -5,21 +5,23 @@
  * Why: Chromium tells every page `navigator.webdriver = true` as soon as it is started with `--remote-debugging-pipe`, whether or not
  * anybody is connected (content/child/runtime_features.cc). That is true, and it stays true: PKM never hides that a browser can be
  * controlled. So a window that no agent uses is one that cannot be controlled. When an agent is let in, it closes and opens again with
- * control, with the same pages (the browser's own "continue where you left off", which also keeps sign-ins that last until it closes).
+ * control, with the same pages (the browser's own "continue where you left off", which also keeps sign-ins that last until it closes; kept.ts
+ * sees to it that none is missing).
  */
 import type { PluginContext } from "@pkm/sdk";
-import { runProcessSync } from "@pkm/sdk/process";
+import { runProcessSync, spawnProcess } from "@pkm/sdk/process";
 import { AsyncResource } from "node:async_hooks";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { written } from "./kept.js";
 import type { Identity } from "./model.js";
 import type { Bridge } from "./proxy.js";
 
 const fail = (message: string, code: string) => Object.assign(new Error(message), { code });
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const apart = new AsyncResource("pkm.realbrowser.byhand");
-const START_MS = 15_000, CLOSE_MS = 10_000, /** The browser writes down which pages are open 2.5 s after the last change, and not when it is asked to end. */ WRITTEN_MS = 3000, LEASE_MS = 60_000;
+const START_MS = 15_000, CLOSE_MS = 10_000, LEASE_MS = 60_000;
 
 /** For agents, instead of anything about it. */
 export const byHandOnly = (name: string) => fail(`the user uses the browser "${name}" by hand only; agents cannot see or use this window. Ask for access (open_window) and wait, or use another browser`, "BY_HAND");
@@ -30,7 +32,8 @@ export function handArgs(identity: Identity, profile: string, o: { restore?: boo
   return [`--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", ...(o.passwordStore ? [`--password-store=${o.passwordStore}`] : []),
     ...(o.bridgePort ? [`--proxy-server=http://127.0.0.1:${o.bridgePort}`, "--proxy-bypass-list=<-loopback>", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"] : []),
     ...(webrtc !== "default" ? [`--force-webrtc-ip-handling-policy=${webrtc}`, `--webrtc-ip-handling-policy=${webrtc}`] : []),
-    ...(o.restore ? ["--restore-last-session"] : o.urls ?? [])];
+    // (Edge likes to stay when its last window went. Then nobody could open it again.)
+    "--disable-background-mode", ...(o.restore ? ["--restore-last-session"] : []), ...(o.urls ?? [])];
 }
 
 /** Whether a program has this profile open now, and which process it is, as the browser itself marks it. */
@@ -74,6 +77,8 @@ export interface HandHost {
   changed(identity: string, open: boolean): void;
   /** Its window is there: the eye belongs beside it. */
   shown(hand: Hand, profile: string): void;
+  /** Windows: asks it to end with all its windows saved. False: that is not possible. */
+  quit(identity: string): Promise<boolean>;
 }
 
 export class ByHand {
@@ -161,17 +166,33 @@ export class ByHand {
     this.host.changed(identity, false);
   }
 
-  /** Closed by asking it to, never by force. `again`: it will be opened with the same pages, so they have to be written down first. */
-  async close(identity: string, again = false): Promise<void> {
+  profileOf(identity: string) { return this.profiles.get(identity) ?? null; }
+  /** One more page in it, or several: the program itself passes them on to the window that is open. */
+  more(program: string, identity: Identity, urls: string[]) {
+    const profile = this.profiles.get(identity.id), own = urls.filter(u => /^(https?|file):/i.test(u));
+    if (!profile || !own.length) return;
+    const child = spawnProcess(program, [...handArgs(identity, profile, {}), ...own], { stdio: "ignore", windowsHide: false, detached: true });
+    child.on("error", () => undefined); child.unref();
+  }
+
+  /**
+   * Closed by asking it to, never by force. `again`: it will be opened with the same pages, so they have to be written down first.
+   * True: its windows were closed one after another, so by its own file only the last of them would come back.
+   */
+  async close(identity: string, again = false, before?: () => void): Promise<boolean> {
     const h = this.open.get(identity), profile = this.profiles.get(identity);
-    if (!h || !profile) return;
-    if (again) await sleep(WRITTEN_MS);
+    if (!h || !profile) return false;
+    if (again) await written(profile);
+    before?.();
     const no = () => fail("The browser is still open: perhaps a page asks whether you want to leave it. Close the window yourself, then try again.", "STILL_OPEN");
     const pid = inUse(profile)?.pid ?? h.pid;
     if (!pid) throw no();
-    try { if (process.platform === "win32") runProcessSync("taskkill", ["/PID", String(pid)], { timeoutMs: 5000 }); else process.kill(pid, "SIGTERM"); } catch { /* gone meanwhile */ }
+    let saved = process.platform !== "win32";
+    if (!saved && again && await this.host.quit(identity)) { for (const end = Date.now() + CLOSE_MS; !(saved = !inUse(profile)) && Date.now() < end; await sleep(50)); }
+    if (!saved || process.platform !== "win32") try { if (process.platform === "win32") runProcessSync("taskkill", ["/PID", String(pid)], { timeoutMs: 5000 }); else process.kill(pid, "SIGTERM"); } catch { /* gone meanwhile */ }
     for (const end = Date.now() + CLOSE_MS; inUse(profile); await sleep(50)) if (Date.now() > end) throw no();
     await this.gone(identity);
+    return !saved;
   }
 
   /** This version of the plugin ends. The windows go on; only one that needs PKM's proxy cannot. Says which those were. */

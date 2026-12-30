@@ -29,11 +29,14 @@ const queued = work => { const next = turn.then(work, work); turn = next.catch((
 
 /** The eye. A tab that was hidden once has a look of its own from then on, which is kept up with the rest; the browser forgets it when the tab opens another page, then it is set again. */
 async function eye() {
+  // Woken, it does not know which tabs had a look of their own; the browser still shows them so.
+  if (!knows) { knows = true; for (const t of await chrome.tabs.query({})) if (await chrome.action.getTitle({ tabId: t.id }).catch(() => "") !== await chrome.action.getTitle({})) marked.add(t.id); }
   await chrome.action.setIcon({ imageData: icon(said.all.state) });
   await chrome.action.setTitle({ title: said.all.title });
   for (const id of new Set([...marked, ...Object.keys(said.hidden).map(Number)])) await eyeOf(id).catch(() => { marked.delete(id); });
 }
 const marked = new Set();
+let knows = false;
 async function eyeOf(tabId) {
   const hidden = !!said.hidden[tabId];
   if (!hidden && !marked.has(tabId)) return;

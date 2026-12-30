@@ -151,16 +151,32 @@
   function openMode(b, { id }) {
     const i = state.identities.find(x => x.id === id);
     if (!i || !modeOf(i)) return;
-    const mode = modeOf(i), w = windowOf(i), tab = frontOf(w)?.targetId, hide = on => call("tab.hide", { window: w.windowId, tab, on }), apart = [t("rb.mode.again"), i.emulation.country ? t("rb.hand.noPretend", { country: countryName(i.emulation.country) }) : ""].filter(Boolean).join(" ");
+    const mode = modeOf(i), w = windowOf(i), tab = frontOf(w)?.targetId, hide = on => call("tab.hide", { window: w.windowId, tab, on }), again = t(i.careful ? "rb.mode.careful" : "rb.mode.again"), apart = [again, i.emulation.country ? t("rb.hand.noPretend", { country: countryName(i.emulation.country) }) : ""].filter(Boolean).join(" ");
     const to = f => () => { toldOf(i, "hand"); toldOf(i, "help"); return f().then(refresh, fail); };
     openMenu(b, [
-      { label: t("rb.mode.help"), icon: "eye", checked: mode === "help", ...(mode === "hand" ? { hint: t("rb.mode.again") } : {}), disabled: mode === "hand" && state.remote, run: mode === "help" ? undefined : to(() => mode === "hand" ? call("control", { identity: i.id }) : hide(false)) },
+      { label: t("rb.mode.help"), icon: "eye", checked: mode === "help", ...(mode === "hand" ? { hint: again } : {}), disabled: mode === "hand" && state.remote, run: mode === "help" ? undefined : to(() => mode === "hand" ? call("control", { identity: i.id }) : hide(false)) },
       { label: t("rb.mode.blind"), icon: "eye-closed", checked: mode === "blind", disabled: mode === "hand" || !tab, run: mode === "blind" ? undefined : to(() => hide(true)) },
       { label: t("rb.mode.hand"), checked: mode === "hand", ...(mode !== "hand" ? { hint: apart } : {}), disabled: mode !== "hand" && (state.remote || !state.display || !!i.usedBy || !!i.burn), run: mode === "hand" ? undefined : to(() => call("byhand", { identity: i.id })) },
     ], true);
   }
   /** Said once for each of the two ways a browser opens: which it is, and where to change it. */
   function toldOf(i, which) { if (layout.seen.includes(which)) return; layout.seen.push(which); void call("layout.set", { seen: which }).catch(() => {}); }
+  /** A window that opened again without all of its pages: never silently. */
+  function renderLost(i) {
+    const l = i.pages;
+    $("eyeOld").hidden = !i.eyeOld;
+    $("lost").hidden = !l;
+    if (!l) return;
+    setText($("lostText"), l.missing ? t("rb.lost.some", { n: l.missing }) : l.count ? t("rb.lost.maybe", { n: l.count }) : t("rb.lost.unknown"));
+    $("lostShow").hidden = !l.count;
+    $("lostShow").onclick = async () => {
+      const { urls } = await call("pages.get", { identity: i.id }), boxes = urls.map(url => ({ url, box: el("input", { type: "checkbox", checked: !!l.missing }) }));
+      if (!await ask({ title: t("rb.lost.title"), ok: t("rb.lost.open"), body: boxes.map(({ url, box }) => el("label", { className: "pkm-check" }, box, el("span", { className: "rb-trunc", textContent: url, title: url }))) })) return;
+      await call("pages.open", { identity: i.id, urls: boxes.filter(b => b.box.checked).map(b => b.url) }).catch(fail);
+      await call("pages.done", { identity: i.id }).then(refresh, fail);
+    };
+    $("lostDone").onclick = () => call("pages.done", { identity: i.id }).then(refresh, fail);
+  }
   function renderMode(i) {
     const mode = modeOf(i), which = mode === "hand" ? "hand" : "help", first = !!mode && !i.usedBy && !layout.seen.includes(which);
     $("mode").hidden = !mode || !!i.usedBy;
@@ -211,6 +227,7 @@
     if (disguised) setText($("pretendText"), e.country ? t("rb.pretend.is", { country: countryName(e.country) }) : t("rb.pretend.other"));
     for (const s of document.querySelectorAll(".rb-part")) s.hidden = s.dataset.part !== part;
     renderMode(i);
+    renderLost(i);
     renderLabel(i, w);
     renderAgentBar(i, w);
     renderStart(i, w);
@@ -1407,7 +1424,7 @@
       call("close", w ? { window: w.windowId } : { identity: i.id }).then(refresh, fail);
     };
     // Both ways the window closes for a moment: said once, in one line.
-    const change = (method, title, text) => async () => { const i = current(); if (!await ask({ title: t(title), text: [t(text), method === "byhand" && i.emulation.country ? t("rb.hand.noPretend", { country: countryName(i.emulation.country) }) : ""].filter(Boolean).join(" "), ok: t(title) })) return; call(method, { identity: i.id }).then(refresh, fail); };
+    const change = (method, title, text) => async () => { const i = current(); if (!await ask({ title: t(title), text: [t(i.careful ? "rb.mode.careful" : text), method === "byhand" && i.emulation.country ? t("rb.hand.noPretend", { country: countryName(i.emulation.country) }) : ""].filter(Boolean).join(" "), ok: t(title) })) return; call(method, { identity: i.id }).then(refresh, fail); };
     $("agentHand").onclick = change("byhand", "rb.mode.hand", "rb.hand.go.text");
     $("toControl").onclick = change("control", "rb.mode.help", "rb.hand.back.text");
     $("toUsual").onclick = () => PKM.call("browser", { url: view.ownUrl }).catch(fail);
@@ -1481,7 +1498,7 @@
       ...($("outDevice").value.trim() ? { outputDevice: $("outDevice").value.trim() } : {}), ...($("inDevice").value.trim() ? { inputDevice: $("inDevice").value.trim() } : {}) } })
       .then(() => { PKM.toast(t("rb.saved")); return refresh(); }, fail);
     $("grant").onclick = async () => {
-      if (current().byHand && !await ask({ title: t("rb.grant"), text: t("rb.hand.allow"), ok: t("rb.grant") })) return;
+      if (current().byHand && !await ask({ title: t("rb.grant"), text: t(current().careful ? "rb.mode.careful" : "rb.hand.allow"), ok: t("rb.grant") })) return;
       const kinds = ["control", ...($("kindAudio").checked ? ["audio"] : []), ...($("kindCookies").checked ? ["cookies"] : [])];
       call("grants.grant", { identityId: selected, kinds, minutes: Number($("minutes").value), sites: $("anySite").checked ? "any" : "ask" }).then(refresh, fail);
     };

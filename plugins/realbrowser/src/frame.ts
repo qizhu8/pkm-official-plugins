@@ -80,7 +80,7 @@ export class Frame {
     // After an update of PKM the browser may still run the older worker, beside the new files.
     for (let n = 0; await this.ask("globalThis.pkmCode ?? ''").catch(() => "") !== code; n++) {
       if (n === 3) { this.older = true; return; }
-      if (n === 1) await this.ask("setTimeout(() => chrome.runtime.reload(), 0), 1").catch(() => undefined);
+      await this.send("Extensions.loadUnpacked", { path: this.dir }, undefined, 10_000).catch(() => undefined);
       this.session = null;
       await sleep(400);
       await hello();
@@ -253,7 +253,7 @@ export class Frame {
         if (v.group && v.state !== "none") { groups[id] = v.state; words[v.state] = v.words; }
       }
       const M = modes(), known = ask.filter(t => this.ids.has(t) && this.kinds.get(t) === "normal");
-      const r = await this.ask<{ tabs: Record<number, Look | null>; why: string | null }>(`pkmShow(${JSON.stringify({ until, all, hidden, hiddenTitle, groups, words, menu: { help: M.help, blind: M.blind, hand: this.w.canHand?.() ? M.hand : null, again: M.again, busy: M.busy } })}, ${JSON.stringify(known.map(t => this.ids.get(t)))})`);
+      const r = await this.ask<{ tabs: Record<number, Look | null>; why: string | null }>(`pkmShow(${JSON.stringify({ until, all, hidden, hiddenTitle, groups, words, menu: { help: M.help, blind: M.blind, hand: this.w.canHand?.() ? M.hand : null, again: this.w.careful?.() ? M.careful : M.again, busy: M.busy } })}, ${JSON.stringify(known.map(t => this.ids.get(t)))})`);
       for (const tab of known) {
         const v = views.get(tab)!, l = r.tabs[this.ids.get(tab)!];
         const words = v.group && v.state !== "none" ? v.words : null;

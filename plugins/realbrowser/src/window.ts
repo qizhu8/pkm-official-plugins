@@ -111,6 +111,8 @@ export class BrowserWindow {
   /** The same eye: from now on by hand only, all of this browser. */
   onHand: (() => Promise<void>) | null = null;
   canHand: (() => boolean) | null = null;
+  /** It is not certain that this browser brings all pages back when it opens again. */
+  careful: (() => boolean) | null = null;
   onPlace: ((place: Place) => void) | null = null;
   /** Says who drives it (not for windows opened only to read cookies). */
   labelled = false;
@@ -871,10 +873,11 @@ export class BrowserWindow {
   }
 
   async newTab(url = "about:blank", opts: { index?: number; hidden?: boolean; /** The user's tab stays in front. */ background?: boolean;
+    /** In one more window of the user's. */ window?: boolean;
     /** In a window of its own, in sight, without taking the focus. */ apart?: { left: number; top: number; width: number; height: number } } = {}): Promise<string> {
     this.creating++;
     let targetId: string;
-    try { ({ targetId } = await this.cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", ...(opts.apart ? { newWindow: true, background: true, ...opts.apart } : opts.background ? { background: true } : {}) })); }
+    try { ({ targetId } = await this.cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", ...(opts.apart ? { newWindow: true, background: true, ...opts.apart } : opts.window ? { newWindow: true } : opts.background ? { background: true } : {}) })); }
     finally { setTimeout(() => { this.creating--; }, 200); }
     // This one is known: from no page.
     this.unsure.delete(targetId);
@@ -889,6 +892,14 @@ export class BrowserWindow {
     if (!opts.background && !opts.apart) this.activeTarget = targetId;
     if (url !== "about:blank") await this.cdp.send("Page.navigate", { url }, this.tabs.get(targetId)?.sessionId);
     return targetId;
+  }
+
+  /** Every page with what it was before in its tab, by the browser's windows. */
+  async pages(): Promise<Array<{ window: number; url: string; active: boolean; history: string[] }>> {
+    return Promise.all(this.listTabs().map(async t => {
+      const [at, h] = await Promise.all([this.cdp.send("Browser.getWindowForTarget", { targetId: t.targetId }, undefined, 3000).catch(() => null), this.cdp.send("Page.getNavigationHistory", {}, this.tabs.get(t.targetId)?.sessionId, 3000).catch(() => null)]);
+      return { window: at?.windowId ?? 0, url: h?.entries?.[h.currentIndex]?.url ?? t.url, active: t.active, history: (h?.entries ?? []).map((e: any) => String(e.url)) };
+    }));
   }
 
   async activate(targetId: string) {

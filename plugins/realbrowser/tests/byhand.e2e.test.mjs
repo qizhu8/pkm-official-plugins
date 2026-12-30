@@ -55,7 +55,7 @@ test("a page sees the same in it as in the program started without PKM; with con
   assert.deepEqual(await p.rb("open", { identity: p.id, url: site.look("mine") }), { byHand: true, identityId: p.id });
   assert.deepEqual(differs(without, await site.seen("mine")), { page: {}, frame: {} });
   const command = fs.readFileSync(`/proc/${p.pid()}/cmdline`, "utf8").replace(/\0/g, " ");
-  assert.doesNotMatch(command, /remote-debugging|enable-automation|extension|disable-|user-agent|--lang/, command);
+  assert.doesNotMatch(command, /remote-debugging|enable-automation|extension|disable-(?!background-mode)|user-agent|--lang/, command);
   await p.rb("control", { identity: p.id });
   await p.rb("view.navigate", { window: (await p.rb("state")).windows[0].windowId, url: site.look("controlled") });
   assert.deepEqual(differs(without, await site.seen("controlled")), { page: { webdriver: [false, true] }, frame: { webdriver: [false, true] } }, "that it can be controlled is not hidden, and it is all that differs");
