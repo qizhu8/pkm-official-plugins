@@ -11,6 +11,7 @@ import path from "node:path";
 import type { HelperEvent, HelperLink } from "../link.js";
 import { command, fixedAgain, fixedIn, join, NEAR_MS, putRight, stepAt, Talk, type Deaf, type Heard, type Note } from "./hear.js";
 import { cutsOf, derive, Steps, type CautionKind, type Cut, type Derived, type Look, type Recording, type Told, type Why } from "./steps.js";
+import { report, trace, without, type Trace } from "./report.js";
 import { outcome, sentence, then, type Tongue } from "./words.js";
 
 const fail = (code: string, words: string) => Object.assign(new Error(words), { code });
@@ -29,7 +30,7 @@ const WORDS = {
 };
 
 export interface ShowHost {
-  ctx(): PluginContext;
+  ctx(): PluginContext; /** Of this plugin. */ version: string;
   /** A helper that reaches the desktop. */ start(): Promise<HelperLink>;
   /** Why it cannot begin now: a task of PKM has the desktop, or a test. */ busy(): string | null;
 }
@@ -39,7 +40,7 @@ export interface Asked { id: string; program: string; function: string; why?: st
 interface Live {
   rec: Recording; link: HelperLink; steps: Steps; lang: Tongue; byUser: boolean; ended: boolean; off: () => void;
   /** The next step is left out, said then. */ skip: number | null; mic: boolean; talk: Talk | null; sound: ((pcm: Buffer) => void) | null;
-  notice: { why: Deaf; until: number } | null; writing: NodeJS.Timeout | null; cutting: Set<Promise<void>>; done(): Promise<void>; shown: string;
+  notice: { why: Deaf; until: number } | null; writing: NodeJS.Timeout | null; cutting: Set<Promise<void>>; done(): Promise<void>; shown: string; traces: Trace[];
 }
 
 export class Showing {
@@ -92,7 +93,7 @@ export class Showing {
       const lang: Tongue = /^zh/i.test(String(p.lang ?? "")) ? "zh" : "en", asked = this.asked.find(a => a.id === p.asked), at = Date.now();
       const rec: Recording = { schema: "pkm.desktop.record/v1", privacy: "private", id: randomUUID(), title: line(p.title, 120), clock: "epoch-ms", program: { exe: "", window: "" }, startedAt: at, pauses: [], steps: [], notes: [],
         ...(asked ? { asked: { id: asked.id, function: asked.function, ...(asked.why ? { why: asked.why } : {}) } } : {}) };
-      const steps = new Steps(), live: Live = { rec, link, steps, lang, byUser: false, ended: false, off: () => undefined, skip: null, mic: false, talk: null, sound: null, notice: null, writing: null, cutting: new Set(), done: await this.holds(), shown: "" };
+      const steps = new Steps(), live: Live = { rec, link, steps, lang, byUser: false, ended: false, off: () => undefined, skip: null, mic: false, talk: null, sound: null, notice: null, writing: null, cutting: new Set(), done: await this.holds(), shown: "", traces: [] };
       live.off = link.onEvent(e => { if (this.live === live) this.event(live, e); });
       fs.mkdirSync(this.folder(rec.id), { recursive: true, mode: 0o700 });
       this.live = live;
@@ -100,6 +101,7 @@ export class Showing {
         const r = await link.request<{ app: string; title: string; about: Record<string, string> | null; look: Look }>("show.begin", { window: p.window, bar: this.bar(live) }, 15_000);
         rec.program = { exe: r.app, ...(r.about?.product ? { product: r.about.product } : {}), ...(r.about?.version ? { version: r.about.version } : {}), ...(r.about?.maker ? { maker: r.about.maker } : {}), window: r.title };
         steps.add(r.look);
+        live.traces.push(trace(r.look, at));
       } catch (error) {
         this.live = null; live.off(); await live.done();
         fs.rmSync(this.folder(rec.id), { recursive: true, force: true });
@@ -141,6 +143,7 @@ export class Showing {
     this.late = { rec, until: Date.now() + LATE_MS };
     live.off();
     this.write(rec);
+    fs.writeFileSync(path.join(this.folder(rec.id), "told.json"), JSON.stringify(live.traces), { mode: 0o600 });
     await live.link.close().catch(() => undefined);
     await live.done();
     // Done as asked; it is taken from the list when it is in the manual.
@@ -160,10 +163,12 @@ export class Showing {
     if (e.event === "show.ended" || e.event === "exit" || e.event === "error" && e.where === "overlay") { void this.stop(e.event === "show.ended" && e.why === "closed" ? "the program was closed" : `PKM could not go on: ${line(e.error ?? e.reason ?? e.why, 200)}`).catch(() => undefined); return; }
     if (e.event === "lock") { if (!live.byUser) void this.pause("locked").catch(() => undefined); return; }
     if (!/^show\.(look|press|typed|key|wheel)$/.test(e.event)) return;
+    // Of a program that is busy with itself only so much.
+    if (live.traces.length < 1500) live.traces.push(trace(e as unknown as Told, live.rec.startedAt));
     const n = live.steps.steps.length, was = live.steps.steps.at(-1)?.id;
     const cut = live.steps.add(e as unknown as Told), last = live.steps.steps.at(-1);
     if (last && last.id !== was && e.event !== "show.look") {
-      if (live.skip !== null && last.from >= live.skip - NEAR_MS) { live.skip = null; live.steps.remove(last.id); }
+      if (live.skip !== null && last.from >= live.skip - NEAR_MS) { live.skip = null; live.steps.remove(last.id); live.traces = without(live.traces, last, live.rec.startedAt); }
       else if (n >= MOST_STEPS) { void this.stop("too many steps").catch(() => undefined); return; }
       else if (cut) this.cut(live, cut);
     }
@@ -210,7 +215,7 @@ export class Showing {
   async resume() { const l = this.running(); if (l.byUser) { await l.link.request("show.pause", { on: false }, 5000); this.paused(l, null); } return this.status(); }
   async undo() { const l = this.running(), s = l.steps.steps.at(-1); if (s) this.remove(l, s.id); return { ...this.status(), removed: s?.id ?? null }; }
   async drop(at = Date.now()) { const l = this.running(), s = stepAt(l.steps.steps, at); if (s) this.remove(l, s.id); else l.skip = at; return { ...this.status(), removed: s?.id ?? null }; }
-  private remove(l: Live, id: string) { const s = l.steps.steps.find(x => x.id === id); l.steps.remove(id); this.unpicture(l.rec, s?.picture?.file); l.rec.steps = l.steps.steps; join(l.rec.notes, l.rec.steps); this.keep(l.rec); this.show(l); this.told(); }
+  private remove(l: Live, id: string) { const s = l.steps.steps.find(x => x.id === id); l.steps.remove(id); if (s) l.traces = without(l.traces, s, l.rec.startedAt); this.unpicture(l.rec, s?.picture?.file); l.rec.steps = l.steps.steps; join(l.rec.notes, l.rec.steps); this.keep(l.rec); this.show(l); this.told(); }
   /** By his click only. Off until then, and off while nothing is recorded. */
   async mic(on?: unknown) {
     const l = this.running();
@@ -333,6 +338,12 @@ export class Showing {
     const r = this.get(id), v = then(r.params);
     return { ...r, says: Object.fromEntries(r.steps.map(s => [s.id, { text: sentence(s, lang, v), after: outcome(s, lang, v) }])) };
   }
+  private toldOf(id: unknown): Trace[] { try { return JSON.parse(fs.readFileSync(path.join(this.folder(id), "told.json"), "utf8")); } catch { return []; } }
+  /** "Copy result". */
+  copy(id: unknown, lang: Tongue, about: Record<string, unknown>): string {
+    const v = this.view(id, lang);
+    return report(v, v.says, this.toldOf(id), about);
+  }
   list() {
     let ids: string[] = [];
     try { ids = fs.readdirSync(this.root); } catch { /* none yet */ }
@@ -351,7 +362,9 @@ export class Showing {
         const moves = (o?: Record<string, unknown>) => { if (o && o[s.id] !== undefined) { if (next && o[next] === undefined) o[next] = o[s.id]; delete o[s.id]; } };
         [r.names, r.checks, r.kept].forEach(o => moves(o as Record<string, unknown> | undefined));
         if (r.cuts) r.cuts = r.cuts.map(c => c === s.id ? next ?? "" : c).filter(Boolean);
-        r.steps.splice(i, 1); this.unpicture(r, s.picture?.file); join(r.notes, r.steps);
+        r.steps.splice(i, 1); this.unpicture(r, s.picture?.file);
+        fs.writeFileSync(path.join(this.folder(id), "told.json"), JSON.stringify(without(this.toldOf(id), s, r.startedAt)), { mode: 0o600 });
+        join(r.notes, r.steps);
         return;
       }
       if (typeof p.called === "string" && s.target && !s.target.name) { const c = line(p.called, 60); if (c) s.target.called = c; else delete s.target.called; }

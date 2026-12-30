@@ -180,7 +180,7 @@ export function createPlugin(options: Options = {}) {
   const hands = new HandsTest(() => ctx, () => readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays })), lang, options.timing?.handsAskMs);
 
   /** He shows PKM how something is done (src/show). It and a task never have the desktop at the same time. */
-  const showHost = { ctx: () => ctx, start: async () => (await readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays }))).link,
+  const showHost = { ctx: () => ctx, get version() { return ctx.manifest.version; }, start: async () => (await readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays }))).link,
     busy: () => current && !current.final ? words(lang).hands.busy : hands.now ? "you test mouse and keyboard just now" : null };
   const showing = new Showing(showHost);
 

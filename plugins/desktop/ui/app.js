@@ -17,7 +17,7 @@
   let page = null, tasks = null, problem = "", jobs = null, guides = null, banner = {}, runs = [];
   /** What is chosen at the side, for each tab; and the tab, which stays when he comes back. */
   const at = { tasks: "now", apps: null }, asked = new Set();
-  let part = "tasks", app = null;
+  let part = "tasks", app = null, teaches = false;
   try { part = localStorage.getItem("pkm.desktop.tab") || part; } catch { /* a sandboxed frame may have no storage */ }
 
   const nameOf = task => task.job?.title ?? task.goal;
@@ -163,7 +163,7 @@
   }
 
   function render() {
-    const live = (tasks ?? []).filter(x => !FINAL.includes(x.state)), has = { tasks: true, room: Room.possible, apps: !!(guides?.length || jobs?.length) };
+    const live = (tasks ?? []).filter(x => !FINAL.includes(x.state)), has = { tasks: true, room: Room.possible, apps: !!(guides?.length || jobs?.length || teaches) };
     // Not known yet: the tab he was on waits; not there any more: the first one.
     const here = has[part] || !tasks || part === "room" && Room.possible === null ? part : "tasks";
     if (here !== part) part = here;
@@ -241,6 +241,7 @@
   $("saw-pictures").onclick = away("pictures");
   $("saw-tasks").onclick = away("run");
   Room.changed = render;
+  WithMe.mount($("with-me-here"), { changed: possible => { teaches = possible; show("with-me-here", possible); render(); }, busy: on => show("app", !on), written: () => void refresh() });
 
   addEventListener("pkm:locale", render);
   PKM.onShow(() => { page = null; void refresh(); void Room.refresh(); });

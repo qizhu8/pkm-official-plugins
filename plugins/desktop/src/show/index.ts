@@ -24,6 +24,7 @@ export function showMethods(showing: Showing, host: ShowHost, guards: Guards) {
     caution: change(a => showing.caution(a.id, a.note, a)), input: change(a => showing.input(a.id, a.was, a)), skip: change(a => showing.skip(a.id, a.question)), delete: his(a => showing.delete(a.id)),
     preview: page(a => preview(ctx(), showing, a.id, a.first, tongue(a))),
     keep: his(async a => { const { kept } = await keep(ctx(), showing, a.id, a.first, { lang: tongue(a), replace: a.replace, area: a.area }); return { kept, recording: seen(a) }; }),
+    copy: page(a => ({ text: showing.copy(a.id, tongue(a), { plugin: host.version, node: process.version, lang: a.lang }) })),
     "asked.drop": his(a => { showing.answered(a.asked); return {}; }),
     /** For Voice: whether he turned the microphone on here, and what stands in the window he works in. */
     listening: async (_a: any, _c: PluginContext, info: CallInfo) => { if (info.caller !== "pkm.voice") throw new Error("only PKM's Voice asks this"); return { on: showing.hears(), names: showing.names() }; },

@@ -1,0 +1,69 @@
+// "Learn with me" on the page: he picks a window, sees the steps while he does them, reads them through, writes them into the manual.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { shown } from "./support/page.mjs";
+
+const step = (id, target, more = {}) => ({ id, from: 0, to: 0, do: { what: "click" }, target, ...more });
+const VIEW = { id: "r1", title: "", program: { exe: "mspaint.exe", product: "Paint", version: "11.2404", window: "Untitled - Paint" }, startedAt: 1798654800000, endedAt: 1798654840000, pauses: [],
+  steps: [step("s1", { role: "button", name: "Select" }), step("s2", { role: "custom", name: "" }, { picture: { file: "s2.jpg", width: 40, height: 40 }, weak: "nameless" }), step("s3", { role: "button", name: "Crop" }, { risk: "overwrite" }), step("s4", { role: "button", name: "Red" })],
+  notes: [{ id: "n1", text: "先选中要留下的部分", step: "s1" }, { id: "n2", text: "小心，其他部分会丢掉", step: "s3" }, { id: "n3", text: "<b>然后换成红色</b>", step: "s4" }],
+  params: [], questions: [{ id: "done:s4", about: "done", part: "s4" }], warns: [{ note: "n2", kind: "loses", text: "小心，其他部分会丢掉" }],
+  parts: [{ first: "s1", name: "Crop", steps: ["s1", "s2", "s3"], check: "The picture is smaller" }, { first: "s4", name: "", steps: ["s4"] }],
+  says: { s1: { text: "Click “Select”", after: "" }, s2: { text: "Click this place (40 % from the left, 30 % from the top)", after: "“Selection” appears" }, s3: { text: "Click “Crop”", after: "“640 × 480px” appears" }, s4: { text: "Click “Red”", after: "“Red” is chosen" } } };
+
+for (const [lang, width, dark] of [["en", 760, false], ["zh-hans", 760, true], ["zh-hans", 300, false]]) test(`he shows it, reads it through, and it goes into the manual (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
+  const e = await shown(t, { lang, width, dark, before: `
+    window.view = ${JSON.stringify(VIEW)}; window.rec = null; window.saved = [];
+    window.record = (m, a) => { saved.push([m, a]); if (window.broken?.[m]) throw new Error(broken[m]); switch (m) {
+      case "state": return { possible: true, recording: rec, asked: [{ id: "q1", program: "mspaint.exe", function: "Rotate" }] };
+      case "windows": return { windows: [{ id: 7, app: "mspaint.exe", title: "Untitled - Paint" }, { id: 8, app: "regedit.exe", title: "Registry", elevated: true }] };
+      case "list": return { recordings: [] };
+      case "start": rec = { id: "r1", program: "Paint", state: "recording", steps: 4 }; return {};
+      case "pause": rec.state = "paused"; return {}; case "resume": rec.state = "recording"; return {};
+      case "stop": rec = null; return { id: "r1" };
+      case "get": return view;
+      case "picture": return { mime: "image/gif", data: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" };
+      case "caution": view = { ...view, warns: view.warns.map(w => ({ ...w, taken: a.take })) }; return view;
+      case "step": view = { ...view, steps: view.steps.filter(s => s.id !== a.step), parts: view.parts.map(p => ({ ...p, steps: p.steps.filter(s => s !== a.step) })) }; return view;
+      case "part": view = { ...view, parts: view.parts.map(p => p.first === a.first ? { ...p, ...("name" in a ? { name: a.name } : {}), ...("check" in a ? { check: a.check } : {}) } : p) }; return view;
+      case "preview": return { there: a.first === "s1" ? { text: "1. Press Ctrl+Shift+X.", digest: "d1", state: "proven" } : null, text: "1. As written." };
+      case "keep": view = { ...view, parts: view.parts.map(p => p.first === a.first ? { ...p, kept: { state: "partly" } } : p) }; return { recording: view };
+      case "copy": return { text: "result of r1" }; default: return {}; } };` }), { view, page } = e, en = lang === "en";
+  const b = (n, at = view.locator("#with-me-here")) => at.getByRole("button", { name: n, exact: true }), saved = m => page.evaluate(m => saved.filter(x => x[0] === m).map(x => x[1]), m);
+  await e.tab("apps");
+  await e.picture("1-begin");
+  await b(en ? "Show PKM" : "教 PKM").click();
+  await view.getByText("Untitled - Paint").waitFor();
+  assert.equal(await view.getByRole("button", { name: /Registry/ }).isDisabled(), true);
+  await e.picture("2-window"); await e.fits();
+  await view.getByRole("button", { name: /Untitled - Paint/ }).click();
+  await view.locator(".dc-show li").nth(3).waitFor();
+  assert.equal((await saved("start"))[0].window, 7);
+  await e.picture("3-live"); await e.fits();
+  await b(en ? "Pause" : "暂停").click(); await b(en ? "Go on" : "继续").click();
+  await b(en ? "Done" : "做完了").click();
+  await view.locator(".dc-group").nth(1).waitFor();
+  assert.equal(await view.locator(".dc-word b").count(), 0, "his words are text");
+  await e.picture("4-read"); await e.fits();
+  await b(en ? "Yes, a caution" : "对，要小心").click();
+  await view.getByText(en ? "In the manual as a caution" : "作为注意事项写进说明书").waitFor();
+  await b(en ? "Take this step out" : "去掉这一步").nth(1).click();
+  await page.waitForFunction(() => view.steps.length === 3);
+  const second = view.locator(".dc-group").nth(1), name = second.locator("input.dc-title");
+  await name.fill("Choose a colour"); await name.press("Enter");
+  await b(en ? "Write into the manual" : "写进说明书", second).click();
+  await second.getByText(en ? "In the manual" : "已写进说明书", { exact: true }).waitFor();
+  // What stands there already is shown to him before it is replaced.
+  const one = view.locator(".dc-group").first();
+  await b(en ? "Write into the manual" : "写进说明书", one).click();
+  await one.getByText("Press Ctrl+Shift+X").waitFor();
+  assert.equal((await saved("keep")).length, 1);
+  await e.picture("5-there"); await e.fits();
+  await b(en ? "Replace it with mine" : "换成我的", one).click();
+  await one.getByText(en ? "In the manual" : "已写进说明书", { exact: true }).waitFor();
+  assert.equal((await saved("keep"))[1].replace, "d1");
+  await b(en ? "Read it" : "看一看", second).click(); await second.getByText("As written").waitFor();
+  await b(en ? "Copy result" : "复制结果").click();
+  await page.waitForFunction(() => copied.includes("result of r1"));
+  assert.deepEqual(e.errors, []);
+});

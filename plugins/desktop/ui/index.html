@@ -97,6 +97,16 @@
     .dc-care > li > .codicon { color: var(--pkm-warn); margin-top: 1px; }
     .dc-shot { width: min(100%, 420px); aspect-ratio: auto; }
     .dc-shot img { height: auto; min-height: 60px; }
+    /* He shows it. */
+    .dc-show { display: grid; gap: 2px; }
+    .dc-show > li { position: relative; padding: 5px 64px 5px 4px; border-radius: var(--pkm-radius-s); }
+    [dir="rtl"] .dc-show > li { padding: 5px 4px 5px 64px; }
+    .dc-show > li:hover, .dc-show > li:focus-within { background: var(--pkm-hover); }
+    .dc-tools { position: absolute; top: 2px; inset-inline-end: 2px; display: flex; opacity: .45; }
+    .dc-show > li:hover > .dc-tools, .dc-tools:focus-within { opacity: 1; }
+    .dc-show > li > .dc-row { margin-top: 4px; } .dc-fill { flex: 1 1 180px; min-width: 0; }
+    .dc-word { display: flex; gap: 6px; align-items: flex-start; font-style: italic; margin-top: 2px; } .dc-word > .codicon { flex: none; margin-top: 2px; font-style: normal; }
+    .dc-title { font-weight: 600; } .dc-cut { border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-s); max-width: 80px; max-height: 80px; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -138,7 +148,7 @@
           <p class="pkm-muted" id="honest" data-i18n="dc.room.text"></p>
         </section>
 
-        <section class="dc-part" id="apps" data-part="apps" hidden><article id="app" class="dc-part"></article></section>
+        <section class="dc-part" id="apps" data-part="apps" hidden><div id="with-me-here" class="dc-part" hidden></div><article id="app" class="dc-part"></article></section>
       </main>
     </div>
   </div>
@@ -148,6 +158,7 @@
   </dialog>
   <script src="seen.js"></script>
   <script src="room.js"></script>
+  <script src="show.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
