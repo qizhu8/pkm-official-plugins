@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 94,
+  "sequence": 95,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -854,6 +854,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.21",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "f6cd63cd74529c221f233704059c84f599c19d0173019ffd72a852ac0afe512a",
+            "size": 2153403,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.21.tgz"
+          },
+          "manifestSha256": "eded2f2324230f99eb042c03d8f568288cf5b0414ae337540701291d6513e80c",
+          "changelog": "- **Learning a program tries each function once.** PKM looks at the paper before and after, and what is new is the result: a line, a rectangle, its size, colour and thickness. It no longer draws\n  everything three times.\n- **Shapes come out as shapes.** In the real Paint, PKM took the paper for 3 pixels high, so that every rectangle became a flat line at the top. It measures the paper rightly now, and draws\n  shapes straight from corner to corner, holding at both ends.\n- Before each try, tool, colour and size are as at the beginning.",
+          "publishedAt": "2026-12-30T23:26:09.228Z"
+        },
         {
           "version": "0.7.0-beta.20",
           "channel": "prerelease",
@@ -2293,6 +2311,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.21",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.21"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.21"
+        },
+        {
           "version": "1.1.0-beta.20",
           "channel": "prerelease",
           "plugins": {
@@ -2709,5 +2735,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T23:15:03.236Z"
+  "generatedAt": "2026-12-30T23:26:09.228Z"
 }

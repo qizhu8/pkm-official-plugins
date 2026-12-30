@@ -8,7 +8,7 @@ import { fit, offered, planFor, type Values } from "./made.js";
 import type { Fn, Manual } from "./store.js";
 import { type Check, HUES, type Plan, type Step, type Thing } from "./trial.js";
 
-export interface Part { /** One of his own Automations, run by Automation. */ his?: His & { with: Record<string, unknown> }; /** The Action of the manual that does it. */ way?: string; plan: Plan; /** Where the task wants to see it, whatever way is taken. */ aim: Step[]; /** Functions of the manual it is made of. */ use: string[]; /** Its general name, when it was worked out. */ learn?: Learn }
+export interface Part { /** What the controls of its plan are. */ signs?: Array<Partial<Thing>>; /** One of his own Automations, run by Automation. */ his?: His & { with: Record<string, unknown> }; /** The Action of the manual that does it. */ way?: string; plan: Plan; /** Where the task wants to see it, whatever way is taken. */ aim: Step[]; /** Functions of the manual it is made of. */ use: string[]; /** Its general name, when it was worked out. */ learn?: Learn }
 export interface Learn { name: string; zh?: string; area: string; does: string }
 export const planOf = (f: Fn): Plan | null => (f.machine as { plan?: Plan } | undefined)?.plan ?? null;
 /** What a step presses; places, texts and waiting are the task's own values. */

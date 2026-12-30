@@ -14,6 +14,7 @@ import type { Chooser } from "./explore.js";
 import { clean } from "./request.js";
 import { follows, forgotten, measured, promised, type Part, planOf, readParts, signs, splitQuestion } from "./split.js";
 import { fitting, runHis, type HisRun } from "./his.js";
+import { remap } from "./goon.js";
 import { ran } from "./made.js";
 import { change1, type Fn, learn, type Manual, manual, prove, setData } from "./store.js";
 import { fill, words, type Lang } from "./text.js";
@@ -68,7 +69,7 @@ export class Loop {
     try {
       const m = await manual(this.ctx, this.o.app);
       if (!m || !m.functions.some(planOf)) throw new Error(fill(this.w.noManual, { app: this.o.app }));
-      [this.m, this.title] = [m, m.name];
+      [this.m, this.title] = [this.take(m), m.name];
       await this.open();
       const parts = await this.parts();
       all = (this.queue = parts).length;
@@ -86,7 +87,7 @@ export class Loop {
         if (await this.part(part, ids[i]) !== "done") { done--; left.push(part.plan.name); }
       }
       // With one of his own in it the same words may mean something new the next time.
-      if (!left.length && !this.missed.length && !parts.some(p => p.his)) await setData(this.ctx, this.o.app, { tasks: { ...(this.m.data.tasks as object ?? {}), [this.key()]: this.did } });
+      if (!left.length && !this.missed.length && !parts.some(p => p.his)) await setData(this.ctx, this.o.app, { tasks: { ...(this.m.data.tasks as object ?? {}), [this.key()]: this.did.map(p => ({ ...p, signs: this.signs(p.plan) })) } });
       const says = `${left.length ? fill(this.w.left, { done, all, left: left.join(", ") }) : fill(this.w.done, { all })}${this.missed.length ? ` ${fill(this.w.look, { what: this.missed.join(", ") })}` : ""}`;
       if (!this.task.final) await this.task.end(left.length || this.missed.length ? "failed" : "done", says, says);
     } catch (error) {
@@ -97,6 +98,31 @@ export class Loop {
     }
   }
 
+  /**
+   * The numbers of controls are new whenever the program is looked at as a whole; a plan has those of its own time, and beside it what they were (role, name,
+   * id). Here all speak of the numbers of `data.elements`. What is not among them now gets one of its own, so that it is missed, and looked for, when it is needed.
+   */
+  private take(m: Manual): Manual {
+    const all = [...(m.data.elements as Thing[] ?? [])], put = (plan: Plan, had: Array<Partial<Thing>>): Plan => {
+      if (!had.length) return plan;
+      for (const e of had) if (e.k && !all.some(t => like(t, e))) all.push({ ...e, k: `x${all.length}-${e.k}`, via: undefined } as Thing);
+      return remap(plan, had, all) ?? plan;
+    };
+    for (const f of m.functions) {
+      const k = f.machine as { plan?: Plan; ways?: Record<string, Plan>; elements?: Array<Partial<Thing>> } | undefined;
+      if (k?.plan) f.machine = { ...k, plan: put(k.plan, k.elements ?? []), ...(k.ways ? { ways: Object.fromEntries(Object.entries(k.ways).map(([n, p]) => [n, put(p, k.elements ?? [])])) } : {}) };
+    }
+    const tasks = m.data.tasks as Record<string, Part[]> | undefined;
+    if (tasks) m.data.tasks = Object.fromEntries(Object.entries(tasks).map(([g, parts]) => [g, parts.map(p => ({ ...p, plan: put(p.plan, p.signs ?? []) }))]));
+    m.data.elements = all;
+    for (const t of all) if (!this.stage.things.some(x => x.k === t.k)) this.stage.things.push({ ...t, at: [0, 0], rect: [] });
+    return m;
+  }
+  /** What the controls of these plans are, to be kept beside them. */
+  private signs(...plans: Plan[]): Array<Partial<Thing>> {
+    const used = new Set(plans.flatMap(p => [...[...p.before ?? [], ...p.steps, ...p.undo ?? []].flatMap(s => "press" in s ? [s.press] : "set" in s ? [s.set] : []), ...("selected" in p.check ? [p.check.selected] : "value" in p.check ? [p.check.value] : "text" in p.check && p.check.in ? [p.check.in] : [])]));
+    return this.stage.things.filter(t => used.has(t.k)).map(({ at: _a, rect: _r, value: _v, ...t }) => t);
+  }
   private key() { return this.o.goal.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 300); }
   /** A new window, else the one that is there; what is in it is his until he says so. */
   private async open() {
@@ -217,7 +243,7 @@ export class Loop {
     return answer === "skip" ? "left" : "stop";
   }
   /** How well an Action does, from its runs: the better one comes first the next time. */
-  private async ran(part: Part, ok: boolean, ms: number) { const f = this.m.functions.find(x => x.does?.some(w => w.name === part.way)); if (f) this.m = await change1(this.ctx, this.o.app, f.id, f => { f.does = ran(f.does ?? [], part.way!, ok, ms); }); }
+  private async ran(part: Part, ok: boolean, ms: number) { const f = this.m.functions.find(x => x.does?.some(w => w.name === part.way)); if (f) this.m = this.take(await change1(this.ctx, this.o.app, f.id, f => { f.does = ran(f.does ?? [], part.way!, ok, ms); })); }
   /** What must be seen stays what the task wanted: a new way may name another place, but no weaker check. */
   private goalOf(was: Plan, next: Plan): Plan["check"] { return ("ink" in was.check && !("ink" in next.check && /^(line|rectangle|ellipse)$/.test(next.check.ink)) || "text" in was.check) ? was.check : promised(was.name, measured(next.check)); }
   private sawWords(plan: Plan, saw: string) { const c = plan.check; return "text" in c || "opens" in c ? saw : this.stage.checkWords(c); }
@@ -228,30 +254,32 @@ export class Loop {
     const missing = [...plan.before ?? [], ...plan.steps].flatMap(s => "press" in s ? [s.press] : []).find(k => { try { this.stage.thing(k); return false; } catch { return true; } });
     if (missing) return { yes: false, saw: "", why: no ?? "", kind: "missing", missing, before: "" };
     if (no) return { yes: false, saw: "", why: fill(this.w.refused, { why: no }), before: "" };
+    let edge: Array<number[] | null> = [];
     let before: Look | null = null, saw = "", began = false;
     try {
       const closed = await this.clear();
       if (closed) return { yes: false, saw, kind: "between", why: closed, before: "" };
       before = await this.remember(this.places(plan));
+      edge = await this.around(plan);
       const was = await this.stage.was(seen), start = { texts: [] as string[], was };
       for (const s of [...plan.before ?? [], ...plan.steps]) { began = true; await this.stage.step(s); }
       let r = await this.stage.is(seen, start);
       for (const end = Date.now() + 1500; !r.yes && Date.now() < end; r = await this.stage.is(seen, start)) await new Promise(x => setTimeout(x, 200));
-      if (r.yes) return { ...r, before: "" };
+      if (r.yes) { await this.free(plan, edge); return { ...r, before: "" }; }
       saw = r.saw;
       const news = { new: (await this.stage.look()).filter(x => !this.stage.things.some(b => same(b, x))).slice(0, 25).map(x => ({ role: x.role, name: x.name, state: x.state, value: x.value?.slice(0, 60) })) };
       const between = await this.clear();
-      await this.takeBack(before);
+      await this.takeBack(before, plan, edge);
       return { yes: false, saw, seen: news, before: "", ...(between ? { kind: "between" as const, why: between } : {}) };
     } catch (error) {
       if (error instanceof Halt || this.task.final) throw error instanceof Halt ? error : new Halt(this.w.stopped);
       if (error instanceof Interrupted) {
         if (!(await this.task.myTurn())) throw new Halt(this.w.stopped);
-        if (before && began) await this.takeBack(before).catch(e => { if (e instanceof Halt) throw e; });
+        if (before && began) await this.takeBack(before, plan, edge).catch(e => { if (e instanceof Halt) throw e; });
         return { yes: false, saw, kind: "hand", before: "" };
       }
       const why = clean((error as Error).message, 200), gone = /“(.+?)” is not there now/.exec(why)?.[1], between = await this.clear();
-      if (before && began) await this.takeBack(before);
+      if (before && began) await this.takeBack(before, plan, edge);
       return { yes: false, saw, why: between ?? why, before: "", ...(between ? { kind: "between" as const } : gone ? { kind: "missing" as const, missing: gone } : {}) };
     }
   }
@@ -281,8 +309,21 @@ export class Loop {
     const p = await this.stage.paper();
     return { places, colours: p.paper ? (await this.stage.paper(places.map(s => this.stage.spot(p, s)))).at : [], texts: (await this.stage.look()).filter(x => /^(document|edit)$/.test(x.role)).map(x => x.value ?? "").join("\n") };
   }
+  /** Just outside of a shape that is drawn with one drag: where its frame is, as long as it is still chosen. */
+  private async around(plan: Plan): Promise<Array<number[] | null>> {
+    const drags = plan.steps.flatMap(s => "drag" in s ? [s.drag] : []), p = drags.length === 1 && "ink" in plan.check && /^(rectangle|ellipse|line)$/.test(plan.check.ink) ? await this.stage.paper() : null;
+    if (!p?.paper) return [];
+    const [a, b] = [this.stage.spot(p, drags[0][0]), this.stage.spot(p, drags[0].at(-1)!)], x = [Math.min(a[0], b[0]), Math.max(a[0], b[0])], y = [Math.min(a[1], b[1]), Math.max(a[1], b[1])], ts = Array.from({ length: 24 }, (_, i) => (i + .5) / 24);
+    return (await this.stage.paper([3, 6, 9, 12, 15, 18].map(v => Math.round(v * p.scale)).flatMap(off => ts.flatMap(t => [[Math.round(x[0] + (x[1] - x[0]) * t), y[0] - off], [x[0] - off, Math.round(y[0] + (y[1] - y[0]) * t)]])))).at;
+  }
+  /** Such a frame is no ink: a click beside it lets the shape go. Without a frame nothing is clicked, for a pencil would leave a dot. */
+  private async free(plan: Plan, before: Array<number[] | null>) {
+    if (!before.length) return;
+    const now = await this.around(plan);
+    if (now.filter((c, i) => c && before[i] && c.reduce((n, v, k) => n + Math.abs(v - before[i]![k]), 0) > 90).length > 8) await this.stage.letGo(plan);
+  }
   /** Exactly as it was before this part: undone until it is so; when that does not come, what was undone is done again. */
-  private async takeBack(to: Look): Promise<boolean> {
+  private async takeBack(to: Look, plan: Plan, edge: Array<number[] | null>): Promise<boolean> {
     // How near it came, for whoever has to repair it.
     let nearest: { places: number; first: unknown[]; texts?: string[] } | null = null;
     const is = async () => {
@@ -292,6 +333,7 @@ export class Loop {
       return !text && odd.length <= 2 && odd.every(([p]) => to.places.indexOf(p as Spot) < NET);
     };
     if (await is()) return true;
+    await this.free(plan, edge);
     const key = async (...keys: string[]) => { await this.stage.send({ type: "keypress", keys }); await new Promise(r => setTimeout(r, 150)); };
     let n = 0;
     for (; n < 8; n++) { await key("CTRL", "Z"); if (await is()) return true; }
@@ -333,7 +375,7 @@ export class Loop {
   private async writeBack(part: Part, corrected: boolean, saw: string, step: string) {
     const { ctx, stage, o: { app } } = this, because: ManualChange["because"] = { kind: corrected ? "task" : "operated", ref: this.task.id, text: clean(this.o.goal, 120) }, changes: ManualChange[] = [];
     const version = this.m.version, named = this.m.functions.filter(f => part.use.includes(f.id) && planOf(f));
-    if (stage.things.some(t => !(this.m.data.elements as Thing[] ?? []).some(e => e.k === t.k))) await setData(ctx, app, { elements: stage.things.map(({ at: _a, rect: _r, value: _v, ...t }) => t) });
+    if (stage.things.some(t => !t.k.startsWith("x") && !(this.m.data.elements as Thing[] ?? []).some(e => e.k === t.k))) await setData(ctx, app, { elements: stage.things.filter(t => !t.k.startsWith("x")).map(({ at: _a, rect: _r, value: _v, ...t }) => t) });
     if (corrected) {
       // One control in the place of one that is gone: it has another name now.
       const old = named.flatMap(f => { const p = planOf(f)!; return signs([...p.before ?? [], ...p.steps]); }).filter(s => s.startsWith("press ")).map(s => s.slice(6)).filter(k => this.gone.some(g => g.k === k));
@@ -345,8 +387,8 @@ export class Loop {
         for (const x of [...this.queue, ...Object.values(kept).flat()]) { x.plan.steps = swap(x.plan.steps); if (x.plan.before) x.plan.before = swap(x.plan.before); }
         await setData(ctx, app, { tasks: kept });
       } else if (named[0] && follows(part, this.m).length === 0) changes.push(...await this.corrected(named[0], part.plan, because));
-      await setData(ctx, app, { elements: stage.things.map(({ at: _a, rect: _r, value: _v, ...t }) => t) });
-      this.m = (await manual(ctx, app))!;
+      await setData(ctx, app, { elements: stage.things.filter(t => !t.k.startsWith("x")).map(({ at: _a, rect: _r, value: _v, ...t }) => t) });
+      this.m = this.take((await manual(ctx, app))!);
     }
     const fns = follows(part, this.m), single = fns.length === 1 ? fns[0] : undefined;
     // The same presses in the same order are the same function.
@@ -354,14 +396,14 @@ export class Loop {
     if (twin) part.use = [twin.id];
     if (!fns.length && !named.length && !twin) {
       // Worked out, and it worked: from now on the manual has it.
-      const f = { name: part.learn?.name ?? part.plan.name, area: this.areaOf(part.learn?.area ?? part.plan.area), ...(part.learn?.zh ? { labels: [part.learn.zh] } : {}), sentence: part.learn?.does || part.plan.expect || part.plan.name, steps: stage.words(part.plan.steps), check: stage.checkWords(part.plan.check), machine: { plan: part.plan }, sources: [`task: ${clean(this.o.goal, 120)}`], by: "pkm" as const, task: this.task.id };
-      this.m = await learn(ctx, app, { functions: [f] });
+      const f = { name: part.learn?.name ?? part.plan.name, area: this.areaOf(part.learn?.area ?? part.plan.area), ...(part.learn?.zh ? { labels: [part.learn.zh] } : {}), sentence: part.learn?.does || part.plan.expect || part.plan.name, steps: stage.words(part.plan.steps), check: stage.checkWords(part.plan.check), machine: { plan: part.plan, elements: this.signs(part.plan) }, sources: [`task: ${clean(this.o.goal, 120)}`], by: "pkm" as const, task: this.task.id };
+      this.m = this.take(await learn(ctx, app, { functions: [f] }));
       const made = this.m.functions.at(-1)!;
       changes.push({ id: randomUUID(), at: Date.now(), what: "added", app: this.m.app, appName: this.title, function: { id: made.id, name: this.nameOf(made) }, differences: [], because });
-      this.m = await prove(ctx, app, made.id, { saw, version });
+      this.m = this.take(await prove(ctx, app, made.id, { saw, version }));
       part.use = [made.id];
     } else if (single && single.state !== "proven" && String(signs(planOf(single)!.steps)) === String(signs(part.plan.steps))) {
-      this.m = await prove(ctx, app, single.id, { saw, version });
+      this.m = this.take(await prove(ctx, app, single.id, { saw, version }));
       changes.push({ id: randomUUID(), at: Date.now(), what: "proven", app: this.m.app, appName: this.title, function: { id: single.id, name: this.nameOf(single) }, differences: [], because });
     }
     this.task.trail.wrote(changes, step);
@@ -375,7 +417,7 @@ export class Loop {
     if (!differences.length) return [];
     // His own words are not written over: he is told what is different.
     const own = f.by === "you";
-    if (!own) this.m = await learn(this.ctx, this.o.app, { functions: [{ name: f.name, area: f.area, steps, check, machine: { ...(f.machine as object), plan }, by: "pkm", task: this.task.id }] });
+    if (!own) this.m = this.take(await learn(this.ctx, this.o.app, { functions: [{ name: f.name, area: f.area, steps, check, machine: { ...(f.machine as object), plan, elements: this.signs(plan, ...Object.values((f.machine as { ways?: Record<string, Plan> }).ways ?? {})) }, by: "pkm", task: this.task.id }] }));
     return [{ id: randomUUID(), at: Date.now(), what: "changed", app: this.m.app, appName: this.title, function: { id: f.id, name: this.nameOf(f) }, differences, because, ...(own ? { proposed: true as const } : {}) }];
   }
 }
@@ -389,4 +431,5 @@ function placed(steps: Step[], aim: Step[]): Step[] {
 /** Knots of the net over the paper. */
 const NET = 600;
 const CLOSES = /^(ok|okay|close|got it|no,? thanks|not now|skip|later|maybe later|dismiss|关闭|知道了|确定|好的?|以后再说|暂不|跳过)$/i;
+const like = (a: Partial<Thing>, b: Partial<Thing>) => a.role === b.role && (a.name === b.name && (a.id ?? "") === (b.id ?? "") || !!a.id && a.id === b.id);
 const same = (a: Thing, b: Thing) => a.role === b.role && a.name === b.name && (a.id ?? "") === (b.id ?? "");

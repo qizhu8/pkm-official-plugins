@@ -23,7 +23,7 @@ test("only the mouse: it draws in Paint; typing is refused before anything is se
   const env = await begin(t, [
     () => act("Look at the shapes", [{ type: "click", name: "Shapes" }]),
     () => act("Try a shortcut", [{ type: "click", name: "Shapes" }, { type: "keypress", keys: ["CTRL", "A"] }]),
-    call("draw", { intent: "Draw both", shapes: [{ circle: [30, 50, 30] }, { square: [70, 50, 50], filled: "red" }], done: "Drawn." })],
+    call("draw", { intent: "Draw both", shapes: [{ circle: [30, 50, 30] }, { square: [70, 50, 50], filled: "red" }], tools: { pen: "Pencil", fill: "Fill" }, done: "Drawn." })],
   { goal: "Draw a circle and a square with the mouse", apps: ["mspaint.exe"], ways: ["mouse"], scene: { show: "basics" } }), end = await env.over(), { ways } = await env.status();
   assert.equal(end.state, "done", `${end.reason} ${JSON.stringify(end.steps)}`);
   assert.match(JSON.stringify(env.card.rows), /Only with the mouse\. PKM refuses any other way/);

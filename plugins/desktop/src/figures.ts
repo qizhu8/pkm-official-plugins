@@ -8,7 +8,7 @@ export interface Figure { width: number; height: number; ratio: number; round: n
 /** What has to be there: `fill`: a colour, true (any), false (nothing in it); `colour`: of the outline. */
 export interface Wanted { shape: string; fill?: string | boolean; colour?: string; where?: string }
 
-/** The colours a person names, and what Windows' own Paint calls the one it has for it. */
+/** The colours a person names, in English and Chinese, with the shades that go by them. */
 const COLOURS: Record<string, RegExp> = {
   black: /^(black|黑色?)$/i, white: /^(white|白色?)$/i, gray: /^(gr[ae]y|gr[ae]y-50 ?%|灰色?|灰色-50 ?%)$/i, red: /^(red|红色?|dark red|深红色?)$/i, orange: /^(orange|橙色?|橘黄色?)$/i, yellow: /^(yellow|黄色?|gold|金色?)$/i,
   green: /^(green|绿色?|lime|酸橙色?|浅绿色?)$/i, turquoise: /^(turquoise|cyan|青绿色?|青色?|light blue|浅蓝色?)$/i, blue: /^(blue|蓝色?|indigo|靛蓝色?|靛青色?)$/i, purple: /^(purple|violet|紫色?)$/i, brown: /^(brown|棕色?|褐色?)$/i, pink: /^(pink|rose|粉红?色?|玫瑰色?)$/i,
