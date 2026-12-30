@@ -50,7 +50,7 @@ export class Repeats {
       // In a tab of its own, unless he names one: what he has open stays as it is.
       const first = run.request.map?.[run.request.steps[run.request.from ?? 0]?.tab], at = tab ?? (first && w.tabs.has(first) ? first : await w.newTab());
       for (;;) {
-        const lease = control.lease(w.id, at, "PKM", "repeat", { by: "plugin", holds: () => !run.stop });
+        const lease = control.lease(w.id, at, "PKM", "repeat", { by: `job:repeat ${run.id}`, holds: () => !run.stop });
         const check = () => { if (run.stop) throw fail("STOPPED", "you stopped it"); if (!w.alive) throw fail("NO_WINDOW", "the window was closed"); lease.check(); };
         const replay = new Replay(w, run.request, { driver: this.host.driver, check, files: this.host.files, site: async () => null,
           ask: (w, url, risk, approval) => this.host.ask(w, at, url, risk, approval), told: (step, index) => { Object.assign(run, { step, index }); this.tell(run); } });
@@ -71,6 +71,8 @@ export class Repeats {
       run.outcome = { status: "stopped", why: code === "STOPPED" || code === "TAB_HIDDEN" ? "user" : code.toLowerCase(), reason: run.stop ? "you stopped it" : (error as Error).message.slice(0, 300), step: run.step, index: at, choices: ["again", "myself", "stop"], done: [] };
     }
     run.state = "over";
+    // Nothing goes on after it: the window says at once that nobody works there.
+    control.release(w.id, `job:repeat ${run.id}`);
     const o = run.outcome!;
     this.host.audit({ actor: "PKM", op: "record.replay", identity: w.identity.id, window: w.id, outcome: o.status, detail: { recording: run.recording, steps: run.steps, ...("index" in o ? { at: o.index, why: o.why } : {}) } });
     this.tell(run);

@@ -171,6 +171,8 @@ export class Control {
     this.kept.add(window);
     const e = this.entries.get(window);
     for (const lease of e?.leases ?? []) { lease.stop(userRecords()); e!.leases.delete(lease); }
+    // Nor does it look as if somebody still worked there.
+    if (e) { e.last.clear(); e.lastAny = null; }
     this.changed(window);
   }
   isKept(window: string) { return this.kept.has(window); }

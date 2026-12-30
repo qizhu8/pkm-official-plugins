@@ -1277,7 +1277,7 @@
   },
   "files": {
     "bin/win32-x64/pkm-eye.exe": "f4529aeadaefbf1225d24234e26a4df7ebc7b3229c5f4c5cb88cfef2961347d4",
-    "dist/index.js": "6152f19866a9e8080dff5c3d498de8230de40da4b87dbb1fbe60b11e664fd885",
+    "dist/index.js": "047919568282183ec6ae71e42cffc25c393f05c576684756ab6a3808c626cf4f",
     "dist/launcher.js": "ca4e7b12cf7c0fb7477016a4092ca5106c5fe0fbc740fd76d37ec85e0f2bea81",
     "dist/saver.js": "2773833092de617e87d966493bbd2faa0bc1d170f6135d74455e9f2a0c034564",
     "extension/eye16.png": "0f2e8344b8014c6b6be25e6ec95b7d5ba15022f96060576eab35e0f61f12212e",
@@ -1291,7 +1291,7 @@
     "ui/bc-strip.js": "ca728be7c4ee19b89d068968e4a2b233bdef713a41cedba419c39fdda46f0890",
     "ui/bc-viewport.css": "bd7f2186d66566e038e982751bf25594269235a97fe4483f8167f3ca63484876",
     "ui/bc-viewport.js": "36bf3a38b9672e1f5eadf1b6aee90f2c34766e32c3acf5589cf892100bdd032a",
-    "ui/index.html": "ed6e85aaf429522a83108cd5f3582aa3113b33df0f6f5eed5fde6a4b48f17acd",
+    "ui/index.html": "6008f05a74f7f1914bee14467ca0524218551b5cccb892829499f800fdb36222",
     "ui/locales/ar.js": "1be16bae0fd468c671e44522e0f426ea3586810cf23f4c9c7aaafbe493efb8be",
     "ui/locales/de.js": "92b4541dafa0f703b522943c274741a6fbe4305c087b1af219389e1898151681",
     "ui/locales/en.js": "baf895465e594c77fa46d5d8788f063553392c288b075d0ebcebaf54b822fbbf",

@@ -56,6 +56,7 @@ test("My steps in My browser: he starts it there, sees his steps in words, and r
   await view.locator("#stepsRun").click();
   await view.locator("#stepsSaidText", { hasText: "Stopped at step 3. “nothing-like-it” is not in the page." }).waitFor({ timeout: 90_000 });
   await shot("steps-stopped");
+  await until(async () => (await rb("state")).windows[0].label.state === "none", "nobody controls it any more");
   assert.deepEqual(errors, []);
   const zh = await p.mine("zh-CN");
   await zh.view.locator('#parts [data-value="steps"]').click(); await zh.view.locator("#recorded li").first().click(); await zh.view.locator("#stepsList li").nth(4).waitFor();

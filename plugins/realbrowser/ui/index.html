@@ -47,11 +47,12 @@
     .rb-program > .codicon { font-size: var(--pkm-fs-s); }
     .rb-head > button { flex: none; white-space: nowrap; }
     .rb-steps { padding: 0; margin: 0; }
+    #stepsChoices { display: inline-flex; flex-wrap: wrap; gap: var(--pkm-gap-s); }
     #stepsList > li { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: stretch; gap: var(--pkm-gap-s); }
     #stepsList > li.now { outline: 1px solid var(--pkm-accent); }
     .rb-steps figure { margin: 0; position: relative; max-width: 560px; }
     .rb-steps img { display: block; width: 100%; border: 1px solid var(--pkm-border); }
-    .rb-steps figure > i { position: absolute; border: 2px solid #d01f1f; border-radius: 3px; box-sizing: border-box; }
+    .rb-steps figure > i { position: absolute; border: 2px solid var(--pkm-err); border-radius: 3px; box-sizing: border-box; }
     .rb-steps .rb-note { color: var(--pkm-muted); }
     /* A narrow pane: the program gets the line below, the name its room. */
     @container pkm-content (max-width: 480px) { .rb-head { flex-wrap: wrap; } .rb-head > .rb-program { order: 1; flex-basis: 100%; justify-content: flex-start; } }
