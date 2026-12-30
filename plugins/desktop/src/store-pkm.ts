@@ -6,12 +6,14 @@
  * What this plugin learned before is carried over once (`carry`); its old folder stays as it is.
  */
 import type { PluginContext } from "@pkm/sdk";
+import type { Stage } from "./known.js";
 import type { Caution, Fn, Manual, Proof } from "./store.js";
 
 /** What the store hands in, so that neither file needs the other to load. */
-export interface Tools { idOf(name: string): string; digestOf(steps: string[], check: string): string }
+export interface Tools { idOf(name: string): string; digestOf(steps: string[], check: string): string; /** What this plugin itself knows of each stage. */ stagesOf(f: Fn): Stage[] }
 type State = "none" | "described" | "proven" | "again" | "expected" | "absent";
-interface PageFn { id: string; area: string; title: string; line: string; state: State; labels: string[]; ways: string[]; text?: string; proof?: { at: string; version: string; way: string; saw: string } | null; why?: "text" | "version"; digests?: Record<string, string>; updated?: string }
+interface PageStage { stage: Stage["stage"]; state: Stage["state"]; text?: string; digest?: string; proof?: { at: string; version: string; saw: string }; again?: "text" | "version" }
+interface PageFn { stages?: { desktop?: PageStage[] }; parts?: Array<{ id?: string; title: string }>; id: string; area: string; title: string; line: string; state: State; labels: string[]; ways: string[]; text?: string; digests?: Record<string, string>; updated?: string }
 interface Page { id: string; name: string; about: string; labels: string[]; match: string[]; ways: string[]; version: string; cautions: string; functions: PageFn[]; text: string; sha256?: string }
 type Brief = Pick<Page, "id" | "name" | "match" | "ways">;
 /** Of a function: what its page does not say. `digest`: of the steps in the page that this plugin knows how to do; "" when they are others. */
@@ -67,13 +69,15 @@ function care(text: string | undefined, kept: Caution[] = []): Caution[] {
 
 function functionFrom(p: PageFn, k: Beside | undefined, t: Tools): Fn {
   const { lead, of } = divide(p.text ?? ""), s = steps(of.get("Desktop")), { digest: _d, ...rest } = k ?? { id: `${t.idOf(p.area) || "other"}/${t.idOf(p.title)}` }, open = bullets(of.get("Not known yet"));
-  const own = p.proof?.way === "desktop" ? p.proof : null, page = p.text !== undefined, why = rest.why;
+  const its = p.stages?.desktop ?? [], use = its.find(x => x.stage === "use"), own = use?.proof, page = p.text !== undefined, why = rest.why;
   // Steps that he changed after the proof have to be checked again; those that this plugin changed are new ones.
-  const state: Fn["state"] = p.state === "absent" ? "absent" : !page ? "new" : own && (p.state === "proven" || p.state === "again" && (p.why === "version" || rest.state === "proven")) ? "proven" : rest.state === "new" ? "new" : s.steps.length || rest.state === "partly" ? "partly" : "new";
+  const state: Fn["state"] = p.state === "absent" ? "absent" : !page ? "new" : own && (use!.state === "proven" || use!.again === "version" || rest.state === "proven") ? "proven" : rest.state === "new" ? "new" : s.steps.length || rest.state === "partly" ? "partly" : "new";
   const f: Fn = { by: "you", at: Date.parse(p.updated ?? "") || 0, ...rest, name: p.title, area: p.area, labels: p.labels, sentence: page ? lead.split(/\n\s*\n/)[0] ?? "" : p.line, state, steps: s.steps, check: s.check, cautions: care(of.get("Cautions"), rest.cautions), unknown: open.filter(o => o !== oneLine(why ?? "")), sources: bullets(of.get("Sources")) } as Fn;
   delete f.proof; if (state === "proven" || !why) delete f.why;
   // Proven for other steps than those that stand there now: `again` sees that by the digest.
-  if (state === "proven") f.proof = { at: Date.parse(own!.at), way: "desktop", saw: own!.saw, digest: p.why === "text" ? "other steps" : t.digestOf(f.steps, f.check), ...(own!.version ? { version: own!.version } : {}), ...(rest.proof?.ms ? { ms: rest.proof.ms } : {}) } as Proof;
+  if (state === "proven") f.proof = { at: Date.parse(own!.at), way: "desktop", saw: own!.saw, digest: use!.again === "text" ? "other steps" : t.digestOf(f.steps, f.check), ...(own!.version ? { version: own!.version } : {}), ...(rest.proof?.ms ? { ms: rest.proof.ms } : {}) } as Proof;
+  // As known.ts has them; of the use it says how many steps there are.
+  if (its.length) f.stages = its.map(({ stage, state, text, proof }) => ({ stage, state, ...(stage === "use" ? f.steps.length ? { text: String(f.steps.length) } : {} : text ? { text } : {}), ...(state === "proven" && proof ? { at: Date.parse(proof.at), saw: proof.saw, ...(proof.version ? { version: proof.version } : {}) } : {}) }));
   return f;
 }
 /** What is kept of a function; also of one that got its page since, or was only named then. */
@@ -83,6 +87,8 @@ function manualFrom({ page, kept }: Read, t: Tools): Manual {
   const order = Object.keys(kept.functions), at = (p: PageFn) => Math.max(order.indexOf(p.id), order.indexOf(p.title)), { names: _n, ...data } = kept.data;
   // In the order in which they were learned; those the user wrote before them.
   const functions = page.functions.map(p => ({ p, n: at(p) })).sort((a, b) => a.n - b.n).map(({ p }) => functionFrom(p, besideOf(kept, p), t)), taken = new Set<string>();
+  const own = new Map(page.functions.map(p => [p.id, functions.find(f => f.name === p.title && f.area === p.area)]));
+  for (const p of page.functions) if (p.parts?.length) own.get(p.id)!.parts = p.parts.map(x => x.id && own.get(x.id)?.id || x.title);
   for (const f of functions) { let id = f.id; for (let n = 2; taken.has(id); n++) id = `${f.id}-${n}`; f.id = id; taken.add(id); }
   return { app: kept.app, name: page.name, match: page.match, ...(page.version ? { version: page.version } : {}), at: kept.at, about: page.about, cautions: care(page.cautions, kept.cautions), functions, data: { ...data, ...(page.labels.length || kept.data.names ? { names: page.labels } : {}) } };
 }
@@ -114,7 +120,14 @@ export async function forget(ctx: PluginContext, app: string, t: Tools): Promise
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b), not = (a: string[], b: string[]) => a.filter(x => !b.includes(x));
 const PAGE = ["name", "labels", "area", "sentence", "steps", "check", "unknown", "sources"] as const;
-const texts = (f: Fn) => [...PAGE.map(k => f[k]), f.why ?? "", f.cautions.map(careLine), f.state === "absent"];
+/** What it knows of the other stages: said to the page as lines of their own. "-": there is nothing to undo. */
+function lines(f: Fn, t: Tools): { where?: string; undo?: string; settings?: string[]; limits?: string[] } {
+  const its = t.stagesOf(f), text = (stage: Stage["stage"]) => { const x = its.find(s => s.stage === stage); return x && x.state !== "open" ? x.text : undefined; }, where = text("where"), undo = its.some(s => s.stage === "undo") ? text("undo") : f.cautions.some(c => c.kind === "final") || !f.steps.length ? undefined : "-";
+  const many = (stage: "settings" | "limits") => text(stage)?.split("\n").map(oneLine).filter(Boolean);
+  // Without a control that has a name, known.ts shows the first step: that says nothing of the place.
+  return { ...(where && where !== f.steps[0] ? { where: oneLine(where) } : {}), ...(undo ? { undo: oneLine(undo) } : {}), ...(many("settings")?.length ? { settings: many("settings") } : {}), ...(many("limits")?.length ? { limits: many("limits") } : {}) };
+}
+const texts = (f: Fn, t: Tools) => [f.steps.length ? lines(f, t) : null, f.parts ?? [], ...PAGE.map(k => f[k]), f.why ?? "", f.cautions.map(careLine), f.state === "absent"];
 const openOf = (f: Fn | undefined) => f ? [...(f.why ? [oneLine(f.why)] : []), ...f.unknown.map(oneLine)] : [];
 /** Lines of a section taken away: only the user does that, on a page of this plugin. */
 async function without(ctx: PluginContext, id: string, fn: string | undefined, gone: string[]): Promise<void> {
@@ -143,12 +156,12 @@ export async function change(ctx: PluginContext, app: string, how: (m: Manual) =
   was?.page.functions.forEach(p => { const id = besideOf(kept, p)?.id ?? functionFrom(p, undefined, t).id; if (!place.has(id)) place.set(id, p.id); });
   for (const f of m.functions) {
     const before = old.functions.find(x => x.id === f.id), page = was?.page.functions.find(p => p.id === place.get(f.id)); let key = page?.id ?? f.name, digest = (page && besideOf(kept, page))?.digest ?? page?.digests?.desktop ?? "";
-    if (!before || !same(texts(before), texts(f))) {
+    if (!before || !same(texts(before, t), texts(f, t))) {
       if (f.state === "absent") key = tell(await call<Learned>(ctx, "absent", { id, title: f.name, area: f.area, ...(m.version ? { version: m.version } : {}), at: f.at })).function ?? key;
-      else if (f.state === "new" && !f.steps.length && !f.cautions.length && !openOf(f).length && page?.text === undefined) key = (await call<Learned>(ctx, "expect", { id, title: f.name, area: f.area, line: f.sentence, from: f.sources[0] ?? "PKM's look at the program" })).function ?? key;
+      else if (f.state === "new" && !f.steps.length && !f.parts?.length && !f.cautions.length && !openOf(f).length && page?.text === undefined) key = (await call<Learned>(ctx, "expect", { id, title: f.name, area: f.area, line: f.sentence, from: f.sources[0] ?? "PKM's look at the program" })).function ?? key;
       else {
         const other = f.steps.length > 0 && (!before || !same([before.steps, before.check], [f.steps, f.check])), saw = asked.get(f.id), replace = other && before?.steps.length && (saw === undefined ? undefined : saw === t.digestOf(before.steps, before.check) ? page?.digests?.desktop : "changed");
-        const r = tell(await call<Learned>(ctx, "learn", { id, ...(page?.text !== undefined ? { function: page.id } : { title: f.name }), area: f.area, line: f.sentence, labels: f.labels, way: "desktop", ...(other ? { steps: written(f.steps, f.check) } : {}), source: f.by === "you" ? "shown" : "tried", ...(replace ? { replace } : {}),
+        const r = tell(await call<Learned>(ctx, "learn", { id, ...(page?.text !== undefined ? { function: page.id } : { title: f.name }), area: f.area, line: f.sentence, labels: f.labels, way: "desktop", ...(other ? { steps: written(f.steps, f.check) } : {}), ...(f.steps.length ? { stages: lines(f, t) } : {}), ...(f.parts?.length && !same(before?.parts ?? [], f.parts) ? { parts: f.parts.map(x => m.functions.some(y => y.id === x) ? { function: place.get(x) ?? x, title: m.functions.find(y => y.id === x)!.name } : { title: x }) } : {}), source: f.by === "you" ? "shown" : "tried", ...(replace ? { replace } : {}),
           cautions: cautions(f.cautions, before?.cautions ?? []), unknown: not(openOf(f), openOf(before)), known: not(openOf(before), openOf(f)), sources: not(f.sources.map(oneLine), before?.sources.map(oneLine) ?? []) }));
         key = r.function ?? key;
         // He wrote or showed it otherwise: his steps stay, and what was found out is not proven for them.
@@ -156,8 +169,10 @@ export async function change(ctx: PluginContext, app: string, how: (m: Manual) =
         const gone = not(before?.cautions.map(careLine) ?? [], f.cautions.map(careLine)); if (gone.length) await without(ctx, id, key, gone);
       }
     }
-    if (f.proof && f.state === "proven" && (before?.proof?.at !== f.proof.at || before.proof.digest !== f.proof.digest)) tell(await call<{ changes?: Changes }>(ctx, "prove", { id, function: key, way: "desktop", saw: f.proof.saw, digest, at: f.proof.at, ...(f.proof.version ? { version: f.proof.version } : {}) }));
-    const { name: _na, labels: _l, area: _ar, sentence: _s, steps: _st, check: _c, unknown: _u, sources: _so, ...rest } = f, first = beside[key];
+    if (f.proof && f.state === "proven" && (before?.proof?.at !== f.proof.at || before.proof.digest !== f.proof.digest)) tell(await call<{ changes?: Changes }>(ctx, "prove", { id, function: key, way: "desktop", stages: [...new Set(["use", "result", ...t.stagesOf(f).filter(s => s.state === "proven").map(s => s.stage)])], saw: f.proof.saw, digest, at: f.proof.at, ...(f.proof.version ? { version: f.proof.version } : {}) }));
+    // Where it is was read from the program itself, whatever came of the steps.
+    else if (f.state === "partly" && f.steps.length && lines(f, t).where && t.stagesOf(f).some(s => s.stage === "where" && s.state === "proven") && !page?.stages?.desktop?.some(s => s.stage === "where" && s.state === "proven")) await call(ctx, "prove", { id, function: key, way: "desktop", stages: ["where"], saw: "seen in the program's window", ...(m.version ? { version: m.version } : {}) });
+    const { name: _na, labels: _l, area: _ar, sentence: _s, steps: _st, check: _c, unknown: _u, sources: _so, stages: _sg, parts: _p, ...rest } = f, first = beside[key];
     // Learned at another place than where the Library has it: one function, found under both ids; the last one learned stands last.
     if (first) delete beside[key];
     beside[key] = first ? { ...first, ...rest, id: first.id, also: [...new Set([...first.also ?? [], f.id])], digest } : { ...rest, digest };
