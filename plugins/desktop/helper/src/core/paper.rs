@@ -43,13 +43,77 @@ pub fn find(b: &Bgra) -> Option<(Rect, [u8; 3])> {
     // To the pixel: outwards while a whole line is still paper.
     let line = |x: i32, y: i32, dx: i32, dy: i32, n: i32| (0..n).step_by(3).all(|k| { let (x, y) = (x + dx * k, y + dy * k); x >= 0 && y >= 0 && (x as usize) < b.width && (y as usize) < b.height && { let i = (y as usize * b.width + x as usize) * 4; [b.data[i + 2], b.data[i + 1], b.data[i]] == colour } });
     let mut r = r;
+    // The far sides first: a line that reaches beyond the paper is never all paper.
+    while r.width > 1 && !line(r.x + r.width - 1, r.y, 0, 1, r.height.min(12)) { r.width -= 1 }
+    while r.height > 1 && !line(r.x, r.y + r.height - 1, 1, 0, r.width.min(12)) { r.height -= 1 }
     for _ in 0..STEP {
         if line(r.x - 1, r.y, 0, 1, r.height) { (r.x, r.width) = (r.x - 1, r.width + 1) }
         if line(r.x, r.y - 1, 1, 0, r.width) { (r.y, r.height) = (r.y - 1, r.height + 1) }
     }
-    while r.width > 1 && !line(r.x + r.width - 1, r.y, 0, 1, r.height.min(12)) { r.width -= 1 }
-    while r.height > 1 && !line(r.x, r.y + r.height - 1, 1, 0, r.width.min(12)) { r.height -= 1 }
     Some((r, colour))
+}
+
+/// The colours a drawing program offers, found by looking: small even fields of one size in rows, each in another colour. `not`: the paper, where a picture
+/// may look like that, too. Where each is, and its colour; empty when nothing here looks like a palette.
+pub fn palette(b: &Bgra, not: Rect) -> Vec<([u8; 3], Rect)> {
+    let (w, h) = (b.width, b.height);
+    let at = |k: usize| [b.data[k * 4 + 2], b.data[k * 4 + 1], b.data[k * 4]];
+    let mut seen = vec![false; w * h];
+    let mut all: Vec<([u8; 3], Rect)> = Vec::new();
+    for start in 0..w * h {
+        if seen[start] || not.contains(super::Point { x: (start % w) as i32, y: (start / w) as i32 }) {
+            continue;
+        }
+        seen[start] = true;
+        let colour = at(start);
+        let (mut todo, mut n, mut x, mut y) = (vec![start], 0usize, (w, 0), (h, 0));
+        while let Some(k) = todo.pop() {
+            let (cx, cy) = (k % w, k / w);
+            (n, x, y) = (n + 1, (x.0.min(cx), x.1.max(cx)), (y.0.min(cy), y.1.max(cy)));
+            for (nx, ny) in [(cx.wrapping_sub(1), cy), (cx + 1, cy), (cx, cy.wrapping_sub(1)), (cx, cy + 1)] {
+                if nx < w && ny < h && !seen[ny * w + nx] && at(ny * w + nx) == colour {
+                    seen[ny * w + nx] = true;
+                    todo.push(ny * w + nx);
+                }
+            }
+        }
+        let (wide, high) = (x.1 + 1 - x.0, y.1 + 1 - y.0);
+        // Round ones, too; a letter or a frame is no even field.
+        if (8..=60).contains(&wide) && (8..=60).contains(&high) && wide * 3 >= high * 2 && high * 3 >= wide * 2 && n * 100 >= wide * high * 70 {
+            all.push((colour, Rect { x: x.0 as i32, y: y.0 as i32, width: wide as i32, height: high as i32 }));
+        }
+    }
+    // Those of one size that stand in the row or the column of others, near them.
+    let kin = |a: &Rect, c: &Rect| (a.width - c.width).abs() <= 2 && (a.height - c.height).abs() <= 2;
+    let near = |a: &Rect, c: &Rect| { let (dx, dy) = ((a.x - c.x).abs(), (a.y - c.y).abs()); dy <= 1 && dx <= a.width * 5 / 2 || dx <= 1 && dy <= a.height * 5 / 2 };
+    let mut left: Vec<usize> = (0..all.len()).collect();
+    let mut best: Vec<usize> = Vec::new();
+    let colours = |g: &[usize]| { let mut c: Vec<[u8; 3]> = g.iter().map(|i| all[*i].0).collect(); c.sort_unstable(); c.dedup(); c.len() };
+    while let Some(first) = left.pop() {
+        let mut group = vec![first];
+        let mut k = 0;
+        while k < group.len() {
+            let me = all[group[k]].1;
+            let (joins, rest): (Vec<usize>, Vec<usize>) = left.iter().partition(|i| kin(&me, &all[**i].1) && near(&me, &all[**i].1));
+            group.extend(joins);
+            left = rest;
+            k += 1;
+        }
+        if colours(&group) > colours(&best) {
+            best = group;
+        }
+    }
+    if colours(&best) < 6 {
+        return Vec::new();
+    }
+    let mut out: Vec<([u8; 3], Rect)> = Vec::new();
+    for i in best {
+        if !out.iter().any(|o| o.0 == all[i].0) {
+            out.push(all[i]);
+        }
+    }
+    out.sort_by_key(|o| (o.1.y, o.1.x));
+    out
 }
 
 #[cfg(test)]
