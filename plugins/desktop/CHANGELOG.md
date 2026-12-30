@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0-beta.5
+
+- **PKM looks much faster.** After each step it waited until nothing moved on the whole screen, up to 2 seconds each time when anything beside the
+  program moved, such as a chat that is being written. Now only the program's window counts and only it is copied, and a small part of it that never
+  stops is not waited for. When the elements say too little, the picture is added to them instead of looking at everything a second time. On a
+  pretended 4K screen a look took 3.0 seconds before and 0.5 now; how long it takes on yours stands in the task's details (`usage.looks`).
+
 ## 0.7.0-beta.4
 
 - **An agent can do the work itself, planned as a whole** (`desktop_task` with `hands: true`): it looks around in words, takes one picture as a

@@ -415,6 +415,9 @@ Pen and touch of Windows' own making are tried in the test window; whether anoth
 
 - **Pictures** are of the window in front, cut to its edge; titled windows of other programs that lie over it are black. No window of the task in
   front: no picture. The whole screen (`look {what: "screen", why}`) is shown only after the user said yes to that reason, once for the task.
+- **A look** copies only the window in front (the whole screen when that is asked for) and waits until it stands still, two seconds at most; what
+  moves beside it does not count, nor a small part that never stops (`core/frame.rs`, `Still`). `desktop_task_status` has the milliseconds of each
+  part in `usage.looks`: asking what the user hid, waiting, capture, compare, elements, encode, the way to the helper, handing the picture on.
 - **Limits**: `maxCredits` (20), `maxPictures` (40), `maxTokens`, `workMinutes` and `maxSteps` ask the user before it goes on. `limits: {credits,
   pictures}` of `desktop_task` is the caller's: nobody is asked, the task ends as `stopped`. Credits are known after a call, so no call begins that
   would pass the limit if it cost as much as the dearest one so far; a model whose provider reports no credits is held by the others.

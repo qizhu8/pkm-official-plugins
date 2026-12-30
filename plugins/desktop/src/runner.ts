@@ -440,6 +440,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         if (want?.why === "went-wrong" && frame.changed < 0.002) want = null;
         const app = frame.foreground.app;
         if (!frame.ref && needsPicture(frame, tree)) { want = { why: "unclear", glance: WINDOW }; pictured.set(app, { until: turn + 6, glance: pictured.get(app)?.glance ?? WINDOW }); }
+        // It still says too little: the picture comes with the look, not after it.
+        else if (frame.ref && habit && needsPicture(frame, tree)) habit.until = turn + 6;
         // Something is different on the screen, and the elements do not say what.
         else if (!frame.ref && acted && !want && frame.changed > 0.01 && app === shown && tree.since(before) === "(no element changed)") want = { why: "unclear", glance: WINDOW };
         // Another program came to the front that no step named: look at what it is.
@@ -447,7 +449,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         if (!frame.ref && want && !frame.foreground.refused && !frame.elsewhere && (!frame.unread || want.why === "asked") && await may(want)) {
           // The tree stays: only the picture is added.
           const { uiTree } = frame;
-          frame = { ...await task.timed("look", task.observe({ uiTree: true, image: want.glance })) };
+          frame = { ...await task.timed("look", task.observe({ uiTree: "same", image: want.glance })) };
           if (frame.uiTree) lines = tree.update(frame.uiTree, frame.foreground.app); else frame.uiTree = uiTree;
         }
       } catch (error) {

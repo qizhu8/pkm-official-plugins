@@ -56,6 +56,10 @@ pub struct SimDesktop {
     popup: Option<(usize, SimWindow)>,
     /// A small window of another program that stays on top without being in front.
     pub over: Option<SimWindow>,
+    /// What a real screen takes: ms for each picture, ms for each million pixels of it, ms to read the elements.
+    pub delays: (u64, u64, u64),
+    /// Here something moves all the time.
+    pub moving: Option<Rect>,
     /// Windows shows its secure screen (UAC, sign-in): nothing can be captured.
     pub secure: bool,
     /// Outlook says in a line that a mail went out, and with which number.
@@ -121,7 +125,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, over: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -469,6 +473,11 @@ impl Desktop for SimDesktop {
         if let Some(w) = &self.over {
             paint(w.rect, w.color);
         }
+        if let Some(r) = self.moving {
+            let n = self.looks.get() as u8;
+            paint(r, [n.wrapping_mul(37), n.wrapping_mul(91), 40]);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(self.delays.0 + self.delays.1 * (w * h) as u64 / 1_000_000));
         Ok(Bgra { width: w, height: h, data })
     }
 
@@ -511,6 +520,7 @@ impl Desktop for SimDesktop {
     }
 
     fn ui_tree(&self, max_nodes: usize, _depth: usize) -> Option<Vec<Node>> {
+        std::thread::sleep(std::time::Duration::from_millis(self.delays.2));
         self.looks.set(self.looks.get() + 1);
         let Some(w) = self.windows.first() else { return Some(Vec::new()) };
         if !self.ask(w) {

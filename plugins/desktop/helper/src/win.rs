@@ -712,6 +712,25 @@ impl Desktop for WinDesktop {
         unseen::picture(curtain.map(|c| c as &dyn Curtain), || shoot(area))?
     }
 
+    fn capture_until(&mut self, area: Rect, pause: u64, enough: &mut dyn FnMut(&Bgra) -> bool) -> Result<Bgra, String> {
+        let secure = || input_desktop().as_deref() != Some("Default");
+        let words = || "secure-desktop: Windows shows a secure screen (sign-in, UAC or lock); PKM waits".to_string();
+        if secure() {
+            return Err(words());
+        }
+        let curtain = CURTAIN.get();
+        unseen::picture(curtain.map(|c| c as &dyn Curtain), || loop {
+            let shot = shoot(area)?;
+            if enough(&shot) {
+                return Ok(shot);
+            }
+            std::thread::sleep(Duration::from_millis(pause));
+            if secure() {
+                return Err(words());
+            }
+        })?
+    }
+
     fn front(&self) -> Option<Front> {
         let front = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) };
         if front.0.is_null() {

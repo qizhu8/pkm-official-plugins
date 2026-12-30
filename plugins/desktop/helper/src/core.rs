@@ -158,6 +158,16 @@ pub trait Desktop: Send + open::Shell {
     fn monitors(&self) -> Vec<screens::Monitor>;
     /// A part of the virtual desktop as top-down BGRA; the agent's screen is the only one ever asked for.
     fn capture(&mut self, area: Rect) -> Result<frame::Bgra, String>;
+    /// Pictures of `area`, `pause` ms apart, until `enough`; the last one. The overlay is left out once for all of them.
+    fn capture_until(&mut self, area: Rect, pause: u64, enough: &mut dyn FnMut(&frame::Bgra) -> bool) -> Result<frame::Bgra, String> {
+        loop {
+            let shot = self.capture(area)?;
+            if enough(&shot) {
+                return Ok(shot);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(pause));
+        }
+    }
     fn front(&self) -> Option<Front>;
     /// Every window of these processes on the screen, also menus and those without a title.
     fn areas(&self, pids: &[u32]) -> Vec<Rect> {

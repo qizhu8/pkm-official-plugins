@@ -27,7 +27,7 @@ import { clock, fill, number, overlayLabels, words, type Lang } from "./text.js"
 import { byName, describe, holds, MOST_ACTIONS, needsPlan, parts, patience, type Raw } from "./plan.js";
 import type { TreeView } from "./tree.js";
 import { forItem, IN_A_ROW, outcome as jobOutcome, whole, type ItemState, type Job } from "./job.js";
-import { add, NOTHING, total, used, type Source, type Usage, type Used, type Spent } from "./usage.js";
+import { add, NO_LOOKS, NOTHING, total, used, type Source, type Usage, type Looks, type Used, type Spent } from "./usage.js";
 import type { Who } from "./who.js";
 import { Calls } from "./calls.js";
 import { Watch } from "./watch.js";
@@ -105,6 +105,8 @@ export interface TaskRecord {
   usage: Usage;
   /** Where the time at work went (ms). What the user needed for their part is not in it. */
   time?: Spent;
+  /** Where the time to look went. */
+  looks?: Looks;
   /** Where the model comes from, and which ones really answered as far as that is known. */
   source?: Source;
   answered?: string[];
@@ -352,7 +354,7 @@ export interface Around {
   job?: { allowed: boolean; /** A click on the card that leaves a row out counts there, too. Else only the job asks about that. */ vouched: boolean; /** What his "OK for the rest of this job" covers: it holds for all rounds of the job. */ rest: Set<string>; /** The row is over: whether the next one may begin. */ over(): Promise<boolean> };
 }
 
-interface LookOptions { uiTree?: boolean; maxEdge?: number; settleMs?: number; image?: Glance; screen?: number }
+interface LookOptions { /** `same`: what was read a moment ago stays; only the picture is added. */ uiTree?: boolean | "same"; maxEdge?: number; settleMs?: number; image?: Glance; screen?: number }
 
 /** The user's word on what a page is about to send. */
 export interface Sent { answer: "once" | "rest" | "no" | "denied" | "timeout" | "changed" | "end"; by: string; /** The kernel's review it was said to. */ approval?: string }
@@ -1083,9 +1085,13 @@ export class DesktopTask {
   private async look(options: LookOptions = {}): Promise<Frame> {
     // The user may hide a tab in the middle of it: then it is looked at again, and what was read is thrown away.
     for (let i = 0; i < 4; i++) {
+      const from = performance.now(), looks = this.record.looks ??= { ...NO_LOOKS };
       await this.blind.more();
-      const frame = await this.lookOnce(options);
-      if (!(await this.blind.more())) return frame;
+      looks.hidden += performance.now() - from;
+      const frame = await this.lookOnce(options), then = performance.now(), more = await this.blind.more();
+      looks.hidden += performance.now() - then;
+      if (options.uiTree === "same") { looks.second++; looks.secondMs += performance.now() - from; }
+      if (!more) return frame;
       await this.releaseFrame();
       this.tree = null;
     }
@@ -1096,12 +1102,18 @@ export class DesktopTask {
     this.setPanelPhase("looking");
     // What comes in between from now on is after this look.
     this.disturbed = this.userBusy !== null;
+    const from = performance.now(), looks = this.record.looks ??= { ...NO_LOOKS };
     const r = await this.link.request<any>("observe", { maxEdge: options.maxEdge ?? 1366, quality: 70, settleMs: options.settleMs ?? 0, ...(options.image ? { image: options.image } : {}), ...(options.screen ? { screen: options.screen } : {}),
-      uiTree: options.uiTree === false ? null : { maxNodes: 700, depth: 25 } }, 20_000);
+      uiTree: options.uiTree === false ? null : { maxNodes: 700, depth: 25, ...(options.uiTree === "same" ? { same: true } : {}) } }, 20_000);
+    looks.n++;
+    looks.pipe += Math.max(0, performance.now() - from - (r.tookMs ?? 0));
+    for (const k of ["still", "capture", "compare", "elements", "encode"] as const) looks[k] += r.ms?.[k] ?? 0;
     await this.releaseFrame();
     let ref: BlobRef | undefined;
     if (r.image) {
+      const at = performance.now();
       ref = { ...await this.ctx.blobs.create(Buffer.from(String(r.image), "base64"), { memory: true, ttlMs: 60_000 }), mime: "image/jpeg" } as BlobRef;
+      looks.store += performance.now() - at;
       this.heldImage = ref;
     }
     if (typeof r.tookMs === "number") { this.looks.n++; this.looks.ms += r.tookMs; }
