@@ -62,6 +62,9 @@ pub fn prompt(w: &WindowInfo) -> bool {
     ALWAYS.iter().take(4).any(|a| w.app.eq_ignore_ascii_case(a))
 }
 
+/// The process of the test window (hands.rs) while the test runs: this program too, but nothing in it is the user's.
+pub static TEST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 /// Why the agent may not act on this window (None: it may).
 pub fn refusal(w: &WindowInfo, blocked: &[String], allowed: &[String]) -> Option<String> {
     if w.own {
@@ -69,6 +72,9 @@ pub fn refusal(w: &WindowInfo, blocked: &[String], allowed: &[String]) -> Option
     }
     if blind(w.pid) {
         return Some(HIDDEN.into());
+    }
+    if w.pid != 0 && w.pid == TEST.load(std::sync::atomic::Ordering::SeqCst) {
+        return None;
     }
     let app = w.app.to_lowercase();
     if ALWAYS.contains(&app.as_str()) {

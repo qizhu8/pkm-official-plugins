@@ -77,6 +77,13 @@ const EN = {
     ends: "It ends when all items are done. If one item needs more than {minutes} minutes or {tokens} tokens, PKM asks you before it goes on.",
     row: "Stopped: {n} items in a row did not work.",
   },
+  /** The test of mouse and keyboard (hands.ts); `window`: what its own window says. */
+  hands: {
+    title: "Test of mouse and keyboard", begins: "Opening the test window…", stopped: "The test stopped because you used the mouse or keyboard. Start it again when you like.", busy: "A desktop task is running. Stop it first.",
+    window: { speed: "PKM tests mouse and keyboard in this window.\nPlease leave them alone for about 1 minute. Esc twice stops the test.", long: "One long line, without letting go", clicks: "Clicks, wheel and keys", text: "10,000 characters",
+      screens: "Is the pointer exact on this screen?", quiet: "What works without your mouse?", stop: "How fast does it stop?",
+      mouse: "Now you: move your mouse while PKM draws.\nPKM has to stop at once.", esc: "And once more: press Esc twice while PKM draws." },
+  },
   /** Files a job saves (saving.ts). */
   save: {
     card: "It saves one file for each row and changes nothing in the tool. Before it begins PKM asks you for the folder and the file names. It never overwrites a file.",
@@ -230,6 +237,12 @@ const ZH: typeof EN = {
     done: "{all} 项中完成了 {done} 项。", toCheck: "请检查：{names}。", notDone: "没有完成：{names}。", allListed: "这 {n} 项都在列表里，没有重复。", notListed: "列表里没有：{names}。", listedTwice: "列表里不止一次：{names}。", notVerified: "已提交，但没有在列表中核对：任务开始的页面上没有列表。", left: "还有 {n} 项没有开始。",
     ends: "全部完成就结束。某一项操作超过 {minutes} 分钟或用满 {tokens} 个 token 时，PKM 会先问你再继续。",
     row: "已停止：连续 {n} 项没有成功。",
+  },
+  hands: {
+    title: "鼠标键盘测试", begins: "正在打开测试窗口……", stopped: "你动了鼠标或键盘，测试已停止。随时可以重新开始。", busy: "有桌面任务正在运行，请先停止它。",
+    window: { speed: "PKM 正在这个窗口里测试鼠标和键盘。\n大约 1 分钟，请先别动它们。连按两次 Esc 可以停止。", long: "一笔画很长的线，中间不松手", clicks: "点击、滚轮和按键", text: "输入 10,000 个字符",
+      screens: "在这块屏幕上点得准不准？", quiet: "哪些操作不用占你的鼠标？", stop: "停下来有多快？",
+      mouse: "现在请你动手：PKM 画线时，动一下鼠标。\nPKM 应该马上停下。", esc: "再来一次：PKM 画线时，连按两次 Esc。" },
   },
   save: {
     card: "每一行保存一个文件，不改动工具里的任何内容。开始前 PKM 会问你保存到哪个文件夹、文件怎么命名。不会覆盖已有的文件。",

@@ -5,6 +5,7 @@
 pub mod engine;
 pub mod frame;
 pub mod guard;
+pub mod hands;
 pub mod held;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod ink;
@@ -189,6 +190,17 @@ pub trait Desktop: Send + open::Shell {
     fn focused(&self) -> Option<Element>;
     /// None: the window in front is no window of the task and was not asked.
     fn ui_tree(&self, max_nodes: usize, depth: usize) -> Option<Vec<Node>>;
+    /// The outermost window at a point: only its number, which is quick.
+    fn root_at(&self, p: Point) -> isize;
+    /// A way that may leave the user's pointer and the window in front alone: `pen`, `touch` and `messages` along `points`, `element`
+    /// (the one at `at` is invoked) or `field` (the one at `at` gets the text `hands::QUIET`).
+    fn quietly(&mut self, way: &str, _window: isize, _points: &[Point], _at: Rect) -> Result<(), String> {
+        Err(format!("{way} is not possible here"))
+    }
+    /// The keys and buttons that are down now, whoever pressed them.
+    fn pressed(&self) -> Vec<String> {
+        Vec::new()
+    }
     fn move_to(&mut self, p: Point);
     fn button(&mut self, b: Button, down: bool);
     fn wheel(&mut self, dx: i32, dy: i32);

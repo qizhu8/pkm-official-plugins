@@ -1,0 +1,43 @@
+// The test of mouse and keyboard: the plugin's side of it on the fake desktop (what it measures there: helper core/hands.rs), and that
+// tasks use what was measured. On real Windows only the user starts it.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { bin, setup, skip } from "./support/session.mjs";
+
+const wait = ms => new Promise(r => setTimeout(r, ms));
+/** `asked`: what the helper was told. */
+async function env(t) {
+  const asked = [], e = await setup(t, [() => ({ name: "done", arguments: { status: "done", summary: "" } })], { timing: { handsAskMs: 0 }, wrap: l => { const { request } = l; l.request = (op, p, ms) => { asked.push([op, p]); return request(op, p, ms); }; return l; } });
+  const call = method => e.host.call("pkm.desktop", method, {});
+  const over = async () => { for (let i = 0; i < 1200; i++, await wait(50)) { const s = await call("hands.get"); if (!s.running) return s; } throw new Error("the test does not end"); };
+  return { ...e, asked, call, over };
+}
+
+test("he starts it with one click, its table is kept, and the next task uses the pace that was measured", { skip, timeout: 90_000 }, async t => {
+  const e = await env(t);
+  assert.deepEqual([(await e.call("hands.get")).table, (await e.call("hands.get")).possible], [null, true]);
+  await e.call("hands.test");
+  assert.match((await e.call("hands.get")).running, /test window|leave them alone|line|Clicks/i);
+  await assert.rejects(e.start("Something else"), /tests mouse and keyboard just now/);
+  const { table, failed } = await e.over();
+  assert.equal(failed, null);
+  assert.deepEqual([table.done, table.long.lost, table.long.whole, table.kinds.wrong, table.text.wrong, table.down, table.screens[0].hits.within1], [true, 0, true, [], 0, [], 40], JSON.stringify(table));
+  assert.equal(e.asked.some(([op]) => op === "observe" || op === "card"), false, "no picture, no question");
+  assert.equal(e.model.state?.seen?.length ?? 0, 0, "no model");
+  const { taskId } = await e.start("Look once");
+  await e.host.call("pkm.desktop", "user.grant", { taskId, decision: "allow" });
+  await e.until(taskId, x => x.state === "done");
+  assert.deepEqual(e.asked.findLast(([op]) => op === "session.begin")[1].pace, table.pace);
+});
+
+test("stopped in the middle it says so, and does not take the place of a whole one", { skip: skip || !bin, timeout: 60_000 }, async t => {
+  const e = await env(t);
+  await e.call("hands.test");
+  for (let i = 0; i < 200 && !e.asked.some(([op]) => op === "hands.test"); i++) await wait(20);
+  await wait(300);
+  await e.call("hands.stop");
+  const s = await e.over();
+  assert.match(s.failed, /The test stopped because you used/);
+  assert.equal(s.table.done, false);
+  assert.deepEqual(s.table.down, []);
+});

@@ -45,6 +45,8 @@ impl Mapping {
 
 pub struct Context<'a> {
     pub speed: Speed,
+    /// What this computer takes without losing anything (hands.rs), for paths, keys and characters that are given exactly.
+    pub pace: Pace,
     pub blocked: &'a [String],
     pub allowed: &'a [String],
     /// The task's app limit: executables it may use (empty: any that is not blocked).
@@ -76,6 +78,22 @@ pub struct Context<'a> {
     /// The user drags the task list or a card: their mouse is theirs until they let go, and it is no takeover.
     pub held: &'a dyn Fn() -> bool,
     pub sleep: &'a dyn Fn(u64),
+    /// Exactly so many microseconds, also less than a thousand.
+    pub pause: &'a dyn Fn(u64),
+}
+
+/// The time between two points of a path and between two characters, in microseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pace {
+    pub point: u64,
+    pub character: u64,
+}
+
+impl Default for Pace {
+    /// Slow enough for every computer measured so far; the test of mouse and keyboard finds a better one.
+    fn default() -> Self {
+        Pace { point: 8000, character: 4000 }
+    }
 }
 
 #[derive(Debug)]
@@ -109,6 +127,9 @@ struct Run<'a, 'd> {
     sent: bool,
     /// `open`: the page was open already.
     found: bool,
+    /// Of a path: so many of the looked at places did not change; and how many of its points were sent.
+    unseen: Option<usize>,
+    at: usize,
 }
 
 impl Run<'_, '_> {
@@ -299,10 +320,141 @@ impl Run<'_, '_> {
     fn one(&mut self, a: &Value) -> Result<(), Halt> {
         self.check()?;
         let kind = a["type"].as_str().unwrap_or("");
-        if matches!(kind, "click" | "double_click" | "triple_click" | "move" | "scroll" | "drag") {
+        if matches!(kind, "click" | "double_click" | "triple_click" | "move" | "scroll" | "drag" | "path") {
             self.clear_the_way(a)?;
         }
+        // Held while the pointer does something: Ctrl, Shift, Alt, Space.
+        let hold = self.chord_of(&a["hold"])?;
+        if !hold.is_empty() && kind != "hold_key" {
+            self.chord_ok(&hold)?;
+            // They go to the window in front: that has to be the one that gets the click.
+            let mut seen = self.keyboard_ok(false)?;
+            for k in &hold {
+                self.focus_ok(&mut seen, false)?;
+                self.sent = true;
+                self.desktop.key(*k, true).map_err(Halt::Failed)?;
+                self.held_keys.push(*k);
+            }
+        }
+        let done = self.does(kind, a);
+        for k in hold.iter().rev().filter(|_| kind != "hold_key") {
+            if self.held_keys.contains(k) {
+                self.desktop.key(*k, false).map_err(Halt::Failed)?;
+                self.held_keys.retain(|x| x != k);
+            }
+        }
+        done
+    }
+
+    fn chord_of(&self, names: &Value) -> Result<Vec<Key>, Halt> {
+        names.as_array().into_iter().flatten().filter_map(Value::as_str).map(|n| keys::parse(n).ok_or_else(|| Halt::Failed(format!("unknown key {n}")))).collect()
+    }
+
+    /// A path exactly as it is given: no curve added, no point left out. `gapUs`: another pace than this computer's; `keys`: `[[point,
+    /// "SHIFT", true], …]` go down or up on the way; `button: "none"`: the pointer only goes there; `seen`: afterwards it is looked
+    /// whether the screen changed at its points.
+    fn path(&mut self, a: &Value) -> Result<(), Halt> {
+        let screen = a["space"] == "screen";
+        let points: Vec<Point> = a["path"].as_array().into_iter().flatten().map(|p| {
+            let (x, y) = if p.is_array() { (&p[0], &p[1]) } else { (&p["x"], &p["y"]) };
+            point_of(&self.ctx.map, &json!({ "x": x, "y": y, "space": if screen || p["space"] == "screen" { "screen" } else { "" } })).ok_or_else(|| Halt::Failed("a path is a list of [x, y]".into()))
+        }).collect::<Result<_, _>>()?;
+        let (Some(first), Some(last)) = (points.first().copied(), points.last().copied()) else { return Err(Halt::Failed("the path has no points".into())) };
+        let gap = a["gapUs"].as_u64().unwrap_or(self.ctx.pace.point).min(1_000_000);
+        let button = (a["button"] != "none").then(|| Button::parse(a["button"].as_str()).ok_or_else(|| Halt::Failed("unknown button".into()))).transpose()?;
+        let mut turns: Vec<(usize, Key, bool)> = a["keys"].as_array().into_iter().flatten().map(|k| {
+            let key = k[1].as_str().and_then(keys::parse).ok_or_else(|| Halt::Failed("unknown key on the path".into()))?;
+            self.chord_ok(&[key])?;
+            Ok((k[0].as_u64().unwrap_or(0) as usize, key, k[2] != false))
+        }).collect::<Result<_, _>>()?;
+        turns.sort_by_key(|t| std::cmp::Reverse(t.0));
+        // `leaves`: it is let go outside of the window it began in; only the test does that.
+        for p in [first, last].into_iter().take(if a["leaves"] == true { 1 } else { 2 }) {
+            self.target(&json!({ "x": p.x, "y": p.y, "space": "screen" }))?;
+        }
+        let looks = (a["seen"] == true).then(|| Looks::before(self.desktop, &points)).flatten();
+        self.desktop.move_to(first);
+        self.pause(gap)?;
+        self.desktop.settle(first);
+        self.pointer_ok(first)?;
+        let home = self.desktop.root_at(first);
+        self.at = 0;
+        if let Some(b) = button {
+            self.sent = true;
+            self.desktop.button(b, true);
+            self.held_buttons.push(b);
+            self.pause(gap)?;
+        }
+        for (i, p) in points.iter().enumerate() {
+            while turns.last().is_some_and(|t| t.0 <= i) {
+                let (_, key, down) = turns.pop().expect("looked at");
+                let mut seen = self.keyboard_ok(false)?;
+                self.focus_ok(&mut seen, false)?;
+                self.desktop.key(key, down).map_err(Halt::Failed)?;
+                if down { self.held_keys.push(key) } else { self.held_keys.retain(|x| *x != key) }
+            }
+            if i > 0 {
+                self.desktop.move_to(*p);
+                self.pause(gap)?;
+            }
+            self.at = i + 1;
+            // Another window came between: asked again only then, since that takes much longer than a point. Without a button held the
+            // pointer may cross other windows; with one it acts there.
+            if button.is_some() && self.limited() && self.desktop.root_at(*p) != home && a["leaves"] != true {
+                self.window_ok(&self.desktop.window_at(*p))?;
+            }
+        }
+        self.desktop.settle(last);
+        if let Some(b) = button {
+            self.check()?;
+            self.desktop.button(b, false);
+            self.held_buttons.retain(|x| *x != b);
+        }
+        for k in std::mem::take(&mut self.held_keys).into_iter().rev() {
+            if a["keys"].as_array().into_iter().flatten().any(|t| t[1].as_str().and_then(keys::parse) == Some(k)) {
+                self.desktop.key(k, false).map_err(Halt::Failed)?;
+            } else {
+                self.held_keys.push(k);
+            }
+        }
+        if let Some(looks) = looks {
+            self.wait(40)?;
+            self.unseen = Some(looks.same(self.desktop));
+        }
+        Ok(())
+    }
+
+    /// Between two points. A stop is noticed before each of them.
+    fn pause(&self, us: u64) -> Result<(), Halt> {
+        if us >= 20_000 {
+            return self.wait(us / 1000);
+        }
+        self.check()?;
+        (self.ctx.pause)(us);
+        self.check()
+    }
+
+    fn does(&mut self, kind: &str, a: &Value) -> Result<(), Halt> {
         match kind {
+            "path" => self.path(a),
+            // One key held down: Windows repeats a key only for a real keyboard, so its repeats are sent.
+            "hold_key" => {
+                let key = keys::parse(a["key"].as_str().unwrap_or("")).ok_or_else(|| Halt::Failed("unknown key".into()))?;
+                self.chord_ok(&[key])?;
+                let mut seen = self.keyboard_ok(false)?;
+                for _ in 0..a["times"].as_u64().unwrap_or(1).clamp(1, 1000) {
+                    self.focus_ok(&mut seen, false)?;
+                    self.sent = true;
+                    self.desktop.key(key, true).map_err(Halt::Failed)?;
+                    if !self.held_keys.contains(&key) {
+                        self.held_keys.push(key);
+                    }
+                    self.pause(a["gapUs"].as_u64().unwrap_or(30_000))?;
+                }
+                self.desktop.key(key, false).map_err(Halt::Failed)?;
+                self.held_keys.retain(|x| *x != key);
+                Ok(())
+            }
             "click" | "double_click" | "triple_click" => {
                 let b = Button::parse(a["button"].as_str()).ok_or_else(|| Halt::Failed("unknown button".into()))?;
                 let p = self.target(a)?;
@@ -352,11 +504,13 @@ impl Run<'_, '_> {
             "type" => {
                 let mut seen = self.keyboard_ok(true)?;
                 let text = a["text"].as_str().unwrap_or("");
-                let delay = self.ctx.speed.char_delay();
+                let exact = a["exact"] == true;
+                let gap = if exact { a["gapUs"].as_u64().unwrap_or(self.ctx.pace.character) } else { self.ctx.speed.char_delay() * 1000 };
+                let delay = gap / 1000;
                 // A field as large as a page is no place to stand beside.
                 let field = self.desktop.focused().map(|e| e.rect).filter(|r| r.width > 0 && r.height > 0 && r.height < 200);
                 (self.ctx.on_act)(Act::typed(text, field, false), (delay * text.chars().count() as u64).max(250));
-                if delay == 0 && !self.limited() {
+                if delay == 0 && !exact && !self.limited() {
                     self.sent = true;
                     self.desktop.text(text);
                     return self.check();
@@ -367,7 +521,8 @@ impl Run<'_, '_> {
                     self.focus_ok(&mut seen, true)?;
                     self.sent = true;
                     self.desktop.text(c.encode_utf8(&mut buf));
-                    self.wait(delay)?;
+                    self.at += 1;
+                    self.pause(gap)?;
                 }
                 Ok(())
             }
@@ -516,16 +671,19 @@ pub fn point_of(map: &Mapping, a: &Value) -> Option<Point> {
 }
 
 pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outcome {
-    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false, found: false };
+    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false, found: false, unseen: None, at: 0 };
     let mut results = Vec::new();
     for (index, a) in actions.iter().enumerate() {
         let kind = a["type"].as_str().unwrap_or("?").to_string();
-        (run.sent, run.found) = (false, false);
+        (run.sent, run.found, run.unseen, run.at) = (false, false, None, 0);
         match run.one(a) {
             Ok(()) => {
                 let mut r = json!({ "index": index, "type": kind, "status": "done" });
                 if run.found {
                     r["found"] = json!(true);
+                }
+                if let Some(n) = run.unseen {
+                    r["unseen"] = json!(n);
                 }
                 results.push(r)
             }
@@ -545,7 +703,7 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
                     }
                     Halt::Failed(e) => ("failed", Some(e.clone()), None, e),
                 };
-                results.push(json!({ "index": index, "type": kind, "status": "failed", "error": error, "sent": run.sent }));
+                results.push(json!({ "index": index, "type": kind, "status": "failed", "error": error, "sent": run.sent, "at": run.at }));
                 for (rest, b) in actions.iter().enumerate().skip(index + 1) {
                     results.push(json!({ "index": rest, "type": b["type"].as_str().unwrap_or("?"), "status": "skipped" }));
                 }
@@ -558,6 +716,23 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
         run.release();
     }
     Outcome { status: "completed", results, reason: None, handoff: None }
+}
+
+/// Up to 40 places of a path, as they were before it.
+struct Looks(Vec<(Point, [u8; 3])>);
+
+impl Looks {
+    fn colour(desktop: &mut dyn Desktop, p: Point) -> Option<[u8; 3]> {
+        desktop.capture(Rect { x: p.x, y: p.y, width: 1, height: 1 }).ok().map(|b| [b.data[0], b.data[1], b.data[2]])
+    }
+    fn before(desktop: &mut dyn Desktop, points: &[Point]) -> Option<Looks> {
+        let step = points.len().div_ceil(40).max(1);
+        Some(Looks(points.iter().step_by(step).map(|p| Self::colour(desktop, *p).map(|c| (*p, c))).collect::<Option<_>>()?))
+    }
+    /// How many of them are as before: nothing was drawn or moved there.
+    fn same(&self, desktop: &mut dyn Desktop) -> usize {
+        self.0.iter().filter(|(p, c)| Self::colour(desktop, *p) == Some(*c)).count()
+    }
 }
 
 #[cfg(test)]
@@ -577,7 +752,7 @@ mod tests {
 
     fn ctx<'a>(interrupt: &'a Interrupt, blocked: &'a [String]) -> Context<'a> {
         static ONE: std::sync::OnceLock<Vec<Monitor>> = std::sync::OnceLock::new();
-        Context { speed: Speed::Fast, blocked, allowed: &[], only: &[], interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
+        Context { speed: Speed::Fast, pace: Pace::default(), pause: &|_| {}, blocked, allowed: &[], only: &[], interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
             point: &|_| 0, on_drag: &|_| {}, on_act: &|_, _| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
     }
 

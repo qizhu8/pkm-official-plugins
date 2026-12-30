@@ -107,6 +107,14 @@ pub fn decide(a: &Value, shell: &dyn Shell, blocked: &[String], allowed: &[Strin
     if let Some(path) = target.get(..8).filter(|p| p.eq_ignore_ascii_case("file:///")).map(|_| target[8..].replace("%20", " ").replace('/', "\\")) {
         target = path;
     }
+    // A whole path to a program that is not there: many are apps of the Store now, which have no such file. Its name finds them.
+    let mut app = app;
+    let nowhere = |p: &str| local(p) && extension(p) == "exe" && shell.is_folder(p).is_none();
+    if nowhere(&target) && (app.is_empty() || file_name(&app).eq_ignore_ascii_case(file_name(&target))) {
+        app = file_name(&std::mem::take(&mut target)).to_string();
+    } else if nowhere(&app) {
+        app = file_name(&app).to_string();
+    }
     let mut start = Start { app: String::new(), file: String::new(), argument: None, shown: String::new(), verdict: Verdict::Yes };
     let no = |mut s: Start, why: String| { s.verdict = Verdict::No(why); s };
     if app.is_empty() && target.is_empty() {
@@ -246,6 +254,17 @@ mod tests {
         assert_eq!(ask(json!({ "app": "notepad" })).verdict, Verdict::Yes);
         assert_eq!(ask(json!({ "target": "https://github.com/qizhu8" })).app, "msedge.exe");
         assert_eq!(ask(json!({ "target": r"C:\Users\me\Documents" })).app, "explorer.exe");
+    }
+
+    #[test]
+    fn a_program_that_moved_into_the_store_is_found_by_its_name() {
+        let go = |a: serde_json::Value| decide(&a, &Pc, &[], &[], &[]);
+        for a in [json!({ "target": r"C:\missing\notepad.exe" }), json!({ "app": r"C:\missing\Notepad.exe" }), json!({ "app": "notepad.exe", "target": r"C:\missing\notepad.exe" })] {
+            let s = go(a.clone());
+            assert_eq!((s.app.as_str(), s.argument, s.verdict), ("notepad.exe", None, Verdict::Yes), "{a}");
+        }
+        assert!(matches!(go(json!({ "target": r"C:\missing\nobody.exe" })).verdict, Verdict::No(why) if why.contains("was not found")));
+        assert!(matches!(go(json!({ "target": r"C:\missing\a.txt" })).verdict, Verdict::No(why) if why.contains("there is no file")));
     }
 
     #[test]

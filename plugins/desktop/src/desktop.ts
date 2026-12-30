@@ -181,6 +181,8 @@ export interface Timing {
   pace?: { follow: number; fast: number };
   /** How long (s) a page may take to say that a submit worked. */
   afterSubmitS?: number;
+  /** How long the user has in the test of mouse and keyboard to do his part (hands.ts). */
+  handsAskMs?: number;
   /** How long (s) a file may take to begin, and may stand still. */
   fileS?: number;
   /** After so long without a question of the job how it goes, its rows are not gone on with. */
@@ -307,6 +309,8 @@ export interface Around {
   /** The user clicked "Do these again" on their screen: a new job for these rows. */
   again?: (names: string[]) => Promise<void> | void;
   displays?: Display[];
+  /** What this computer takes without losing anything (hands.ts). */
+  pace?: { pointUs?: number | null; characterUs?: number | null } | null;
   /** Where the user had the task list, by screen layout; and to keep it. */
   places?: Record<string, unknown>;
   keepPlace?: (layout: string, place: unknown) => void;
@@ -451,7 +455,7 @@ export class DesktopTask {
     }
     if (next && d.next) this.around.allowNext!(next.until);
     const begun = await this.link.request<{ only?: number }>("session.begin", { blocked: this.settings.blockedApps, allowed: this.settings.allowedApps, only: limit,
-      speed: this.settings.speed, title: this.record.goal.slice(0, 2000), continues: this.settings.continueByItself, labels: overlayLabels(this.lang), places: this.around.places ?? {}, ...(d.screen ? { screen: d.screen } : {}) });
+      speed: this.settings.speed, title: this.record.goal.slice(0, 2000), continues: this.settings.continueByItself, labels: overlayLabels(this.lang), places: this.around.places ?? {}, ...(this.around.pace ? { pace: this.around.pace } : {}), ...(d.screen ? { screen: d.screen } : {}) });
     if ((begun?.only ?? 0) !== limit.length) {
       await this.end("failed", "the desktop helper does not enforce the app limit you were shown; reinstall Desktop Control");
       return false;

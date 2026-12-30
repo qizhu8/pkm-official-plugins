@@ -31,6 +31,7 @@ import { progress, readJob, readTable, type ItemState, type Job } from "./job.js
 import { forRow, rowKey } from "./routine.js";
 import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
+import { HandsTest } from "./hands.js";
 import { planWeb, Web, type TabState, type WebPlan } from "./web.js";
 import { total, used } from "./usage.js";
 import { isChat, isPortal, NextTasks, Refused, whoAsks, type Who } from "./who.js";
@@ -145,6 +146,8 @@ export function createPlugin(options: Options = {}) {
     return ProcessLink.start(ctx, program, executionId);
   }
 
+  const hands = new HandsTest(() => ctx, () => readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays })), lang, options.timing?.handsAskMs);
+
   const teams = new TeamsAccess(() => ctx, async () => {
     if (options.teams) return options.teams(ctx);
     const program = helperPath(ctx);
@@ -181,6 +184,7 @@ export function createPlugin(options: Options = {}) {
     // Now, while the agent's own call is served: the kernel says who asks.
     const consent = asked.kind === "session" ? null : forJob ? forJob.consent : await Consent.of(ctx);
     if (current && !current.final) throw new Error(`another desktop task is ${current.state === "needs-grant" ? "waiting for your permission" : "running"} (${current.id}); stop it first`);
+    if (hands.now) throw new Error("the user tests mouse and keyboard just now; try again in a minute");
     // The list of the job before makes room.
     ended?.closeList();
     const created = await ctx.executions.create({ kind: "desktop-task", input: { goal: goal.goal.slice(0, 200) }, start: true, leaseMs: LEASE_MS });
@@ -195,7 +199,7 @@ export function createPlugin(options: Options = {}) {
     // The privilege `approvals.screen` is declared with the PKM that knows it.
     const vouched = !!forJob && await ctx.call<{ plugins: Array<{ id: string; grantedPrivileges?: string[] }> }>("pkm.kernel", "plugins", {}, { deadlineMs: 5000 }).then(r => !!r.plugins.find(p => p.id === ctx.id)?.grantedPrivileges?.includes("approvals.screen"), () => false);
     const places = (await ctx.store.get<Record<string, unknown>>(PLACES).catch(() => null))?.value ?? {};
-    const task: DesktopTask = new DesktopTask(ctx, link, goal, s, lang, timing, persist, fromChat, { displays, places, keepPlace, keepPage, written: async (): Promise<boolean> => { if (forJob) return doer().sending(task).then(() => true, (error: Error) => { ctx.log.warn(`a row of a job: ${error.message}`); return false; }); await keeping; return rowsKept; },
+    const task: DesktopTask = new DesktopTask(ctx, link, goal, s, lang, timing, persist, fromChat, { displays, places, pace: await hands.pace(), keepPlace, keepPage, written: async (): Promise<boolean> => { if (forJob) return doer().sending(task).then(() => true, (error: Error) => { ctx.log.warn(`a row of a job: ${error.message}`); return false; }); await keeping; return rowsKept; },
       ...(forJob ? { job: { allowed: forJob.allowed, vouched, rest: forJob.rest, over: () => doer().over(task) } } : {}), again, who, until: goal.kind === "session" ? null : next.covers(who, goal.apps),
       allowNext: until => next.allow(who?.key, until, goal.apps), refused: () => { next.end(); refused.say(who); } });
     task.consent = consent;
@@ -416,6 +420,7 @@ export function createPlugin(options: Options = {}) {
     },
     async deactivate() {
       await teams.stop();
+      await hands.stop();
       for (const t of [...tasks.values(), ...sessions.values()]) if (!t.final) await t.end("stopped", "PKM stopped Desktop Control").catch(() => undefined);
     },
     events: {
@@ -577,6 +582,18 @@ export function createPlugin(options: Options = {}) {
           const { entries } = await ctx.store.list<Concept>({ prefix: TREE, limit: 200 });
           return { jobs: entries.map(e => ({ name: e.key.slice(TREE.length), title: e.value.purpose, steps: (e.value.parts ?? []).map(p => ({ purpose: p.purpose, holds: p.holds, ways: p.forms?.length ?? 0 })) })) };
         },
+        /** The test of mouse and keyboard: only the user starts it, on the plugin's page. */
+        "hands.get": async (_args: any, _c, info) => {
+          if (other(info)) throw new Error("only PKM's own pages show this");
+          return { possible: !!options.link || !!options.helper || process.platform === "win32", ...await hands.state() };
+        },
+        "hands.test": (args: any, _c, info) => {
+          needUser(info, args);
+          if (current && !current.final) throw new Error(words(lang).hands.busy);
+          hands.begin();
+          return { begun: true };
+        },
+        "hands.stop": async () => { await hands.stop(); return {}; },
         "ways.forget": async (args: any, _c, info) => {
           needUser(info, args);
           const names = args?.name === undefined ? (await ctx.store.list({ prefix: TREE, limit: 200 })).entries.map(e => e.key.slice(TREE.length)) : [String(args.name)];

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0-beta.2
+
+- **Test of mouse and keyboard** (*Settings › Desktop Control › Test now*): PKM opens a window of its own, clicks, draws, types there and counts
+  what arrives, on each of your screens. No model, no pictures, about 2 minutes. At the end you move the mouse once and press Esc twice while it
+  draws: the table says after how many milliseconds PKM noticed it and stood still, and how many of its last points are doubtful then. *Copy
+  result* takes the table along.
+- The pace at which nothing was lost is kept for this computer. The new exact paths and exact typing use it; they are not offered to agents yet.
+- It also tries what works **without your mouse** (pen, touch, messages, buttons and fields by name), and says so for its own window only.
+- A program that Windows moved to the Store (Paint, Notepad) is started by its name also when somebody gives its old place in *System32*.
+
 ## 0.7.0-beta.1
 
 - **Does the rows of PKM's Jobs** (with the PKM that has them). A Job gives a table and, when it was learned already, the way; Desktop Control does

@@ -396,6 +396,20 @@ Windows' definition *hardware* includes trusted assistive programs with UIAccess
 administrator), such as the on-screen keyboard: they can press the buttons, as they can everywhere. Movements under 6 px
 (tools that keep the PC awake) do not count; for a tool that presses keys for that PKM waits two seconds each time.
 
+## Test of mouse and keyboard
+
+*Settings › Desktop Control › Test now*, only by your click. The helper starts a second copy of itself as the target, so that everything goes the
+way it goes to any other program. Measured: single clicks at 40 places on each screen (within 1 pixel?), the shortest time between two points of a
+path at which none of 1,000 is lost (twice), then 10,000 points in one drag, slower when one is missing; the same in a window that needs 3 ms for
+each movement; a drag from one screen to the other; 10,000 characters with Chinese, Japanese, Korean and emoji; right, middle and double clicks,
+the wheel, Ctrl, Shift, Alt and Space held, Shift pressed during a drag, a key held; that every key is up after a stop and after a helper that
+ended with one down. Then two things for you: move the mouse, and press Esc twice. The table is kept on this computer only.
+
+What needs your pointer: anything that is drawn or dragged, and what has no name for Windows. Buttons and fields with a name work without it.
+Pen and touch of Windows' own making are tried in the test window; whether another program takes them is only known by trying it there.
+
+Not yet: after you took over, looking which of the last actions count and doing only the missing ones. The test measures how many these are.
+
 ## When it does not start or ends
 
 Before you are asked, the plugin looks for a model that can see images, starts the helper and lets it draw the permission

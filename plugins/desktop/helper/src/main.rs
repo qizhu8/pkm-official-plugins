@@ -19,6 +19,8 @@ mod win;
 
 use crate::core::engine::{self, Mapping};
 use crate::core::frame;
+use crate::core::hands::{SimTarget, Target, Test};
+use crate::core::sim::TEST_APP;
 use crate::core::guard::{EscEsc, InputFrom, Interrupt, Stop};
 use crate::core::held::{self, Held};
 use crate::core::mark::{self, Act};
@@ -298,6 +300,9 @@ pub struct Shared {
     seq: AtomicU64,
     snapshot: AtomicU64,
     last_physical: AtomicU64,
+    /// When his hand came to the mouse or the keyboard after a pause: the first of these movements, before it is known that he takes over.
+    touched: AtomicU64,
+    last_touch: AtomicU64,
     /// When we last sent input ourselves.
     pub(crate) last_sent: AtomicU64,
     esc: Mutex<EscEsc>,
@@ -315,6 +320,8 @@ pub struct Shared {
     /// The screen the agent works on, and the screens when it last looked.
     workplace: Mutex<(Workplace, Vec<Monitor>)>,
     backend: &'static str,
+    /// What this computer takes (hands.rs).
+    pace: Mutex<engine::Pace>,
     /// Why the user's own mouse and keyboard cannot be watched: they could not take over, so no session may start.
     pub(crate) unwatched: Option<String>,
 }
@@ -329,6 +336,17 @@ impl Shared {
     /// Something failed that no request waits for. `overlay`: the user may not see or stop what happens; the task ends.
     pub fn failed(&self, part: &str, error: &str) {
         self.emit(json!({ "event": "error", "where": part, "error": error }));
+    }
+
+    /// Exactly so long: a sleep is only right to about a millisecond.
+    fn exactly(us: u64) {
+        let until = std::time::Instant::now() + std::time::Duration::from_micros(us);
+        if us > 2500 {
+            std::thread::sleep(std::time::Duration::from_micros(us - 1500));
+        }
+        while std::time::Instant::now() < until {
+            std::hint::spin_loop();
+        }
     }
 
     /// Let go of every key and mouse button we still hold.
@@ -505,8 +523,16 @@ impl Shared {
         self.emit(json!({ "event": "stop", "reason": reason }));
     }
 
+    fn touch(&self) {
+        let now = now_ms();
+        if now.saturating_sub(self.last_touch.swap(now, Ordering::SeqCst)) > 400 {
+            self.touched.store(now, Ordering::SeqCst);
+        }
+    }
+
     /// The user's mouse moved (`from`: never ours). `own`: it is on a card or the task list.
     pub fn physical_move(&self, dx: i32, dy: i32, own: bool, from: InputFrom) {
+        self.touch();
         // Software that nudges the mouse to keep the PC awake does not show that the user is there.
         let before = self.last_physical.load(Ordering::SeqCst);
         let mut far = false;
@@ -541,6 +567,7 @@ impl Shared {
     /// (resumes only from a named keyboard); for any other key PKM waits. `window`: the one that gets it.
     pub fn physical_key(&self, vk: u16, ctrl: bool, alt: bool, window: Option<isize>, from: InputFrom) {
         use crate::core::keys::*;
+        self.touch();
         let now = now_ms();
         self.last_physical.store(now, Ordering::SeqCst);
         if ctrl && alt && vk == VK_SPACE {
@@ -1013,7 +1040,7 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 let at = engine::point_of(&map, a).unwrap_or_default();
                 overlay.annotate(a["shape"].as_str().unwrap_or("circle"), at, a["text"].as_str().unwrap_or(""), a["ttlMs"].as_u64().unwrap_or(4000));
             }
-            let ctx = engine::Context { speed, blocked: &blocked, allowed: &allowed, only: &only, interrupt: &shared.interrupt, map, screens: &monitors, within,
+            let ctx = engine::Context { speed, pace: *lock(&shared.pace), pause: &Shared::exactly, blocked: &blocked, allowed: &allowed, only: &only, interrupt: &shared.interrupt, map, screens: &monitors, within,
                 point: &|pt| overlay.point(Some(pt), None), on_drag: &|pt| overlay.drag(pt), on_act: &|act, ms| overlay.act(act, ms), on_target: &|r| overlay.target(r),
                 home, opening: &|app, before| { lock(&shared.workplace).0.opening(app, before); overlay.opening(true) },
                 bring: &|desktop, id| shared.uses(desktop, id), arrived: &|desktop| drop(shared.follow(desktop)), make_way: &|targets| overlay.make_way(targets), held: &|| overlay.held(),
@@ -1034,6 +1061,60 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
         shared.busy.store(false, Ordering::SeqCst);
         shared.emit(match reply {
             Ok(result) => json!({ "id": id, "ok": true, "result": result }),
+            Err(e) => json!({ "id": id, "ok": false, "error": format!("internal error in the desktop helper: {e}") }),
+        });
+    });
+}
+
+/// The test of mouse and keyboard (hands.rs), in a session of its own.
+fn hands(shared: Arc<Shared>, id: Value, p: Value) {
+    if !lock(&shared.session).active || shared.busy.swap(true, Ordering::SeqCst) {
+        shared.emit(json!({ "id": id, "ok": false, "error": "busy, or no session" }));
+        return;
+    }
+    std::thread::spawn(move || {
+        let reply = report::guard(|| -> Result<Value, String> {
+            let sim = shared.backend == "sim";
+            #[cfg(windows)]
+            let mut other = if sim { None } else { Some(win::target::Other::start()?) };
+            #[cfg(windows)]
+            let target: &mut dyn Target = match &mut other { Some(o) => o, None => &mut SimTarget };
+            #[cfg(not(windows))]
+            let target: &mut dyn Target = &mut SimTarget;
+            let app = if sim { TEST_APP.into() } else { std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default() };
+            lock(&shared.session).only = vec![app.clone()];
+            let again = || {
+                shared.interrupt.clear();
+                let mut s = lock(&shared.session);
+                (s.active, s.paused) = (true, false);
+                drop(s);
+                lock(&shared.user).fresh();
+                shared.told_busy.store(false, Ordering::SeqCst);
+            };
+            let dies = || {
+                #[cfg(windows)]
+                if !sim {
+                    return win::target::dies();
+                }
+                None
+            };
+            // He just clicked "Test now": it begins when his hand is still.
+            for _ in 0..100 {
+                if now_ms().saturating_sub(shared.last_touch.load(Ordering::SeqCst)) > 1000 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            again();
+            let mut desktop = lock(&shared.desktop);
+            Ok(Test { desktop: desktop.as_mut(), target, interrupt: &shared.interrupt, app, touched: &|| shared.touched.load(Ordering::SeqCst), again: &again, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
+                pause: &Shared::exactly, progress: &|text| shared.emit(json!({ "event": "hands", "text": text })), dies: &dies, words: &p["words"], asks: p["asks"].as_u64().unwrap_or(0) }.run())
+        });
+        shared.release_held();
+        shared.busy.store(false, Ordering::SeqCst);
+        shared.emit(match reply {
+            Ok(Ok(result)) => json!({ "id": id, "ok": true, "result": result }),
+            Ok(Err(e)) => json!({ "id": id, "ok": false, "error": e }),
             Err(e) => json!({ "id": id, "ok": false, "error": format!("internal error in the desktop helper: {e}") }),
         });
     });
@@ -1159,6 +1240,9 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 desktop.reads().begin(desktop.with_windows(), &lock(&shared.session).only);
                 begin_on(shared, desktop.as_ref(), p["screen"].as_u64().map(|n| n as u32));
             }
+            if let Some(point) = p["pace"]["pointUs"].as_u64() {
+                *lock(&shared.pace) = engine::Pace { point, character: p["pace"]["characterUs"].as_u64().unwrap_or(4000) };
+            }
             shared.overlay.quiet(false);
             shared.interrupt.clear();
             *lock(&shared.working) = None;
@@ -1270,6 +1354,10 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             let what = open::decide(p, desktop.as_ref(), &s.blocked, &s.allowed, &s.only);
             let (level, why) = match what.verdict { Verdict::Yes => ("ok", None), Verdict::Review(why) => ("review", Some(why)), Verdict::No(why) => ("refused", Some(why)) };
             Ok(json!({ "level": level, "why": why, "app": what.app, "shown": what.shown }))
+        }
+        "hands.test" => {
+            hands(shared.clone(), id.clone(), p.clone());
+            return None;
         }
         "act" => {
             act(shared.clone(), id.clone(), p.clone());
@@ -1445,6 +1533,8 @@ impl Desktop for SimBox {
     fn stops_reading(&self) { self.0.stops_reading() }
     fn may_ask_front(&self) -> bool { self.0.may_ask_front() }
     fn ui_tree(&self, m: usize, d: usize) -> Option<Vec<crate::core::Node>> { self.0.ui_tree(m, d) }
+    fn root_at(&self, p: Point) -> isize { self.0.root_at(p) }
+    fn pressed(&self) -> Vec<String> { self.0.pressed() }
     fn move_to(&mut self, p: Point) { self.0.move_to(p) }
     fn button(&mut self, b: crate::core::Button, down: bool) {
         held::note(Held::Button(b), down);
@@ -1587,12 +1677,19 @@ fn main() {
     report::install();
     #[cfg(windows)]
     if backend == "win" {
+        // Before anything else: neither is a helper.
+        if args.iter().any(|a| a == "--target") {
+            return win::target::run();
+        }
+        if args.iter().any(|a| a == "--press") {
+            return win::target::press_and_end();
+        }
         crash::install();
         if args.iter().any(|a| a == "--release") {
             return win::release_down();
         }
     }
-    if args.iter().any(|a| a == "--release") {
+    if args.iter().any(|a| ["--release", "--target", "--press"].contains(&a.as_str())) {
         return;
     }
     let (tx, rx) = mpsc::channel::<String>();
@@ -1658,8 +1755,8 @@ fn build(backend: &'static str) -> Result<Shared, String> {
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
         out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
         desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), seq: AtomicU64::new(0),
-        snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false),
-        mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, unwatched: None,
+        snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false),
+        mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, pace: Mutex::default(), unwatched: None,
     };
     #[cfg(windows)]
     if backend == "win" {

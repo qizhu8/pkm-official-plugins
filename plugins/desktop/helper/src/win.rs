@@ -50,6 +50,10 @@ use windows::Win32::UI::Input::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+pub mod target;
+use windows::Win32::UI::Controls::{CreateSyntheticPointerDevice, DestroySyntheticPointerDevice, POINTER_FEEDBACK_NONE, POINTER_TYPE_INFO, POINTER_TYPE_INFO_0};
+use windows::Win32::UI::Input::Pointer::*;
+
 /// `dwExtraInfo` of every input event we send: tells ours from anyone else's.
 const TAG: usize = 0x504B_4D44; // "PKMD"
 const WM_COMMAND_QUEUE: u32 = WM_APP + 1;
@@ -439,12 +443,50 @@ pub fn release(held: &[Held]) {
 /// `--release`: let go of every modifier and mouse button that is down, whoever pressed it (a helper ended from outside
 /// could not do it itself).
 pub fn release_down() {
+    release(&down());
+}
+
+/// The modifiers, Space and mouse buttons that are down now.
+fn down() -> Vec<Held> {
     let down = |vk: u16| unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 != 0;
     let buttons = [(VK_LBUTTON, Button::Left), (VK_RBUTTON, Button::Right), (VK_MBUTTON, Button::Middle)];
-    let modifiers = [VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN];
-    let held: Vec<Held> = buttons.into_iter().filter(|(vk, _)| down(vk.0)).map(|(_, b)| Held::Button(b))
-        .chain(modifiers.into_iter().filter(|vk| down(vk.0)).map(|vk| Held::Key(Key::Vk(vk.0)))).collect();
-    release(&held);
+    let modifiers = [VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN, VK_SPACE];
+    buttons.into_iter().filter(|(vk, _)| down(vk.0)).map(|(_, b)| Held::Button(b))
+        .chain(modifiers.into_iter().filter(|vk| down(vk.0)).map(|vk| Held::Key(Key::Vk(vk.0)))).collect()
+}
+
+/// A pen or a finger of Windows' own making along these points.
+fn contact(kind: POINTER_INPUT_TYPE, points: &[Point]) -> Result<(), String> {
+    unsafe {
+        let device = CreateSyntheticPointerDevice(kind, 1, POINTER_FEEDBACK_NONE).map_err(|e| format!("Windows gives none: {}", e.message()))?;
+        let last = points.len().saturating_sub(1);
+        let send = |p: Point, flags: POINTER_FLAGS| {
+            let at = POINT { x: p.x, y: p.y };
+            let pointer = POINTER_INFO { pointerType: kind, pointerId: 0, pointerFlags: flags, ptPixelLocation: at, ..Default::default() };
+            let info = if kind == PT_PEN {
+                POINTER_TYPE_INFO_0 { penInfo: POINTER_PEN_INFO { pointerInfo: pointer, penMask: PEN_MASK_PRESSURE, pressure: 512, ..Default::default() } }
+            } else {
+                let around = RECT { left: at.x - 2, top: at.y - 2, right: at.x + 2, bottom: at.y + 2 };
+                POINTER_TYPE_INFO_0 { touchInfo: POINTER_TOUCH_INFO { pointerInfo: pointer, touchMask: TOUCH_MASK_CONTACTAREA | TOUCH_MASK_PRESSURE, rcContact: around, rcContactRaw: around, pressure: 512, ..Default::default() } }
+            };
+            InjectSyntheticPointerInput(device, &[POINTER_TYPE_INFO { r#type: kind, Anonymous: info }]).map_err(|e| e.message())
+        };
+        let on = POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT;
+        let mut result = Ok(());
+        for (i, p) in points.iter().enumerate() {
+            result = send(*p, on | if i == 0 { POINTER_FLAG_DOWN } else { POINTER_FLAG_UPDATE });
+            if result.is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        if let Some(p) = points.get(last) {
+            let up = send(*p, POINTER_FLAG_UP);
+            result = result.and(up);
+        }
+        DestroySyntheticPointerDevice(device);
+        result
+    }
 }
 
 #[derive(Default)]
@@ -548,7 +590,8 @@ impl Shell for WinDesktop {
             let mut size = (buf.len() * 2) as u32;
             if unsafe { RegGetValueW(root, &key, None, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut size)) }.is_ok() {
                 let path = text(&buf, size as usize / 2);
-                if std::path::Path::new(&path).is_file() {
+                // An app of the Store has a link there that cannot be read, only started.
+                if std::fs::symlink_metadata(&path).is_ok_and(|m| !m.is_dir()) {
                     return Some(path);
                 }
             }
@@ -575,7 +618,7 @@ impl Shell for WinDesktop {
     }
 
     fn is_folder(&self, path: &str) -> Option<bool> {
-        std::fs::metadata(path).ok().map(|m| m.is_dir())
+        std::fs::metadata(path).or_else(|_| std::fs::symlink_metadata(path)).ok().map(|m| m.is_dir())
     }
 
     fn installed(&self, path: &str) -> bool {
@@ -813,6 +856,54 @@ impl Desktop for WinDesktop {
         // The same window is asked about and read, also when another one comes to the front meanwhile.
         let front = unsafe { GetForegroundWindow() };
         (self.may_ask_front() && front == unsafe { GetForegroundWindow() }).then(|| tree(front, max_nodes, depth))
+    }
+
+    fn root_at(&self, p: Point) -> isize {
+        unsafe {
+            let at = POINT { x: p.x, y: p.y };
+            let mut hwnd = WindowFromPoint(at);
+            if process_of(hwnd) == GetCurrentProcessId() && GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT.0 != 0 {
+                hwnd = ChildWindowFromPointEx(GetDesktopWindow(), at, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT);
+            }
+            GetAncestor(hwnd, GA_ROOT).0 as isize
+        }
+    }
+
+    fn pressed(&self) -> Vec<String> {
+        down().iter().map(|h| match h {
+            Held::Key(k) => format!("{k:?}"),
+            Held::Button(b) => format!("{b:?}"),
+        }).collect()
+    }
+
+    fn quietly(&mut self, way: &str, window: isize, points: &[Point], at: Rect) -> Result<(), String> {
+        let middle = POINT { x: at.x + at.width / 2, y: at.y + at.height / 2 };
+        let element = || unsafe { uia().ok_or("Windows has no UI Automation")?.ElementFromPoint(middle).map_err(|e| e.message()) };
+        match way {
+            "pen" => contact(PT_PEN, points),
+            "touch" => contact(PT_TOUCH, points),
+            "messages" => {
+                let hwnd = HWND(window as _);
+                for (i, p) in points.iter().enumerate() {
+                    let mut c = POINT { x: p.x, y: p.y };
+                    unsafe {
+                        let _ = ScreenToClient(hwnd, &mut c);
+                        let place = LPARAM(((c.y as u16 as u32) << 16 | c.x as u16 as u32) as isize);
+                        if i == 0 {
+                            PostMessageW(Some(hwnd), WM_LBUTTONDOWN, WPARAM(1), place).map_err(|e| e.message())?;
+                        }
+                        PostMessageW(Some(hwnd), WM_MOUSEMOVE, WPARAM(1), place).map_err(|e| e.message())?;
+                        if i + 1 == points.len() {
+                            PostMessageW(Some(hwnd), WM_LBUTTONUP, WPARAM(0), place).map_err(|e| e.message())?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+            "element" => unsafe { element()?.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId).and_then(|p| p.Invoke()).map_err(|e| e.message()) },
+            "field" => unsafe { element()?.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|p| p.SetValue(&windows::core::BSTR::from(crate::core::hands::QUIET))).map_err(|e| e.message()) },
+            _ => Err(format!("unknown way {way}")),
+        }
     }
 
     fn move_to(&mut self, p: Point) {

@@ -20,6 +20,9 @@
     .dc-job details { min-width: 0; overflow-wrap: anywhere; user-select: text; }
     .dc-job summary { font-weight: 600; cursor: pointer; }
     .dc-job ol { margin: 6px 0 0; padding-inline-start: 22px; }
+    .dc-measured { display: grid; grid-template-columns: minmax(8em, 14em) 1fr; gap: 6px var(--pkm-gap-m); margin: 0; overflow-wrap: anywhere; }
+    .dc-measured dt { color: var(--pkm-muted, inherit); }
+    .dc-measured dd { margin: 0; user-select: text; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -29,6 +32,14 @@
       <div class="pkm-section-head"><h2 data-i18n="dc.title">Desktop Control</h2></div>
       <div class="dc-stack">
         <p data-i18n="dc.text"></p>
+        <div class="pkm-card dc-card dc-stack" id="hands">
+          <h3 data-i18n="dc.hands.title"></h3>
+          <p data-i18n="dc.hands.text"></p>
+          <div class="dc-row"><button id="test" class="pkm-btn pkm-btn-primary" data-i18n="dc.hands.start"></button><button id="copy" class="pkm-btn" data-i18n="dc.hands.copy" hidden></button></div>
+          <p id="testing" class="pkm-muted" role="status" hidden></p>
+          <dl id="measured" class="dc-measured" hidden></dl>
+          <p id="honest" class="pkm-muted" data-i18n="dc.hands.honest" hidden></p>
+        </div>
         <div class="pkm-card dc-card dc-stack">
           <h3 data-i18n="dc.jobs.title"></h3>
           <p data-i18n="dc.jobs.text"></p>

@@ -1,7 +1,7 @@
 //! The user always wins: physical mouse movement or keys pause the agent; Esc twice stops it. Decided here, in the
 //! helper, never waiting for PKM.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 
 /// Who a raw input event is from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,7 +65,7 @@ pub enum Stop {
 }
 
 #[derive(Default)]
-pub struct Interrupt(AtomicU8);
+pub struct Interrupt(AtomicU8, AtomicU64);
 
 impl Interrupt {
     pub fn get(&self) -> Stop {
@@ -79,6 +79,9 @@ impl Interrupt {
     /// Raise a reason; a stronger one (Stop) is never downgraded.
     pub fn raise(&self, why: Stop) {
         let mut cur = self.0.load(Ordering::SeqCst);
+        if cur == Stop::None as u8 {
+            self.1.store(super::now_ms(), Ordering::SeqCst);
+        }
         while cur != Stop::Stop as u8 {
             match self.0.compare_exchange(cur, why as u8, Ordering::SeqCst, Ordering::SeqCst) {
                 Ok(_) => return,
@@ -89,6 +92,9 @@ impl Interrupt {
     /// The user leaves the computer alone again: only their takeover is over, not a pause or a stop.
     pub fn calm(&self) {
         let _ = self.0.compare_exchange(Stop::Takeover as u8, Stop::None as u8, Ordering::SeqCst, Ordering::SeqCst);
+    }
+    pub fn since(&self) -> u64 {
+        self.1.load(Ordering::SeqCst)
     }
     pub fn clear(&self) {
         self.0.store(0, Ordering::SeqCst);

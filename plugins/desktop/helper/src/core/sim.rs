@@ -65,7 +65,18 @@ pub struct SimDesktop {
     pub asked: std::cell::RefCell<Vec<String>>,
     /// How often the screen or the elements on it were read.
     pub looks: std::cell::Cell<usize>,
+    /// What reached the window of the test of mouse and keyboard (hands.rs). That program loses a movement that comes sooner than
+    /// `loses` µs (and `busy`, when it has that to do) after the one before.
+    pub reached: Vec<super::hands::Got>,
+    pub loses: u64,
+    pub busy: u64,
+    pub clock: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    last_move: u64,
+    clicked: Option<(Point, u64)>,
 }
+
+/// Its program.
+pub const TEST_APP: &str = "test-window.exe";
 
 fn el(role: &str, name: &str, x: i32, y: i32, w: i32, h: i32) -> Element {
     Element { role: role.into(), name: name.into(), rect: Rect { x, y, width: w, height: h }, enabled: true, ..Default::default() }
@@ -98,7 +109,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default() }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -249,6 +260,53 @@ impl SimDesktop {
         may
     }
 
+    /// In µs: a test's own clock when it has one.
+    fn now(&self) -> u64 {
+        match self.clock.load(std::sync::atomic::Ordering::SeqCst) {
+            0 => super::now_ms() * 1000,
+            t => t,
+        }
+    }
+
+    /// The window of the test, in front.
+    pub fn test_window(&mut self, at: Rect) -> super::hands::Place {
+        self.windows.retain(|w| w.app != TEST_APP);
+        let (canvas, field, button) = (Rect { height: at.height - 90, ..at }, Rect { y: at.y + at.height - 80, height: 70, width: at.width - 120, ..at }, Rect { x: at.x + at.width - 110, y: at.y + at.height - 80, width: 100, height: 30 });
+        let w = win(TEST_APP, "Test of mouse and keyboard", at, [250, 250, 250], vec![el("edit", "Test text", field.x, field.y, field.width, field.height), el("button", "Test button", button.x, button.y, button.width, button.height)]);
+        let id = w.id;
+        self.windows.insert(0, w);
+        self.focus = None;
+        super::hands::Place { id, canvas, field, button }
+    }
+
+    pub fn test_text(&mut self, text: String) {
+        if let Some(e) = self.windows.iter_mut().filter(|w| w.app == TEST_APP).flat_map(|w| &mut w.elements).find(|e| e.name == "Test text") {
+            e.value = Some(text);
+        }
+    }
+
+    pub fn elsewhere(&mut self, on: bool) {
+        self.windows.retain(|w| w.title != "Elsewhere");
+        if on {
+            self.windows.insert(0, win(TEST_APP, "Elsewhere", Rect { x: 0, y: 0, width: 60, height: 40 }, [200, 200, 200], Vec::new()));
+        }
+    }
+
+    /// The window of the test writes down what comes to it: all of it while a button is held, else what is over it.
+    fn reach(&mut self, kind: &str, dx: i32, dy: i32) {
+        let front = self.windows.first().is_some_and(|w| w.app == TEST_APP);
+        let over = self.top_at(self.cursor).is_some_and(|i| self.windows[i].app == TEST_APP);
+        if !(over || front && (kind.starts_with("key") || !self.held_buttons.is_empty())) {
+            return;
+        }
+        use super::keys::*;
+        let button = |b| self.held_buttons.contains(&b) as u32;
+        let key = |k: u16| self.held_keys.contains(&Key::Vk(k)) as u32;
+        let flags = button(Button::Left) | button(Button::Right) << 1 | key(VK_SHIFT) << 2 | key(VK_CONTROL) << 3 | button(Button::Middle) << 4 | key(VK_MENU) << 5 | key(VK_SPACE) << 6;
+        let (x, y) = if kind == "wheel" { (dx, dy) } else { (self.cursor.x, self.cursor.y) };
+        self.reached.push(super::hands::Got { ms: super::now_ms(), kind: kind.into(), x, y, flags });
+    }
+
     fn focused_mut(&mut self) -> Option<&mut Element> {
         let (title, name) = self.focus.clone()?;
         self.windows.iter_mut().find(|w| w.title == title)?.elements.iter_mut().find(|e| e.name == name)
@@ -273,6 +331,10 @@ impl SimDesktop {
 }
 
 impl Desktop for SimDesktop {
+    fn as_sim(&mut self) -> Option<&mut SimDesktop> {
+        Some(self)
+    }
+
     fn monitors(&self) -> Vec<Monitor> {
         self.monitors.clone()
     }
@@ -428,17 +490,35 @@ impl Desktop for SimDesktop {
         Some(nodes)
     }
 
+    fn root_at(&self, p: Point) -> isize {
+        self.top_at(p).map_or(0, |i| self.windows[i].id)
+    }
+
+    fn pressed(&self) -> Vec<String> {
+        self.held()
+    }
+
     fn move_to(&mut self, p: Point) {
         self.event();
         self.cursor = p;
+        let now = self.now();
+        if self.held_buttons.is_empty() || now - self.last_move >= self.loses.max(self.busy) {
+            self.reach("move", 0, 0);
+        }
+        self.last_move = now;
     }
 
     fn button(&mut self, b: Button, down: bool) {
+        let name = match b { Button::Left => "left", Button::Right => "right", Button::Middle => "middle" };
         if down {
             self.log.push(format!("press in {}", self.window_at(self.cursor).app));
             self.held_buttons.push(b);
+            let twice = b == Button::Left && self.clicked.is_some_and(|(p, at)| p == self.cursor && self.now() - at < 500_000);
+            self.reach(&format!("{}:{name}", if twice { "double" } else { "down" }), 0, 0);
             return;
         }
+        self.reach(&format!("up:{name}"), 0, 0);
+        self.clicked = Some((self.cursor, self.now()));
         self.held_buttons.retain(|x| *x != b);
         self.log.push(format!("release in {}", self.window_at(self.cursor).app));
         self.event();
@@ -467,6 +547,7 @@ impl Desktop for SimDesktop {
     }
 
     fn wheel(&mut self, dx: i32, dy: i32) {
+        self.reach("wheel", dx, dy);
         self.log.push(format!("wheel {dx} {dy} in {}", self.window_at(self.cursor).app));
     }
 
@@ -474,7 +555,12 @@ impl Desktop for SimDesktop {
         if down {
             self.log.push(format!("key in {}", self.foreground().app));
             self.event();
-            self.held_keys.push(k);
+            if !self.held_keys.contains(&k) {
+                self.held_keys.push(k);
+            }
+            if let Key::Vk(v) = k {
+                self.reach(&format!("key:{v}"), 0, 0);
+            }
             self.chord_logged = false;
             return Ok(());
         }
@@ -482,10 +568,13 @@ impl Desktop for SimDesktop {
             if !self.chord_logged {
                 let chord: Vec<String> = self.held_keys.iter().map(|k| Self::key_name(*k)).collect();
                 self.log.push(format!("keys {}", chord.join("+")));
-                self.selected = chord.join("+") == "CTRL+A";
+                self.selected = matches!(chord.join("+").as_str(), "CTRL+A" | "CTRL+SHIFT+VK23");
                 self.chord_logged = true;
             }
             self.held_keys.retain(|x| *x != k);
+            if let Key::Vk(v) = k {
+                self.reach(&format!("keyup:{v}"), 0, 0);
+            }
         }
         Ok(())
     }
