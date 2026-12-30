@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 13px/1.45 "Segoe UI", system-ui, sans-serif; margin: 0; padding: 6px; width: max-content; max-width: 330px; background: Canvas; color: CanvasText; }
+  button { all: unset; font: inherit; box-sizing: border-box; display: grid; grid-template-columns: 22px 1fr; align-items: center; column-gap: 8px; width: 100%; padding: 7px 12px 7px 8px; border-radius: 5px; cursor: pointer; }
+  button:hover, button:focus-visible { background: color-mix(in srgb, CanvasText 9%, transparent); }
+  button[aria-checked=true] { font-weight: 600; }
+  button:disabled { cursor: default; opacity: .6; background: none; }
+  svg { width: 16px; height: 16px; padding: 3px; border-radius: 5px; fill: none; stroke: #fff; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  small { grid-column: 2; font-weight: 400; font-size: 12px; opacity: .8; }
+  p { margin: 4px 10px 6px; }
+</style>
+<div id="list" role="radiogroup"></div>
+<p id="said" role="status" hidden></p>
+<script src="menu.js"></script>

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0-beta.7
+
+- **The switch is where you look for it: an eye at the browser.** Three states, by the same names everywhere: *Agents can help*, *Agents blind for this tab*,
+  *By hand only (whole browser)*. Click the eye and choose. When the window has to open again for it, the list says so.
+- A browser by hand only has the eye too, on Windows: closed and blue, at the right of its title bar. It belongs to PKM, not to the browser: sites still see a normal browser.
+- In PKM the same eye stands beside each open browser in the list and above its page. The first time, one line tells you which state a browser is in and where to change it.
+- After PKM was restarted, the eye comes back to a browser that stayed open.
+
 ## 0.10.0-beta.6
 
 - **A browser you open yourself is a normal browser now: by hand only.** Nothing is connected to it. Until now every window was started so that it

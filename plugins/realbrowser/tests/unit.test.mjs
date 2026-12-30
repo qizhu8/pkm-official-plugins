@@ -656,7 +656,7 @@ test("who drives a window: calls, a moment after, jobs, recordings; hiding and e
   assert.deepEqual([is(), c.isHidden("w", "t1")], [false, true]);
 });
 
-test("the label: a call that begins while \"No Agent Attached\" is being painted waits for the next painting", async () => {
+test("the label: a call that begins while \"Agents can help\" is being painted waits for the next painting", async () => {
   const { Label, control } = await load("label", "control");
   const shown = [], w = { id: "race", alive: true, labelled: true, options: {}, tabs: new Map([["t", { sessionId: "s" }]]), access: () => Date.now() + 60_000, hold() {}, release() {}, labelMoved: async () => {} };
   const label = new Label(w);
@@ -669,7 +669,7 @@ test("the label: a call that begins while \"No Agent Attached\" is being painted
   held = new Promise(r => { answer = r; });
   const none = label.changed();
   await new Promise(r => setTimeout(r, 5));
-  assert.deepEqual(shown, ["No Agent Attached"], "on its way");
+  assert.deepEqual(shown, ["Agents can help"], "on its way");
   const call = control.lease("race", "t", "agent:a", "act");
   call.touch("t");
   let ready = false;
