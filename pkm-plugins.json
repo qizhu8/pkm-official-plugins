@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 78,
+  "sequence": 79,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -782,6 +782,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.9",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "ac1f92ef6b4963465c2c30a0399a46e4a6fc470d98f4abc511bb55b08f95ff0a",
+            "size": 1655255,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.9.tgz"
+          },
+          "manifestSha256": "b520d5498fddc42c90a97efa90534aee06d3e10200b1e94ff5f66152b47237d6",
+          "changelog": "- **Paint is proven by its pixels.** `circle`, `square` and `rectangle` with a colour for the line and one for the inside. PKM sets the colours itself before\n  each piece, then measures what is there: how round or how square, closed, which colours, where. If that is not what was wanted, it undoes it and draws it\n  once more. A check like \"a circle and a red filled square\" is judged in the same way, without a model.\n- **One call for each program.** With a step the model can say what has to stand there afterwards, what to do then (close it), and that the task is done.\n  PKM closes and ends only when it found the proof. Three small jobs in Calculator, Notepad and Paint take three calls instead of 26.\n- A longer task keeps its conversation, which costs less than starting it again.\n- A task begins in the first program that was named for it, not in one of your windows that happens to be open.\n- **Self-test**: the white area no longer slows down the window it is in, so points are no longer lost to PKM's own drawing. A point that Windows merged with\n  the next one is a note, not a ✗, as long as the line is in place. A slower pace that only the test window needed is not used for your drawings; the\n  one that 0.7.0-beta.8 found is forgotten.\n- **Typing is tested in 16 languages**, with emoji, rare signs, code, Caps Lock and your input method on and off. The table shows each language.\n- **Long texts are typed several times faster** in ordinary fields and in Notepad: PKM reads the field by a plain message and goes on before the program has to wait.\n- Corners and ends of a line get the time they need, also in a program that is busy.",
+          "publishedAt": "2026-12-30T11:22:51.933Z"
+        },
         {
           "version": "0.7.0-beta.8",
           "channel": "prerelease",
@@ -1919,6 +1937,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.9",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.9"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.9"
+        },
+        {
           "version": "1.1.0-beta.8",
           "channel": "prerelease",
           "plugins": {
@@ -2215,5 +2241,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T10:24:06.049Z"
+  "generatedAt": "2026-12-30T11:22:51.933Z"
 }
