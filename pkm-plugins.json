@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 71,
+  "sequence": 72,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,24 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.10.0-beta.6",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "6d662e0f8ec1f0bb9617160f5f8ac4a2836b6d745a87e84aebb78cee62e7c4ec",
+            "size": 416699,
+            "path": "artifacts/pkm.realbrowser-0.10.0-beta.6.tgz"
+          },
+          "manifestSha256": "f72067063c118c4a36a857a05a35ce93bfa5fbde25de7a9019f56192da281cbc",
+          "changelog": "- **A browser you open yourself is a normal browser now: by hand only.** Nothing is connected to it. Until now every window was started so that it\n  could be controlled, and such a browser says so to every site, also when nobody uses that. Checks for people then took you for a program.\n- Agents cannot see or use such a window. When you let one in, PKM asks you once; the window closes and opens again with the same pages and\n  sign-ins. *Continue by hand only* does the same the other way. Prefer it as before? Settings › Real Browser.\n- **A check for people in a window that agents use**: they wait, and you are told in one line, with *Continue by hand only* beside it. PKM never\n  answers such a check, and never hides from a site that a browser can be controlled.\n- *Open in my usual browser* opens the page you see in the browser you use otherwise.\n- \"Pretend to be in\" no longer takes away what the browser says about itself; some sites did not know it any more.\n- Your browser's data is never opened by two programs at once, nor by an older version than before: PKM says what to update.",
+          "publishedAt": "2026-12-30T07:36:29.833Z"
+        },
         {
           "version": "0.10.0-beta.5",
           "channel": "prerelease",
@@ -1512,6 +1530,14 @@
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
         {
+          "version": "1.13.0-beta.8",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.realbrowser": "0.10.0-beta.6"
+          },
+          "changelog": "pkm.realbrowser 0.10.0-beta.6"
+        },
+        {
           "version": "1.13.0-beta.7",
           "channel": "prerelease",
           "plugins": {
@@ -2033,5 +2059,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T07:09:52.634Z"
+  "generatedAt": "2026-12-30T07:36:29.833Z"
 }
