@@ -16,31 +16,32 @@ const Tree = (() => {
   /** One piece for each stage: proven full, said half, open empty. */
   function bar(n) {
     if (!n.stages?.length) return null;
-    const words = n.stages.map(s => `${t(`dc.tree.stage.${s.stage}`)}: ${t(`dc.tree.is.${s.state}`)}`).join(" · "), b = el("span", { className: "dc-seg", title: words }, ...n.stages.map(s => el("i", { className: s.state })));
+    const words = n.stages.map(s => `${t(`dc.tree.stage.${s.stage}`)}: ${t(`dc.tree.is.${s.state}`)}`).join("\n"), b = el("span", { className: "dc-seg" }, ...n.stages.map(s => el("i", { className: s.state })));
     b.setAttribute("role", "img"); b.setAttribute("aria-label", words);
     return b;
   }
   function progress({ proven, of }) { const p = el("span", { className: "dc-prog", ariaHidden: "true" }, el("i")); p.firstChild.style.width = `${of ? Math.round(100 * proven / of) : 0}%`; return p; }
   const nextOpen = n => n.stages?.find(s => s.state !== "proven");
-  function figure(n, large) {
-    if (n.absent) return t("dc.tree.absent");
-    if (n.again) return t("dc.manual.is.again");
-    if (!n.stages) return n.done?.of ? t("dc.tree.of", { n: n.done.proven, of: n.done.of }) : n.id.endsWith("/#seen") ? "" : n.also ? t("dc.tree.buttons", { n: n.also.length }) : "";
-    if (!n.done.of) return t("dc.tree.untold");
-    const open = nextOpen(n);
-    return [t("dc.tree.of", { n: n.done.proven, of: n.done.of }), large && n.run?.say ? say(n.run.say) : large && open ? t(open.state === "open" ? "dc.tree.open" : "dc.tree.toProve", { stage: t(`dc.tree.stage.${open.stage}`).toLowerCase() }) : ""].filter(Boolean).join(" · ");
+  /** Beside the name only where no bar says it. */
+  const figure = n => n.absent ? t("dc.tree.absent") : !n.stages && n.kind !== "app" && n.done?.of ? t("dc.tree.of", { n: n.done.proven, of: n.done.of }) : !n.stages && !n.children.length && n.also ? String(n.also.length) : "";
+  /** Everything else about it, for a closer look. */
+  function hint(n) {
+    const open = nextOpen(n), about = n.kind === "app" ? [n.done.of ? t("dc.tree.provenOf", { n: n.done.proven, of: n.done.of }) : "", !n.done.proven && n.learned ? t(n.learned === 1 ? "dc.tree.triedOnce" : "dc.tree.triedTimes", { n: n.learned }) : "", n.seen ? t("dc.tree.found", { n: n.seen }) : "", n.version ? t("dc.manual.version", { v: n.version }) : ""]
+      : n.stages?.length ? [n.again ? t("dc.manual.is.again") : t("dc.tree.of", { n: n.done.proven, of: n.done.of }) + (open ? ` · ${t(open.state === "open" ? "dc.tree.open" : "dc.tree.toProve", { stage: t(`dc.tree.stage.${open.stage}`).toLowerCase() })}` : "")] : [];
+    return [...about, n.run?.say ? say(n.run.say) : "", n.autos ? t("dc.tree.autos", { n: n.autos }) : ""].filter(Boolean).join("\n");
   }
   const RUN = { trying: ["loading codicon-modifier-spin", ""], added: ["add", "dc-ok"], changed: ["edit", "dc-ok"], tried: ["question", "dc-warn"], next: ["circle-outline", "pkm-muted"] };
-  const lead = n => n.kind === "app" ? icon("window") : n.run?.state === "trying" ? icon(...RUN.trying) : n.run ? icon(...RUN[n.run.is]) : n.id.endsWith("/#seen") ? icon("list-unordered") : n.kind === "area" ? icon("folder") : n.kind === "part" ? icon("circle-small-filled") : null;
-  const marks = n => [n.autos ? el("span", { className: "dc-mark", title: t("dc.tree.autos", { n: n.autos }) }, icon("zap"), String(n.autos)) : null, n.warns ? el("span", { className: "dc-mark dc-warn", title: t("dc.tree.warns", { n: n.warns }) }, icon("warning"), String(n.warns)) : null];
+  const lead = n => n.again ? icon("history", "dc-warn") : n.kind === "app" ? icon("window") : n.run?.state === "trying" ? icon(...RUN.trying) : n.run ? icon(...RUN[n.run.is]) : n.kind === "part" ? icon("circle-small-filled") : null;
+  const warns = n => { if (!n.warns) return null; const m = el("span", { className: "dc-mark dc-warn" }, icon("warning"), String(n.warns)); m.setAttribute("aria-label", t("dc.tree.warns", { n: n.warns })); return m; };
 
   // ---- what stands under a function when it is open (large only) ----
   function care(c, n, o) {
-    const line = el("li", {}, icon("warning"), el("span", { dir: "auto" }, ...(c.kind ? [el("strong", { textContent: t(`dc.manual.kind.${c.kind}`) }), " · "] : []), c.text, el("span", { className: "pkm-muted", textContent: ` · ${t(`dc.tree.from.${c.by ?? "pkm"}`)}` })));
+    const line = el("li", {}, icon("warning"), el("span", { dir: "auto" }, ...(c.kind ? [el("strong", { textContent: t(`dc.manual.kind.${c.kind}`) }), " · "] : []), c.text));
+    Tip.set(line, t(`dc.tree.from.${c.by ?? "pkm"}`));
     if (o.care && !n.page) line.append(el("span", { className: "dc-care-act" }, act("edit", "dc.tree.care.change", () => o.edit(n, c)), act("trash", "dc.tree.care.remove", () => o.care(n, c.text, null))));
     return line;
   }
-  const act = (name, key, does) => { const b = el("button", { type: "button", className: "pkm-btn icon", title: t(key) }, icon(name)); b.setAttribute("aria-label", t(key)); b.onclick = e => { e.stopPropagation(); does(b); }; return b; };
+  const act = (name, key, does) => { const b = Tip.set(el("button", { type: "button", className: "pkm-btn icon" }, icon(name)), t(key)); b.setAttribute("aria-label", t(key)); b.onclick = e => { e.stopPropagation(); does(b); }; return b; };
   /** The form for one caution, new or changed. */
   function careForm(n, c, o) {
     const text = el("input", { className: "pkm-input dc-fill", value: c?.text ?? "", placeholder: t("dc.tree.care.what"), dir: "auto", maxLength: 300 }), kind = el("select", { className: "pkm-select" }, el("option", { value: "", textContent: t("dc.tree.care.any") }), ...KINDS.map(k => el("option", { value: k, textContent: t(`dc.manual.kind.${k}`), selected: c?.kind === k })));
@@ -52,20 +53,17 @@ const Tree = (() => {
   }
   const ICON = { proven: ["pass-filled", "dc-ok"], said: ["circle-outline", ""], open: ["circle-large-outline", "pkm-muted"] };
   function stage(s, n) {
-    const text = s.stage === "use" && n.steps ? null : s.text, date = s.at && new Date(s.at).toLocaleDateString(document.documentElement.lang || undefined, { day: "numeric", month: "short" });
-    return el("li", {}, icon(...ICON[s.state]), el("div", {}, el("span", {}, el("strong", { textContent: t(`dc.tree.stage.${s.stage}`) }), text ? el("span", { textContent: ` ${plain(text)}`, dir: "auto" }) : null, s.state !== "proven" ? el("span", { className: "pkm-muted", textContent: ` · ${t(`dc.tree.is.${s.state}`)}` }) : null),
-      ...(s.stage === "use" && n.steps ? [el("ol", { dir: "auto" }, ...n.steps.map(x => el("li", { textContent: plain(x) })))] : []),
-      s.stage === "result" && s.saw ? el("span", { className: "pkm-muted", textContent: [t("dc.tree.saw", { saw: s.saw }), date].filter(Boolean).join(" · "), dir: "auto" }) : null));
+    const date = s.at && new Date(s.at).toLocaleDateString(document.documentElement.lang || undefined, { day: "numeric", month: "short" }), name = el("strong", { textContent: t(`dc.tree.stage.${s.stage}`) });
+    const steps = s.stage === "use" && n.steps, body = steps ? el("details", {}, el("summary", {}, name, ` ${t(steps.length === 1 ? "dc.tree.step" : "dc.tree.steps", { n: steps.length })}`), el("ol", { dir: "auto" }, ...steps.map(x => el("li", { textContent: plain(x) })))) : el("div", { dir: "auto" }, name, s.text ? ` ${plain(s.text)}` : "");
+    return Tip.set(el("li", {}, icon(...ICON[s.state]), body), t(`dc.tree.is.${s.state}`) + (date ? ` · ${date}` : "") + (s.version ? ` · ${t("dc.manual.version", { v: s.version })}` : ""), s.stage === "result" && s.saw ? t("dc.tree.saw", { saw: s.saw }) : "");
   }
-  const way = w => el("li", {}, icon(w.kind === "recipe" ? "list-tree" : "zap"), el("span", { dir: "auto" }, w.title, " ", el("span", { className: "pkm-chip", textContent: t(w.kind === "recipe" ? "dc.tree.recipe" : "dc.tree.action") }), el("span", { className: "pkm-muted", textContent: [w.again ? t("dc.manual.is.again") : "", w.runs ? t("dc.tree.worked", { n: w.ok ?? 0, of: w.runs }) : "", w.ms ? `${(w.ms / 1000).toFixed(1)} s` : ""].filter(Boolean).map(x => ` · ${x}`).join("") })));
+  const way = w => Tip.set(el("li", {}, icon(w.kind === "recipe" ? "list-tree" : "zap"), el("span", { textContent: w.title, dir: "auto" })), t(w.kind === "recipe" ? "dc.tree.recipe" : "dc.tree.action"), w.again ? t("dc.manual.is.again") : "", w.runs ? t("dc.tree.worked", { n: w.ok ?? 0, of: w.runs }) : "", w.ms ? `${(w.ms / 1000).toFixed(1)} s` : "");
   function inside(n, o) {
-    const cares = n.cautions.length ? el("ul", { className: "dc-care" }, ...n.cautions.map(c => o.editing?.n === n.id && o.editing.text === c.text ? el("li", {}, icon("warning"), careForm(n, c, o)) : care(c, n, o))) : null;
-    const form = o.editing?.n === n.id && o.editing.text === null ? careForm(n, null, o) : null, add = !o.care || n.page || n.kind === "part" ? null : form ?? (() => { const b = el("button", { type: "button", className: "dc-add", textContent: t("dc.tree.care.add") }); b.onclick = () => o.edit(n); return b; })();
-    const also = n.also?.length ? el("p", { className: "dc-also", dir: "auto" }, el("span", { className: "pkm-muted", textContent: `${t("dc.tree.also")} ` }), n.also.join(" · ")) : null;
+    const edits = o.editing?.n === n.id, form = edits && o.editing.text === null ? careForm(n, null, o) : null;
+    const cares = n.cautions.length ? el("ul", { className: "dc-care" }, ...n.cautions.map(c => edits && o.editing.text === c.text ? el("li", {}, icon("warning"), careForm(n, c, o)) : care(c, n, o))) : null;
+    const also = n.also?.length ? el("p", { className: "dc-also pkm-muted", textContent: `${n.children.length ? `${t("dc.tree.also")} ` : ""}${n.also.join(" · ")}`, dir: "auto" }) : null;
     if (n.kind === "app" || n.kind === "area") return cares || also || form ? el("div", { className: "dc-in" }, cares, form, also) : null;
-    const run = n.run && n.run.is !== "next" && n.run.state !== "trying" && !n.run.say ? el("p", { className: "dc-ran" }, el("strong", { textContent: `${t("dc.tree.thisRun")} ` }), n.run.state === "proven" ? t("dc.tree.proved") : t("dc.tree.tried")) : null;
-    return el("div", { className: "dc-in" }, cares, ...(n.sentence ? [el("p", { textContent: n.sentence, dir: "auto" })] : []), n.stages?.length ? el("ul", { className: "dc-stages" }, ...n.stages.map(s => stage(s, n))) : null, n.page ? o.page?.(n) : null, run,
-      n.kind === "fn" && !n.absent && !n.page ? n.does.length ? el("ul", { className: "dc-stages" }, ...n.does.map(way)) : el("span", { className: "pkm-muted", textContent: t("dc.tree.noAction") }) : null, add);
+    return el("div", { className: "dc-in" }, n.run?.say ? el("p", { textContent: say(n.run.say) }) : null, cares, form, n.stages?.length || n.does.length ? el("ul", { className: "dc-stages" }, ...(n.stages ?? []).map(s => stage(s, n)), ...n.does.map(way)) : null, n.page ? o.page?.(n) : null);
   }
 
   /** `size`: small or large · `current`: the one that is open on the right · `pick(node)`: small only · `run`: what a run did not touch stands back · `live`: PKM is at it. */
@@ -74,18 +72,19 @@ const Tree = (() => {
     list.setAttribute("role", "tree"); list.setAttribute("aria-label", o.label);
     const busy = n => n.run?.state === "trying" || n.children.some(busy), over = n => n.children.length > 0 && n.children.every(c => c.run && !["expected", "trying"].includes(c.run.state)), ran = n => !!n.run && n.run.is !== "next" || n.children.some(ran);
     const its = n => large ? !!n.children.length || n.kind !== "app" && (n.kind !== "area" || !!(n.also?.length || n.cautions.length)) : n.children.length > 0;
-    const isOpen = n => busy(n) && n.kind === "area" ? true : folds[key(n)] ?? (!large ? !!o.found : n.kind === "area" ? n.children.some(c => c.kind === "fn") && !(o.live && over(n)) : n.kind === "app" ? true : false);
+    const isOpen = n => busy(n) && n.kind === "area" ? true : folds[key(n)] ?? (!large ? !!o.found : n.kind === "area" ? !!o.run && ran(n) && !(o.live && over(n)) : n.kind === "app" ? true : false);
     const toggle = (n, on = !isOpen(n)) => { folds[key(n)] = on; keep(); o.changed(); };
     function rows(n, d, into) {
       if (o.only && !ran(n) && !busy(n)) return;
       const can = its(n), on = can && isOpen(n), name = nameOf(n), pale = o.run && !ran(n) && !busy(n);
       const twist = el("span", { className: `dc-twist codicon${can ? ` codicon-chevron-${on ? "down" : "right"}` : ""}`, ariaHidden: "true" });
-      const row = el("div", { className: `dc-node ${n.kind}${pale ? " pale" : ""}${o.current === n.id ? " active" : ""}${n.run?.state === "trying" ? " now" : ""}`, tabIndex: -1 }, twist, lead(n), el("span", { className: "dc-n", textContent: name, title: large ? "" : name, dir: "auto" }), ...marks(n), bar(n), n.kind === "app" && !large ? null : el("span", { className: "dc-f pkm-muted", textContent: figure(n, large) }),
-        large && o.care && n.kind === "area" && n.children.some(c => c.kind === "fn") ? el("span", { className: "dc-care-act" }, act("comment", "dc.tree.care.add", () => { folds[key(n)] = true; o.edit(n); })) : null);
+      const own = large && o.care && !n.page && (n.kind === "fn" && !n.absent || n.kind === "area" && n.children.some(c => c.kind === "fn")), text = figure(n);
+      const row = el("div", { className: `dc-node ${n.kind}${pale ? " pale" : ""}${o.current === n.id ? " active" : ""}${n.run?.state === "trying" ? " now" : ""}`, tabIndex: -1 }, twist, lead(n), el("span", { className: "dc-n", textContent: name, dir: "auto" }), bar(n), n.kind === "app" && n.done.of ? progress(n.done) : null, text ? el("span", { className: "dc-f pkm-muted", textContent: text }) : null, warns(n),
+        own ? el("span", { className: "dc-care-act" }, act("comment", "dc.tree.care.add", () => { folds[key(n)] = true; o.edit(n); })) : null);
+      Tip.set(row, large ? "" : name, hint(n));
       row.style.setProperty("--d", d);
       row.dataset.key = n.id;
       const li = el("li", {}, row);
-      if (n.kind === "app" && !large) row.append(el("span", { className: "dc-sub pkm-muted" }, ...(n.done.of ? [progress(n.done), t("dc.tree.of", { n: n.done.proven, of: n.done.of })] : [[n.learned ? t(n.learned === 1 ? "dc.tree.triedOnce" : "dc.tree.triedTimes", { n: n.learned }) : "", n.seen ? t("dc.tree.found", { n: n.seen }) : ""].filter(Boolean).join(" · ")])));
       row.setAttribute("role", "treeitem"); row.setAttribute("aria-level", String(d + 1)); if (can) row.setAttribute("aria-expanded", String(on)); if (o.current === n.id) row.setAttribute("aria-current", "true");
       row.onclick = e => { if (large || e.target === twist) { if (can) toggle(n); } else { if (can && !isOpen(n)) { folds[key(n)] = true; keep(); } o.pick(n); } };
       row.onkeydown = e => {
