@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0-beta.11
+
+- **Self-test: a red packet in a chat.** Messages come in and move everything upwards; at some moment one of them is a red packet. PKM opens it at once, then the
+  coin that appears, and touches nothing else: not the red message, the blue gift card or a packet that is open already. It sees only the picture of the
+  screen, without a model.
+- **The figures that pop up go on until PKM misses more than half of them**: down to one picture of your screen, then smaller, then moving faster and faster. How
+  hard it is stands large behind them. In the end you read its limit, and whether it is that of the screen.
+
 ## 0.7.0-beta.10
 
 - **Self-test: figures that pop up**, each shorter than the one before, from 0.7 down to 0.03 seconds. PKM sees them only in the picture of the screen, without a

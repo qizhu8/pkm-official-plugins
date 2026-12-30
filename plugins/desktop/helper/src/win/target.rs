@@ -2,7 +2,8 @@
 //! tells it on request, one JSON message per line. And the other side of it in the helper. Where that program does not come up, the same
 //! window is opened in the helper itself, so that the user gets his numbers all the same.
 
-use crate::core::games::{Board, Shown};
+use crate::core::games::{self, Piece, Play};
+use crate::core::pops::LEVEL;
 use crate::core::hands::{Got, Place, Target};
 use crate::core::{now_ms, Desktop, Point, Rect};
 use serde_json::{json, Value};
@@ -70,11 +71,11 @@ fn at_the_end() -> bool {
     sheet(|s| s.state["end"] == true)
 }
 
-/// The figures that pop up: where in the window, and those on the screen now.
+/// A game: where in the window, and what is on the screen of it now.
 struct Game {
-    board: Board,
+    board: Box<dyn Play>,
     at: Rect,
-    shown: Vec<Shown>,
+    shown: Option<(String, Vec<Piece>)>,
     count: String,
     counted: (usize, usize),
 }
@@ -91,30 +92,40 @@ fn turns(window: isize) {
         std::thread::sleep(Duration::from_millis(4));
     }
 }
-fn pops_up(hwnd: HWND) {
+fn plays(hwnd: HWND) {
     TURN.store(false, Ordering::SeqCst);
     let now = {
         let mut game = report::lock(&GAME);
         let Some(g) = game.as_mut() else { return };
-        let now = g.board.shown(now_ms());
-        if now == g.shown {
-            return;
-        }
-        unsafe {
-            let dc = GetDC(Some(hwnd));
-            let gone = g.shown.iter().filter(|s| !now.contains(s)).map(|s| (s, g.board.trace(s.n)));
-            for (s, c) in gone.chain(now.iter().filter(|s| !g.shown.contains(s)).map(|s| (s, s.colour))) {
-                let brush = CreateSolidBrush(COLORREF(c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16));
-                let old = (SelectObject(dc, brush.into()), SelectObject(dc, GetStockObject(NULL_PEN)));
-                let _ = Polygon(dc, &s.edge().iter().map(|p| POINT { x: g.at.x + p.x, y: g.at.y + p.y }).collect::<Vec<_>>());
-                (SelectObject(dc, old.0), SelectObject(dc, old.1));
-                let _ = DeleteObject(brush.into());
+        let scene = g.board.scene(now_ms());
+        let now = Some((g.board.level(), scene));
+        if now != g.shown {
+            let (level, scene) = now.as_ref().expect("just made");
+            unsafe {
+                let dc = GetDC(Some(hwnd));
+                // Put there at once, so that nobody sees half of it.
+                let (sheet, bitmap) = (CreateCompatibleDC(Some(dc)), CreateCompatibleBitmap(dc, g.at.width, g.at.height));
+                let old = (SelectObject(sheet, bitmap.into()), SelectObject(sheet, GetStockObject(NULL_PEN)), SelectObject(sheet, GetStockObject(DC_BRUSH)));
+                let all = RECT { left: 0, top: 0, right: g.at.width, bottom: g.at.height };
+                FillRect(sheet, &all, HBRUSH(GetStockObject(WHITE_BRUSH).0));
+                let colour = |c: [u8; 3]| COLORREF(c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16);
+                if !level.is_empty() {
+                    write(hwnd, sheet, level, RECT { left: g.at.width / 12, top: g.at.height / 3, ..all }, 120, colour(LEVEL).0, true, false);
+                }
+                for p in scene {
+                    SetDCBrushColor(sheet, colour(p.colour));
+                    let _ = Polygon(sheet, &p.edge.iter().map(|p| POINT { x: p.x, y: p.y }).collect::<Vec<_>>());
+                }
+                let _ = BitBlt(dc, g.at.x, g.at.y, g.at.width, g.at.height, Some(sheet), 0, 0, SRCCOPY);
+                (SelectObject(sheet, old.0), SelectObject(sheet, old.1), SelectObject(sheet, old.2));
+                let _ = DeleteObject(bitmap.into());
+                let _ = DeleteDC(sheet);
+                let _ = GdiFlush();
+                ReleaseDC(Some(hwnd), dc);
             }
-            let _ = GdiFlush();
-            ReleaseDC(Some(hwnd), dc);
+            g.shown = now;
         }
-        g.board.drew(&g.shown, &now, now_ms());
-        g.shown = now;
+        g.board.drawn(now_ms());
         let count = g.board.count();
         (std::mem::replace(&mut g.counted, count) != count).then(|| g.count.replace("{hit}", &count.0.to_string()).replace("{of}", &count.1.to_string()))
     };
@@ -406,7 +417,7 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
             done
         }
         WM_GAME => {
-            pops_up(hwnd);
+            plays(hwnd);
             done
         }
         WM_MOUSEMOVE => {
@@ -450,9 +461,9 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
             if matches!(message, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) {
                 if let Some(g) = report::lock(&GAME).as_mut() {
                     let (cx, cy) = low(lparam);
-                    g.board.down(Point { x: cx - g.at.x, y: cy - g.at.y }, &g.shown, now_ms());
+                    g.board.down(Point { x: cx - g.at.x, y: cy - g.at.y }, now_ms());
                 }
-                pops_up(hwnd);
+                plays(hwnd);
             }
             // The number under the drawings: the same ones again.
             if message == WM_LBUTTONUP && at_the_end() {
@@ -534,9 +545,9 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
                 let _ = EndPaint(hwnd, &ps);
             }
             draw_all();
-            // The figures were wiped away with the rest.
+            // The game was wiped away with the rest.
             if let Some(g) = report::lock(&GAME).as_mut() {
-                g.shown.clear();
+                g.shown = None;
             }
             done
         }
@@ -639,16 +650,15 @@ fn answer(hwnd: HWND, ask: &Value) -> Value {
                 let _ = UpdateWindow(hwnd);
                 json!({})
             }
+            "game" if ask["over"] == true => json!({ "over": report::lock(&GAME).as_ref().is_none_or(|g| g.board.over(now_ms())) }),
             "game" => {
                 let mut at = POINT::default();
                 let _ = ClientToScreen(hwnd, &mut at);
                 let began = now_ms();
-                let board = Board::new(ask["seed"].as_u64().unwrap_or(0), (n(2), n(3)), ask["scale"].as_f64().unwrap_or(1.0), began);
-                let ends = board.ends();
-                *report::lock(&GAME) = Some(Game { board, at: Rect { x: n(0) - at.x, y: n(1) - at.y, width: n(2), height: n(3) }, shown: Vec::new(), count: ask["count"].as_str().unwrap_or("").into(), counted: (0, 0) });
+                *report::lock(&GAME) = Some(Game { board: games::game(ask, began), at: Rect { x: n(0) - at.x, y: n(1) - at.y, width: n(2), height: n(3) }, shown: None, count: ask["count"].as_str().unwrap_or("").into(), counted: (0, 0) });
                 let id = hwnd.0 as isize;
                 std::thread::spawn(move || turns(id));
-                json!({ "began": began, "ends": ends })
+                json!({ "began": began })
             }
             "game over" => report::lock(&GAME).take().map(|g| g.board.report()).unwrap_or_default(),
             "chosen" => json!({ "chosen": WINDOW.with_borrow_mut(|w| w.chosen.take()) }),

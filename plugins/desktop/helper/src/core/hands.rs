@@ -209,7 +209,7 @@ impl Test<'_> {
         with.iter().fold(self.words[k].as_str().unwrap_or("{n} / {of}").to_string(), |t, (k, v)| t.replace(&format!("{{{k}}}"), v))
     }
     fn seconds(&self, id: &str) -> f64 {
-        self.known["seconds"][id].as_f64().unwrap_or(match id { "basic" => 2.0, "signature" => 3.0, "solids" => 8.0, "still" => 7.0, "slow" => 3.0, "clicks" => 5.0, "pops" => 8.0, "text" => 5.0, "quiet" => 5.0, "long" => 8.0, "stop" => 1.5, _ => 3.0 }) * if self.limits && matches!(id, "basic" | "slow" | "text") { 6.0 } else { 1.0 }
+        self.known["seconds"][id].as_f64().unwrap_or(match id { "basic" => 2.0, "signature" => 3.0, "solids" => 8.0, "still" => 7.0, "slow" => 3.0, "clicks" => 5.0, "pops" => 13.0, "packet" => 7.0, "text" => 5.0, "quiet" => 5.0, "long" => 8.0, "stop" => 1.5, _ => 3.0 }) * if self.limits && matches!(id, "basic" | "slow" | "text") { 6.0 } else { 1.0 }
     }
     /// The next one begins: `at` of `all`.
     fn begins(&mut self, all: &[&str], at: usize) -> Is<()> {
@@ -630,7 +630,7 @@ impl Test<'_> {
         let mut ids = vec!["basic", "signature"];
         ids.extend(["solids", "still"].into_iter().filter(|_| self.everything));
         ids.extend(self.limits.then_some("long"));
-        ids.extend(["slow", "clicks", "pops", "text", "screens", "quiet", "stop"]);
+        ids.extend(["slow", "clicks", "pops", "packet", "text", "screens", "quiet", "stop"]);
         ids.extend(["mouse", "esc"].into_iter().filter(|_| self.asks > 0));
         ids.retain(|i| self.only.is_empty() || self.only.iter().any(|o| o == i));
         out["seed"] = json!(self.seed);
@@ -703,8 +703,13 @@ impl Test<'_> {
                 }
                 "pops" => {
                     let r = self.pops(place)?;
-                    self.ends(id, r["ok"] == true, match r["shortest"].as_u64() { Some(ms) => format!("{ms} ms · {} / {}", r["hit"], r["of"]), None => format!("{} / {}", r["hit"], r["of"]) });
+                    self.ends(id, r["ok"] == true, match r["limit"].as_u64() { Some(ms) => format!("{ms} ms · {} / {}", r["hit"], r["of"]), None => format!("{} / {}", r["hit"], r["of"]) });
                     out["pops"] = r;
+                }
+                "packet" => {
+                    let r = self.packets(place)?;
+                    self.ends(id, r["ok"] == true, format!("{} / {} · {} ms", r["opened"], r["of"], r["click"].as_u64().unwrap_or(0) + r["open"].as_u64().unwrap_or(0)));
+                    out["packet"] = r;
                 }
                 "text" => {
                     let r = self.typed(place.field)?;
@@ -782,7 +787,13 @@ impl Test<'_> {
         // What Windows merged is told, and is no fault.
         let drawn = out["drawings"].as_array().into_iter().flatten().chain(out["screens"].as_array().into_iter().flatten()).chain([&out["across"], &out["long"]]);
         let merged: u64 = drawn.filter_map(|d| d["merged"].as_u64()).sum();
-        let line = if !bad.is_empty() { bad.join(" ") } else if merged > 0 && out["done"] == true { self.fill("merged", &[("n", merged.to_string())]) } else { String::new() };
+        let p = &out["pops"];
+        let n = |k: &str| p[k].as_f64().map(|v| v.to_string());
+        let limit = n("limit").map(|ms| {
+            let more = n("small").map(|px| self.fill("smallest", &[("px", px)])).into_iter().chain(n("speed").map(|v| self.fill("fastest", &[("v", v)])));
+            [self.fill(if p["screen"] == true { "screenLimit" } else { "limit" }, &[("ms", ms), ("frame", n("frame").unwrap_or_default())])].into_iter().chain(more).collect::<Vec<_>>().join(" ")
+        });
+        let line = if !bad.is_empty() { bad.join(" ") } else if let (Some(l), true) = (limit, out["done"] == true) { l } else if merged > 0 && out["done"] == true { self.fill("merged", &[("n", merged.to_string())]) } else { String::new() };
         let list: Vec<String> = self.done.iter().map(|d| format!("{} {}: {}", if d[0] == true { "✓" } else { "✗" }, d[1].as_str().unwrap_or(""), d[2].as_str().unwrap_or(""))).collect();
         let _ = self.target.show(&json!({ "title": title, "line": line, "done": self.done, "end": true, "from": 1.0, "to": 1.0, "seconds": 0, "left": 0, "buttons": self.words["buttons"], "pictures": self.pictures, "number": self.fill("number", &[("n", self.seed.to_string())]),
             "copy": format!("{title}\n{}\n\n{out}", list.join("\n")) }));
@@ -840,14 +851,14 @@ mod tests {
         let add = |us: u64| drop(clock.fetch_add(us.max(20), std::sync::atomic::Ordering::SeqCst));
         desktop.reads.begin(Vec::new(), &[TEST_APP.into()]);
         let mut target = SimTarget::default();
-        let r = Test { desktop, target: &mut target, interrupt: &interrupt, app: TEST_APP.into(), touched: &|| 0, again: &|| interrupt.clear(), sleep: &|ms| add(ms * 1000), now: &|| clock.load(std::sync::atomic::Ordering::SeqCst) / 1000, pause: &add, progress: &|_| {}, dies: &|| None, words, asks: 0, known: &words["known"], limits: words["limits"] == true, done: Vec::new(), seed: 48213, everything: words["everything"] == true, only: Vec::new(), pictures: Vec::new() }.run();
+        let r = Test { desktop, target: &mut target, interrupt: &interrupt, app: TEST_APP.into(), touched: &|| 0, again: &|| interrupt.clear(), sleep: &|ms| add(ms * 1000), now: &|| clock.load(std::sync::atomic::Ordering::SeqCst) / 1000, pause: &add, progress: &|_| {}, dies: &|| None, words, asks: 0, known: &words["known"], limits: words["limits"] == true, done: Vec::new(), seed: 48213, everything: words["everything"] == true, only: if words["games"] == true { Vec::new() } else { ["basic", "signature", "solids", "still", "long", "slow", "clicks", "text", "screens", "quiet", "stop"].map(String::from).to_vec() }, pictures: Vec::new() }.run();
         (r, target.0)
     }
 
     #[test]
     fn one_clean_run_at_the_known_pace_is_enough_and_the_window_shows_how_far_it_is() {
         let mut d = SimDesktop::scene();
-        let (r, shown) = tests(&mut d, &json!({ "known": { "even": 1 }, "now": "{n} of {of} · {what}", "passed": "All passed", "names": { "text": "Typing" } }));
+        let (r, shown) = tests(&mut d, &json!({ "games": true, "known": { "even": 1 }, "now": "{n} of {of} · {what}", "passed": "All passed", "names": { "text": "Typing" } }));
         assert_eq!(r["done"], true, "{r}");
         assert_eq!((r["path"].is_null(), r["slow"]["tried"].as_array().map(Vec::len), &r["text"]["way"], r["text"]["even"].is_null()), (true, Some(1), &json!("bursts"), true), "nothing is looked for: {r}");
         assert_eq!((&r["kinds"]["wrong"], &r["text"]["wrong"], &r["down"], &r["pace"]["pointUs"]), (&json!([]), &json!(0), &json!([]), &json!(0)), "{r}");
@@ -857,14 +868,17 @@ mod tests {
         assert_eq!((&r["screens"][0]["hits"]["within1"], &r["screens"][0]["lost"]), (&json!(20), &json!(0)));
         let stop = &r["stop"]["itself"];
         assert_eq!((&stop["tried"], &stop["down"], &stop["at"]), (&json!(true), &json!([]), &json!(298)), "{r}");
-        assert!(shown.iter().any(|s| s["title"] == "6 of 9 · Typing" && s["done"].as_array().map(Vec::len) == Some(5) && s["left"].as_f64() > Some(0.0)), "{shown:?}");
+        assert!(shown.iter().any(|s| s["title"] == "7 of 10 · Typing" && s["done"].as_array().map(Vec::len) == Some(6) && s["left"].as_f64() > Some(0.0)), "{shown:?}");
         let end = shown.last().unwrap();
-        assert_eq!((&end["end"], end["done"].as_array().map(Vec::len)), (&json!(true), Some(9)));
+        assert_eq!((&end["end"], end["done"].as_array().map(Vec::len)), (&json!(true), Some(10)));
         assert_eq!((r["text"]["tongues"].as_array().map(Vec::len), &r["text"]["caps"]["wrong"], &r["text"]["method"]["wrong"]), (Some(19), &json!(0), &json!(0)), "{}", r["text"]);
         assert_eq!((d.caps, d.ime), (false, false), "as it was");
         assert_eq!(end["pictures"].as_array().map(Vec::len), Some(3));
+        let p = &r["packet"];
+        assert_eq!((&p["ok"], &p["opened"], &p["wrong"]), (&json!(true), &json!(3), &json!(0)), "{p}");
         let p = &r["pops"];
-        assert_eq!((&p["ok"], &p["shortest"], &p["hit"], &p["beside"]), (&json!(true), &json!(30), &p["of"], &json!(0)), "{p}");
+        assert_eq!((&p["ok"], &p["limit"], &p["screen"], &p["beside"]), (&json!(true), &json!(17), &json!(true), &json!(0)), "{p}");
+        assert!(p["speed"].as_f64() >= Some(800.0), "{p}");
         assert_eq!(end["title"], json!("1 / {of}"), "the fake desktop has no quiet way, so one did not pass");
     }
 
