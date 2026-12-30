@@ -2,15 +2,21 @@
 <meta charset="utf-8">
 <style>
   :root { color-scheme: light dark; }
-  body { font: 13px/1.45 "Segoe UI", system-ui, sans-serif; margin: 0; padding: 6px; width: max-content; max-width: 330px; background: Canvas; color: CanvasText; }
+  body { font: 13px/1.45 "Segoe UI", system-ui, sans-serif; margin: 0; padding: 6px; width: 320px; background: Canvas; color: CanvasText; }
   button { all: unset; font: inherit; box-sizing: border-box; display: grid; grid-template-columns: 22px 1fr; align-items: center; column-gap: 8px; width: 100%; padding: 7px 12px 7px 8px; border-radius: 5px; cursor: pointer; }
   button:hover, button:focus-visible { background: color-mix(in srgb, CanvasText 9%, transparent); }
   button[aria-checked=true] { font-weight: 600; }
   button:disabled { cursor: default; opacity: .6; background: none; }
+  button[hidden] { display: none; }
   svg { width: 16px; height: 16px; padding: 3px; border-radius: 5px; fill: none; stroke: #fff; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   small { grid-column: 2; font-weight: 400; font-size: 12px; opacity: .8; }
   p { margin: 4px 10px 6px; }
 </style>
-<div id="list" role="radiogroup"></div>
+<!-- The choices stand here, not in a script: this is never empty, whatever does not answer. menu.js corrects the words and says which one is so. -->
+<div id="list" role="radiogroup">
+  <button role="radio" aria-checked="false" data-what="help"><svg viewBox="0 0 16 16" style="background:#7a7f87"><path d="M1.8 8Q8 .6 14.2 8Q8 15.4 1.8 8ZM8 6.2a1.8 1.8 0 1 0 .01 0"/></svg><span>Agents can help</span></button>
+  <button role="radio" aria-checked="false" data-what="blind"><svg viewBox="0 0 16 16" style="background:#15171a"><path d="M1.8 8Q8 .6 14.2 8Q8 15.4 1.8 8ZM3 13.4L13 2.6"/></svg><span>Agents blind for this tab</span></button>
+  <button role="radio" aria-checked="false" data-what="hand"><svg viewBox="0 0 16 16" style="background:#0b5cad"><path d="M1.8 6.2Q8 13.4 14.2 6.2M3.9 9L2.5 11M8 10.2V12.7M12.1 9L13.5 11"/></svg><span>By hand only (whole browser)</span><small id="again">The window opens again. Save what you are writing first.</small></button>
+</div>
 <p id="said" role="status" hidden></p>
 <script src="menu.js"></script>

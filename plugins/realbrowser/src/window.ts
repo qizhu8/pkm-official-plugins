@@ -268,7 +268,7 @@ export class BrowserWindow {
       const version = await cdp.send<{ userAgent: string }>("Browser.getVersion", {}, undefined, 30_000);
       w.engineUserAgent = version.userAgent.replace("HeadlessChrome/", "Chrome/");
       cdp.on(e => w.onEvent(e));
-      await cdp.send("Target.setDiscoverTargets", { discover: true, filter: [{ type: "page" }] });
+      await cdp.send("Target.setDiscoverTargets", { discover: true, filter: [{ type: "page" }, { type: "other" }] });
       if (options.eye) w.label.frame = new Frame(w, path.join(ctx.pluginDir, "extension"), keep);
       if (w.muted) w.hold("Page", "mute");
       if (options.tabCapture) w.hold("Page", "audio");
