@@ -26,6 +26,7 @@ import type { BrowserWindow } from "./window.js";
 
 export interface JobHost {
   windows(): BrowserWindow[];
+  hand(): Array<{ identity: string; pid: number | null }>;
   /** A browser of another plugin. */
   owned(w: BrowserWindow): boolean;
   driver(w: BrowserWindow, tab: string): Driver;
@@ -817,12 +818,12 @@ export class Jobs {
 
   /** From memory. A window whose tab in front is not known counts as hidden while any of its browser's tabs is. */
   blind() {
-    return this.host.windows().filter(w => !w.options.headless).flatMap(w => {
+    return [...this.host.hand().flatMap(h => h.pid ? [{ pid: h.pid, title: "", hidden: true }] : []), ...this.host.windows().filter(w => !w.options.headless).flatMap(w => {
       const pid = w.pid, any = control.hiddenTabs(w.id).length > 0, fronts = [...w.label.frame?.fronts.values() ?? []];
       if (!pid) return [];
       const one = (tab: string | null) => { const hidden = any && (!tab || control.isHidden(w.id, tab)); return { pid, title: hidden || !tab ? "" : w.tabs.get(tab)?.title ?? "", hidden }; };
       return fronts.length ? fronts.map(one) : [one(w.tabs.size === 1 ? [...w.tabs.keys()][0] : null)];
-    });
+    })];
   }
   noteBlind() {
     const now = JSON.stringify(this.blind());

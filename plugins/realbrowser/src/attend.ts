@@ -19,13 +19,15 @@ export interface AttendHost {
   still(window: string, tab: string, kind: Need): Promise<Need | null | "gone" | "unknown">;
   over(window: string, tab: string, how: "noticed" | "user" | "other" | "gone"): void;
   other(id: string): void;
+  /** This window for the user alone, without any control. */
+  byHand(window: string): Promise<void>;
   audit(entry: { op: string; window: string; tab: string; outcome: string; detail?: unknown }): void;
 }
 const LOOK_MS = 1000, PREFIX = "pkm.realbrowser/handoff:";
 const siteOf = (url: string) => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return "this page"; } };
 
 const WORDS: Record<Need, (site: string, reason: string) => [string, string]> = {
-  check: s => [`Do the check for people on ${s}. PKM never does that for you.`, `请在 ${s} 完成真人验证，PKM 不会替你做。`],
+  check: s => [`${s} wants to know that a person is here. Do it yourself, or continue by hand only.`, `${s} 想确认操作的是真人。请您自己完成，或者改为只用手操作。`],
   consent: s => [`Choose what ${s} may do with cookies. PKM does not answer that for you.`, `请选择 ${s} 的 Cookie 设置，PKM 不会替你决定。`],
   login: s => [`Sign in on ${s}.`, `请登录 ${s}。`],
   mfa: s => [`Enter the code or confirm the sign-in on ${s}.`, `请在 ${s} 输入验证码或确认登录。`],
@@ -55,7 +57,7 @@ export class Attend {
     await attentionOf(this.host.ctx()).raise({ key: PREFIX + o.id, view: "pkm.realbrowser/browser", severity: "warn", requiresAction: true, reason: { en: en.slice(0, 200), "zh-hans": zh.slice(0, 200) },
       todo: { en: "PKM goes on by itself when it is done. If you do nothing, nothing happens there.", "zh-hans": "完成后 PKM 会自动继续。如果你不处理，那里不会发生任何事。" },
       ask: { kind: n.kind === "login" || n.kind === "mfa" ? "sign-in" : "continue", state: o.id, title: { en: `${site} needs you`, "zh-hans": `${site} 需要你处理` }, essence: { en, "zh-hans": zh }, from: { name: n.from }, canWait: false,
-        actions: [{ id: "show", label: { en: "Show me", "zh-hans": "带我去" }, style: "plain", remote: "computer", detailsFirst: false }, { id: "done", label: { en: "Done, go on", "zh-hans": "已完成，继续" }, style: "plain", remote: "computer", detailsFirst: false },
+        actions: [{ id: "show", label: { en: "Show me", "zh-hans": "带我去" }, style: "plain", remote: "computer", detailsFirst: false }, ...(o.kind === "check" ? [{ id: "by-hand", label: { en: "Continue by hand only", "zh-hans": "改为只用手操作" }, style: "plain" as const, remote: "computer" as const, detailsFirst: false }] : [{ id: "done", label: { en: "Done, go on", "zh-hans": "已完成，继续" }, style: "plain" as const, remote: "computer" as const, detailsFirst: false }]),
           ...(o.other ? [{ id: "other", label: { en: `Use ${o.other.name} instead`, "zh-hans": `改用 ${o.other.name}` }, style: "plain" as const, remote: "computer" as const, detailsFirst: false }] : [])] } } as AttentionItem).catch(() => undefined);
     o.notifiedAt = Date.now();
     this.host.audit({ op: "takeover", window: o.window, tab: o.tab, outcome: "asked", detail: { kind: o.kind, site, toldAfterMs: o.notifiedAt - o.knownAt } });
@@ -97,7 +99,10 @@ export class Attend {
     const o = [...this.open.values()].find(x => PREFIX + x.id === a.key);
     if (!o) return { state: "done", message: { en: "This is done already.", "zh-hans": "已经完成了。" } };
     if (a.action === "show") return await this.host.front(o.window, o.tab) ? { state: "done", open: true } : { state: "done", open: true, message: { en: "The page is in Tools › Browser › My browser.", "zh-hans": "页面在 工具 › 浏览器 › 我的浏览器 中。" } };
-    if (a.action === "other" && o.other) { this.host.other(o.other.id); await this.end(o.window, o.tab, "other"); }
+    if (a.action === "by-hand") {
+      try { await this.host.byHand(o.window); } catch (error) { return { state: "done", message: { en: (error as Error).message.slice(0, 200), "zh-hans": (error as Error).message.slice(0, 200) } }; }
+      await this.end(o.window, o.tab, "user");
+    } else if (a.action === "other" && o.other) { this.host.other(o.other.id); await this.end(o.window, o.tab, "other"); }
     else await this.end(o.window, o.tab, "user");
     return { state: "done" };
   }

@@ -493,5 +493,15 @@ PKM.i18n.register("en", {
   "rb.agents.meanEdge": "Edge signs in with your Windows account: on a work computer they get your company's sites and data too.",
   "rb.asks.control": "{actor} wants to use “{name}” for {n} minutes.",
   "rb.asks.audio": "{actor} wants to use the sound of “{name}” for {n} minutes.",
-  "rb.asks.cookies": "{actor} wants to see the cookies of “{name}” for {n} minutes."
+  "rb.asks.cookies": "{actor} wants to see the cookies of “{name}” for {n} minutes.",
+  "rb.hand.title": "Open, by hand only",
+  "rb.hand.text": "Agents cannot use this window.",
+  "rb.hand.go": "Continue by hand only",
+  "rb.hand.go.text": "The window closes and opens again with the same pages. Then only you can use it: no agent, and no part of PKM, is connected to it.",
+  "rb.hand.back": "Let agents help",
+  "rb.hand.back.text": "The window closes and opens again with the same pages. Agents still ask you before they use it.",
+  "rb.hand.allow": "The window closes and opens again with the same pages, so that agents can use it.",
+  "rb.hand.usual": "Open in my usual browser",
+  "rb.hand.testing": "{name} is a test build, and some sites refuse it. With {to} they see a normal browser: choose it above.",
+  "rb.hand.noPretend": "It does not pretend to be in {country} meanwhile."
 });

@@ -75,6 +75,24 @@ export interface HandedOver {
 export interface Download { guid: string; url: string; suggestedFilename: string; state: string; path?: string; receivedBytes?: number; totalBytes?: number; tab?: string; hidden?: boolean;
   /** A job's file, not for agents. */ job?: string; /** The user's own, begun while a job waited for one. */ aside?: boolean }
 
+/** What of the identity stands in the profile itself: written before the start, Chromium reads it then. */
+export function preparePreferences(identity: Identity, profileDir: string, eye: boolean) {
+  const prefsFile = preferencesFile(profileDir);
+  let prefs: unknown = {};
+  try { prefs = JSON.parse(fs.readFileSync(prefsFile, "utf8")); } catch { /* new profile */ }
+  fs.mkdirSync(path.dirname(prefsFile), { recursive: true });
+  const next = mergePrefs(mergePrefs(prefs, preferencesPatch(identity)), eye ? framePreferences(prefs, fs.existsSync(eyeFile(profileDir))) : {});
+  // Languages PKM once wrote into the profile go with the setting; the user's own choice in the browser stays.
+  const ours = languagesFile(profileDir), set = (preferencesPatch(identity) as any).intl?.accept_languages;
+  if (set) fs.writeFileSync(ours, set);
+  else if (fs.existsSync(ours)) {
+    if (next.intl?.accept_languages === fs.readFileSync(ours, "utf8")) { delete next.intl.accept_languages; delete next.intl.selected_languages; }
+    fs.rmSync(ours);
+  }
+  fs.writeFileSync(prefsFile, JSON.stringify(next));
+  if (eye) fs.writeFileSync(eyeFile(profileDir), "");
+}
+
 export class BrowserWindow {
   /** When somebody last looked at it or an agent used it. */
   lastUse = Date.now();
@@ -162,22 +180,8 @@ export class BrowserWindow {
   }
 
   static async launch(ctx: PluginContext, identity: Identity, executable: string, profileDir: string, options: LaunchOptions, bridge: Bridge | null, id?: string, more: { labelled?: boolean; hiddenBefore?: boolean } = {}): Promise<BrowserWindow> {
-    // Preferences first: Chromium reads them at start.
-    const prefsFile = preferencesFile(profileDir);
-    let prefs: unknown = {};
-    try { prefs = JSON.parse(fs.readFileSync(prefsFile, "utf8")); } catch { /* new profile */ }
-    fs.mkdirSync(path.dirname(prefsFile), { recursive: true });
-    const next = mergePrefs(mergePrefs(prefs, preferencesPatch(identity)), options.eye ? framePreferences(prefs, fs.existsSync(eyeFile(profileDir))) : {});
-    const keep = options.eye && opensPagesAgain(profileDir);
-    // Languages PKM once wrote into the profile go with the setting; the user's own choice in the browser stays.
-    const ours = languagesFile(profileDir), set = (preferencesPatch(identity) as any).intl?.accept_languages;
-    if (set) fs.writeFileSync(ours, set);
-    else if (fs.existsSync(ours)) {
-      if (next.intl?.accept_languages === fs.readFileSync(ours, "utf8")) { delete next.intl.accept_languages; delete next.intl.selected_languages; }
-      fs.rmSync(ours);
-    }
-    fs.writeFileSync(prefsFile, JSON.stringify(next));
-    if (options.eye) fs.writeFileSync(eyeFile(profileDir), "");
+    preparePreferences(identity, profileDir, !!options.eye);
+    const keep = options.eye && (options.restore || opensPagesAgain(profileDir));
     const args = launchArgs(identity, profileDir, { ...options, bridgePort: bridge?.port, startUrl: "about:blank" });
     const created = await ctx.executions.create({ kind: "realbrowser-window", input: { identity: identity.id, headless: !!options.headless }, start: true, leaseMs: LEASE_MS });
     const execution = { id: created.execution.id, epoch: created.lease!.epoch };

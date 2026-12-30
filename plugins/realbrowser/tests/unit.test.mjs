@@ -49,12 +49,12 @@ test("country presets, emulation commands and the consistency check", async () =
   assert.equal(e.acceptLanguage(de.languages), "de-DE,de,en");
   const ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
   const page = Object.fromEntries(e.targetCommands(de, ua, "page"));
-  assert.deepEqual(page["Network.setUserAgentOverride"], { userAgent: ua, acceptLanguage: "de-DE,de,en" });
+  assert.equal(page["Network.setUserAgentOverride"], undefined, "languages stand in the profile: the client hints of the browser stay");
   assert.deepEqual(page["Emulation.setTimezoneOverride"], { timezoneId: "Europe/Berlin" });
   assert.deepEqual(page["Emulation.setLocaleOverride"], { locale: "de-DE" });
   assert.equal(page["Emulation.setGeolocationOverride"].latitude, 52.52);
   // Workers take no locale or geolocation override.
-  assert.deepEqual(e.targetCommands(de, ua, "worker").map(c => c[0]), ["Network.setUserAgentOverride", "Emulation.setTimezoneOverride"]);
+  assert.deepEqual(e.targetCommands(de, ua, "worker").map(c => c[0]), ["Emulation.setTimezoneOverride"]);
   // A custom User-Agent carries client hints for its platform.
   const custom = Object.fromEntries(e.targetCommands({ userAgent: "Mozilla/5.0 (Windows NT 10.0) Chrome/150.0.1.2 Safari/537.36", uaPlatform: "Windows" }, ua));
   assert.equal(custom["Network.setUserAgentOverride"].platform, "Win32");

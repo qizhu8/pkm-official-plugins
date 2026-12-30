@@ -493,5 +493,15 @@ PKM.i18n.register("zh-hans", {
   "rb.agents.meanEdge": "Edge 会用你的 Windows 账号登录：在公司电脑上，它们也能访问公司的网站和数据。",
   "rb.asks.control": "{actor} 想使用“{name}”{n} 分钟。",
   "rb.asks.audio": "{actor} 想使用“{name}”的声音 {n} 分钟。",
-  "rb.asks.cookies": "{actor} 想查看“{name}”的 Cookie {n} 分钟。"
+  "rb.asks.cookies": "{actor} 想查看“{name}”的 Cookie {n} 分钟。",
+  "rb.hand.title": "已打开，只用手操作",
+  "rb.hand.text": "智能体不能使用这个窗口。",
+  "rb.hand.go": "改为只用手操作",
+  "rb.hand.go.text": "窗口会关闭，再带着同样的网页打开。之后只有您能用它：智能体和 PKM 都不会连接到它。",
+  "rb.hand.back": "让智能体帮忙",
+  "rb.hand.back.text": "窗口会关闭，再带着同样的网页打开。智能体使用之前仍会先问您。",
+  "rb.hand.allow": "窗口会关闭，再带着同样的网页打开，这样智能体才能使用它。",
+  "rb.hand.usual": "用我平时的浏览器打开",
+  "rb.hand.testing": "{name} 是测试版，有些网站会拒绝它。换成 {to}，网站看到的就是普通浏览器：请在上方选择。",
+  "rb.hand.noPretend": "这段时间它不会假装在{country}。"
 });
