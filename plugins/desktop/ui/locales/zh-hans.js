@@ -321,7 +321,6 @@ PKM.i18n.register("zh-hans", {
   "dc.state.denied": "没有允许",
   "dc.steps": "步骤（{n}）",
   "dc.stop": "停止",
-  // The tree of a program and the attempts.
   "dc.tree.programs": "程序",
   "dc.tree.attempts": "尝试记录",
   "dc.tree.find": "查找程序或功能",
@@ -332,7 +331,7 @@ PKM.i18n.register("zh-hans", {
   "dc.tree.yesterday": "昨天",
   "dc.tree.seconds": "{n} 秒",
   "dc.tree.minutes": "{n} 分钟",
-  "dc.tree.credits": "{n} credits",
+  "dc.tree.credits": "用了 {n} credits",
   "dc.tree.kind": "类型",
   "dc.tree.kind.all": "全部",
   "dc.tree.kind.own": "自主探索",

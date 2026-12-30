@@ -40,6 +40,7 @@ export class Explorer {
   private dearest = 0;
   constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, o: { app: string; title: string; limit: number; mode?: Mode; about?: string }, private readonly changed: () => void) {
     this.stage = new Stage(task);
+    this.stage.say = (what, more) => this.note(what, more);
     this.about = o.about ?? "";
     this.session = { id: randomUUID(), app: o.app, title: o.title, mode: o.mode ?? "own", state: "asks", startedAt: Date.now(), taskId: task.id, limit: o.limit, spent: 0, calls: 0, things: 0, items: [], log: [], model: model.label };
   }

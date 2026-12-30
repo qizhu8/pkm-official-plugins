@@ -253,9 +253,13 @@ pub trait Desktop: Send + open::Shell {
         self.windows().into_iter().map(|(_, w, _)| w.pid).collect()
     }
     fn element_at(&self, p: Point) -> Option<Element>;
-    /// What takes a press at a point when a picture or a text without a name of its own lies on it: outwards to the first thing that is more than that.
-    fn holder_at(&self, p: Point) -> Option<Element> {
-        self.element_at(p).filter(|e| !is_decor(&e.role))
+    /// What is at a point, from the inside to the outside, with what it stands in: a button often has a picture without a name on it.
+    fn above(&self, p: Point) -> Vec<Element> {
+        self.element_at(p).into_iter().collect()
+    }
+    /// Uses a thing of the window at a point by the program's own interface, found by its kind and its id or name: no pointer.
+    fn press_element(&mut self, _at: Point, _role: &str, _name: &str, _id: &str) -> Result<(), String> {
+        Err("not possible here".into())
     }
     fn focused(&self) -> Option<Element>;
     /// All that stands in the field that gets the keys. None: a password, or it does not tell.

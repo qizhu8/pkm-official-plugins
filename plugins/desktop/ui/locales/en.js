@@ -321,7 +321,6 @@ PKM.i18n.register("en", {
   "dc.state.denied": "Not allowed",
   "dc.steps": "Steps ({n})",
   "dc.stop": "Stop",
-  // The tree of a program and the attempts.
   "dc.tree.programs": "Programs",
   "dc.tree.attempts": "Attempts",
   "dc.tree.find": "Find a program or function",

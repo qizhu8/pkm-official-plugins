@@ -129,6 +129,24 @@ test("the control tree of the real Paint: tools are pressed through their pictur
   assert.ok(tried.every(x => !/ not$|^not$/.test(x.back)), JSON.stringify(tried.map(x => x.back)));
 });
 
+test("a point says nothing of what is there: the buttons are pressed by the program's own interface, and that is said; every refusal says what was at the point", { skip, timeout: 90_000 }, async t => {
+  const env = await learn(t, "Paint", [m => { const k = n => key(m, n); return text([
+    { name: "Draw a line", area: "Draw", expect: "Draws.", steps: [{ press: k("Pencil") }, DRAG], check: { ink: "line" } },
+    { name: "Choose red", area: "Colour", expect: "Red.", steps: [{ press: k("Pencil") }, { press: k("Red") }, DRAG], check: { ink: "line", colour: "red" } }])(); }, () => text([])()], { scene: { real: true, dumb: true } });
+  assert.deepEqual(env.of, { "Draw a line": "proven", "Choose red": "proven" }, JSON.stringify(env.s.items));
+  const { text: all } = await env.call("learn.copy"), log = JSON.parse(all.slice(all.indexOf("\n{"))).log, no = log.find(x => x.what === "refused" && x.of === "Pencil");
+  assert.deepEqual([no.of, no.id, no.there.app, no.windows.length], ["Pencil", "PencilTool", "mspaint.exe", 1]);
+  assert.match(log.find(x => x.what === "tried").note, /own interface, not by the mouse: .*Pencil/);
+});
+
+test("the text tool leaves a box and a sheet over the window: it is taken away before the next trial, and a refused try is no result", { skip, timeout: 90_000 }, async t => {
+  const env = await learn(t, "Paint", [m => { const k = n => key(m, n); return text([
+    { name: "Write", area: "Text", expect: "Writes.", steps: [{ press: k("Text") }, DRAG], check: { opens: "Bold" } },
+    { name: "Draw a line", area: "Draw", expect: "Draws.", steps: [{ press: k("Pencil") }, DRAG], check: { ink: "line" } },
+    { name: "Fill", area: "Draw", expect: "Fills.", steps: [{ press: k("Rectangle") }, DRAG, { press: k("Fill") }, { point: [.35, .45] }], check: { ink: "area" } }])(); }, () => text([])()], { scene: { real: true, boxes: true } });
+  assert.deepEqual(env.of, { Write: "proven", "Draw a line": "proven", Fill: "proven" }, JSON.stringify(env.s.items));
+});
+
 test("nothing can be pressed: it stops at the second time, asks no model again, and leaves in the manual only where things are", { skip, timeout: 60_000 }, async t => {
   const env = await learn(t, "Calculator", [m => text(["Seven", "Eight", "Nine", "Zero"].map(n => ({ name: `Use ${n}`, area: "Draw", expect: "x", steps: [{ press: key(m, n) }, DRAG], check: { ink: "line" } })))(), () => assert.fail("no second call")]);
   assert.equal(env.s.state, "failed");

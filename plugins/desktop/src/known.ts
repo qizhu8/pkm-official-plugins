@@ -5,12 +5,10 @@
  */
 import type { Entry, Manual as Told } from "./manual.js";
 import type { Item, Session } from "./explore.js";
-import { again, type Caution, type Fn, groups, idOf, type Manual } from "./store.js";
+import { again, type Caution, type Fn, groups, idOf, type Manual, type Way } from "./store.js";
 
 export type StageName = "where" | "use" | "result" | "undo" | "settings" | "limits";
 export interface Stage { stage: StageName; state: "open" | "said" | "proven"; text?: string; at?: number; saw?: string; version?: string }
-/** One Action or Recipe that does it. */
-export interface Way { name: string; title: string; kind: "action" | "recipe"; role?: "main" | "alternative"; runs?: number; ok?: number; ms?: number; last?: "ok" | "failed"; again?: true }
 /** Why something did not work, as a code with a name; the words are the page's. The technical reason stands beside it, for "Copy result" only. */
 export interface Say { is: "covered" | "notSure" | "gone" | "nothing" | "before" | "mayHarm" | "notThere" | "notEmpty" | "limit" | "you" | "ended" | "noPlan" | "other"; name?: string; /** It ended the run. */ twice?: true }
 export interface Known {
