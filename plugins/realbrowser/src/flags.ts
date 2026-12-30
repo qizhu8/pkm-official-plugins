@@ -21,6 +21,8 @@ export interface LaunchOptions {
   /** Muted at start. */
   mute?: boolean;
   startUrl?: string;
+  /** With the pages it had when it closed, and the sign-ins that last until then. */
+  restore?: boolean;
   windowSize?: { width: number; height: number };
   /**
    * Linux: "basic" when no Secret Service (GNOME Keyring / KWallet) answers on D-Bus. Chromium would otherwise wait
@@ -69,7 +71,7 @@ export function launchArgs(identity: Identity, userDataDir: string, o: LaunchOpt
   if (o.fakeMicFile) args.push("--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${o.fakeMicFile}`);
   if (o.windowSize) args.push(`--window-size=${o.windowSize.width},${o.windowSize.height}`);
   args.push(...(o.extraArgs ?? []));
-  args.push(o.startUrl ?? "about:blank");
+  if (o.restore) args.push("--restore-last-session"); else args.push(o.startUrl ?? "about:blank");
   return args;
 }
 

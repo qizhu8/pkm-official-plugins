@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.0-beta.6
+
+- **A browser you open yourself is a normal browser now: by hand only.** Nothing is connected to it. Until now every window was started so that it
+  could be controlled, and such a browser says so to every site, also when nobody uses that. Checks for people then took you for a program.
+- Agents cannot see or use such a window. When you let one in, PKM asks you once; the window closes and opens again with the same pages and
+  sign-ins. *Continue by hand only* does the same the other way. Prefer it as before? Settings › Real Browser.
+- **A check for people in a window that agents use**: they wait, and you are told in one line, with *Continue by hand only* beside it. PKM never
+  answers such a check, and never hides from a site that a browser can be controlled.
+- *Open in my usual browser* opens the page you see in the browser you use otherwise.
+- "Pretend to be in" no longer takes away what the browser says about itself; some sites did not know it any more.
+- Your browser's data is never opened by two programs at once, nor by an older version than before: PKM says what to update.
+
 ## 0.10.0-beta.5
 
 - **The web as steps of a Recipe** (PKM 5.1.56 and later, page Automation): *Search the web* and *Read a web page*. The same question to you, once, and the same

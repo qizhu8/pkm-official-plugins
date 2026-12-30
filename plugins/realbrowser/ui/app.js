@@ -120,7 +120,7 @@
   function renderList() {
     $("count").textContent = String(state.identities.length);
     $("list").replaceChildren(...state.identities.map(i => {
-      const w = windowOf(i);
+      const w = windowOf(i) ?? i.byHand;
       const item = el("li", { className: `pkm-tree-item${i.id === selected ? " active" : ""}`, tabIndex: 0 },
         el("span", { className: `pkm-dot ${w ? "ok" : "idle"}`, title: t(w ? "rb.state.open" : "rb.state.closed") }),
         el("span", { className: "pkm-title", textContent: i.name }),
@@ -157,8 +157,8 @@
     $("name").title = i.name;
     $("usedBy").hidden = !i.usedBy;
     if (i.usedBy) setText($("usedBy"), t("rb.usedBy.text", { name: userName(i) }));
-    $("state").hidden = $("close").hidden = !w;
-    $("headProgram").hidden = !w;
+    $("state").hidden = $("close").hidden = !w && !i.byHand;
+    $("headProgram").hidden = !w && !i.byHand;
     for (const b of [$("headProgram"), $("startProgram")]) {
       const text = JSON.stringify([i.program.name, i.account, document.documentElement.lang]);
       if (b.dataset.shown === text) continue;
@@ -187,8 +187,13 @@
 
   // Closed: one button. On a computer without a desktop the pages show here, or on another computer of the user.
   function renderStart(i, w) {
-    $("start").hidden = !!w;
-    if (w) return;
+    $("start").hidden = !!w || !!i.byHand;
+    $("handWindow").hidden = !i.byHand;
+    // The test build of Chromium says so to every site; an installed one is a normal browser for them.
+    const better = i.byHand && i.program.id === "bundled" && state.programs.find(p => p.id !== "bundled" && p.path);
+    $("handHint").hidden = !better;
+    if (better) setText($("handHint"), t("rb.hand.testing", { name: i.program.name, to: better.name }));
+    if (w || i.byHand) return;
     $("open").disabled = !i.opensWith || !!view.opening;
     setText($("startText"), view.opening ? t("rb.opening") : [i.opensWith ? "" : t("rb.program.gone", { name: i.program.name }), state.display ? "" : t("rb.start.noDesktop")].filter(Boolean).join(" "));
     if (!state.display && !peers) {
@@ -233,6 +238,7 @@
         : untilText(grants));
     view.handoffTab = waiting?.targetId;
     $("agentShow").hidden = !waiting || w.headless || state.remote;
+    $("agentHand").hidden = kind !== "captcha" || !state.display || !!i.burn || !!i.usedBy;
     $("agentResume").hidden = !waiting;
     $("agentTake").hidden = !!waiting;
     $("agentStop").hidden = !grants.length;
@@ -415,6 +421,9 @@
     setText($("ownAddress"), address === title || r.url === "about:blank" ? "" : address);
     view.ownTab = r.tab;
     view.ownHidden = r.hidden;
+    view.ownUrl = /^https?:/.test(r.url) ? r.url : null;
+    $("toUsual").hidden = !view.ownUrl;
+    $("toHand").hidden = state.remote || !!current()?.usedBy || !!current()?.burn;
     $("ownEye").hidden = !r.tab;
     setEye($("ownEye"), r.hidden, true);
     $("ownFront").hidden = state.remote;
@@ -1327,7 +1336,8 @@
     view.opening = true;
     render();
     try {
-      await call("launch", { identity: i.id, agentAudio: $("agentAudio").checked, ...(hidden || !state.display ? { headless: true } : {}) });
+      const audio = $("agentAudio").checked;
+      if (hidden || !state.display) await call("launch", { identity: i.id, agentAudio: audio, headless: true }); else await call("open", { identity: i.id, agentAudio: audio });
       $("agentAudio").checked = false;
     } catch (error) { fail(error); }
     view.opening = false;
@@ -1362,12 +1372,17 @@
     $("close").onclick = async () => {
       const i = current(), w = windowOf(i);
       if (i.burn && !await PKM.confirm({ title: t("rb.close"), message: t("rb.private.closing"), ok: t("rb.close"), danger: true })) return;
-      call("close", { window: w.windowId }).then(refresh, fail);
+      call("close", w ? { window: w.windowId } : { identity: i.id }).then(refresh, fail);
     };
+    // Both ways the window closes for a moment: said once, in one line.
+    const change = (method, title, text) => async () => { const i = current(); if (!await ask({ title: t(title), text: [t(text), method === "byhand" && i.emulation.country ? t("rb.hand.noPretend", { country: countryName(i.emulation.country) }) : ""].filter(Boolean).join(" "), ok: t(title) })) return; call(method, { identity: i.id }).then(refresh, fail); };
+    $("toHand").onclick = $("agentHand").onclick = change("byhand", "rb.hand.go", "rb.hand.go.text");
+    $("toControl").onclick = change("control", "rb.hand.back", "rb.hand.back.text");
+    $("toUsual").onclick = () => PKM.call("browser", { url: view.ownUrl }).catch(fail);
     $("menu").onclick = () => {
       const w = windowOf(current());
       openMenu($("menu"), [
-        !w && state.display ? { label: t("rb.openHidden"), icon: "eye", run: () => open(true) } : null,
+        !w && !current().byHand && state.display ? { label: t("rb.openHidden"), icon: "eye", run: () => open(true) } : null,
         w ? { label: t(w.muted ? "rb.unmute" : "rb.mute"), icon: w.muted ? "unmute" : "mute", run: () => call("mute", { window: w.windowId, on: !w.muted }).then(refresh, fail) } : null,
         { label: t("rb.rename"), icon: "edit", run: rename },
         { label: t("rb.clone"), icon: "copy", run: () => call("identities.clone", { id: selected }).then(c => { selected = c.id; return refresh(); }, fail) },
@@ -1433,7 +1448,8 @@
       sites: draftSites.map(({ origin, microphone, camera }) => ({ origin, microphone, camera })),
       ...($("outDevice").value.trim() ? { outputDevice: $("outDevice").value.trim() } : {}), ...($("inDevice").value.trim() ? { inputDevice: $("inDevice").value.trim() } : {}) } })
       .then(() => { PKM.toast(t("rb.saved")); return refresh(); }, fail);
-    $("grant").onclick = () => {
+    $("grant").onclick = async () => {
+      if (current().byHand && !await ask({ title: t("rb.grant"), text: t("rb.hand.allow"), ok: t("rb.grant") })) return;
       const kinds = ["control", ...($("kindAudio").checked ? ["audio"] : []), ...($("kindCookies").checked ? ["cookies"] : [])];
       call("grants.grant", { identityId: selected, kinds, minutes: Number($("minutes").value), sites: $("anySite").checked ? "any" : "ask" }).then(refresh, fail);
     };
