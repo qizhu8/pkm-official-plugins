@@ -291,6 +291,7 @@ impl SimDesktop {
                 }
             }
             "Pencil" | "Brushes" => { b.last = Some(q); b.dot(q) }
+            "Text" => b.real.iter_mut().for_each(|r| r.text_box()),
             "Eraser" if b.real.is_some() => { b.last = Some(q); b.dot(q) }
             "Line" | "Oval" | "Rectangle" => { b.from = Some(q); b.last = Some(q) }
             _ => {}

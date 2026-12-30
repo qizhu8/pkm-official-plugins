@@ -12,6 +12,8 @@ pub struct Real {
     pub size: i32,
     opacity: i32,
     pub zoom: i32,
+    /// The text tool leaves a box with its own bar and a sheet over the window; only Esc or a click takes it away.
+    pub boxes: bool,
     open: &'static str,
 }
 const TOOLS: [(&str, &str); 6] = [("Pencil", "PencilTool"), ("Eraser", "EraserTool"), ("Fill", "FillTool"), ("Text", "TextTool"), ("Color picker", "ColorPickerTool"), ("Magnifier", "MagnifierTool")];
@@ -19,9 +21,10 @@ const SIZE: Rect = Rect { x: 30, y: 170, width: 24, height: 160 };
 const OPACITY: Rect = Rect { x: 30, y: 370, width: 24, height: 160 };
 
 impl Real {
-    pub fn new() -> Self { Real { size: 5, opacity: 100, zoom: 100, open: "" } }
+    pub fn new() -> Self { Real { size: 5, opacity: 100, zoom: 100, boxes: false, open: "" } }
     pub fn is_open(&self) -> bool { !self.open.is_empty() }
     pub fn close(&mut self) { self.open = "" }
+    pub fn text_box(&mut self) { if self.boxes { self.open = "Text" } }
 }
 
 pub fn elements(b: &Basics, r: &Real, at: Rect, cursor: Point) -> Vec<Element> {
@@ -39,6 +42,7 @@ pub fn elements(b: &Basics, r: &Real, at: Rect, cursor: Point) -> Vec<Element> {
     for (i, (n, id)) in TOOLS.iter().enumerate() {
         let at = place(20 + i as i32 * 40, 60, 34, 34);
         put("button", n, id, at, Some(if b.tool == *n { "on" } else { "off" }), false);
+        put("button", "", "", at, None, false);
         put("image", "", "", place(at.x + 5, at.y + 5, 24, 24), None, false);
     }
     put("radio button", "Brushes", "BrushesSplitButton", place(320, 54, 44, 60), Some(if r.open == "Brushes" { "expanded" } else if b.tool == "Brushes" { "selected" } else { "collapsed" }), true);
@@ -63,6 +67,7 @@ pub fn elements(b: &Basics, r: &Real, at: Rect, cursor: Point) -> Vec<Element> {
         let (left, names): (i32, &[(&str, &str)]) = match r.open {
             "Brushes" => (320, &[("menu item", "Brush"), ("menu item", "Marker"), ("menu item", "Crayon")]),
             "Stickers" => (376, &[("text", "Collection"), ("list item", "Collection sticker"), ("button", "Generate stickers")]),
+            "Text" => (420, &[("button", "Bold"), ("button", "Italic")]),
             "File" => (20, &[("menu item", "New"), ("menu item", "Open"), ("menu item", "Save"), ("menu item", "Exit")]),
             _ => (4, &[("menu item", "Move"), ("menu item", "Size")]),
         };
@@ -78,6 +83,8 @@ pub fn elements(b: &Basics, r: &Real, at: Rect, cursor: Point) -> Vec<Element> {
 pub fn click(b: &mut Basics, r: &mut Real, name: &str, at: Point) -> bool {
     let part = |s: Rect| ((s.y + s.height - 5 - at.y) * 100 / (s.height - 10)).clamp(0, 100);
     match name {
+        // The box is there as long as he writes in it.
+        _ if r.open == "Text" && name.starts_with("Using ") => {}
         _ if r.is_open() => {
             let gone = matches!(name, "New" | "Open" | "Save" | "Exit" | "Generate stickers");
             if matches!(name, "Brush" | "Marker" | "Crayon") { b.tool = "Brushes".into() }

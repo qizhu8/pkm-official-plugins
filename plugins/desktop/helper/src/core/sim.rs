@@ -111,6 +111,8 @@ pub struct SimDesktop {
     pub viewer: Option<super::viewer::Viewer>,
     /// Calculator, Notepad and Paint (core/basics.rs).
     pub basics: Option<super::basics::Basics>,
+    /// It says of no point what is there.
+    pub dumb: bool,
     /// Three that a user shows to PKM (core/littles.rs).
     pub littles: Option<super::littles::Littles>,
     /// A slow editor: so many characters may wait, and so many µs it needs for each. What comes when all places are taken is lost.
@@ -151,7 +153,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, dumb: false, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -682,12 +684,21 @@ impl Desktop for SimDesktop {
         if !self.ask(w) {
             return None;
         }
-        w.elements.iter().filter(|e| e.rect.contains(p)).last().cloned()
+        w.elements.iter().filter(|e| e.rect.contains(p) && (!self.dumb || e.name.is_empty())).last().cloned()
     }
 
-    fn holder_at(&self, p: Point) -> Option<Element> {
-        let w = &self.windows[self.top_at(p)?];
-        self.ask(w).then(|| w.elements.iter().rev().find(|e| e.rect.contains(p) && !super::is_decor(&e.role)).cloned())?
+    fn above(&self, p: Point) -> Vec<Element> {
+        let Some(w) = self.top_at(p).map(|i| &self.windows[i]).filter(|w| self.ask(w) && !self.dumb) else { return Vec::new() };
+        w.elements.iter().rev().filter(|e| e.rect.contains(p)).cloned().collect()
+    }
+
+    fn press_element(&mut self, at: Point, role: &str, name: &str, id: &str) -> Result<(), String> {
+        let e = self.top_at(at).map(|i| &self.windows[i]).and_then(|w| w.elements.iter().find(|e| e.role == role && if id.is_empty() { e.name == name } else { e.automation_id.as_deref() == Some(id) })).cloned().ok_or("it is not in the window")?;
+        self.log.push(format!("by interface {}", e.name));
+        let was = std::mem::replace(&mut self.cursor, e.rect.center());
+        self.basics_click(&e.name);
+        self.cursor = was;
+        Ok(())
     }
 
     fn focused(&self) -> Option<Element> {
