@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.0-beta.15
+
+- **No white specks in a drawing any more.** The whole paper gets one colour first, so that no paper is left white however short the time is, also when you
+  stop it early. Round dots are now wide enough to cover the corners between four of them, and at the end PKM looks for white places and fills them. This
+  counts for dots and for outlines that are filled.
+- **Much finer in the same time.** Two causes: PKM slowed itself down for good when Windows put one of a hundred movements together with the next, which does
+  no harm to a dot; and it drew every dot by itself. Now it always takes the strokes that bring the picture nearest to the original, large where it is calm and
+  small where there are details, and draws neighbours of one colour in one go. Calculated with the pace of a real computer (1,236 movements a second), a
+  painting with many people is 96 % like the original after 30 seconds of dots (before 77 %), and 95 % with outlines (before 59 %).
+- The pencil sketch needs a third less time for the same picture.
+- The last strokes are looked at, too: a dot in a wrong colour is painted over.
+- **How fast PKM stops when you take the mouse is measured from the moment when it happened in Windows**, not from the first tremble of your hand, and counts
+  the time in Windows' queue. Above 100 ms it is a ✗ now. PKM also stops first and draws its own hint afterwards.
+
 ## 0.7.0-beta.14
 
 - **A task can be forced to go one way.** Say for example "draw it with the mouse, nothing else": then PKM uses only the mouse, although keys or a file would be
