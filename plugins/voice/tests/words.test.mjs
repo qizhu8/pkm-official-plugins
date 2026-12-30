@@ -77,8 +77,9 @@ test("a name of the page that was heard wrong is put right only where a second r
   const page = sayable(["Jobs", "Outputs + logs", "Locks", "Key vaults", "Pull requests", "作业", "Streams", "Last changed 2027-01-04 by somebody", "42", "OK"]);
   assert.deepEqual(page, ["Jobs", "Outputs", "logs", "Locks", "Key vaults", "Pull requests", "作业", "Streams"]);
   for (const [heard, again, now, fixed] of [
-    ["先打开 jokes 页面。", "先打开 Jobs 页面。", "先打开 Jobs 页面。", [["jokes", "Jobs"]]], ["Then I check the keyvall.", "Then I check the key vaults", "Then I check the Key vaults.", [["keyvall", "Key vaults"]]],
-    ["打开 poll requests， 再看 drops", "打开 pull requests 再看 jobs", "打开 Pull requests， 再看 Jobs", [["poll requests", "Pull requests"], ["drops", "Jobs"]]], ["先点左边的昨夜。", "先点左边的作业。", "先点左边的作业。", [["昨夜", "作业"]]],
+    ["先打开 jokes 页面。", "先打开 Jobs 页面。", "先打开 Jobs 页面。", [["jokes", "Jobs"]]], ["进 keyvolts 找我们的。", "进 key vaults 找我们的", "进 Key vaults 找我们的。", [["keyvolts", "Key vaults"]]],
+    ["打开 poll requests， 再看 drops", "打开 pull requests 再看 jobs", "打开 Pull requests， 再看 Jobs", [["poll requests", "Pull requests"], ["drops", "Jobs"]]], ["这个 poll request 是他的", "这个 pull requests 是他的", "这个 Pull request 是他的", [["poll request", "Pull request"]]],
+    ["这个 pull request 是他的", "这个 pull requests 是他的", "这个 pull request 是他的", []], ["One key vault is enough.", "One key vaults is enough.", "One key vault is enough.", []], ["昨夜没有睡好。", "作业没有睡好。", "昨夜没有睡好。", []], ["The strings are long.", "The streams are long.", "The strings are long.", []],
     // It stays: really a joke, another name of the page, nothing alike, only written in small letters, a word too many.
     ["He told some jokes.", "He told some jokes.", "He told some jokes.", []], ["Open the logs page.", "Open the locks page.", "Open the logs page.", []], ["We went to the garden.", "We went to the streams.", "We went to the garden.", []],
     ["open the jobs", "open the Jobs", "open the jobs", []], ["Open it.", "Open jobs it.", "Open it.", []], ["Open the jokes.", "", "Open the jokes.", []]]) {
@@ -88,7 +89,7 @@ test("a name of the page that was heard wrong is put right only where a second r
 });
 
 test("what he pressed beside a sentence says which name he meant; everyday words, other names of the page and the same word in one stay", () => {
-  for (const [heard, done, now] of [["打开 jocks 看一下", ["Jobs"], "打开 Jobs 看一下"], ["He says open the jokes, then the chicks.", ["Checks", "Jobs"], "He says open the Jobs, then the Checks."], ["先点昨夜", ["作业"], "先点作业"],
+  for (const [heard, done, now] of [["打开 jocks 看一下", ["Jobs"], "打开 Jobs 看一下"], ["He says open the jokes, then the chicks.", ["Checks", "Jobs"], "He says open the Jobs, then the Checks."], ["先点昨夜", ["作业"], "先点作业"], ["这个 pool request 是他的", ["Pull requests"], "这个 Pull request 是他的"], ["这个 pull request 是他的", ["Pull requests"], null], ["Open the pull request.", ["New pull request"], null],
     ["Let me look at this.", ["Logs"], null], ["This job took long.", ["Jobs"], null], ["One commit is enough.", ["Commits"], null], ["Open the logs.", ["Locks"], null], ["Jobs, no jokes.", ["Jobs"], null], ["今天的日子", ["日志"], null], ["Then I wait.", ["Save", "Jobs"], null]]) {
     const r = withDone(heard, done, ["Logs", "Locks", "Jobs"]);
     assert.deepEqual([r.text, r.fixed.length > 0], [now ?? heard, !!now], heard);

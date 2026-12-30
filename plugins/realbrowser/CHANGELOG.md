@@ -5,6 +5,8 @@
 - **Names you say while recording are written as they stand on the page.** "Jobs" was heard as "jokes" beside a page with *Jobs*. With Voice 0.4.0-beta.11, PKM compares what you said with the names on the page and
   with what you clicked in the ten seconds before and after, and puts a name right when it sounds like it. No model is asked.
 - What was put right is underlined in *My steps*. Point at it to see what was heard; click it to put that back. What you wrote yourself is never changed.
+- The last steps keep their pictures when you press *Stop* while the page is still busy.
+- **A list of pages says why it stopped.** When PKM ended in the middle of a list, it could say that you had closed the window. Now it says that PKM ended.
 - The names of the page are only used for that one sentence, in memory on this computer.
 
 ## 0.10.0-beta.12

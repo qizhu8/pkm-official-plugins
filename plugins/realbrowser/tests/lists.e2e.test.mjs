@@ -33,6 +33,8 @@ async function open(t, env = {}) {
   s.get = async list => { const r = await s.rb("lists.get", { identity: s.id, list, count: 2000 }); return { ...r.lists.find(l => l.id === list), rows: r.rows }; };
   s.done = (list, state = "done") => until(async () => { const l = await s.get(list); return l.state === state && !l.counts.reading && l; }, `the list is ${state}`, 40_000);
   s.start = async (urls, more = {}) => (await s.rb("lists.create", { identity: s.id, text: urls.join("\n"), name: "Landing pages", ...more })).id;
+  /** The browser's main process ends, without anybody asking PKM. */
+  s.kill = () => fs.readdirSync("/proc").filter(n => { try { const c = fs.readFileSync(`/proc/${n}/cmdline`, "utf8"); return c.includes(`--user-data-dir=${root}`) && !c.includes("--type="); } catch { return false; } }).map(n => process.kill(Number(n), "SIGKILL")).length;
   /** The user's own hand in his window. */
   s.hand = async (tab, code) => { const eyes = s.eyes ??= await tap.connect(); return eyes.evaluate(tab, code); };
   return s;
@@ -118,6 +120,10 @@ test("PKM ends in the middle, the browser is closed in the middle: what is read 
   const s = await open(t, { PKM_REALBROWSER_LIST_GAP_MS: "300" }), { site } = s, urls = Array.from({ length: 10 }, (_, n) => site.url("shop", n));
   const id = await s.start(urls);
   await until(async () => (await s.get(id)).counts.read >= 3, "three are read");
+  // When PKM ends, its browser can be gone a moment before the plugin is told: that is still PKM's end, not his closing the window.
+  assert.ok(s.kill(), "its browser");
+  await until(async () => !(await s.rb("state")).windows.length, "noticed");
+  await new Promise(r => setTimeout(r, 300));
   await s.again();
   const l = await s.get(id);
   assert.deepEqual([l.state, l.why, l.counts.reading], ["paused", "restart", 0]);
@@ -127,10 +133,15 @@ test("PKM ends in the middle, the browser is closed in the middle: what is read 
   const w = (await s.rb("state")).windows[0];
   await s.rb("close", { window: w.windowId });
   assert.equal((await s.done(id, "paused")).why, "closed");
+  // Closed in the browser itself, and PKM is still there.
+  await s.rb("lists.start", { list: id });
+  await until(async () => (await s.get(id)).counts.reading, "it reads again");
+  assert.ok(s.kill());
+  assert.equal((await s.done(id, "paused")).why, "closed");
   await s.rb("lists.start", { list: id });
   assert.equal((await s.done(id)).counts.read, 10);
   const pages = site.asked.filter(x => !x.endsWith("robots.txt"));
-  assert.ok(pages.length <= 12, `only what was just being read is opened again: ${pages.length}`);
+  assert.ok(pages.length <= 13, `only what was just being read is opened again: ${pages.length}`);
   // One that waits can be left out, all at once too.
   const two = await s.start([site.url("check", 1), site.url("check", 2), site.url("login")]);
   await s.done(two);

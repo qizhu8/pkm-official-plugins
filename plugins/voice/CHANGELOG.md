@@ -3,7 +3,7 @@
 ## 0.4.0-beta.11
 
 - **Beside a recording in Real Browser (0.10.0-beta.13), names of the page are heard better.** Voice listens to the sentence a second time with these names in mind, and takes one over only where it sounds like what it heard
-  first. This needs the recognizer that PKM gets by default (X-ASR) and about 500 MB more memory while the microphone is on.
+  first. Singular and plural stay as you said them. This needs the recognizer that PKM gets by default (X-ASR) and about 500 MB more memory while the microphone is on.
 
 ## 0.4.0-beta.10
 

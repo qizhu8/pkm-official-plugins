@@ -126,7 +126,6 @@ export class Recorder {
     if (!live) throw fail("NOT_RECORDING", "nothing is recorded now");
     // What the last step did is looked at once more.
     await Promise.race([this.settle(live), new Promise(r => setTimeout(r, 1500))]);
-    await Promise.race([Promise.all(live.cutting), new Promise(r => setTimeout(r, 2500))]);
     await this.end(why);
     this.write(live.rec);
     this.note("record.stop", { steps: live.rec.steps.length, ...(why ? { why } : {}) }, live);
@@ -145,7 +144,6 @@ export class Recorder {
     clearInterval(live.timer);
     if (live.writing) clearTimeout(live.writing);
     this.close(live);
-    for (const s of live.rec.steps) if (!s.picture) s.noPicture ??= "none";
     this.pausedFor(live, null);
     live.rec.endedAt = Date.now();
     if (why) live.rec.ended = why;
@@ -153,13 +151,20 @@ export class Recorder {
     this.late = { rec: live.rec, until: Date.now() + LATE_MS };
     this.listens(live);
     control.keep(live.w.id, false);
-    await Promise.all([...live.tabs.values()].map(t => this.leave(t)));
+    const tabs = [...live.tabs.values()];
+    await Promise.all(tabs.map(t => this.quiet(t)));
+    // Nothing is recorded any more; only the last pictures are still cut, by a page that may be busy with what he pressed.
+    let late: NodeJS.Timeout | undefined;
+    await Promise.race([Promise.all(live.cutting), new Promise(r => { late = setTimeout(r, why ? 2500 : 10_000); })]);
+    clearTimeout(late);
+    for (const s of live.rec.steps) if (!s.picture) s.noPicture ??= "none";
+    await Promise.all(tabs.map(t => t.frames.close()));
     this.told();
   }
-  private async leave(t: Tab) {
+  private async quiet(t: Tab) {
     await Promise.all([...t.frames.all.values()].map(f => t.frames.run(f, `__pkmTrack.record(false), globalThis.__pkmBar?.hide()`, 1500).catch(() => undefined)));
-    await t.frames.close();
   }
+  private async leave(t: Tab) { await this.quiet(t); await t.frames.close(); }
   /** The window, or this version of the plugin, is going. */
   async gone(w: BrowserWindow | null, why: string) { if (this.live && (!w || this.live.w === w)) await this.stop(why).catch(() => undefined); }
 
@@ -503,8 +508,9 @@ export class Recorder {
       for (let n = 0; n < 12; n++) {
         const cut = await t.frames.run<string>(t.frames.top!, `(${around.toString()})(${JSON.stringify(shot.data)}, ${JSON.stringify([x, y, w, h])})`, 3000).catch(() => null);
         if (!cut) { await new Promise(r => setTimeout(r, 250)); continue; }
-        if (!live.rec.steps.includes(step) || live.ended) return;
+        if (!live.rec.steps.includes(step)) return;
         fs.writeFileSync(path.join(this.folder(live.rec.id), file), Buffer.from(cut, "base64"), { mode: 0o600 });
+        delete step.noPicture;
         step.picture = { file, box: [(b[0] - x) / w, (b[1] - y) / h, b[2] / w, b[3] / h].map(v => Math.round(v * 1000) / 1000) as [number, number, number, number] };
         return;
       }

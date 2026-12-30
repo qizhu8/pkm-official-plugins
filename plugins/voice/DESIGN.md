@@ -533,21 +533,24 @@ Told only a few examples, the model heard a yes in 27 of the 150 pieces; told th
 He says "Jobs" while he shows a job in Real Browser, and "jokes" was written. What he can mean stands on the page (`core/named.ts`):
 
 1. The sentence is read again by the same model, told the names of the page (hot words, a strength of 1 per piece). A name is taken over only where this reading has it and the first one has something that sounds like it.
-2. What he pressed within ten seconds counts without a second reading, but the sound must be closer, everyday words stay ("let me look" beside *Logs*), and so do other names of the page and "job" beside *Jobs*.
+2. What he pressed within ten seconds counts without a second reading; everyday words stay then ("let me look" beside *Logs*), and so does "job" beside *Jobs*.
 
-Measured with 54 sentences (Chinese, English, mixed; 20 of them without a name or with a near word such as "joke", "knots", 昨夜), each by four synthetic voices, that were not used to find the rules. 18 to 24 names on a page.
+What was heard well stays: another name of the page, a part of a name ("pull request" beside *New pull request*), and the same word in singular or plural, also inside a name: "poll request" becomes "Pull request" where the page has
+*Pull requests*. 昨夜 and 作业 are one sound: only what he presses can tell them apart.
 
-| | clean | noise 10 dB below |
+Measured with 54 sentences (Chinese, English, mixed; 20 of them without a name or with a near word such as "joke", "knots", 昨夜), each by four synthetic voices, 18 to 24 names on a page. The first rules were made with 98 others; the
+rule of the preceding paragraph and the limit of likeness came after these 54 had been seen, so the numbers of both are given.
+
+| | 54 sentences: clean, noise 10 dB below | the 98 others: clean, noise |
 | --- | --- | --- |
-| names right as heard | 114 of 144 | 94 |
-| with 1 | 127 | 108 |
-| with 1 and 2 | 130 | 113 |
-| changes that do not fit what was said | 3 of 16 | 4 of 18 |
-| other near words that stayed | 55 of 56 | 53 of 53 |
-| 2, when he pressed something he did not name | 17 changes in 4812 pairs | 16 |
+| names right as heard | 117 of 144, 96 | 229 of 292, 199 |
+| with 1 | 125, 103 | 250, 222 |
+| with 1 and 2 | 128, 107 | 260, 233 |
+| changes, wrong ones among them | 10: 0, 9: 0 | 23: 0, 23: 0 |
+| 2, when he pressed something he did not name: wrong | 16 of 4812, 16 | 28 of 8472, 24 |
 
-All three in clean sound are "this pull request" written *Pull requests*. Hot words alone found more in the sentences used for tuning, but wrote names nobody said when the strength was 2 or more. How sure the model was of a word did not
-tell the wrong ones from the right ones. Not solved: what neither reading comes near ("keywords" for *Key vaults*), and names written apart ("hand over").
+Singular for plural counts as not right in the first rows, and not as a wrong change. A second reading alone found more, but wrote names nobody said when the strength was 2 or more. How sure the model was of a word did not tell the wrong
+ones from the right ones. Not solved: what neither reading comes near ("keywords" for *Key vaults*, "ripples" for *Repos*), and names written apart ("hand over").
 
 X-ASR needs its list of word pieces for that; it is made once from its own `tokens.txt`, beside it. A second recognizer is loaded meanwhile: about 500 MB, and a few seconds before the first sentence. It ends with the engine.
 

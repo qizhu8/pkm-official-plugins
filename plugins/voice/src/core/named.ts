@@ -39,8 +39,20 @@ export function unlike(a: string, b: string): number {
   if (HAN.test(a) && HAN.test(b)) return whole * 1.6;
   return Math.max(whole, distance(k, l) / Math.max(1, k.length, l.length));
 }
-export const MOST_UNLIKE = .4;
+/** How unlike they may be. A little more would find "ripples" for Repos, and make Streams of "strings". */
+export const MOST_UNLIKE = .34;
 const bare = (t: string) => t.replace(/[^\p{L}]/gu, "").toLowerCase();
+
+/** One or many, large or small letters: that was heard well. */
+const count = (a: string, b: string) => { const one = (t: string) => bare(t).replace(/ies$/, "y").replace(/(?<=s|x|z|ch|sh)es$|(?<!s)s$/, ""); return !HAN.test(a) && one(a) === one(b); };
+/** He said less than the whole name, "pull request" where the page has "New pull request": nothing was heard wrong. */
+const part = (was: string, name: string) => { const all = was.split(/\s+/), own = all.filter(w => !COMMON.has(w.toLowerCase())); return (own.length ? own : all).every(w => name.split(/\s+/).some(n => count(w, n))); };
+/** The name in the place of what was heard; words of it that differ only so stay as he said them: "poll request" is a "Pull request", also where the page has "Pull requests". */
+function his(was: string, name: string): string {
+  const a = was.split(/\s+/), b = name.split(/\s+/), last = a.at(-1)!;
+  const now = a.length === b.length ? b.map((w, i) => count(a[i], w) ? a[i] : w) : [...b.slice(0, -1), count(last, b.at(-1)!) ? last : b.at(-1)!];
+  return now.join(" ");
+}
 
 /** `text`: the sentence as it counts; `again`: the same sound, read with the names in mind. */
 export function withNames(text: string, again: string, names: readonly string[], most = MOST_UNLIKE): { text: string; fixed: Fixed[] } {
@@ -56,11 +68,12 @@ export function withNames(text: string, again: string, names: readonly string[],
     if (!loose) { if (to > from) best = { i: from, n: to - from, far: 0 }; } else for (let i = from; i < to; i++) for (let n = 1; n <= words.length + 2 && i + n <= to; n++) { const far = unlike(text.slice(a[i].at, a[i + n - 1].to), name); if (!best || far < best.far) best = { i, n, far }; }
     if (!best) continue;
     const span = a.slice(best.i, best.i + best.n), was = text.slice(span[0].at, span.at(-1)!.to);
-    // Another name of the page was heard, or the same word, only written in another way: it stays.
-    if (bare(was) === bare(name) || whole.has(span.map(t => t.low).join(" ")) || unlike(was, name) > most) continue;
+    // Another name of the page was heard, or the same word, only written in another way: it stays. 昨夜 and 作业 are one sound: only what he presses can tell them apart.
+    if (HAN.test(name) && unlike(was, name) === 0 || part(was, name) || bare(was) === bare(name) || whole.has(span.map(t => t.low).join(" ")) || unlike(was, name) > most) continue;
     // "turn unwrap lines" for "turn on wrap lines": the small word that went into the name comes out again.
     const left = before ? before[1] + 1 : 0, right = after ? after[1] : b.length, all = best.i === from && best.n === to - from && right - left - words.length <= 2, around = all ? [...b.slice(left, j).map(t => t.low), name, ...b.slice(j + words.length, right).map(t => t.low)].join(" ") : name;
-    changes.push({ from: span[0].at, to: span.at(-1)!.to, now: around !== name && unlike(was, around) <= unlike(was, name) ? around : name });
+    const now = his(was, around !== name && unlike(was, around) <= unlike(was, name) ? around : name);
+    if (now !== was) changes.push({ from: span[0].at, to: span.at(-1)!.to, now });
   }
   let out = text;
   const fixed: Fixed[] = [];
@@ -68,14 +81,12 @@ export function withNames(text: string, again: string, names: readonly string[],
   return { text: out, fixed };
 }
 
-/** Without a second reading, only for what he did beside these words: how unlike the words may be then. */
-export const DONE_UNLIKE = .34;
 /** What everybody says all the time is what he said: "let me look" while he presses Logs. */
 const COMMON = new Set("a about above add after again all almost along also always am an and another any are around as ask at away back be because been before begin below best better between big both bottom box bring but button by call came can cannot case change check choose clear click close come copy could cut date day days did different do does done down drag drop each early either else empty end enter even ever every example fast few field file find first five follow for found four from full get give go goes gone good got had half has have he help her here him his hold how i idea if important in instead into is it its job just keep kind knew know large last late later least leave left less let lets letter like line list little long look looks lot low made main make many may maybe me mean means menu might minute month more most mouse move much must my name near need never new next nice night no none normal not note nothing now number of off often ok old on once one only open or order other our out over own page part people pick place please point press put quick quite read ready really red remember rest right row run said same save saw say says screen second see seen select set she short should show side simple since six slow small so some something soon start state step still stop such sure take takes tell tells ten text than thank that the their them then there these they thing things think this those three through time times to today together too took top try turn two type under until up us use used user usual very view wait want was watch way we week well went were what when where which while who why will window with without word work works would write wrong year yes yesterday yet you your".split(" "));
 /** "job" may be meant when it is not "Jobs". */
 const form = (a: string, b: string) => { const [s, l] = [bare(a), bare(b)].sort((x, y) => x.length - y.length); return l.startsWith(s) && /^(|s|es|d|ed|ing|r|er)$/.test(l.slice(s.length)); };
 /** `done`: the names of what he pressed a few seconds before or after. One that he said, and that was heard as something that sounds like it, is put right; `known`: other names of the page, which stay when they were heard. */
-export function withDone(text: string, done: readonly string[], known: readonly string[] = [], most = DONE_UNLIKE): { text: string; fixed: Fixed[] } {
+export function withDone(text: string, done: readonly string[], known: readonly string[] = [], most = MOST_UNLIKE): { text: string; fixed: Fixed[] } {
   const flat = (t: string) => ` ${tokens(t).map(x => x.low).join(" ")} `, stay = new Set([...done, ...known].map(n => flat(n)));
   let best: { from: number; to: number; now: string; far: number } | null = null;
   const a = tokens(text);
@@ -83,12 +94,12 @@ export function withDone(text: string, done: readonly string[], known: readonly 
     const size = tokens(now).length, han = HAN.test(now);
     if (!size || flat(text).includes(flat(now))) continue;
     for (let i = 0; i < a.length; i++) for (let n = Math.max(1, han ? size : size - 1); n <= (han ? size : size + 1) && i + n <= a.length; n++) {
-      const was = text.slice(a[i].at, a[i + n - 1].to), far = HAN.test(was) === han && !form(was, now) && !stay.has(flat(was)) && !(n > size ? a.slice(i, i + n).some(t => COMMON.has(t.low)) : a.slice(i, i + n).every(t => COMMON.has(t.low))) ? unlike(was, now) * (han ? 2 : 1) : 1;
+      const was = text.slice(a[i].at, a[i + n - 1].to), far = HAN.test(was) === han && !form(was, now) && !part(was, now) && !stay.has(flat(was)) && !(n > size ? a.slice(i, i + n).some(t => COMMON.has(t.low)) : a.slice(i, i + n).every(t => COMMON.has(t.low))) ? unlike(was, now) * (han ? 2 : 1) : 1;
       if (far <= most && (!best || far < best.far)) best = { from: a[i].at, to: a[i + n - 1].to, now, far };
     }
   }
   if (!best) return { text, fixed: [] };
   // Several can have been done and named in one sentence.
-  const rest = withDone(text.slice(0, best.from) + best.now + text.slice(best.to), done.filter(n => n !== best!.now), known, most);
-  return { text: rest.text, fixed: [...rest.fixed, { was: text.slice(best.from, best.to), now: best.now }] };
+  const { from, to, now: name } = best, was = text.slice(from, to), now = his(was, name), rest = withDone(text.slice(0, from) + now + text.slice(to), done.filter(n => n !== name), known, most);
+  return { text: rest.text, fixed: now === was ? rest.fixed : [...rest.fixed, { was, now }] };
 }

@@ -45,7 +45,7 @@ export interface ListHost {
 }
 
 export const MOST = 2000;
-const AT_ONCE = 3, STEP_MS = 400, CHECK_MS = Number(process.env.PKM_REALBROWSER_LIST_CHECK_MS) || 10_000, GAP_MS = Number(process.env.PKM_REALBROWSER_LIST_GAP_MS) || 3000, LONGEST_DELAY_MS = 60_000, LONGEST_PAUSE_MS = 600_000, BEAT_MS = 20_000;
+const AT_ONCE = 3, STEP_MS = 400, CHECK_MS = Number(process.env.PKM_REALBROWSER_LIST_CHECK_MS) || 10_000, GAP_MS = Number(process.env.PKM_REALBROWSER_LIST_GAP_MS) || 3000, LONGEST_DELAY_MS = 60_000, LONGEST_PAUSE_MS = 600_000, BEAT_MS = 20_000, ENDING_MS = 3000;
 const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 const fail = (code: string, message: string) => Object.assign(new Error(message), { code });
 const hostOf = (url: string) => { try { return new URL(url).host.toLowerCase().replace(/^www\./, ""); } catch { return ""; } };
@@ -131,7 +131,7 @@ export class PageLists {
     delete l.why; delete l.detail; delete l.endedAt;
     l.state = "running";
     const run: Run = { stop: new AbortController(), reading: new Map(), hosts: new Map(), w: null, wake: () => undefined, ended: Promise.resolve() };
-    run.ended = (was?.ended ?? Promise.resolve()).then(() => this.work(l, run)).catch(error => { this.rest(l, "error", String((error as Error).message).slice(0, 300)); }).finally(() => {
+    run.ended = (was?.ended ?? Promise.resolve()).then(() => this.work(l, run)).catch(async error => { await this.ending(run); this.rest(l, "error", String((error as Error).message).slice(0, 300)); }).finally(() => {
       if (this.runs.get(id) === run) this.runs.delete(id);
       if (run.w) this.host.works(run.w, l, false);
       for (const x of l.items) if (x.state === "reading") x.state = "waiting";
@@ -142,6 +142,11 @@ export class PageLists {
     return l;
   }
   private rest(l: List, why: NonNullable<List["why"]>, detail?: string) { if (l.state !== "running") return; l.state = "paused"; l.why = why; if (detail) l.detail = detail; }
+  /** The window is gone and nobody asked for that here. When PKM itself ends, its browser can end first: only when PKM is still there after a moment was it the window. Until then the list counts as working, also in its file. */
+  private async ending(run: Run) {
+    const { signal } = run.stop;
+    if (!signal.aborted) await new Promise<void>(r => { const t = setTimeout(r, ENDING_MS); signal.addEventListener("abort", () => { clearTimeout(t); r(); }, { once: true }); });
+  }
   /** At once: what is just being read is read again when it goes on. */
   async pause(id: string, why: NonNullable<List["why"]>) {
     const l = this.lists.get(id), run = this.runs.get(id);
@@ -162,7 +167,7 @@ export class PageLists {
     let last = 0;
     try {
       while (!run.stop.signal.aborted) {
-        if (!w.alive) { this.rest(l, "closed"); break; }
+        if (!w.alive) { await this.ending(run); this.rest(l, "closed"); break; }
         const now = Date.now(), busy = new Set([...run.reading.keys()].map(x => siteOf(x.url))), left = l.items.filter(x => x.state === "waiting");
         if (!left.length && !run.reading.size) { run.over = true; break; }
         const next = run.reading.size < AT_ONCE && now - last >= STEP_MS ? left.find(x => !busy.has(siteOf(x.url)) && (run.hosts.get(siteOf(x.url)!)?.nextAt ?? 0) <= now) : undefined;
@@ -201,7 +206,8 @@ export class PageLists {
       else if (r.status === "ok") { at.refusals = 0; this.keep(l, x, r); set("read"); }
       else {
         const e = String(r.error ?? "");
-        if (/ERR_INTERNET_DISCONNECTED/.test(e)) { set("waiting"); this.rest(l, "offline"); run.stop.abort(); }
+        if (!w.alive || run.stop.signal.aborted) set("waiting");
+        else if (/ERR_INTERNET_DISCONNECTED/.test(e)) { set("waiting"); this.rest(l, "offline"); run.stop.abort(); }
         else if (/ERR_(PROXY|TUNNEL)/.test(e)) { set("waiting"); this.rest(l, "proxy"); run.stop.abort(); }
         else if (PASSING.test(e) && !x.tries) { x.tries = 1; set("waiting"); at.nextAt = Date.now() + Math.max(at.gap, GAP_MS * 5); }
         else if (/is a file/.test(e)) set("failed", "file");
@@ -211,7 +217,7 @@ export class PageLists {
       }
     } catch (error) {
       if (run.stop.signal.aborted) set("waiting");
-      else if (!w.alive) { set("waiting"); this.rest(l, "closed"); run.stop.abort(); }
+      else if (!w.alive) set("waiting");
       else set("failed", "other", String((error as Error).message));
     } finally {
       if (x.state !== "waiting") { x.at = Date.now(); x.ms = Date.now() - begun; }

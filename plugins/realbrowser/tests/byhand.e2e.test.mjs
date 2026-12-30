@@ -21,16 +21,18 @@ async function setup(t) {
   const scratch = scratchDir("pkm-rb-hand-"), home = path.join(scratch, "home");
   atEnd(t, () => until(() => { fs.rmSync(scratch, { recursive: true, force: true }); return true; }, "the browser ended"));
   fs.mkdirSync(home, { recursive: true });
+  // A browser writes a sign-in down within half a minute, or at once when more than 512 cookies changed: so the page changes many (a site may have 180 at a time), and `told` waits for the file.
   // Pages that say who asks for them: the address, a cookie that lasts until the browser closes, and what they see of control.
   const hits = [], server = http.createServer((q, r) => {
     if (q.url.startsWith("/told")) { hits.push(q.url); r.end(); return; }
+    if (q.url.startsWith("/many")) { const n = Number(q.url.slice(5)), set = (from, more) => Array.from({ length: 70 }, (_, i) => `m${from * 70 + i}=1; Path=/many; ${more}`); r.setHeader("set-cookie", [...set(n, "Max-Age=99"), ...n ? set(n - 1, "Max-Age=0") : []]); r.end(); return; }
     if (q.url !== "/favicon.ico" && !/kept=1/.test(q.headers.cookie ?? "")) r.setHeader("set-cookie", "kept=1");
     r.setHeader("content-type", "text/html"); r.setHeader("cache-control", "no-store");
-    r.end(`<title>${q.url}</title>${q.url === "/check" ? '<div class="cf-turnstile" data-sitekey="own"></div><p>Are you there?</p>' : ""}<script>fetch("/told" + location.pathname + "?control=" + navigator.webdriver + "&kept=${/kept=1/.test(q.headers.cookie ?? "")}")</script>`);
+    r.end(`<title>${q.url}</title>${q.url === "/check" ? '<div class="cf-turnstile" data-sitekey="own"></div><p>Are you there?</p>' : ""}<script>fetch("/told" + location.pathname + "?control=" + navigator.webdriver + "&kept=${/kept=1/.test(q.headers.cookie ?? "")}")${/kept=1/.test(q.headers.cookie ?? "") ? "" : '; (async () => { for (let i = 0; i < 9; i++) await fetch("/many" + i); })()'}</script>`);
   });
   await new Promise(r => server.listen(0, "127.0.0.1", r));
   atEnd(t, () => { server.closeAllConnections(); server.close(); });
-  const k = await startKernel(path.join(scratch, "root"), [], { HOME: home, DISPLAY: display, PKM_REALBROWSER_CROWDED: process.env.PKM_REALBROWSER_CROWDED, PKM_REALBROWSER_EYE: path.join(import.meta.dirname, "fixtures/eye.mjs"), PKM_TEST_EYE: path.join(scratch, "eye") });
+  const k = await startKernel(path.join(scratch, "root"), [], { HOME: home, DISPLAY: display, PKM_REALBROWSER_EYE: path.join(import.meta.dirname, "fixtures/eye.mjs"), PKM_TEST_EYE: path.join(scratch, "eye") });
   atEnd(t, () => k.stop());
   await (await firstParty(k, scratch))(pluginDir);
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 40_000 });
@@ -42,7 +44,11 @@ async function setup(t) {
   // Whatever a test leaves open.
   atEnd(t, async () => { await rb("close", { identity: id }).catch(() => {}); });
   const agent = async (name, args = {}) => { const r = await k.call("tools.call", { name: `pkm.realbrowser/${name}`, actor: "mcp:external/copilot:1a2b", arguments: args, deadlineMs: 40_000 }).catch(e => ({ thrown: e.message })); return r.thrown ?? JSON.parse(r.content[0].text); };
-  return { k, rb, id, mine, pid, agent, hits, scratch, folder, display, url: `http://127.0.0.1:${server.address().port}`, told: (...paths) => until(() => paths.every(p => hits.some(h => h.startsWith(`/told${p}`))) && hits.splice(0), `told: ${paths}`) };
+  return { k, rb, id, mine, pid, agent, hits, scratch, folder, display, url: `http://127.0.0.1:${server.address().port}`, async told(...paths) {
+    const said = await until(() => paths.every(p => hits.some(h => h.startsWith(`/told${p}`))) && hits.splice(0), `told: ${paths}`, 20_000);
+    await until(() => fs.readdirSync(folder).some(n => ["Default/Network/Cookies", "Default/Cookies"].some(f => { try { return fs.readFileSync(path.join(folder, n, f)).includes("127.0.0.1kept"); } catch { return false; } })), "the sign-in is written down", 20_000);
+    return said;
+  } };
 }
 
 // Each has a PKM and a browser of its own: they run side by side.

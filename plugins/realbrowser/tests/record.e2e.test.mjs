@@ -95,6 +95,19 @@ test("only his click begins it; it is seen, and no agent gets in; pause, undo, s
   }
 });
 
+test("the last step has its picture too when the page is busy with it and he stops at once", options, async t => {
+  const p = await setup(t);
+  if (!p) return;
+  const { rb, w, me, site, eyes } = p;
+  await p.open(site.home);
+  await rb("record.start", { window: w.windowId, title: "Busy", lang: "en" });
+  await eyes.evaluate(me.tab, "addEventListener('click', () => setTimeout(() => { for (const end = Date.now() + 5500; Date.now() < end;); }), true), 1");
+  await me.click("Data");
+  await until(async () => (await rb("record.state")).recording.steps === 1, "a step");
+  const { id } = await rb("record.stop"), { steps } = await rb("record.get", { id });
+  assert.deepEqual(steps.map(s => [s.target.name, !!s.picture, s.noPicture]), [["Data", true, undefined]]);
+});
+
 test("a page for signing in, for a code or a card, and a tab he hides are not recorded, and the bar says so", options, async t => {
   const p = await setup(t);
   if (!p) return;
