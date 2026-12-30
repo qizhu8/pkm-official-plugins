@@ -21,7 +21,7 @@
     const s = state.session, live = s && !OVER.includes(s.state), of = s?.items.length ?? 0, tried = s?.items.filter(i => !["expected", "trying"].includes(i.state)).length ?? 0, proven = s?.items.filter(i => i.state === "proven").length ?? 0;
     show("learn-form", !live);
     $("learn-own").textContent = t("dc.learn.own");
-    show("learn-with", state.modes.includes("with"));
+    show("with-me", state.modes.includes("with"));
     const pick = $("learn-limit").value || "100";
     $("learn-limit").replaceChildren(...[100, 300, 1000].map(v => el("option", { value: String(v), textContent: t("dc.learn.limit", { n: v }) }))); $("learn-limit").value = pick;
     $("learn-limit").setAttribute("aria-label", t("dc.learn.most")); $("learn-app").placeholder = t("dc.learn.which"); $("learn-app").setAttribute("aria-label", t("dc.learn.which"));
@@ -35,12 +35,12 @@
   async function refresh() { try { state = await call("learn.get"); } catch { state = null; } render(); }
   const start = mode => async event => {
     event?.preventDefault();
-    const app = $("learn-app").value.trim(), b = $(mode === "own" ? "learn-own" : "learn-with");
+    const app = $("learn-app").value.trim(), b = $(mode === "own" ? "learn-own" : "with-me");
     if (!app) return $("learn-app").focus();
     const restore = PKM.busy(b);
     try { await call("learn.start", { app, limit: Number($("learn-limit").value), mode }); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); await refresh(); }
   };
-  $("learn-form").onsubmit = start("own"); $("learn-with").onclick = start("with");
+  $("learn-form").onsubmit = start("own"); $("with-me").onclick = start("with");
   $("learn-stop").onclick = async () => { await call("learn.stop").catch(e => PKM.toast(words(e), { icon: "error" })); await refresh(); };
   $("learn-copy").onclick = async () => { try { await PKM.copy((await call("learn.copy")).text); } catch (error) { PKM.toast(words(error), { icon: "error" }); } };
   let soon = null;

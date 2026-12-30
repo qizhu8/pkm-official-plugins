@@ -163,7 +163,7 @@
   }
 
   function render() {
-    const live = (tasks ?? []).filter(x => !FINAL.includes(x.state)), has = { tasks: true, room: Room.possible, apps: !!(guides?.length || jobs?.length || Room.possible) };
+    const live = (tasks ?? []).filter(x => !FINAL.includes(x.state)), has = { tasks: true, room: Room.possible, apps: !!(guides?.length || jobs?.length || page?.possible) };
     // Not known yet: the tab he was on waits; not there any more: the first one.
     const here = has[part] || !tasks || part === "room" && Room.possible === null ? part : "tasks";
     if (here !== part) part = here;
@@ -242,6 +242,8 @@
   $("saw-pictures").onclick = away("pictures");
   $("saw-tasks").onclick = away("run");
   Room.changed = render;
+  // "With me" (show.js): while he is at it, the rest of this tab waits.
+  WithMe.mount($("with-me-here"), { button: $("with-me"), program: () => $("learn-app").value, changed: possible => show("with-me-here", possible), busy: on => { for (const id of ["learn-text", "learn-form", "learn-manuals", "app"]) $(id).style.display = on ? "none" : ""; } });
 
   addEventListener("pkm:locale", render);
   PKM.onShow(() => { page = null; void refresh(); void Room.refresh(); });

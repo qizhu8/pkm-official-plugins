@@ -1,0 +1,33 @@
+/** "My steps": what the page, Voice and the explorer ask (`pkm.desktop.record`). Only the user begins, ends and changes a recording. */
+import type { CallInfo, PluginContext } from "@pkm/sdk";
+import { keep, manualOf, possible, preview, programName } from "./manual.js";
+import { Showing, type ShowHost } from "./recorder.js";
+import type { Tongue } from "./words.js";
+
+export const RECORD = "pkm.desktop.record";
+export { Showing } from "./recorder.js";
+interface Guards { /** Throws unless it is his click. */ user(info: CallInfo, args: any): unknown; /** Throws unless it is a page of PKM. */ page(info: CallInfo): void; possible(): boolean }
+
+export function showMethods(showing: Showing, host: ShowHost, guards: Guards) {
+  const ctx = () => host.ctx(), tongue = (a: any): Tongue => /^zh/i.test(String(a?.lang ?? "")) ? "zh" : "en";
+  const his = (work: (a: any) => unknown) => async (args: any, _c: PluginContext, info: CallInfo) => { guards.user(info, args); return work(args ?? {}); };
+  const page = (work: (a: any) => unknown) => async (args: any, _c: PluginContext, info: CallInfo) => { guards.page(info); return work(args ?? {}); };
+  /** After each change the page gets the whole again. */
+  const seen = (a: any) => showing.view(a.id, tongue(a)), change = (work: (a: any) => unknown) => his(a => { work(a); return seen(a); });
+  return {
+    state: page(async () => ({ possible: guards.possible(), manuals: await possible(ctx()), ...showing.status(), asked: showing.asks() })),
+    windows: his(() => showing.windows()),
+    start: his(a => showing.start(a)), pause: his(() => showing.pause()), resume: his(() => showing.resume()), undo: his(() => showing.undo()), stop: his(() => showing.stop()), mic: his(a => showing.mic(a.on)),
+    list: page(() => ({ recordings: showing.list() })), get: page(seen),
+    picture: page(a => { const b = showing.picture(a.id, a.step); return b ? { data: b.toString("base64"), mime: "image/jpeg" } : null; }),
+    rename: change(a => showing.rename(a.id, a.title)), step: change(a => showing.step(a.id, a.step, a)), note: change(a => showing.note(a.id, a.note, a)), cut: change(a => showing.cutAt(a.id, a.step, a.on)), part: change(a => showing.part(a.id, a.first, a)),
+    caution: change(a => showing.caution(a.id, a.note, a)), input: change(a => showing.input(a.id, a.was, a)), skip: change(a => showing.skip(a.id, a.question)), delete: his(a => showing.delete(a.id)),
+    preview: page(a => preview(ctx(), showing, a.id, a.first, tongue(a))),
+    keep: his(async a => { const { kept } = await keep(ctx(), showing, a.id, a.first, { lang: tongue(a), replace: a.replace, area: a.area }); return { kept, recording: seen(a) }; }),
+    copy: page(a => ({ text: showing.copy(a.id, tongue(a), { plugin: host.version, node: process.version, lang: a.lang }) })),
+    "asked.drop": his(a => { showing.answered(a.asked); return {}; }),
+    /** For Voice: whether he turned the microphone on here, and what stands in the window he works in. */
+    listening: async (_a: any, _c: PluginContext, info: CallInfo) => { if (info.caller !== "pkm.voice") throw new Error("only PKM's Voice asks this"); return { on: showing.hears(), names: showing.names() }; },
+  };
+}
+export { manualOf, programName };

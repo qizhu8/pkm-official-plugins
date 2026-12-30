@@ -29,7 +29,7 @@ async function world(t, { voice = computer(), options = {}, attention = [], chat
     stub("pkm.settings", { "pkm.attention": { list: () => ({ items: w.attention, mutes: w.mutes ?? [] }) }, "pkm.settings": { get: () => ({ value: "auto" }) } }),
     stub("pkm.chat", { "pkm.chat": { get: ({ chatId }) => w.chats[chatId], list: () => ({ chats: Object.entries(w.chats).map(([id, c]) => ({ id, title: c.chat.title })) }) } }),
     (r => ({ ...r, manifest: { ...r.manifest, requires: { capabilities: { "pkm.speech": 1 } } } }))(stub("example.recipes", { "example.recipe": { run: (_p, ctx) => ctx.call("pkm.speech", "synthesize", { text: "Hello." }) } })),
-    ...["pkm.realbrowser", "pkm.teams"].map(id => { const r = stub(id, { [`${id}.record`]: { listening: () => ({ on: w.mic === true, ...(w.names ? { names: w.names } : {}) }),
+    ...["pkm.realbrowser", "pkm.desktop", "pkm.teams"].map(id => { const r = stub(id, { [`${id}.record`]: { listening: () => ({ on: w.mic === true, ...(w.names ? { names: w.names } : {}) }),
       hear: async (_p, ctx) => { const d = ctx.callDuplex("pkm.speech", "transcribe", {}); await d.write(new Uint8Array(1000)).catch(() => {}); await d.end(); for await (const _ of d.output); return { text: (await d.output.result).text }; } } }); return { ...r, manifest: { ...r.manifest, requires: { capabilities: { "pkm.speech": 1 } } } }; }),
     stub("pkm.portal-network", { "pkm.portal": { "plugin.call": p => w.portal(p) } })]);
   t.after(() => host.dispose());
@@ -77,6 +77,7 @@ test("beside a recording in Real Browser: live sound becomes text while his micr
   await assert.rejects(hear("pkm.realbrowser", alone), /only when the user asked for it/, "the microphone is off");
   w.mic = true;
   assert.equal(await hear("pkm.realbrowser", alone), "Open the log.");
+  assert.equal(await hear("pkm.desktop", alone), "Open the log.", "Desktop Control records in the same way");
   // The names of his page go with each sentence, to the model on this computer and nowhere else.
   w.names = ["Jobs", "Refresh"];
   assert.equal(await hear("pkm.realbrowser", alone), "Open the Jobs.");

@@ -199,10 +199,22 @@ export class Stage {
     const now = await this.look();
     if ("selected" in c) { const t = this.thing(c.selected), x = now.find(y => this.same(y, t)); return { yes: /^(on|selected|expanded)$/.test(x?.state ?? ""), saw: x ? `“${t.name}” is ${x.state ?? "without a state"}` : `“${t.name}” is not in sight` }; }
     if ("opens" in c) { const want = c.opens.toLowerCase(), x = now.find(y => y.name.toLowerCase().includes(want)); return { yes: !!x, saw: x ? `“${x.name}” is there` : `nothing called “${c.opens}” is there` }; }
-    const flat = (t: string) => t.replace(/[\s,\u200e\u00a0]/g, "").toLowerCase(), want = flat(String(c.text)), says = (t: string) => { const f = flat(t); if (want.length > 4) return f.includes(want); return new RegExp(`(^|[^\\p{L}\\p{N}.]|(?<=\\p{L})(?=\\p{N})|(?<=\\p{N})(?=\\p{L}))${want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}.])`, "u").test(t.toLowerCase().replace(/[,\u200e\u00a0]/g, "")) || f === want; }, of = c.in ? this.thing(c.in) : null, x = now.find(y => (!of || y.role === of.role && (y.id ? y.id === of.id : true)) && (says(y.value ?? "") || says(y.name)));
+    const typed = plan.steps.some(s => "type" in s), flat = (t: string) => t.replace(/[\s,\u200e\u00a0]/g, "").toLowerCase(), want = flat(String(c.text)), says = (t: string) => { const f = flat(t); if (want.length > 4) return f.includes(want); return new RegExp(`(^|[^\\p{L}\\p{N}.]|(?<=\\p{L})(?=\\p{N})|(?<=\\p{N})(?=\\p{L}))${want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}.])`, "u").test(t.toLowerCase().replace(/[,\u200e\u00a0]/g, "")) || f === want; }, of = c.in ? this.thing(c.in) : null, x = now.find(y => (of ? y.role === of.role && (y.id ? y.id === of.id : true) : !typed || !PRESSABLE.test(y.role)) && (says(y.value ?? "") || says(y.name)));
     return { yes: !!want && !!x, saw: x ? `“${clean(x.value ?? x.name, 80)}” stands there` : `“${c.text}” stands nowhere` };
   }
 
+  /** What is different now; what was not there before gets a number, and stands behind what was pressed last. */
+  private learnt(plan: Plan, now: Thing[]) {
+    const via = plan.steps.findLast(s => "press" in s) as { press: string } | undefined, out: Array<Record<string, unknown>> = [];
+    for (const x of now) {
+      const was = this.things.find(b => this.same(b, x));
+      if (was && was.state === x.state && was.value === x.value) continue;
+      let k = was?.k;
+      if (!was && x.name) { k = `k${Math.max(0, ...this.things.map(t => Number(t.k.slice(1)))) + 1}`; this.things.push({ ...x, k, ...(via ? { via: this.thing(via.press).k } : {}) }); }
+      if (out.length < 30) out.push({ k, role: x.role, name: x.name, state: x.state, value: x.value?.slice(0, 60) });
+    }
+    return out;
+  }
   /** As before it: by its own way, else by Ctrl+Z until no ink of it is left. */
   private async back(plan: Plan, start: { texts: string[]; size?: number[] }): Promise<string> {
     await this.home();
@@ -252,7 +264,7 @@ export class Stage {
       let r = await this.is(plan, start);
       for (const end = Date.now() + 1500; !r.yes && Date.now() < end; r = await this.is(plan, start)) await new Promise(x => setTimeout(x, 250));
       saw = r.saw;
-      const seen = r.yes ? undefined : { new: (await this.look()).filter(x => !this.things.some(b => this.same(b, x) && b.state === x.state && b.value === x.value)).slice(0, 25).map(x => ({ role: x.role, name: x.name, state: x.state, value: x.value?.slice(0, 60) })) };
+      const seen = r.yes ? undefined : { new: this.learnt(plan, await this.look()) };
       if (r.yes) for (const s of plan.steps) if (this.sign(s)) this.known.add(this.sign(s));
       return done({ verdict: r.yes ? "proven" : "not-seen", saw, before, back: await this.back(plan, start), ...(note ? { note } : {}), ...(r.measured ? { measured: r.measured } : {}), ...(seen ? { seen } : {}) });
     } catch (error) {

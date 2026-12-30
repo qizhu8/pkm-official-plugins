@@ -13,7 +13,7 @@ export const FORM = `Answer with JSON only: {"about": "one sentence: what this p
 A function is one thing a user wants to do ("Draw a straight line"), never just a button. Each:
 {"name": short English name, "zh": the same in Chinese, "area": group, "role": one of tool|size|colour|draw|fill|erase|undo|zoom|text|calculate or omit, "expect": one sentence what it does,
  "before": [steps that make the check false first, if needed], "steps": [steps], "check": one check, "undo": [steps back, omit when Ctrl+Z does it], "cautions": [{"kind": loses|final|asks|costs|sends, "text": ...}] or omit}
-Steps: {"press": "k12"} (by its number; a menu it is in is opened by itself) | {"key": "Ctrl+Z"} | {"drag": [[0.2,0.3],[0.6,0.7]]} | {"point": [0.5,0.5]} | {"type": "text"} | {"wait": 300}
+Steps: {"press": "k12"} (by its number; a menu it is in is opened by itself) | {"key": "Ctrl+Z"} | {"drag": [[0.2,0.3],[0.6,0.7]]} | {"point": [0.5,0.5]} | {"type": "Hello there"} | {"wait": 300}
 Places are parts of the paper, 0,0 upper left to 1,1; use only 0.1 to 0.85.
 Checks, read by a program after the steps; each must be FALSE before them:
 {"ink": "drag"|"line"|"rectangle"|"ellipse"|"point"|"area", "colour": "red" or omit, "filled": true or omit}: ink exactly where the last drag or point says, none beside it; area: all around the last point, for a fill
@@ -28,7 +28,7 @@ export function question(app: string, things: Thing[], paper: boolean, n: number
 }
 export function askAgain(app: string, things: Thing[], paper: boolean, failed: Array<{ plan: Plan; tried: Tried }>): ChatMessage[] {
   const said = failed.map(({ plan, tried }) => ({ name: plan.name, before: plan.before, steps: plan.steps, check: plan.check, came: { saw: tried.saw, why: tried.why, wasBefore: tried.before, ...tried.seen } }));
-  return [question(app, things, paper, failed.length, "")[0], { role: "user", content: `Program: ${app}\nIts controls (number, kind, name, [state], #id, ="value", in what is opened first):\n${lines(things)}\n\nThese plans were carried out and did not come out. What a program saw stands beside each ("new": what appeared or changed):\n${JSON.stringify(said)}\n\nFor each give a better plan under the SAME name, or {"name": ..., "absent": "why this program does not have it"}. Do not repeat the same plan.\n${FORM}` }];
+  return [question(app, things, paper, failed.length, "")[0], { role: "user", content: `Program: ${app}\nIts controls (number, kind, name, [state], #id, ="value", in what is opened first):\n${lines(things)}\n\nThese plans were carried out and did not come out. What a program saw stands beside each ("new": what appeared or changed; it has a number now and can be pressed):\n${JSON.stringify(said)}\n\nFor each give a better plan under the SAME name, or {"name": ..., "absent": "why this program does not have it"}. Do not repeat the same plan.\n${FORM}` }];
 }
 
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);

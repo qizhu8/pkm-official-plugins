@@ -15,7 +15,7 @@
     "ru": "Управление рабочим столом"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.7.0-beta.16",
+  "version": "0.7.0-beta.17",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -26,6 +26,7 @@
         "multi": true
       },
       "pkm.desktop": 1,
+      "pkm.desktop.record": 1,
       "pkm.job.doer": {
         "major": 1,
         "multi": true
@@ -40,6 +41,14 @@
     "capabilities": {
       "pkm.process": 1,
       "pkm.model": 1,
+      "pkm.manuals": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.speech": {
+        "major": 1,
+        "optional": true
+      },
       "pkm.settings": {
         "major": 1,
         "optional": true
@@ -1661,13 +1670,14 @@
   },
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
-    "bin/win32-x64/pkm-desktop-helper.exe": "7f22c779afe18c8ad81dd6aebe54ae5c1f9e8251770625ea8b7293a7096b8457",
-    "dist/index.js": "dc3cdf4040d24e03d89374d115caf642aa058e7559636e1d847b2bc8c34f01c1",
-    "ui/app.js": "6eaac188231ba0ef5c2e594b6bcb5451b9ca0cf8ca49549c0d9c210dc66694c4",
-    "ui/index.html": "638dd4b2fa2ce1105c268da7ef9bc52592e08c59de64cc54d557295cda02f5fc",
+    "bin/win32-x64/pkm-desktop-helper.exe": "c52abfb57ab6547201f782b7e424b3152b71d0e9336de8aa9f2cfca07487948a",
+    "dist/index.js": "f694cd4fe94341057563ad6abf3996bc6be7d5fb41d39c2c0708057c33f7749b",
+    "ui/app.js": "ec6b814c347d12949ce1d922daa67c0e3515809cc152fd0226214591b6e429d1",
+    "ui/index.html": "711d2ef5ed86dfb549d51b9cb95371a0f57d1f93cea7689c6e08fc6a0782b244",
+    "ui/learn.js": "90be952e7207dbbd186f4eeb6e1b88976b3b914d51f5256e260c258b1a77a3a3",
     "ui/locales/ar.js": "00e08ea7f41cf8fc35ba9c8f2c9cf7bfac70db76029b4e2b5f8c85d47d63aed0",
     "ui/locales/de.js": "8971ca9d6014ed8f0992fcf82831beef802a86129c5d380671a9fd2d22f5d58b",
-    "ui/locales/en.js": "681fd550d4b5381cf26a2a8d904664b3eb982ec83cf5ca61d88e9f999ab67976",
+    "ui/locales/en.js": "d7dc692690ac5ebf24cc1e70cce29a5d291a1b577e9628861fdbc898eeddc5b1",
     "ui/locales/es.js": "7ecd67f2275ffa595994b12e558d4b96dfc9d10e4a912c1cba55df9772e3dc3c",
     "ui/locales/fr.js": "eebd93c1e597e24bd8e8815a7dab2f75707b7b15e5d8b97a762a78711b607bd6",
     "ui/locales/it.js": "0306e5ca2f9b61772a58ea32133f7f1c09431d66e37df5beae2ea37a6536572d",
@@ -1675,12 +1685,13 @@
     "ui/locales/ko.js": "33f103f291d9c35cd97d45e8da4a538ca0db5b5e227b9e4e9803107d8dd9306e",
     "ui/locales/pt-br.js": "d63193dc6e0365213dd0ff171aefef4614f8c30a5a61e887aee05cd77568b27a",
     "ui/locales/ru.js": "f33b173c26b3d9c9fe30895e9cfb9b3d1cb4773a97bf354eb3daf3b916296ae0",
-    "ui/locales/zh-hans.js": "f000de57da2220c9a2700d6ce87379a18f58b471bbbcff9ad67813e16d3a3af2",
+    "ui/locales/zh-hans.js": "3af43fd003ddf7d99fab03b6ebbe55f5e3e1290e4eeb76bce5937077b38cfc4b",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
     "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
     "ui/room.js": "81c9590daf7e109350fda77a1abb8d4460bb2206d561b1157466091a41960196",
-    "ui/seen.js": "7a52416bbebf696cfac423107cea26ac78e788c569473a7f39e313d25f257060"
+    "ui/seen.js": "7a52416bbebf696cfac423107cea26ac78e788c569473a7f39e313d25f257060",
+    "ui/show.js": "7261e6e656cf957508c3378253d35adfc6ea5defe2a54753eed4ae756f451199"
   }
 }

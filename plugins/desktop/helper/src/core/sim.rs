@@ -111,6 +111,8 @@ pub struct SimDesktop {
     pub viewer: Option<super::viewer::Viewer>,
     /// Calculator, Notepad and Paint (core/basics.rs).
     pub basics: Option<super::basics::Basics>,
+    /// Three that a user shows to PKM (core/littles.rs).
+    pub littles: Option<super::littles::Littles>,
     /// A slow editor: so many characters may wait, and so many µs it needs for each. What comes when all places are taken is lost.
     pub queue: Option<(usize, u64)>,
     free_at: u64,
@@ -149,7 +151,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -334,6 +336,21 @@ impl SimDesktop {
             self.asked.borrow_mut().push(w.title.clone());
         }
         may
+    }
+
+    fn nodes_of(&self, w: &SimWindow) -> Vec<Node> {
+        let focused = self.focus.clone();
+        let mut nodes = vec![Node { element: Element { role: "window".into(), name: w.title.clone(), rect: w.rect, enabled: true, ..Default::default() }, parent: None }];
+        for e in w.elements.iter().take(w.shown.unwrap_or(usize::MAX)) {
+            let mut e = e.clone();
+            e.focused = focused.as_ref().is_some_and(|(t, n)| *t == w.title && *n == e.name);
+            if e.password {
+                e.value = None;
+            }
+            nodes.push(Node { element: e, parent: Some(0) });
+        }
+        nodes.extend(self.littles_late(w).map(|element| Node { element, parent: Some(0) }));
+        nodes
     }
 
     pub(super) fn held_buttons_none(&self) -> bool {
@@ -607,6 +624,7 @@ impl Desktop for SimDesktop {
                 paint(Rect { x: e.rect.x + 2, y: e.rect.y + 6, width: len, height: 8 }, [20, 20, 20]);
             }
             self.viewer_paint(win.id, &mut paint);
+            self.littles_paint(win, &mut paint);
             self.paper_paint(&win.app, win.rect, &mut paint);
             if let Some((_, r, dot)) = self.canvas_pixels().filter(|c| c.0 == win.id) {
                 for (x, y) in (0..r.width).flat_map(|x| (0..r.height).map(move |y| (x, y))) {
@@ -689,19 +707,7 @@ impl Desktop for SimDesktop {
         if !self.ask(w) {
             return None;
         }
-        let focused = self.focus.clone();
-        let of = |w: &SimWindow| {
-            let mut nodes = vec![Node { element: Element { role: "window".into(), name: w.title.clone(), rect: w.rect, enabled: true, ..Default::default() }, parent: None }];
-            for e in w.elements.iter().take(w.shown.unwrap_or(usize::MAX)) {
-                let mut e = e.clone();
-                e.focused = focused.as_ref().is_some_and(|(t, n)| *t == w.title && *n == e.name);
-                if e.password {
-                    e.value = None;
-                }
-                nodes.push(Node { element: e, parent: Some(0) });
-            }
-            nodes
-        };
+        let of = |w: &SimWindow| self.nodes_of(w);
         let ids = super::pieces::read(&self.pieces(), w.id);
         Some(super::pieces::joined(ids.iter().filter_map(|id| self.windows.iter().find(|w| w.id == *id)).filter(|w| self.ask(w)).filter(|w| !self.reads.is_mute(&Self::info(w))).map(|w| {
             // The main window is the one that takes long.
@@ -711,6 +717,15 @@ impl Desktop for SimDesktop {
             self.reads.took(&Self::info(w), ms, &nodes);
             nodes
         }).collect(), max_nodes))
+    }
+
+    fn tree_in(&self, windows: &[isize], max_nodes: usize, _depth: usize) -> Vec<Node> {
+        super::pieces::joined(windows.iter().filter_map(|id| self.windows.iter().find(|w| w.id == *id)).filter(|w| self.ask(w)).map(|w| self.nodes_of(w)).collect(), max_nodes)
+    }
+
+    fn about(&self, pid: u32) -> Option<Value> {
+        let w = self.windows.iter().find(|w| Self::pid(&w.app) == pid)?;
+        Some(json!({ "exe": w.app, "product": w.app.trim_end_matches(".exe"), "version": "4.2.0.1", "maker": "Nobody" }))
     }
 
     fn root_at(&self, p: Point) -> isize {
@@ -790,6 +805,7 @@ impl Desktop for SimDesktop {
                 b.down(Point { x: p.x - at.x, y: p.y - at.y }, t);
             }
             let twice = b == Button::Left && self.clicked.is_some_and(|(p, at)| p == self.cursor && self.now() - at < 500_000);
+            self.littles_down(self.cursor, twice);
             self.reach(&format!("{}:{name}", if twice { "double" } else { "down" }), 0, 0);
             return;
         }
@@ -805,6 +821,9 @@ impl Desktop for SimDesktop {
         self.event();
         let p = self.cursor;
         if b == Button::Left && self.viewer_up(p) {
+            return;
+        }
+        if self.littles_up(b, p) {
             return;
         }
         let Some(i) = self.top_at(p) else { return };
@@ -873,10 +892,10 @@ impl Desktop for SimDesktop {
             if !self.chord_logged {
                 let chord: Vec<String> = self.held_keys.iter().map(|k| Self::key_name(*k)).collect();
                 self.log.push(format!("keys {}", chord.join("+")));
-                if self.basics.is_some() {
+                if self.basics.is_some() || self.littles.is_some() {
                     // As an editor does it.
                     match (chord.join("+").as_str(), self.selected) {
-                        ("ENTER", _) => self.put_text("\n"),
+                        ("ENTER", _) if self.basics.is_some() => self.put_text("\n"),
                         ("DELETE" | "BACKSPACE" | "VK8", true) => { self.put_text(""); }
                         ("BACKSPACE" | "VK8", false) => if let Some(v) = self.focused_mut().and_then(|e| e.value.as_mut()) { v.pop(); },
                         _ => {}
@@ -888,6 +907,7 @@ impl Desktop for SimDesktop {
                 }
                 self.viewer_keys(&chord.join("+"));
                 self.basics_keys(&chord.join("+"));
+                self.littles_after(&chord.join("+"));
                 if chord.join("+") == "CTRL+Z" {
                     self.canvas_undo();
                 }
@@ -910,9 +930,10 @@ impl Desktop for SimDesktop {
             }
             self.free_at = self.free_at.max(now) + us * n as u64;
         }
-        if !self.basics_text(text) {
+        if !self.basics_text(text) && !self.littles_text(text) {
             self.put_text(text);
         }
+        self.littles_after("");
         self.log.push(format!("typed {n} characters"));
         self.log.push(format!("text in {}", self.foreground().app));
         self.event();

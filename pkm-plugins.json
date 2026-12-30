@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 88,
+  "sequence": 90,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -854,6 +854,42 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.16",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "a0feb7e1538eada951fb6ef6e2b0fbee9429ff449243a0ae54bacc84d54bf84c",
+            "size": 1885620,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.16.tgz"
+          },
+          "manifestSha256": "f986d6ddc3d71e2f69484d35fd9f49c0efd2535e94d5044bc4fcbefe079ebad2",
+          "changelog": "- **The page has tabs: Tasks, Showroom, User manuals**, with a list at the left as in Real Browser: past tasks, past test runs, programs. It opens where you\n  left it.\n- **Showroom: every test on one line.** *Test all*, a group, or one alone with ▶. A line shows ✓ or ✗ and one number; with ✗ also why. A click opens what was\n  measured, with the picture of a drawing. First what was done, then the cost (none), then the time beside its limit.\n- **Results are kept for each test**, with the best and the last time, and the last fifty runs stay at the left: look at one, copy it, delete it (ten seconds to\n  undo), or run what failed again with the same number. Results you have now become the first run.\n- *Drag between screens* is a test of its own; your mouse and Esc are one thing and come last.\n- A picture you take yourself is still gone when you close its window, unless you click *Keep in PKM*.\n- **User manuals** instead of *Programs PKM knows*: what to be careful about first, then each function on a line: proven, described, or to check again because the\n  program has another version now. Nothing of what was known is lost. A task writes down what it found out, and of a large manual it is told only what its goal\n  needs: of 96 functions about 1,000 instead of 7,000 tokens.\n- The page speaks all 11 languages of PKM. The test window itself speaks English and Chinese.",
+          "publishedAt": "2026-12-30T20:25:37.379Z"
+        },
+        {
+          "version": "0.7.0-beta.15",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "a9907c374d178f1f972b4be1f4f478e68e4b6074fe4dad9c1e21a7a860b46ac7",
+            "size": 1805214,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.15.tgz"
+          },
+          "manifestSha256": "7e8a4d8f58cd945491bffb2e54964b48d5c8574e46062dfd420400a684ee5943",
+          "changelog": "- **No white specks in a drawing any more.** The whole paper gets one colour first, so that no paper is left white however short the time is, also when you\n  stop it early. Round dots are now wide enough to cover the corners between four of them, and at the end PKM looks for white places and fills them. This\n  counts for dots and for outlines that are filled.\n- **Much finer in the same time.** Two causes: PKM slowed itself down for good when Windows put one of a hundred movements together with the next, which does\n  no harm to a dot; and it drew every dot by itself. Now it always takes the strokes that bring the picture nearest to the original, large where it is calm and\n  small where there are details, and draws neighbours of one colour in one go. Calculated with the pace of a real computer (1,236 movements a second), a\n  painting with many people is 96 % like the original after 30 seconds of dots (before 77 %), and 95 % with outlines (before 59 %).\n- The pencil sketch needs a third less time for the same picture.\n- The last strokes are looked at, too: a dot in a wrong colour is painted over.\n- **How fast PKM stops when you take the mouse is measured from the moment when it happened in Windows**, not from the first tremble of your hand, and counts\n  the time in Windows' queue. Above 100 ms it is a ✗ now. PKM also stops first and draws its own hint afterwards.",
+          "publishedAt": "2026-12-30T19:55:48.173Z"
+        },
         {
           "version": "0.7.0-beta.14",
           "channel": "prerelease",
@@ -2167,6 +2203,22 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.16",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.16"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.16"
+        },
+        {
+          "version": "1.1.0-beta.15",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.15"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.15"
+        },
+        {
           "version": "1.1.0-beta.14",
           "channel": "prerelease",
           "plugins": {
@@ -2527,5 +2579,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T18:11:17.914Z"
+  "generatedAt": "2026-12-30T20:25:37.379Z"
 }
