@@ -97,9 +97,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pkm-split.collapsed { grid-template-columns: 0 14px minmax(0, 1fr); }
 .pkm-split.collapsed > .pkm-nav { visibility: hidden; }
 .pkm-nav { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--pkm-panel); border-inline-end: 1px solid var(--pkm-border); }
-.pkm-nav-head { display: flex; align-items: center; gap: var(--pkm-gap-s); padding: var(--pkm-gap-s) var(--pkm-gap-m); border-bottom: 1px solid var(--pkm-border); font-size: var(--pkm-fs-s); font-weight: 600; }
+.pkm-nav-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pkm-gap-xs) var(--pkm-gap-s); padding: var(--pkm-gap-s) var(--pkm-gap-m); border-bottom: 1px solid var(--pkm-border); font-size: var(--pkm-fs-s); font-weight: 600; }
 .pkm-nav-head .pkm-count { margin-inline-start: auto; }
-/* A crowded head keeps its buttons: the title gives way and ends in … */
+/* A crowded head keeps its title and its buttons: what does not fit goes to a second line. */
 .pkm-nav-head > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pkm-nav-head > :not(:first-child) { flex: none; }
 .pkm-nav-body { flex: 1; overflow: auto; padding: var(--pkm-gap-xs) 0; }
@@ -108,11 +108,22 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pkm-split.collapsed > .pkm-divider { cursor: default; }
 .pkm-divider > button { width: 12px; height: 60px; padding: 0; border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-s); background: transparent; cursor: pointer; color: var(--pkm-muted); }
 .pkm-divider > button:hover { color: var(--pkm-fg); border-color: var(--pkm-accent); }
-/* Narrow (.narrow, set by the kit below `data-narrow` px): the navigation panel opens as a drawer over the content. */
-.pkm-split.narrow { position: relative; grid-template-columns: 0 14px minmax(0, 1fr); }
-.pkm-split.narrow > .pkm-divider { grid-column: 2; grid-row: 1; cursor: default; }
-.pkm-split.narrow > .pkm-divider ~ * { grid-column: 3; grid-row: 1; }
-.pkm-split.narrow:not(.collapsed) > .pkm-nav { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 30; width: min(var(--pkm-nav-width), calc(100% - 40px)); box-shadow: var(--pkm-shadow); }
+/* Narrow (.narrow, set by the kit below `data-narrow` px): the navigation panel opens as a drawer over the content. The
+   divider is a bar above the content whose button ("Show list") opens it; its handle stands at the open drawer's edge. */
+.pkm-split.narrow { --pkm-drawer-width: min(var(--pkm-nav-width), calc(100% - 40px)); position: relative; grid-template-columns: minmax(0, 1fr); grid-template-rows: 30px minmax(0, 1fr); }
+.pkm-split.narrow > .pkm-nav { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 30; width: var(--pkm-drawer-width); box-shadow: var(--pkm-shadow); }
+.pkm-split.narrow > .pkm-divider { grid-area: 1 / 1; justify-content: flex-start; padding-inline: var(--pkm-gap-xs); cursor: default; touch-action: auto; border-bottom: 1px solid var(--pkm-border); }
+.pkm-split.narrow > .pkm-divider ~ * { grid-area: 2 / 1; }
+.pkm-split.narrow.collapsed > .pkm-divider > button { display: inline-flex; align-items: center; gap: 6px; width: auto; height: 24px; padding: 0 6px; border-color: transparent; color: var(--pkm-fg); font-size: var(--pkm-fs-s); }
+.pkm-split.narrow.collapsed > .pkm-divider > button:hover { background: var(--pkm-hover); }
+.pkm-split.narrow:not(.collapsed) > .pkm-divider > button { position: absolute; z-index: 31; inset-block-start: calc(50% - 30px); inset-inline-start: calc(var(--pkm-drawer-width) - 1px); width: 24px; background: var(--pkm-panel); border-start-start-radius: 0; border-end-start-radius: 0; }
+/* What lies under an open drawer stays under it (a nested drawer has the same z-index). */
+.pkm-split.narrow:not(.collapsed) > .pkm-divider ~ * { isolation: isolate; }
+/* data-opener="<id>": a button of the view opens the panel, so the divider takes no room while the panel is closed or a drawer. */
+.pkm-split[data-opener].collapsed { grid-template-columns: 0 0 minmax(0, 1fr); }
+.pkm-split[data-opener].narrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: 0 minmax(0, 1fr); }
+.pkm-split[data-opener].narrow > .pkm-divider { border: 0; }
+.pkm-split[data-opener].collapsed > .pkm-divider { visibility: hidden; overflow: hidden; }
 /* Narrow frames (a side bar) keep their width for content: the side padding shrinks with the frame. */
 .pkm-content { min-width: 0; overflow: auto; padding: var(--pkm-gap-m) clamp(var(--pkm-gap-s), 4vw, var(--pkm-gap-l)) var(--pkm-gap-l); container: pkm-content / inline-size; }
 /* A view's layout answers to the width of its content pane, not of the window (the navigation panel, the shell's side
@@ -154,7 +165,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* Labelled separator inside a tree (e.g. "Private" before the private folders); icon buttons at a row's end (.pkm-tree-act) */
 .pkm-tree-divider { display: flex; align-items: center; gap: 7px; min-height: 22px; padding: 3px 10px; color: var(--pkm-muted); font-size: var(--pkm-fs-xs); font-weight: 600; text-transform: uppercase; user-select: none; }
 .pkm-tree-divider::before, .pkm-tree-divider::after { content: ""; flex: 1; height: 1px; background: var(--pkm-border); }
-.pkm-tree-act { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex: none; border-radius: var(--pkm-radius-s); color: var(--pkm-muted); cursor: pointer; }
+.pkm-tree-act, .codicon.pkm-tree-act { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-block: -2px; flex: none; border-radius: var(--pkm-radius-s); color: var(--pkm-muted); cursor: pointer; }
 .pkm-tree-act:hover, .pkm-tree-act:focus-visible { color: var(--pkm-fg); background: var(--pkm-hover); outline: none; }
 .pkm-tree-act.on { color: var(--pkm-accent); }
 
@@ -165,12 +176,30 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pkm-dock-row > .pkm-btn { margin-inline-start: auto; padding: 1px 6px; font-size: var(--pkm-fs-xs); }
 .pkm-dock-row > .pkm-dock-chevron { transition: transform .12s; }
 .pkm-dock-row[aria-expanded="true"] > .pkm-dock-chevron { transform: rotate(180deg); }
-.pkm-nav-dock.danger > .pkm-dock-row { color: var(--pkm-err); }
+/* Trash is quiet until it is opened; Delete All shows only when there is something to delete. */
+.pkm-nav-dock.danger > .pkm-dock-row { color: var(--pkm-muted); }
+.pkm-nav-dock.danger > .pkm-dock-row[aria-expanded="true"] { color: var(--pkm-err); }
+.pkm-dock-row > .pkm-btn:disabled { display: none; }
+.pkm-dock-row > .pkm-btn:disabled + .pkm-dock-chevron { margin-inline-start: auto; }
 .pkm-dock-panel { position: absolute; inset-inline: 0; bottom: 100%; z-index: 20; max-height: min(60vh, 420px); overflow: auto; background: var(--pkm-panel); border-top: 1px solid var(--pkm-border); box-shadow: var(--pkm-shadow); }
 .pkm-nav-dock.danger > .pkm-dock-panel { border-top-color: var(--pkm-err); }
 .pkm-dock-panel[hidden] { display: none; }
 .pkm-dock-panel .pkm-row-actions { display: inline-flex; }
 .pkm-dock-panel .pkm-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Tree picker (PKM.treePicker): search field over a keyboard tree; items carry a chevron (or a blank) before the title */
+.pkm-treepick { display: flex; flex: 1 1 auto; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; }
+.pkm-treepick-search { width: 100%; flex: none; color: var(--pkm-fg); }
+.pkm-treepick-list { overflow: auto; min-height: 0; }
+.pkm-treepick-list > .pkm-tree-group { padding-inline-start: calc(8px + var(--d, 0) * 14px); }
+.pkm-treepick-list > .pkm-tree-item { grid-template-columns: 14px minmax(0, 1fr) auto; column-gap: 6px; padding-block: 3px; padding-inline-start: calc(8px + var(--d, 0) * 14px); }
+.pkm-treepick-list > .pkm-tree-item > .pkm-meta { grid-column: 2 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pkm-treepick-twisty { font-size: 14px; color: var(--pkm-muted); }
+.pkm-treepick-twisty[data-toggle] { cursor: pointer; }
+.pkm-treepick-twisty[data-toggle]:hover { color: var(--pkm-fg); }
+.pkm-treepick-badge { color: var(--pkm-muted); font-size: var(--pkm-fs-xs); white-space: nowrap; }
+.pkm-treepick-empty { padding: 4px 10px; font-size: var(--pkm-fs-s); }
+.pkm-treepick-empty[hidden] { display: none; }
 
 /* Multi-selection (PKM.multiSelect): check boxes show in select mode; the selection bar counts and acts on the selection */
 .pkm-select-check { display: none; margin: 0; accent-color: var(--pkm-accent); cursor: pointer; }
@@ -181,6 +210,17 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pkm-selection-bar { display: flex; align-items: center; gap: 2px; padding: 3px var(--pkm-gap-s); border-bottom: 1px solid var(--pkm-border); background: var(--pkm-accent-soft); font-size: var(--pkm-fs-s); }
 .pkm-selection-bar[hidden] { display: none; }
 .pkm-selection-bar > .pkm-selection-count { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline-start: 4px; font-weight: 600; }
+
+/* Long list (PKM.virtualList): only the visible rows are in the DOM, gaps stand for the others; the heading of the rows on
+   screen stays pinned. .scrolls: the list scrolls itself (give it a height or flex: 1). Rows must not have margins. */
+.pkm-vlist { min-width: 0; overflow-anchor: none; }
+.pkm-vlist.scrolls { min-height: 0; overflow: auto; }
+.pkm-vlist-row { margin: 0; box-sizing: border-box; }
+.pkm-vlist-row:not(.pkm-vlist-head) { position: relative; }
+.pkm-vlist-row > .pkm-select-check.edge { position: absolute; inset-block-start: 9px; inset-inline-start: 8px; z-index: 1; }   /* in the row's start padding */
+.pkm-vlist-row:is(:hover, :focus) > .pkm-select-check.edge { display: inline-block; }
+.pkm-vlist-row:focus-visible { outline: 1px solid var(--pkm-accent); outline-offset: -1px; }
+.pkm-vlist-head { position: sticky; top: var(--pkm-vlist-top, 0); z-index: 2; background: var(--pkm-bg); }
 
 /* Indented hierarchy (project / task trees): never overlaps, any width */
 .pkm-outline { list-style: none; margin: 0; padding: 6px 0; border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m); }
@@ -237,7 +277,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pkm-overflow-bar { flex-wrap: nowrap; overflow: hidden; }
 .pkm-overflowed { display: none !important; }
 .pkm-overflow { flex: none; }
-.pkm-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 5px 11px; border-radius: var(--pkm-radius-s); border: 1px solid var(--pkm-border); background: var(--vscode-button-secondaryBackground, #313131); color: var(--vscode-button-secondaryForeground, #cccccc); cursor: pointer; font-size: var(--pkm-fs-s); }
+.pkm-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 5px 11px; border-radius: var(--pkm-radius-s); border: 1px solid color-mix(in srgb, var(--pkm-fg) 38%, transparent); background: color-mix(in srgb, var(--pkm-fg) 9%, var(--vscode-button-secondaryBackground, #313131)); color: var(--vscode-button-secondaryForeground, #cccccc); cursor: pointer; font-size: var(--pkm-fs-s); }
 .pkm-btn:hover:not(:disabled) { border-color: var(--pkm-accent); }
 .pkm-btn:disabled { opacity: .4; cursor: default; }
 .pkm-btn.primary { background: var(--pkm-accent); border-color: var(--pkm-accent); color: var(--pkm-on-accent); font-weight: 600; }
@@ -265,7 +305,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* Chips, counts, status dots, legends */
 .pkm-chip { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; padding: 1px 8px; border-radius: 10px; font-size: var(--pkm-fs-xs); background: color-mix(in srgb, var(--pkm-fg) 8%, transparent); border: 1px solid transparent; }
-button.pkm-chip { cursor: pointer; }
+button.pkm-chip, .pkm-chip[role="button"] { min-width: 24px; min-height: 24px; justify-content: center; border-radius: 12px; cursor: pointer; }
 .pkm-chip[aria-pressed="true"], .pkm-chip.on { border-color: var(--pkm-accent); color: var(--pkm-accent); }
 .pkm-count { font-size: var(--pkm-fs-xs); padding: 0 7px; border-radius: 9px; background: color-mix(in srgb, var(--pkm-fg) 10%, transparent); color: var(--pkm-muted); font-weight: 600; }
 .pkm-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; background: var(--pkm-idle); }
@@ -278,6 +318,18 @@ button.pkm-chip { cursor: pointer; }
 .pkm-dot.busy.ok, .pkm-dot.busy.info, .pkm-dot.busy.warn, .pkm-dot.busy.err { border-inline-end-color: transparent; }
 @media (prefers-reduced-motion: reduce) { .pkm-dot.busy { animation: none; } }
 .pkm-dot.short { background: var(--pkm-tier-short); } .pkm-dot.mid { background: var(--pkm-tier-mid); } .pkm-dot.long { background: var(--pkm-tier-long); }
+/* Waits for the user: a raised hand (PKM.hand()), always with words or a translated title. .pkm-needs: the hand with how
+   many wait, as text or as `data-count` (a tab, whose text stays its title). */
+.pkm-hand { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--pkm-warn); vertical-align: -3px; }
+.pkm-needs { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--pkm-warn); font-size: var(--pkm-fs-xs); font-weight: 600; }
+.pkm-needs > .pkm-hand { width: 13px; height: 13px; }
+.pkm-needs[data-count]::after { content: attr(data-count); }
+.pkm-needs[hidden] { display: none; }
+.pkm-tree-group > .pkm-needs, .pkm-nav-head > .pkm-needs { margin-inline-start: auto; }
+.pkm-tree-group > .pkm-needs ~ .pkm-count, .pkm-nav-head > .pkm-needs:not([hidden]) ~ .pkm-count { margin-inline-start: 0; }
+/* The line of a tree row that says what it waits for (its time in .pkm-muted) */
+.pkm-tree-item > .pkm-meta.needs { color: var(--pkm-warn); font-weight: 600; overflow-wrap: anywhere; }
+.pkm-tree-item > .pkm-meta.needs > .pkm-muted { font-weight: 400; }
 /* GitHub Sync status of content (a tab, a folder): a codicon cloud (`codicon-cloud`, `codicon-cloud-upload` pending, `codicon-sync`
    syncing) — distinct from .pkm-dot, which means attention. ok synced · warn not synced yet / syncing · err failing · idle not
    published; `data-count` adds the number of files not synced yet. */
@@ -297,6 +349,9 @@ button.pkm-chip { cursor: pointer; }
 /* ── Content blocks ─────────────────────────────────────────────────────────────────────────────────────── */
 .pkm-section-head { display: flex; align-items: center; gap: var(--pkm-gap-s); flex-wrap: wrap; margin: var(--pkm-gap-m) 0 var(--pkm-gap-s); }
 .pkm-section-head > h2, .pkm-section-head > h3 { margin-inline-end: auto; }
+/* What a page is about, on demand: <span class="codicon codicon-info pkm-about" role="note" tabindex="0" title aria-label> after its title */
+.pkm-about.codicon { color: var(--pkm-muted); font-size: 14px; margin-inline-start: 6px; vertical-align: middle; cursor: help; }
+.pkm-about.codicon:is(:hover, :focus-visible) { color: var(--pkm-fg); }
 .pkm-card { background: var(--pkm-raised); border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m); padding: var(--pkm-gap-m); }
 .pkm-card.selectable { cursor: pointer; } .pkm-card.selectable:hover { border-color: var(--pkm-muted); }
 .pkm-card.active { border-color: var(--pkm-accent); }
@@ -409,6 +464,7 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 .pkm-freshness .codicon { font-size: var(--pkm-fs-s); }
 .pkm-freshness.busy .codicon { animation: pkm-spin 1.2s linear infinite; }
 .pkm-freshness.err { color: var(--pkm-warn); }
+.pkm-freshness.compact { min-width: var(--pkm-fs-s); } /* keeps its place while there is no icon */
 .pkm-freshness.compact > span:not(.codicon) { display: none; }
 @keyframes pkm-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .pkm-freshness.busy .codicon { animation: none; } }
@@ -560,7 +616,7 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 .pkm-message-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pkm-gap-s); color: var(--pkm-muted); font-size: var(--pkm-fs-s); }
 .pkm-message-head > strong { color: var(--pkm-fg); }
 .pkm-message-head > .pkm-meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pkm-message-head > .pkm-btn.icon { padding: 2px; min-width: 22px; }
+.pkm-message-head > .pkm-btn.icon { padding: 2px; min-width: 24px; min-height: 24px; margin-block: -1px; }
 .pkm-message-body { overflow-wrap: anywhere; line-height: 1.55; }
 .pkm-message.user > .pkm-message-body { white-space: pre-wrap; }
 .pkm-message-status { margin-top: var(--pkm-gap-xs); color: var(--pkm-muted); font-size: var(--pkm-fs-xs); }
@@ -616,12 +672,13 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 @keyframes pkm-flow { from { background-position: 0 0; } to { background-position: 24px 0; } }
 @keyframes pkm-slide { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
 
-/* Stepper (PKM.stepper): equal circles joined by lines, evenly spread, the label under each node (2 fixed lines).
+/* Stepper (PKM.stepper): equal circles joined by lines, evenly spread, the label under each node (up to 2 lines; the
+   three rows are shared, so times line up and no line stays empty when every label fits on one).
    .pkm-stepper-wrap > ol.pkm-stepper > li.pkm-step(.done .current .failed .skipped; .branched) >
-   .pkm-step-node, .pkm-step-label, .pkm-step-time, optional .pkm-step-branch; + .pkm-stepper-compact (narrow) */
+   .pkm-step-node, .pkm-step-label, .pkm-step-time, which holds .pkm-step-outcome when the run ended there; + .pkm-stepper-compact (narrow) */
 .pkm-stepper-wrap { container-type: inline-size; min-width: 0; }
 .pkm-stepper { --pkm-step-node: 20px; display: grid; grid-template-columns: repeat(var(--pkm-steps, 8), minmax(0, 1fr)); margin: 0; padding: 4px 0 0; list-style: none; }
-.pkm-step { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 0 2px; color: var(--pkm-muted); font-size: var(--pkm-fs-xs); }
+.pkm-step { position: relative; display: grid; grid-row: span 3; grid-template-rows: subgrid; justify-items: center; align-items: start; row-gap: 4px; min-width: 0; padding: 0 2px; color: var(--pkm-muted); font-size: var(--pkm-fs-xs); }
 .pkm-step + .pkm-step::before { content: ""; position: absolute; top: calc(var(--pkm-step-node) / 2 - 1px); inset-inline-start: calc(-50% + var(--pkm-step-node) / 2 + 3px); inset-inline-end: calc(50% + var(--pkm-step-node) / 2 + 3px); height: 2px; border-radius: 1px; background: var(--pkm-border); }
 .pkm-step.done + .pkm-step::before, .pkm-step + .pkm-step.done::before, .pkm-step + .pkm-step.current::before, .pkm-step + .pkm-step.failed::before { background: var(--pkm-accent); }
 .pkm-stepper.running .pkm-step + .pkm-step.current::before { background: repeating-linear-gradient(90deg, var(--pkm-accent) 0 8px, color-mix(in srgb, var(--pkm-accent) 35%, transparent) 8px 12px); background-size: 24px 2px; animation: pkm-flow .8s linear infinite; }
@@ -640,13 +697,13 @@ details.pkm-details[open] { padding-bottom: var(--pkm-gap-s); }
 .pkm-step.failed { color: var(--pkm-err); }
 .pkm-step.skipped > .pkm-step-node { border-style: dashed; opacity: .6; }
 .pkm-step.skipped > .pkm-step-label { opacity: .6; }
-.pkm-step-label { width: 100%; height: calc(2 * 1.3em); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
+.pkm-step-label { width: 100%; max-height: calc(2 * 1.3em); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
 .pkm-stepper.oneline .pkm-step-label { height: 1.3em; -webkit-line-clamp: 1; white-space: nowrap; text-overflow: ellipsis; display: block; }
-.pkm-step-time { height: 1.3em; line-height: 1.3; color: var(--pkm-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* A phase that ended another way (e.g. "No change" after Fetch / Pull): a short side branch off the node */
-.pkm-step-branch { position: absolute; top: calc(var(--pkm-step-node) / 2 - 1px); inset-inline-start: calc(50% + var(--pkm-step-node) / 2); display: inline-flex; align-items: center; gap: 2px; max-width: calc(50% - var(--pkm-step-node) / 2 + 30px); color: var(--pkm-ok); font-size: var(--pkm-fs-xs); white-space: nowrap; }
-.pkm-step-branch::before { content: ""; flex: none; width: 10px; height: 2px; background: var(--pkm-ok); transform: rotate(30deg) translateY(4px); }
-.pkm-step-branch > .codicon { flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; margin-top: 10px; border-radius: 50%; background: var(--pkm-ok); color: var(--pkm-bg); font-size: 10px; }
+.pkm-step-time { min-height: 1.3em; line-height: 1.3; color: var(--pkm-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The run ended well at this phase (e.g. "No change" after Fetch / Pull): said right under its name; the rest is not needed */
+.pkm-step.branched { grid-template-rows: auto auto auto; align-content: start; }
+.pkm-step-outcome { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--pkm-ok) 16%, transparent); color: var(--pkm-ok); font-weight: 600; }
+.pkm-step-outcome > .codicon { font-size: 11px; }
 .pkm-stepper-compact { display: none; align-items: center; gap: var(--pkm-gap-s); min-width: 0; font-size: var(--pkm-fs-s); }
 .pkm-stepper-compact > .pkm-step-count { flex: none; color: var(--pkm-muted); font-variant-numeric: tabular-nums; }
 .pkm-stepper-compact > .pkm-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

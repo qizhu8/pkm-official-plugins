@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.5
+
+- The UI kit of this repository's SDK (1.103); no change in behaviour.
+
 ## 1.1.4
 
 - Settings › Retrieval learning fits a side bar (340 px): the table of model versions scrolls in its own box instead of

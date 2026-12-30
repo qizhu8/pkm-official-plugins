@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.2
+
+- The UI kit of this repository's SDK (1.103); no change in behaviour.
+
 ## 1.2.1
 
 - UI kit 1.4 (PKM SDK 1.91: `PKM.approvalBanner` for approvals; no change in behaviour).

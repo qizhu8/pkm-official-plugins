@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.4
+
+- The UI kit of this repository's SDK (1.103); no change in behaviour.
+
 ## 1.3.3
 
 - The same as 1.3.2, packaged anew.
