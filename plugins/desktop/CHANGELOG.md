@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0-beta.18
+
+- **Clicks in newer Windows programs, such as Paint of Windows 11, work again.** A button there has a small picture without a name on it. PKM took that for "the button is no longer there"
+  and did not click. That stopped *Learn on its own* at every function, and could stop ordinary tasks too.
+- Learn a program: the same fault twice in a row ends it instead of using up credits, and is not written into the manual. Every try begins on an empty paper. Sliders are read with their value.
+- Names of accounts, mail addresses and files are masked in what goes to the model and in *Copy result*.
+
 ## 0.7.0-beta.17
 
 - **Learn a program** (User manuals), first round, with two ways into the same manual. Only English and Chinese so far.

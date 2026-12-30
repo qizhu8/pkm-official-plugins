@@ -31,7 +31,10 @@ pub struct Stand {
 }
 
 /// A microphone that is on. It is off when this is dropped.
-pub trait Mic: Send {}
+pub trait Mic: Send {
+    /// What the user knows it by.
+    fn device(&self) -> String;
+}
 
 /// From the thread that watches the user's mouse and keyboard. It never waits.
 pub fn input(shared: &Shared, got: Got) {
@@ -119,7 +122,7 @@ fn microphone(shared: &Arc<Shared>) -> Result<Box<dyn Mic>, String> {
     #[cfg(not(any(test, feature = "fake")))]
     Err("no-microphone".into())
 }
-impl Mic for () {}
+impl Mic for () { fn device(&self) -> String { "Test microphone".into() } }
 
 /// The fake desktop only notes it.
 #[cfg(any(test, feature = "fake"))]
@@ -187,7 +190,10 @@ pub fn handle(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String
             *lock(&shared.show.mic) = None;
             if p["on"] == true {
                 if !shared.show.on.load(Ordering::SeqCst) { return Err("nothing is recorded now".into()); }
-                *lock(&shared.show.mic) = Some(microphone(shared)?);
+                let mic = microphone(shared)?;
+                let device = mic.device();
+                *lock(&shared.show.mic) = Some(mic);
+                return Ok(json!({ "on": true, "device": device }));
             }
             Ok(json!({ "on": p["on"] == true }))
         }
@@ -196,6 +202,8 @@ pub fn handle(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String
             let rec = lock(&shared.show.rec);
             let part = rec.as_ref().and_then(|s| s.cut(p["look"].as_u64().unwrap_or(0), r));
             let Some(part) = part else { return Ok(Value::Null) };
+            // Nothing but one colour shows nothing: an empty canvas, a margin.
+            if part.data.chunks_exact(4).all(|c| (0..3).all(|i| c[i].abs_diff(part.data[i]) < 12)) { return Ok(Value::Null); }
             let (rgb, _) = frame::downscale(&part, 480);
             let jpeg = frame::encode_jpeg(&rgb, 82)?;
             Ok(json!({ "data": base64::engine::general_purpose::STANDARD.encode(jpeg), "width": rgb.width, "height": rgb.height }))

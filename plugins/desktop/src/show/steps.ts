@@ -23,22 +23,26 @@ export interface Thing {
   /** What the program itself calls it. */ id?: string;
   /** The window it is in, when that is not the main one; and the words beside a field without a name. */ window?: string; near?: string;
   /** An entry of a list: any that has this in it (`{{Search}}`). */ like?: string; /** His own name for something that has none. */ called?: string;
+  /** Something to work on, not to press: a canvas, a map. With the tool that was chosen then. */ surface?: true; tool?: string;
   /** Of several that look the same, the how manyth. */ nth?: number; of?: number;
   /** Without a name: beside what it stands; and where in its window, in parts of its size. */ beside?: { name: string; side: Side; dx: number; dy: number }; place?: { x: number; y: number; w: number; h: number };
 }
 export type Doing =
-  | { what: "click"; button?: "right" | "middle"; twice?: true }
+  /** `at`: where in a thing that is more than a button (a drawing, a map), in parts of its size. */
+  | { what: "click"; button?: "right" | "middle"; twice?: true; at?: { x: number; y: number } }
   | { what: "type"; text?: string; /** Put in where he was, the rest stays. */ adds?: true; /** The user enters it himself. */ secret?: true; /** PKM could not read what: so many keys. */ unread?: number }
   | { what: "choose"; option: string }
   | { what: "check"; on: boolean }
-  | { what: "set"; value: string }
+  /** `from`: what it said before; `part`: how far along it is, when it does not say anything. */
+  | { what: "set"; value: string; from?: string; part?: number }
   | { what: "keys"; keys: string[] }
-  | { what: "drag"; to?: Thing; by?: { x: number; y: number }; out?: true };
-export interface Mark { kind: "opened" | "closed" | "value" | "state" | "new" | "gone" | "title"; name: string; role?: string; value?: string }
+  | { what: "drag"; to?: Thing; by?: { x: number; y: number }; out?: true; at?: { x: number; y: number } };
+export interface Mark { kind: "opened" | "closed" | "value" | "state" | "new" | "gone" | "title"; name: string; role?: string; value?: string; /** A list that opened: what the program calls its window; `name` is what it belongs to. */ popup?: string }
 export interface Step {
   id: string; from: number; to: number; do: Doing; target?: Thing;
   /** What was different afterwards; `slow`: so many ms later. */ after?: { marks: Mark[]; slow?: number };
   risk?: Risk; /** PKM may not find it again, or does not know all of it. */ weak?: "nameless" | "several" | "drag" | "unread";
+  /** Opened and closed again, or chosen and left at once: he only looked. */ looked?: true;
   picture?: { file: string; width: number; height: number };
 }
 export type Risk = "delete" | "send" | "purchase" | "overwrite" | "submit" | "install";
@@ -50,6 +54,17 @@ const inside = (r: Rect, p: { x: number; y: number }) => p.x >= r.x && p.y >= r.
 const area = (r: Rect) => Math.max(1, r.width) * Math.max(1, r.height);
 const PRESSED = /^(button|split button|menu item|tab item|check box|radio button|list item|tree item|hyperlink|combo box|edit|document|data item|slider|spinner|thumb|header item|scroll bar)$/;
 const FIELD = /^(edit|document|combo box|spinner)$/;
+/** "Using Pencil tool on Canvas": the name changes with the tool, the thing does not. */
+const TOOL_ON = [/^using (?:the )?(.+?) tool on (?:the )?(.+)$/i, /^(?:正在)?(?:使用|用)\s*[“"]?(.+?)[”"]?\s*工具.*?(画布)/, /^(?:正在)?在?\s*(?<on>画布)\s*上?\s*(?:使用|用)\s*[“"]?(?<tool>.+?)[”"]?\s*工具/];
+function toolOn(name: string): { name: string; tool?: string } {
+  for (const re of TOOL_ON) { const m = re.exec(name); if (m) return m.groups?.on ? { name: m.groups.on, tool: m.groups.tool } : { name: m[2], tool: m[1] }; }
+  return { name };
+}
+/** Follows the pointer: "544, 992px". A size is written with a cross. */
+const POINTER = /^[-\d.]+\s*[,，;]\s*[-\d.]+\s*(px|pixels?|像素|mm|cm)?$/i;
+const UNDO = /^(undo|redo|撤销|撤消|重做|恢复)$/i;
+/** A name that only programmers gave: no words, nothing a person sees. */
+const INNER = /^(PopupHost|Popup|[A-Z][a-z]+(?:[A-Z][a-z]+)*(?:Host|Popup|PopupWindow|FlyoutPresenter))$/;
 const FRAME = /^(window|pane|group|title bar|custom|)$/;
 const same = (a: Node, b: Node) => a.role === b.role && (a.automationId ?? "") === (b.automationId ?? "") && flat(a.name) === flat(b.name);
 /** Keys that write or move about in a text: what they did is read from the field. */
@@ -119,14 +134,28 @@ export class Steps {
     for (const n of l.nodes) if (FIELD.test(n.role) && !n.password) { const k = keyOf(n); if (!this.had.has(k)) this.had.set(k, n.value ?? ""); }
     if (l.field && !l.field.password && typeof l.field.text === "string" && !this.edits) this.had.set(keyOf(l.field), l.field.text);
   }
+  /** What each slider said before he moved it. */
+  private readonly said = new Map<string, string>();
   /** What a step came to: a box is on, a slider says 60. */
   private settle(s: Step, l: Look) {
     const now = s.target && l.nodes.find(n => n.role === s.target!.role && flat(n.name) === s.target!.name && (n.automationId ?? undefined) === s.target!.id);
     if (!now) return;
     if (s.do.what === "click" && !s.do.button && /^(check box|radio button)$/.test(now.role) && (now.state === "on" || now.state === "off")) s.do = { what: "check", on: now.state === "on" };
     else if (s.do.what === "check" && now.state) s.do.on = now.state === "on";
-    if ((s.do.what === "drag" || s.do.what === "click") && now.role === "slider" && now.value) { s.do = { what: "set", value: now.value }; delete s.weak; }
-    else if (s.do.what === "set" && now.value) s.do.value = now.value;
+    const says = now.role === "slider" ? now.value || valueIn(l, now) : "";
+    if (!says) return;
+    if (s.do.what === "drag" || s.do.what === "click") s.do = { what: "set", value: says };
+    else if (s.do.what === "set") s.do.value = says;
+    if (s.do.what === "set") { const was = this.said.get(keyOf(now)); if (was && was !== says) s.do.from = was; delete s.do.part; }
+    delete s.weak;
+  }
+
+  /** What he works on when nothing there can be pressed: a canvas with a name, by what lay under the pointer. */
+  private surface(over: Node | null | undefined, node: Node | null, p: { x: number; y: number }, look: Look | null, window?: Window): { thing: Thing; node: Node } | null {
+    const n = [over, node].find(n => n && /^(group|pane|custom|image)$/.test(n.role) && flat(n.name) && n.rect.width >= 120 && n.rect.height >= 80 && inside(n.rect, p) && !(window && n.name === window.title));
+    if (!n) return null;
+    const { name, tool } = toolOn(flat(n.name)), chosen = tool ?? this.steps.findLast(s => chooses(s))?.target?.name;
+    return { node: n, thing: { ...thing(n, look, window), name, surface: true, ...(chosen ? { tool: chosen } : {}) } };
   }
 
   // ---- what he did -----------------------------------------------------------------------------------------------------------
@@ -155,8 +184,8 @@ export class Steps {
     const named = node && !FRAME.test(node.role) && (flat(node.name) || flat(node.automationId) || FIELD.test(node.role)) ? node : null;
     const last = this.steps.at(-1);
     if (e.end || e.left) return this.dragged(e, look, window, named);
-    const target = named ? thing(named, look, window) : nameless(node, e.p, look, window);
-    if (e.count === 2 && last && last.do.what === "click" && last.to >= e.at - 700) { last.do = { what: "click", twice: true }; last.to = e.to; this.open = last; return null; }
+    const on = named ? null : this.surface(e.over, node, e.p, look, window), target = named ? thing(named, look, window) : on?.thing ?? nameless(node, e.p, look, window);
+    if (e.count === 2 && last && last.do.what === "click" && last.to >= e.at - 700) { last.do = { ...last.do, twice: true }; last.to = e.to; this.open = last; return null; }
     // An entry of the list a field opened: he chose it there.
     if (named && last && /^(list item|menu item|option|data item)$/.test(named.role) && last.target?.role === "combo box" && last.do.what === "click" && last.after?.marks.length !== 0 && window && !window.main) {
       last.do = { what: "choose", option: flat(named.name) };
@@ -166,11 +195,13 @@ export class Steps {
     }
     // Moving a window about, or a scroll bar, is no part of the job.
     if (node && /^(title bar|scroll bar)$/.test(node.role)) return null;
-    const s = this.begin(e.at, e.to, { what: "click", ...(e.button !== "left" ? { button: e.button } : {}) }, target);
+    const s = this.begin(e.at, e.to, { what: "click", ...(e.button !== "left" ? { button: e.button } : {}), ...whereIn(named ?? on?.node ?? null, e.p) }, target);
     if (named && e.button === "left" && /^(edit|document)$/.test(named.role)) this.entered = { step: s, node: named };
     const words = look?.nodes.filter(n => n.role === "text" && window && within(window.rect, n.rect)).map(n => n.name).join(" ") ?? "", risk = named && e.button === "left" && !/^(tab item|edit|document|list item|tree item)$/.test(named.role) ? riskOf(flat(named.name), window && !window.main ? `${window.title} ${words}` : "") : undefined;
     if (risk) s.risk = risk;
     if (named && target.of && target.of > 1) s.weak = "several";
+    if (named?.role === "slider") this.moves(named, look);
+    if (on) return null;
     if (!named) s.weak = "nameless";
     if (named || !look) return null;
     return { step: s.id, look: look.n, rect: around(node && !FRAME.test(node.role) ? node.rect : null, e.p, window?.rect) };
@@ -182,20 +213,28 @@ export class Steps {
     if (!named && w && (e.p.y < w.y + 8 || e.p.y > w.y + w.height - 6 || e.p.x < w.x + 6 || e.p.x > w.x + w.width - 6)) return null;
     if (named && /^(title bar|scroll bar)$/.test(named.role)) return null;
     const part = (p: { x: number; y: number }) => w ? { x: round((p.x - w.x) / w.width), y: round((p.y - w.y) / w.height) } : { x: 0, y: 0 };
-    const target = named ? thing(named, look, window) : nameless(null, e.p, look, window);
+    const on = named ? null : this.surface(e.over, null, e.p, look, window), target = named ? thing(named, look, window) : on?.thing ?? nameless(null, e.p, look, window);
     if (named?.role === "slider") {
-      const s = this.begin(e.at, e.to, { what: "set", value: e.over?.value ?? "" }, target);
-      if (!e.over?.value) s.weak = "drag";
+      this.moves(named, look);
+      const r = named.rect, to = e.end ?? e.p, part = r.height > r.width ? 1 - (to.y - r.y) / r.height : (to.x - r.x) / r.width;
+      this.begin(e.at, e.to, { what: "set", value: "", part: round(Math.min(1, Math.max(0, part))) }, target).weak = "drag";
+      return null;
+    }
+    if (on && e.end && !e.left) {
+      const r = on.node.rect;
+      this.begin(e.at, e.to, { what: "drag", by: { x: round((e.end.x - e.p.x) / r.width), y: round((e.end.y - e.p.y) / r.height) }, ...whereIn(on.node, e.p) }, target);
       return null;
     }
     // Marking words in a text is no step.
     if (named && /^(edit|document)$/.test(named.role)) return null;
     const over = e.over && e.end && !FRAME.test(e.over.role) && flat(e.over.name) && (!named || !same(e.over, named)) ? thing(e.over, look, look?.windows.find(x => inside(x.rect, e.end!))) : undefined;
     const from = part(e.p), to = e.end ? part(e.end) : from;
-    const s = this.begin(e.at, e.to, e.left ? { what: "drag", out: true } : over ? { what: "drag", to: over } : { what: "drag", by: { x: round(to.x - from.x), y: round(to.y - from.y) } }, target);
+    const s = this.begin(e.at, e.to, e.left ? { what: "drag", out: true } : over ? { what: "drag", to: over } : { what: "drag", by: { x: round(to.x - from.x), y: round(to.y - from.y) }, ...whereIn(named, e.p) }, target);
     if (!over) s.weak = "drag";
     return named || !look ? null : { step: s.id, look: look.n, rect: around(null, e.p, w) };
   }
+
+  private moves(n: Node, look: Look | null) { const v = look?.nodes.find(x => same(x, n))?.value || (look ? valueIn(look, n) : ""); if (v) this.said.set(keyOf(n), v); }
 
   private typed(e: Extract<Told, { event: "show.typed" }>): Cut | null {
     const f = e.field, look = this.now;
@@ -273,6 +312,11 @@ export class Steps {
 const round = (n: number) => Math.round(n * 1000) / 1000;
 const center = (r: Rect) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
 const within = (a: Rect, b: Rect) => inside(a, center(b));
+/** What a slider says stands in it, or only where the keys go. */
+const valueIn = (l: Look, n: Node) => l.field && same(l.field, n) ? flat(l.field.text ?? l.field.value) : "";
+/** A tool was chosen with it: it is on now. */
+export const chooses = (s: Step) => s.do.what === "click" && !!s.target?.name && /^(button|radio button|split button|list item|menu item)$/.test(s.target.role) && !!s.after?.marks.some(m => m.kind === "state" && m.name === s.target!.name && (m.value === "on" || m.value === "selected"));
+const whereIn = (n: Node | null, p: { x: number; y: number }) => n && !PRESSED.test(n.role) && n.rect.width > 60 && n.rect.height > 40 ? { at: { x: round((p.x - n.rect.x) / n.rect.width), y: round((p.y - n.rect.y) / n.rect.height) } } : {};
 const keyOf = (n: Node) => `${n.role}|${n.automationId ?? ""}|${flat(n.name)}`;
 
 /** What a press at `p` meets: the smallest thing there that can be pressed, else the smallest one. */
@@ -287,7 +331,7 @@ export function under(look: Look | null, p: { x: number; y: number }, window?: W
 
 const LABEL_FAR = 260;
 /** The words beside or above a field. */
-function beside(n: Node, look: Look | null): string {
+export function beside(n: Node, look: Look | null): string {
   let best = "", least = Infinity;
   for (const t of look?.nodes ?? []) {
     if (t.role !== "text" || !flat(t.name) || t.name.length > 60) continue;
@@ -340,8 +384,11 @@ export function wrote(f: Pick<Node, "role" | "rect">, had: string, text: string)
 const SAYS = /^(text|list item|data item|tree item|status bar|edit|button|tab item|hyperlink|menu item|image)$/;
 export function diff(a: Look, b: Look, s: Step): Mark[] {
   const out: Mark[] = [], titled = (l: Look) => l.windows.filter(w => w.title && !w.tip);
-  for (const w of titled(b)) if (!titled(a).some(x => x.id === w.id)) out.push({ kind: "opened", name: flat(w.title) });
-  for (const w of titled(a)) if (!titled(b).some(x => x.id === w.id)) out.push({ kind: "closed", name: flat(w.title) });
+  // A list that opens is a window, too; it is called by what it belongs to. One with nothing to press only shows something.
+  const list = (l: Look, w: Window) => l.nodes.some(n => PRESSED.test(n.role) && n.role !== "slider" && within(w.rect, n.rect)), mine = s.target?.name || s.target?.near || "";
+  const tell = (kind: "opened" | "closed", l: Look, w: Window) => { const t = flat(w.title); if (!INNER.test(t)) out.push({ kind, name: t }); else if (mine && !s.target!.surface && list(l, w)) out.push({ kind, name: mine, popup: t }); };
+  for (const w of titled(b)) if (!titled(a).some(x => x.id === w.id)) tell("opened", b, w);
+  for (const w of titled(a)) if (!titled(b).some(x => x.id === w.id)) tell("closed", a, w);
   for (const w of titled(b)) { const was = titled(a).find(x => x.id === w.id); if (was && was.title !== w.title) out.push({ kind: "title", name: flat(w.title) }); }
   const opened = b.windows.filter(w => !a.windows.some(x => x.id === w.id)), closed = a.windows.filter(w => !b.windows.some(x => x.id === w.id));
   const count = (l: Look, n: Node) => l.nodes.filter(x => same(x, n)).length, had = new Map<string, Node>();
@@ -349,19 +396,21 @@ export function diff(a: Look, b: Look, s: Step): Mark[] {
   const fresh: Mark[] = [], values: Mark[] = [];
   for (const n of b.nodes) {
     const was = had.get(keyOf(n)), name = flat(n.name);
-    if (n.password) continue;
+    if (n.password || POINTER.test(name)) continue;
     if (was) {
       if ((n.value ?? "") !== (was.value ?? "") && (FIELD.test(n.role) || n.role === "slider")) values.push({ kind: "value", role: n.role, name: name || beside(n, b), value: flat(n.value).slice(0, 200) });
       if (n.state !== was.state && n.state) values.push({ kind: "state", role: n.role, name, value: n.state });
-      if (was.enabled === false && n.enabled && name && n.role === "button") values.push({ kind: "state", role: n.role, name, value: "enabled" });
+      if (was.enabled === false && n.enabled && name && n.role === "button" && !UNDO.test(name)) values.push({ kind: "state", role: n.role, name, value: "enabled" });
     }
     // What is in a window that opened goes without saying.
     if (name && SAYS.test(n.role) && count(b, n) > count(a, n) && !opened.some(w => within(w.rect, n.rect)) && !fresh.some(m => m.name === name)) fresh.push({ kind: "new", role: n.role, name: name.slice(0, 200) });
   }
   const gone: Mark[] = [];
-  for (const n of a.nodes) if (flat(n.name) && SAYS.test(n.role) && count(b, n) < count(a, n) && !closed.some(w => within(w.rect, n.rect)) && !gone.some(m => m.name === flat(n.name))) gone.push({ kind: "gone", role: n.role, name: flat(n.name).slice(0, 200) });
+  for (const n of a.nodes) if (flat(n.name) && !POINTER.test(flat(n.name)) && SAYS.test(n.role) && count(b, n) < count(a, n) && !closed.some(w => within(w.rect, n.rect)) && !gone.some(m => m.name === flat(n.name))) gone.push({ kind: "gone", role: n.role, name: flat(n.name).slice(0, 200) });
   // The thing itself first, then words (they say how it ended), then lists.
   const own = (m: Mark) => m.name === (s.target?.name || s.target?.near) ? 0 : 1, words = (m: Mark) => m.role === "text" || m.role === "status bar" ? 0 : 1;
+  // What was chosen before goes off, a list goes shut: that goes without saying.
+  if (values.some(m => m.kind === "state" && own(m) === 0 && /^(on|selected|expanded)$/.test(m.value ?? ""))) for (const m of [...values]) if (m.kind === "state" && own(m) && /^(off|collapsed)$/.test(m.value ?? "")) values.splice(values.indexOf(m), 1);
   return [...out, ...values.sort((x, y) => own(x) - own(y)).slice(0, 4), ...fresh.sort((x, y) => words(x) - words(y)).slice(0, 4), ...gone.slice(0, 2)];
 }
 
@@ -370,7 +419,7 @@ export function diff(a: Look, b: Look, s: Step): Mark[] {
 export type Why = "you" | "locked";
 export interface Param { key: string; was: string; ask: boolean; example: string; from: "typed" | "chosen" | "row" | "set"; secret?: true; steps: string[] }
 export interface Recording {
-  schema: "pkm.desktop.record/v1"; /** His own from the first moment. */ privacy: "private"; id: string; title: string; clock: "epoch-ms";
+  schema: "pkm.desktop.record/v1"; /** His own from the first moment. */ privacy: "private"; id: string; title: string; clock: "epoch-ms"; /** His language then: what PKM calls things until he does. */ lang?: "en" | "zh";
   program: { exe: string; product?: string; version?: string; maker?: string; window: string };
   startedAt: number; endedAt?: number; ended?: string; pauses: Array<{ from: number; to?: number; why: Why }>;
   steps: Step[]; notes: Note[];
@@ -378,10 +427,13 @@ export interface Recording {
   inputs?: Record<string, { name?: string; ask?: boolean }>;
   /** Cautions he took or did not want, by the note they come from. */ cautions?: Record<string, { kind: CautionKind | ""; text: string } | null>;
   /** How to see that a function is done, in his words, by its first step. */ checks?: Record<string, string>;
+  /** What came of it when PKM did a function again, by its first step. */ tried?: Record<string, Tried>;
   /** Questions he does not want to answer. */ skipped?: string[];
   /** In which manual the functions are, by their first step. */ kept?: Record<string, Kept>;
   /** Asked for by the explorer or an agent. */ asked?: { id: string; function: string; why?: string };
 }
+/** `proven`: a program saw the result. `differs`: it went another way at `step`. `stopped`: he did, or said no. */
+export interface Tried { state: "running" | "proven" | "done" | "differs" | "stopped"; at: number; ms?: number; step?: string; why?: string; saw?: string; values?: Record<string, string>; /** The steps were changed since. */ old?: true }
 export interface Kept { manual: string; function: string; digest: string; at: number; state: string; /** Something was changed since. */ old?: true }
 export type { Fixed, Note };
 
@@ -402,6 +454,7 @@ export interface Derived extends Recording { params: Param[]; parts: Part[]; que
 /** The recording with what changes named and taken out of names and proofs: `{{Number}}`. */
 export function derive(raw: Recording): Derived {
   const r = structuredClone(raw) as Derived, params: Param[] = [];
+  looks(r.steps);
   const add = (label: string, example: string, from: Param["from"], step: string, secret?: true): string => {
     const old = !secret && params.find(p => p.example === example && !p.secret);
     if (old) { if (!old.steps.includes(step)) old.steps.push(step); return old.was; }
@@ -448,7 +501,7 @@ export function derive(raw: Recording): Derived {
       if (m.kind !== "new" && m.kind !== "gone") continue;
       // "Beans 9" after he looked for "Bean" and wrote 9.
       for (const p of new Set(rows.values())) if (p.from === "typed" && ROW.test(m.role ?? "")) m.name = apart(m.name, x => x.replace(new RegExp(`(?<!${WORD})${esc(p.example)}${WORD}*(?!${WORD})`, "giu"), all => all.length === p.example.length ? slot(p.was) : `${slot(p.was)}*`));
-      for (const p of params) if (!p.secret && p.example.trim() && p.example.length < 3 && /\d/.test(p.example) && r.steps.slice(Math.max(0, at - 3), at + 1).some(x => p.steps.includes(x.id))) m.name = apart(m.name, x => x.replace(whole(p.example), slot(p.was)));
+      for (const p of params) if (!p.secret && p.example.trim() && p.example.length < 3 && (/\d/.test(p.example) || p.from === "chosen" && p.example.length > 1) && r.steps.slice(Math.max(0, at - (p.from === "chosen" ? 8 : 3)), at + 1).some(x => p.steps.includes(x.id))) m.name = apart(m.name, x => x.replace(whole(p.example), slot(p.was)));
     }
   }
   // His own words for them.
@@ -475,11 +528,50 @@ export const filled = (t: string, params: Param[], values: Record<string, string
 
 // ---- several functions in one recording ----------------------------------------------------------------------------------------
 
-export interface Part { /** Its first step. */ first: string; name: string; steps: string[]; check?: string; kept?: Kept }
+export interface Part {
+  /** Its first step. */ first: string; name: string; steps: string[]; check?: string; kept?: Kept;
+  /** Nothing for the manual until he says so: he only looked, or it is the same function once more. */ folded?: "looked" | "again";
+}
+const CHECKS = { en: { draw: "there is a line where it was dragged", erase: "what was there is gone", other: "the canvas has changed there" }, zh: { draw: "拖过的地方有一条线", erase: "那里原来的内容不见了", other: "画布上那里变了" } };
 const NEXT = /^(然后|接下来|下面|接着|现在|第[二三四五六七八九]|再来|另外)|^(next|now|then|second|third|after that|another)\b/i;
+
+const next = (steps: Step[], i: number) => steps.slice(i + 1).find(s => !s.looked);
+/** Opened and closed again with nothing in between; or a tool that gave way to the next one before it did anything. */
+export function looks(steps: Step[]): void {
+  for (const s of steps) delete s.looked;
+  const own = (s: Step, re: RegExp) => !!s.after?.marks.some(m => m.name === (s.target?.name || s.target?.near) && (re.test(m.kind) || m.kind === "state" && re.test(m.value ?? "")));
+  steps.forEach((s, i) => {
+    const n = steps[i + 1];
+    if (s.do.what === "click" && n?.do.what === "click" && !s.looked && s.target?.name && n.target?.name === s.target.name && n.target.role === s.target.role && own(s, /^(opened|expanded)$/) && own(n, /^(closed|collapsed)$/)) s.looked = n.looked = true;
+  });
+  steps.forEach((s, i) => { const n = next(steps, i); if (!s.looked && n && chooses(s) && chooses(n) && steps.some(x => x.target?.surface)) s.looked = true; });
+}
+/** On a canvas a function is a tool and what is done with it, or a setting and what it changes. */
+function toolCuts(steps: Step[]): string[] {
+  const out: string[] = [];
+  let acted = false;
+  steps.forEach((s, i) => {
+    const b = steps[i - 1];
+    if (b && !!b.looked !== !!s.looked) { out.push(s.id); acted = false; }
+    else if (acted && (chooses(s) || s.do.what === "set")) { out.push(s.id); acted = false; }
+    if (s.target?.surface) acted = true;
+  });
+  return out;
+}
+const ERASES = /eras|rubber|橡皮|擦/i, DRAWS = /pencil|pen\b|brush|marker|crayon|highlighter|铅笔|钢笔|画笔|刷|笔/i;
+export const toolKind = (tool = ""): "erase" | "draw" | "other" => ERASES.test(tool) ? "erase" : DRAWS.test(tool) ? "draw" : "other";
+/** What a function on a canvas is called until he says. */
+function toolName(steps: Step[], lang: "en" | "zh" = "en"): string {
+  const zh = lang === "zh", set = steps.find(s => s.do.what === "set")?.target?.name, on = steps.findLast(s => s.target?.surface)?.target;
+  if (set) return zh ? `调整“${set}”` : `Change “${set}”`;
+  if (!on) return "";
+  const kind = toolKind(on.tool);
+  return kind === "erase" ? zh ? "擦除" : "Erase" : !on.tool ? "" : kind === "draw" ? zh ? `用“${on.tool}”画` : `Draw with “${on.tool}”` : zh ? `使用“${on.tool}”` : `Use “${on.tool}”`;
+}
 
 /** Where he seems to have begun something else. */
 export function cutsOf(r: Pick<Recording, "steps" | "notes">): string[] {
+  if (r.steps.some(s => s.target?.surface)) return toolCuts(r.steps);
   const out: string[] = [];
   let since = 0;
   r.steps.forEach((s, i) => {
@@ -504,12 +596,16 @@ function partsOf(r: Derived): Part[] {
   const taken = new Set<string>();
   for (const p of parts) {
     const steps = p.steps.map(id => r.steps.find(s => s.id === id)!);
-    let name = r.names?.[p.first] ?? (parts.length === 1 && r.asked?.function ? r.asked.function : parts.length === 1 && r.title ? r.title : nameOf(steps) || saidOf(r, steps));
+    const his = r.names?.[p.first], auto = steps.some(s => s.target?.surface) ? toolName(steps, r.lang) : "";
+    if (!his && steps.every(s => s.looked)) p.folded = "looked";
+    let name = his ?? (parts.length === 1 && r.asked?.function ? r.asked.function : parts.length === 1 && r.title ? r.title : auto || nameOf(steps) || saidOf(r, steps));
+    if (!his && auto && taken.has(name)) { p.folded = "again"; p.name = name; continue; }
     for (let n = 2; name && taken.has(name); n++) name = `${name.replace(/ \d+$/, "")} ${n}`;
     taken.add(name);
     p.name = name;
     const check = r.checks?.[p.first] ?? null;
     if (check) p.check = check;
+    else if (steps.at(-1)!.target?.surface && !p.folded) p.check = CHECKS[r.lang ?? "en"][toolKind(steps.at(-1)!.target!.tool)];
     if (r.kept?.[p.first]) p.kept = r.kept[p.first];
   }
   return parts;
@@ -552,7 +648,7 @@ function questionsOf(r: Derived): Question[] {
   const out: Question[] = [], skip = new Set(r.skipped ?? []);
   for (const s of r.steps) if (s.weak === "unread" && s.do.what === "type" && s.do.unread) out.push({ id: `unread:${s.id}`, about: "unread", step: s.id });
   for (const p of r.parts) {
-    if (p.check) continue;
+    if (p.check || p.folded) continue;
     const last = r.steps.find(s => s.id === p.steps.at(-1))!, marks = last.after?.marks ?? [];
     // A value that is read back, a line that came, a window that closed after Save: that is seen. Else he says it.
     if (proofOf(p.steps.map(id => r.steps.find(s => s.id === id)!))) continue;

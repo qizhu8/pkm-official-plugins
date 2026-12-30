@@ -24,19 +24,19 @@ export function trace(e: Told, since: number): Trace {
 /** A step he took out leaves nothing here either. */
 export function without(all: Trace[], s: { from: number; to: number }, since: number): Trace[] {
   // What it left behind (where the cursor stands) is told until he does the next thing.
-  const next = all.find(x => !x.windows && Number(x.t) > s.to - since), until = next ? Number(next.t) : Infinity;
-  return all.filter(x => Number(x.t) < s.from - since || Number(x.t) >= until);
+  const next = all.find(x => !x.windows && !x.mic && Number(x.t) > s.to - since), until = next ? Number(next.t) : Infinity;
+  return all.filter(x => !!x.mic || Number(x.t) < s.from - since || Number(x.t) >= until);
 }
 
 /** As one text to paste. `says`: the sentences as he sees them. */
 export function report(r: Derived, says: Record<string, { text: string; after: string }>, traces: Trace[], about: Record<string, unknown>): string {
   const typed = [...r.steps.flatMap(s => s.do.what === "type" && s.do.text ? [s.do.text] : []), ...r.params.filter(x => x.from === "typed").map(x => x.example)].filter(x => x.length > 2).sort((a, b) => b.length - a.length), hide = (t: string) => typed.reduce((x, w) => x.split(w).join(`(${w.length} letters)`), t);
   const when = (ms: number) => `${((ms - r.startedAt) / 1000).toFixed(1)}s`;
-  const lines = [`PKM, shown by the user · ${JSON.stringify(about)}`, `program ${JSON.stringify(r.program)}`, `${r.steps.length} steps, ${r.notes.length} sentences, ${((r.endedAt ?? r.startedAt) - r.startedAt) / 1000}s${r.ended ? `, ended: ${r.ended}` : ""}, pauses ${r.pauses.length}`, "",
+  const lines = [`PKM, shown by the user · ${JSON.stringify(about)}`, `program ${JSON.stringify(r.program)}`, `${r.steps.length} steps, ${r.notes.length} sentences, ${((r.endedAt ?? r.startedAt) - r.startedAt) / 1000}s${r.ended ? `, ended: ${r.ended}` : ""}, pauses ${r.pauses.length}`, `microphone: ${traces.filter(x => x.mic).map(x => JSON.stringify(x)).join(" ") || "never on"}`, "",
     ...r.parts.flatMap(p => [`## ${p.name || "(no name)"}${p.kept ? ` · in the manual: ${p.kept.state}` : ""}${p.check ? ` · check: ${p.check}` : ""}`, ...p.steps.flatMap(id => {
       const s = r.steps.find(x => x.id === id)!, w = says[id];
       return [`- ${id} ${when(s.from)} ${w?.text ?? ""}${w?.after ? ` → ${w.after}` : ""}${s.weak ? ` [${s.weak}]` : ""}${s.risk ? ` [${s.risk}]` : ""}`, ...r.notes.filter(n => n.step === id).map(n => `    said ${when(n.from)}: ${n.text}`)];
     })]),
-    ...r.notes.filter(n => !n.step).map(n => `said ${when(n.from)}, at no step: ${n.text}`), "", "questions:", JSON.stringify(r.questions), "steps:", ...r.steps.map(({ picture: _, ...s }) => JSON.stringify({ ...s, from: s.from - r.startedAt, to: s.to - r.startedAt })), "told by the helper:", ...traces.map(x => JSON.stringify(x))];
+    ...r.notes.filter(n => !n.step).map(n => `said ${when(n.from)}, at no step: ${n.text}`), "", "questions:", JSON.stringify(r.questions), "steps:", ...r.steps.map(({ picture: _, ...s }) => JSON.stringify({ ...s, from: s.from - r.startedAt, to: s.to - r.startedAt })), "told by the helper:", ...traces.filter(x => !x.mic).map(x => JSON.stringify(x))];
   return hide(lines.join("\n"));
 }

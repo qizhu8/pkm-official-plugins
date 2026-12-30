@@ -24,6 +24,8 @@ const RED: Color = 0x001F_1FD0; // #d01f1f
 const LIGHT_RED: Color = 0x0050_50DC;
 const GREY: Color = 0x006C_645F; // #5f646c
 const LIGHT_GREY: Color = 0x0088_817C;
+const GREEN: Color = 0x0041_8B2E; // #2e8b41
+const DARK_GREEN: Color = 0x002B_5E1F;
 const WHITE: Color = 0x00FF_FFFF;
 const EDGE: i32 = 4;
 
@@ -119,7 +121,7 @@ fn lay(bar: &Value, here: bool, scale: f64) -> (Vec<Draw>, Vec<Button>, (i32, i3
     steps.push(Draw::Text { text: words.into(), rect: Rect { x, y: 0, width: w, height: high }, color: WHITE, bold: true, style: Style::Line });
     x += w + s(8);
     // His words come and go: the bar keeps its size meanwhile.
-    let w = if bar["wide"] == true { s(300) } else { (width(more, false) + s(4)).min(s(380)) };
+    let w = if bar["wide"] == true { s(350) } else { (width(more, false) + s(4)).min(s(380)) };
     if !more.is_empty() || bar["wide"] == true {
         steps.push(Draw::Text { text: more.into(), rect: Rect { x, y: 0, width: w, height: high }, color: WHITE, bold: false, style: Style::Line });
         x += w + s(10);
@@ -127,10 +129,20 @@ fn lay(bar: &Value, here: bool, scale: f64) -> (Vec<Draw>, Vec<Button>, (i32, i3
     let mut buttons = Vec::new();
     for b in bar["buttons"].as_array().into_iter().flatten() {
         let (text, on) = (b["text"].as_str().unwrap_or(""), b["on"] == true);
-        let w = width(text, on) + s(22);
+        // The microphone that is on: green, with a level that moves while he speaks.
+        let level = b["level"].as_f64();
+        let bars = if level.is_some() { s(34) } else { 0 };
+        let w = width(text, on) + s(22) + bars;
         let r = Rect { x, y: s(5), width: w, height: high - s(10) };
-        steps.push(Draw::Fill(r, if on { WHITE } else { light }));
-        steps.push(Draw::Text { text: text.into(), rect: r, color: if on { back } else { WHITE }, bold: on, style: Style::Center });
+        steps.push(Draw::Fill(r, if on { GREEN } else { light }));
+        if let Some(level) = level {
+            for i in 0..5 {
+                let h = s(4 + 3 * i);
+                let full = level * 5.0 > i as f64 + 0.2;
+                steps.push(Draw::Fill(Rect { x: x + s(8) + i * s(5), y: r.y + (r.height + s(16)) / 2 - h, width: s(3), height: h }, if full { WHITE } else { DARK_GREEN }));
+            }
+        }
+        steps.push(Draw::Text { text: text.into(), rect: Rect { x: r.x + bars, width: r.width - bars, ..r }, color: WHITE, bold: on, style: Style::Center });
         buttons.push(Button { what: b["do"].as_str().unwrap_or("").into(), text: text.into(), on, rect: r });
         x += w + s(5);
     }

@@ -219,6 +219,7 @@ impl Desktop for SimBox {
     fn foreground(&self) -> crate::core::WindowInfo { self.0.foreground() }
     fn window_at(&self, p: Point) -> crate::core::WindowInfo { self.0.window_at(p) }
     fn element_at(&self, p: Point) -> Option<crate::core::Element> { self.0.element_at(p) }
+    fn holder_at(&self, p: Point) -> Option<crate::core::Element> { self.0.holder_at(p) }
     fn focused(&self) -> Option<crate::core::Element> { self.0.focused() }
     fn field_text(&self) -> Option<String> { self.0.field_text() }
     fn reads(&self) -> &crate::core::reads::Reads { self.0.reads() }
@@ -307,6 +308,9 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             sim.show_basics(p["loses"].as_str().and_then(|s| s.chars().next()), p["nameless"] == true);
             // His Notepad is not open.
             if p["alone"] == true { sim.windows.retain(|w| w.app != "Notepad.exe"); }
+            if let (Some(b), true) = (sim.basics.as_mut(), p["real"] == true) { b.real = Some(crate::core::paint11::Real::new()) }
+            // Open already: he works in it.
+            if let Some(app) = p["starts"].as_str() { sim.basics_start(app); }
             // He left another colour in Paint.
             if let (Some(b), true) = (sim.basics.as_mut(), p["colour"] == "Red") { b.colour = [237, 28, 36] }
         }

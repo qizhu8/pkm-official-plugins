@@ -685,6 +685,11 @@ impl Desktop for SimDesktop {
         w.elements.iter().filter(|e| e.rect.contains(p)).last().cloned()
     }
 
+    fn holder_at(&self, p: Point) -> Option<Element> {
+        let w = &self.windows[self.top_at(p)?];
+        self.ask(w).then(|| w.elements.iter().rev().find(|e| e.rect.contains(p) && !super::is_decor(&e.role)).cloned())?
+    }
+
     fn focused(&self) -> Option<Element> {
         self.looks.set(self.looks.get() + 1);
         // Asked is the window in front, whichever it is.
@@ -830,7 +835,8 @@ impl Desktop for SimDesktop {
         // A click brings the window to the front and focuses the element.
         let w = self.windows.remove(i);
         self.windows.insert(0, w);
-        let target = self.windows[0].elements.iter().filter(|e| e.rect.contains(p)).last().cloned();
+        let there = |named: bool| self.windows[0].elements.iter().rev().find(|e| e.rect.contains(p) && (!named || !e.name.is_empty())).cloned();
+        let target = there(true).or_else(|| there(false));
         if let Some(e) = target.filter(|e| self.canvas_click(&e.name)) {
             self.log.push(format!("click {}", e.name));
             if e.name == "Send" {

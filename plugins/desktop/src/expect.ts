@@ -5,20 +5,21 @@
 import type { ChatMessage } from "@pkm/sdk/contracts/model";
 import type { Check, Plan, Spot, Step, Thing, Tried } from "./trial.js";
 import { clean } from "./request.js";
+import { masked } from "./mask.js";
 
 const MOST_LINES = 260;
-export const lines = (things: Thing[]) => things.filter(t => t.name && !/^(text|image|separator|thumb|title bar)$/.test(t.role) || t.value).slice(0, MOST_LINES).map(t => `${t.k} ${t.role} "${t.name}"${t.state ? ` [${t.state}]` : ""}${t.id ? ` #${t.id}` : ""}${t.value ? ` ="${clean(t.value, 40)}"` : ""}${t.via ? ` in ${t.via}` : ""}`).join("\n");
+export const lines = (things: Thing[]) => masked(things).filter(t => t.name && !/^(text|image|separator|thumb|title bar)$/.test(t.role) || t.value).slice(0, MOST_LINES).map(t => `${t.k} ${t.role} "${t.name}"${t.state ? ` [${t.state}]` : ""}${t.id ? ` #${t.id}` : ""}${t.value ? ` ="${clean(t.value, 40)}"` : ""}${t.via ? ` in ${t.via}` : ""}`).join("\n");
 
 export const FORM = `Answer with JSON only: {"about": "one sentence: what this program is for", "functions": [ ... ]}.
 A function is one thing a user wants to do ("Draw a straight line"), never just a button. Each:
 {"name": short English name, "zh": the same in Chinese, "area": group, "role": one of tool|size|colour|draw|fill|erase|undo|zoom|text|calculate or omit, "expect": one sentence what it does,
  "before": [steps that make the check false first, if needed], "steps": [steps], "check": one check, "undo": [steps back, omit when Ctrl+Z does it], "cautions": [{"kind": loses|final|asks|costs|sends, "text": ...}] or omit}
-Steps: {"press": "k12"} (by its number; a menu it is in is opened by itself) | {"key": "Ctrl+Z"} | {"drag": [[0.2,0.3],[0.6,0.7]]} | {"point": [0.5,0.5]} | {"type": "Hello there"} | {"wait": 300}
+Steps: {"press": "k12"} (by its number; a menu it is in is opened by itself) | {"key": "Ctrl+Z"} | {"drag": [[0.2,0.3],[0.6,0.7]]} | {"point": [0.5,0.5]} | {"type": "Hello there"} | {"set": "k9", "to": 0.8} (a slider: 0 least, 1 most) | {"wait": 300}
 Places are parts of the paper, 0,0 upper left to 1,1; use only 0.1 to 0.85.
 Checks, read by a program after the steps; each must be FALSE before them:
 {"ink": "drag"|"line"|"rectangle"|"ellipse"|"point"|"area", "colour": "red" or omit, "filled": true or omit}: ink exactly where the last drag or point says, none beside it; area: all around the last point, for a fill
 {"gone": true}: what was drawn is gone after the LAST step (draw it first in the same steps)
-{"selected": "k12"} | {"text": "56", "in": "k3" or omit}: these words now stand in a value or a name | {"size": true}: the paper has another size | {"opens": "name of what appears"}
+{"selected": "k12"} | {"text": "56", "in": "k3" or omit}: these words now stand in a value or a name | {"size": true}: the paper has another size | {"opens": "name of what appears"} | {"value": "k115", "is": "more"|"less"}: the number that a field, a slider or a line of text shows is greater or smaller than before (zoom, a size, a counter; never guess the exact number) | {"width": "more"|"less"}: the last line is wider or thinner than the same line without what is new (for a size)
 Rules: choose the drawing tool in the steps of every function that draws. A fill needs a closed shape drawn first in the same steps, then a point inside: check {"ink": "area"}. Each function is first carried out WITHOUT the controls that are new in it, and must then fail: put another choice into "before" when what you prove may be so already (another colour before choosing or picking a colour). Prefer checks of what the function DOES over "selected".
 Never plan anything that saves, opens, prints, closes, sends, deletes files, signs in, buys, or changes settings: it is refused. If a function you expect has no control in the list, still name it, with "steps": [].`;
 
@@ -27,7 +28,7 @@ export function question(app: string, things: Thing[], paper: boolean, n: number
     { role: "user", content: `Program: ${app}\nThere is ${paper ? "a paper to draw on (places as parts of it)" : "no paper to draw on"}.\n${about ? `Most important: ${about}\n` : ""}\nIts controls now (number, kind, name, [state], #id, ="value", in what is opened first):\n${lines(things)}\n\nPlan the ${n} most useful functions, the simplest first: one that the others need comes before them.\n${FORM}` }];
 }
 export function askAgain(app: string, things: Thing[], paper: boolean, failed: Array<{ plan: Plan; tried: Tried }>): ChatMessage[] {
-  const said = failed.map(({ plan, tried }) => ({ name: plan.name, before: plan.before, steps: plan.steps, check: plan.check, came: { saw: tried.saw, why: tried.why, wasBefore: tried.before, ...tried.seen } }));
+  const said = failed.map(({ plan, tried }) => ({ name: plan.name, before: plan.before, steps: plan.steps, check: plan.check, came: masked({ saw: tried.saw, why: tried.why, wasBefore: tried.before, ...tried.seen }) }));
   return [question(app, things, paper, failed.length, "")[0], { role: "user", content: `Program: ${app}\nIts controls (number, kind, name, [state], #id, ="value", in what is opened first):\n${lines(things)}\n\nThese plans were carried out and did not come out. What a program saw stands beside each ("new": what appeared or changed; it has a number now and can be pressed):\n${JSON.stringify(said)}\n\nFor each give a better plan under the SAME name, or {"name": ..., "absent": "why this program does not have it"}. Do not repeat the same plan.\n${FORM}` }];
 }
 
@@ -36,6 +37,7 @@ const spot = (v: unknown): v is Spot => Array.isArray(v) && v.length === 2 && v.
 function step(v: any): Step | null {
   if (typeof v?.press === "string") return { press: v.press };
   if (typeof v?.key === "string") return { key: v.key };
+  if (typeof v?.set === "string" && num(v.to)) return { set: v.set, to: v.to };
   if (typeof v?.type === "string") return { type: v.type };
   if (Array.isArray(v?.drag) && v.drag.length > 1 && v.drag.length < 40 && v.drag.every(spot)) return { drag: v.drag };
   if (spot(v?.point)) return { point: v.point };
@@ -47,6 +49,8 @@ function check(v: any): Check | null {
   if (typeof v?.selected === "string") return { selected: v.selected };
   if (typeof v?.text === "string" && v.text.trim() || num(v?.text)) return { text: String(v.text), ...(typeof v.in === "string" ? { in: v.in } : {}) };
   if (v?.size === true) return { size: true };
+  if (typeof v?.value === "string" && (v.is === "more" || v.is === "less")) return { value: v.value, is: v.is };
+  if (v?.width === "more" || v?.width === "less") return { width: v.width };
   return typeof v?.opens === "string" && v.opens.trim() ? { opens: v.opens } : null;
 }
 export interface Expected { about: string; plans: Plan[]; /** Named, but with nothing that could be carried out. */ bare: Array<{ name: string; zh?: string; area: string; expect: string; role?: string; absent?: string }>; odd: string[] }
