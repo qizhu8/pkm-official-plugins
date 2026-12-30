@@ -2,13 +2,15 @@
 
 ## 0.7.0-beta.13
 
-- **Test everything: the cup and the apple are drawn from a real photo**, which stands beside the pencil sketch all the time, both of the same size. Another part
-  of the photo each time, sometimes mirrored. Below the result, *Take one yourself* lets you draw a picture of your own at once. The photo is in the public
-  domain (CC0): "Cozy Christmas coffee" by Toa Heftiba, see `bin/NOTICES.txt`. Circle, square, triangle and star stay as they were.
+- **Test everything: the cup and the apple are drawn from real photos**, which stand beside the pencil sketch all the time, of the same size. They are put
+  together in another way each time. It passes only when the sketch looks like them: at least 70 % of the contours and 80 % of the brightness; the lower one
+  stands beside the ✓. Below the result, *Take one yourself* lets you draw a picture of your own at once. Both photos are in the public domain (CC0), see
+  `bin/NOTICES.txt`. Circle, square, triangle and star stay as they were.
+- **A pencil sketch shows what is in the picture**: the outlines of the main things first, then light and dark in three layers at most, never black. Contours
+  are found also where only the colour changes. When the time gets short it has less hatching, not fewer outlines. Lost lines are drawn once more.
 - **30 seconds are 30 seconds.** PKM measures how fast your computer is while it draws, and leaves out what matters least when the time gets short. Before, a slow
   computer could take 39.
-- Dots look more like the picture: first all of it in large dots, then small ones where it differs most. A pencil sketch also has contours where only the
-  colour changes, and looks at its contours: when points were lost it draws them once more, slower, on a new sheet.
+- Dots look more like the picture: first all of it in large dots, then small ones where it differs most.
 
 ## 0.7.0-beta.12
 

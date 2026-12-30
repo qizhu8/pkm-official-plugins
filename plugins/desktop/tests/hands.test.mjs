@@ -104,7 +104,7 @@ test("the photo is sketched and its table kept; Take one yourself below it opens
   });
   await e.host.call("pkm.desktop", "hands.test", { everything: true });
   const photo = (await e.over()).table.drawings.find(d => d.name === "still");
-  assert.deepEqual([photo.way, photo.ok, photo.planned, photo.seconds <= 15.5], ["sketch", true, 100, true], JSON.stringify(photo));
+  assert.deepEqual([photo.way, photo.ok, photo.planned, photo.seconds <= 25.5, photo.lines >= 70, photo.bright >= 80], ["sketch", true, 100, true, true, true], JSON.stringify(photo));
   for (let i = 0; i < 400 && tests().length < 2; i++) await wait(20);
   assert.deepEqual(tests(), [false, true]);
   assert.equal((await e.over()).table.drawings.length, 4, "his own picture leaves the table as it was");

@@ -74,8 +74,8 @@ struct Board {
 fn size(s: &Stroke) -> f64 {
     s.points.len() as f64 + 2.0
 }
-/// How long the photo of the self-test takes to draw (s).
-const PHOTO: u64 = 15;
+/// How long the photo of the self-test may take to draw (s). Where movements go through fast it is done much sooner.
+const PHOTO: u64 = 25;
 /// How many of them the window can count: one that stays where it was is none.
 fn steps(l: &[[i32; 2]]) -> u64 {
     l.windows(2).filter(|p| p[0] != p[1]).count() as u64
@@ -350,6 +350,22 @@ impl Test<'_> {
         Err(End::Broken(format!("input: {came} of {} strokes arrived", b.sent)))
     }
 
+    /// How many movements go through here in a second, as short lines here and there and as a long one; and how many points were lost.
+    fn pace(&mut self, b: &mut Board) -> Is<(f64, f64, u64)> {
+        let now = self.now;
+        let there = [b.tools[0], b.tools[1]];
+        let mut fast = |t: &mut Self, lines: Vec<Vec<[i32; 2]>>| -> Is<(f64, u64)> {
+            let (from, n) = (now(), lines.iter().map(|l| l.len() + 2).sum::<usize>());
+            let lost = t.sends(b, lines)?;
+            Ok(((n as f64 / ((now() - from).max(1) as f64 / 1000.0)).clamp(100.0, 20_000.0), lost))
+        };
+        let (short, wrong) = fast(self, (0..100).map(|i| { let p = there[i % 2]; vec![[p.x, p.y], [p.x + 3, p.y + 1]] }).collect())?;
+        let (long, also) = fast(self, vec![(0..160).map(|i| [there[0].x + i % 3, there[0].y + i % 2]).collect()])?;
+        // They chose something there.
+        (b.colour, b.pen) = (usize::MAX, Some(usize::MAX));
+        Ok((short, long, wrong + also))
+    }
+
     fn draws_way(&mut self, way: &str, i: usize, at: Rect, pic: &Pic, seconds: u64) -> Is<Value> {
         let now = self.now;
         let easel = |t: &mut Self, palette: &[[u8; 3]], pens: &[i32], ink: Ink, gap: u64| -> Is<Board> {
@@ -360,29 +376,19 @@ impl Test<'_> {
             }
             Ok(Board { at, tools, colours: palette.len(), colour: usize::MAX, pen: Some(usize::MAX), sent: 0, points: 0, gap, rate: 300.0 })
         };
-        // How many movements go through here in a second: single clicks and a long line, both on a colour, where they draw nothing.
+        // At a pace at which exactly what was sent arrives. On the palette, where it draws nothing.
         let mut b = easel(self, &[[255; 3]], &[1], Ink::Flat, 0)?;
-        let b_tools = b.tools.clone();
-        let c = b_tools[0];
-        let mut fast = |t: &mut Self, lines: Vec<Vec<[i32; 2]>>| -> Is<(f64, u64)> {
-            let (from, n) = (now(), lines.iter().map(|l| l.len() + 2).sum::<usize>());
-            let lost = t.sends(&mut b, lines)?;
-            Ok(((n as f64 / ((now() - from).max(1) as f64 / 1000.0)).clamp(300.0, 20_000.0), lost))
-        };
-        // At a pace at which exactly what was sent arrives: short lines here and there, and long ones.
-        let there = [c, b_tools[1]];
         let (mut dots, mut moves) = (300.0, 300.0);
         let tries = now();
         while now() < tries + 1500 {
-            let (d, wrong) = fast(self, (0..160).map(|i| { let p = there[i % 2]; vec![[p.x, p.y], [p.x + 3, p.y + 1]] }).collect())?;
-            let (m, also) = fast(self, vec![(0..240).map(|i| [c.x + i % 3, c.y + i % 2]).collect()])?;
+            let (d, m, lost) = self.pace(&mut b)?;
             (dots, moves) = (d, m);
-            if wrong + also == 0 {
+            if lost == 0 {
                 break;
             }
         }
         let gap = b.gap;
-        let rate = match way { "dots" => dots, "outlines" => moves, _ => 1.0 / (0.35 / moves + 0.65 / dots) };
+        let rate = match way { "dots" => dots, _ => moves };
         // Until then it draws; the last of the time is for looking at it.
         let end = tries + seconds * 1000 - 500;
         let part = |of: f64| tries + ((end - tries) as f64 * of) as u64;
@@ -422,40 +428,33 @@ impl Test<'_> {
                 }
             }
             _ => {
-                let p = art::sketch(pic, most(rate), self.scale_at(at));
+                let p = art::sketch(pic, most(rate));
                 b = Board { rate, ..easel(self, &p.palette, &p.pens, p.ink, gap)? };
-                // Contours are long: what gets lost in one shows. A pencil cannot take it back, so they are looked at, and drawn once more, slower and on a
-                // new sheet, when they are not right.
+                // The contours first, those of the main things before all others. They are long, and what gets lost in one shows. A pencil cannot take it back,
+                // so they are looked at, and drawn once more, slower and on a new sheet, when they are not right.
                 let (mut n, mut right) = (0, 0.0);
-                for (again, of) in [(false, 0.25), (true, 0.45), (true, 0.6)] {
+                for (again, of) in [(false, 0.3), (true, 0.5), (true, 0.7)] {
                     if again {
                         let gap = (b.gap * 2).max(1000);
                         b = Board { rate: b.rate, ..easel(self, &p.palette, &p.pens, p.ink, gap)? };
                     }
                     n = self.strokes(&mut b, &p.strokes, part(of))?;
+                    let missing = art::lost(&p.strokes[..n], &self.paper(at)?);
+                    self.strokes(&mut b, &missing, part(of))?;
                     right = art::as_planned(&p, &p.strokes[..n], &self.paper(at)?);
-                    if right >= 97.0 {
+                    // Even one line across the picture is seen at once.
+                    if right >= 99.0 {
                         break;
                     }
                 }
                 let mut sent = p.strokes[..n].to_vec();
-                // Short lines go at another pace than long ones; how fast is known from the pause after each point.
-                b.rate = if b.gap == 0 { dots } else { dots.min(4_000_000.0 / (2 * b.gap + 200) as f64) };
-                // After a second it knows better: where it goes slower than it was thought, fewer and blunter lines are planned.
-                for again in 0..4 {
-                    let thought = b.rate;
-                    let layers = art::hatching(pic, &p, most(thought), self.seed);
-                    let n = self.strokes(&mut b, &layers, if again < 3 { end.min(now() + 1000) } else { end })?;
-                    sent.extend_from_slice(&layers[..n]);
-                    if n == layers.len() {
-                        break;
-                    }
-                    if again == 3 || b.rate > thought * 0.7 {
-                        let more = self.strokes(&mut b, &layers[n..], end)?;
-                        sent.extend_from_slice(&layers[n..n + more]);
-                        break;
-                    }
-                }
+                // Hatching is many short lines, which go at another pace. It is planned once for the time that is left: a second plan over the first would be
+                // too dark.
+                let (short, ..) = self.pace(&mut b)?;
+                b.rate = short;
+                let layers = art::hatching(pic, &p, most(short), self.seed);
+                let more = self.strokes(&mut b, &layers, end)?;
+                sent.extend_from_slice(&layers[..more]);
                 count = sent.len();
                 planned = Some((p, sent, right));
             }
@@ -466,7 +465,8 @@ impl Test<'_> {
         if way == "sketch" {
             let (bright, lines) = art::sketch_likeness(pic, &seen);
             if let Some((p, sent, contours)) = planned {
-                r["planned"] = json!((art::as_planned(&p, &sent, &seen).min(contours) * 10.0).round() / 10.0);
+                r["planned"] = json!((art::as_planned(&p, &sent, &seen) * 10.0).round() / 10.0);
+                r["outlines"] = json!((contours * 10.0).round() / 10.0);
             }
             (r["bright"], r["lines"]) = (json!(bright.round()), json!(lines.round()));
         } else {
@@ -486,9 +486,6 @@ impl Test<'_> {
         // Also after a stop: the window is as it was, and what is drawn stays to be looked at.
         self.asks(json!({ "op": "keep" }))?;
         r
-    }
-    fn scale_at(&self, at: Rect) -> f64 {
-        self.desktop.monitors().iter().find(|m| m.bounds.contains(at.center())).map_or(1.0, |m| m.scale)
     }
     /// What is on the paper now, as the screen shows it.
     fn paper(&mut self, at: Rect) -> Is<Pic> {
@@ -562,7 +559,7 @@ mod tests {
             let (r, _, desktop) = runs_at(&["take", &format!("way:{way}"), "draw", "close"], None, &|ms| if ms < 4000 { 3000 } else { 30_000 });
             let d = &r["drawn"][0];
             let seconds = d["seconds"].as_f64().unwrap();
-            assert!(seconds <= 30.3 && (seconds > 24.0 || d["like"].as_f64() > Some(95.0)), "{d}");
+            assert!(seconds <= 30.3 && (seconds > 24.0 || d["like"].as_f64().or(d["bright"].as_f64()) > Some(90.0)), "{d}");
             assert!(d["like"].as_f64().or(d["bright"].as_f64()) > Some(75.0), "{d}");
             // Something in the last part of the paper, too.
             let e = desktop.easel.unwrap();

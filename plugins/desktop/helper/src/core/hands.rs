@@ -656,9 +656,9 @@ impl Test<'_> {
                 "still" => {
                     let mut r = self.draws_photo()?;
                     let n = |k: &str| r[k].as_f64().unwrap_or(0.0);
-                    // The hand drew what was planned. How fine that could be depends on how fast this computer is: that is told, and no fault.
-                    let fine = n("planned") >= 97.0;
-                    self.ends(id, fine, format!("{} % · {} s", n("planned").round(), r["seconds"]));
+                    // The hand drew what was planned, and that is like the photo: anyone knows cup and apple again.
+                    let fine = n("outlines") >= 99.0 && n("planned") >= 97.0 && n("lines") >= 70.0 && n("bright") >= 80.0;
+                    self.ends(id, fine, format!("{} % · {} s", n("lines").min(n("bright")), r["seconds"]));
                     self.pictures.push(json!({ "kind": id, "size": r["size"] }));
                     (r["name"], r["ok"]) = (json!(id), json!(fine));
                     out["drawings"].as_array_mut().expect("a list").push(r);
@@ -925,7 +925,7 @@ mod tests {
         let (r, shown) = tests(&mut SimDesktop::scene(), &json!({ "everything": true, "own": "Take one yourself" }));
         let d = r["drawings"].as_array().unwrap();
         assert_eq!(d.iter().map(|d| d["name"].as_str().unwrap()).collect::<Vec<_>>(), ["basic", "signature", "solids", "still"]);
-        assert!(d[3]["ok"] == true && d[3]["planned"].as_f64() == Some(100.0) && d[3]["bright"].as_f64() > Some(80.0) && d[3]["seconds"].as_f64() <= Some(15.5), "{}", d[3]);
+        assert!(d[3]["ok"] == true && d[3]["planned"].as_f64() == Some(100.0) && d[3]["bright"].as_f64() > Some(80.0) && d[3]["lines"].as_f64() > Some(80.0) && d[3]["seconds"].as_f64() <= Some(25.5), "{}", d[3]);
         assert!(shown.iter().any(|s| s["wide"] == true && s["title"].is_string()) && shown.last().unwrap()["own"] == "Take one yourself");
         assert!(d[..3].iter().all(|s| s["lost"] == 0 && s["largest"] == 0.0 && s["strokes"] == s["arrived"]), "{d:?}");
     }

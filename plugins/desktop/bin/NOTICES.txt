@@ -1,8 +1,14 @@
 What of others is in Desktop Control
 
-Photo of a cup and an apple (inside pkm-desktop-helper.exe, drawn by the test of mouse and keyboard)
-  "Cozy Christmas coffee" by Toa Heftiba, 18 April 2016
-  https://commons.wikimedia.org/wiki/File:Cozy_Christmas_coffee_(Unsplash).jpg
-  First published at https://unsplash.com/photos/WsDF95mSUsI
-  CC0 1.0, public domain dedication: https://creativecommons.org/publicdomain/zero/1.0/
-  Changed: only a part of it, made smaller and lighter. Each test shows another part of that, sometimes mirrored.
+Two photos inside pkm-desktop-helper.exe, drawn by the test of mouse and keyboard. Both CC0 1.0, public domain dedication:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+An apple
+  "Apple on desk" by Bapple4747, 25 July 2024, own work
+  https://commons.wikimedia.org/wiki/File:Apple_on_desk.jpg
+
+A cup
+  "Coffee - Massachusetts" by Daderot, 10 December 2020, own work
+  https://commons.wikimedia.org/wiki/File:Coffee_-_Massachusetts.jpg
+
+Changed: apple and cup were cut out, made smaller and put on an even light ground, with their shadows. Each test puts them beside each other in another way.

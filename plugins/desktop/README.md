@@ -418,10 +418,10 @@ close it: *Copy result*, *Again*, *Close*, and the number of the drawings, to dr
 - **Drawings** (`core/drawings.rs`), computed from a number, another one each time: circle, square, triangle and star; a signature with changing speed and
   the pen lifted between letters; with *Test everything* also a cube, a cylinder and a sphere at a random angle in a random light (hidden edges dashed,
   shade and shadow as hatching). Each over a pale original; the largest and mean distance is taken from what the window received.
-- **A photo as a pencil sketch**, with *Test everything*: a real photo of a cup and an apple stands beside its drawing all the time, as large as that (`core/photo.rs`;
-  whose photo it is: `bin/NOTICES.txt`). Each number shows another part of it, half of them mirrored. It takes 15 seconds. It passes when 97 % of what is on the
-  screen is where the planned strokes should have put it, contours by themselves and all together. How fine the plan could be depends on how fast the computer
-  is: brightness and contours compared with the photo are told on the page, and are no fault. *Take one yourself* below the result opens *Draw a picture I take*.
+- **Photos as a pencil sketch**, with *Test everything*: a real photo of an apple and one of a cup (`core/photo.rs`; whose they are: `bin/NOTICES.txt`) stand
+  beside their drawing all the time, as large as that. Each number puts them together in another way. It takes 25 seconds at most. It passes when 99 % of the
+  outlines and 97 % of all lines are where they were planned and the sketch is like the photo: at least 70 % of its contours and 80 % of its brightness (below). *Take one yourself*
+  below the result opens *Draw a picture I take*.
 - **A drawing is judged by its place**: every stroke pressed and let go, and no point more than a pixel beside the line. Windows gives a window that is
   busy only the last of several movements; such points are counted as a note, no fault. So the white area is drawn by a thread of its own.
 - **Each kind of input once**, always at full speed: a window that needs 3 ms for each movement; 15 kinds of clicks, wheel and held keys; 3,000
@@ -454,9 +454,11 @@ to the board. `core/art.rs` makes strokes of it by arithmetic alone:
   first. What is missing afterwards is drawn again.
 - **Outlines, then fill**: areas of one colour, the small ones joined until there is time for all edges; each outline closed and in its own colour; then PKM
   looks at the paper and clicks the bucket into every white field; the rest of the time goes to the places that are farthest from the picture.
-- **Pencil sketch**: the main contours, long and strong ones first and firmer; then up to eight layers of hatching, crossed and firmer in the dark. Greys are
-  stretched, and dark parts get some of the difference to what is around them, so that something is seen in them. The pencil only darkens, so the contours are
-  looked at before the hatching; when points were lost, they are drawn once more, slower, on a new sheet. The hatching goes over the whole picture four times.
+- **Pencil sketch**: first the contours, those of the main things before all others, found where brightness or colour changes (CIE Lab: as far apart as eyes
+  see it). They are looked at; a lost one is drawn once more, and when points were lost all of them, slower, on a new sheet, as a pencil only darkens. Then
+  three layers of hatching at most, from light to dark, one plan for the time that is left. The darkest is a middle grey, and beside a contour on dark ground a
+  thin rim stays free. How many contours are there is measured along them: a line darker than both sides, or a step from light to dark in the right
+  direction. What lines all over the paper would hit by chance does not count.
 
 First it measures how many movements arrive here in a second, and at which pace all of them do, and goes on measuring while it draws. It ends in the time you
 chose: what is least important comes last, and is left out when it does not fit. The likeness compares what the screen shows with the
