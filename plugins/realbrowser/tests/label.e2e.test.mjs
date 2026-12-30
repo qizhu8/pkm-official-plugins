@@ -38,7 +38,7 @@ test("the label is true: nothing without access, none, controlled while a call r
   const p = await open(t, { access: false });
   assert.equal(await p.words(), null, "without access PKM adds nothing");
   await p.grant();
-  await is(p, "No Agent Attached");
+  await is(p, "Agents can help");
   const slow = p.tool("act", { actions: [{ type: "wait", ms: 1200 }, { type: "click", selector: "#go" }] });
   await is(p, "Agent Controlled");
   assert.deepEqual([(await p.state()).label.words, (await p.state()).tabs[0].agent.busy], ["Agent Controlled", true], "PKM's page says the same");
@@ -48,7 +48,7 @@ test("the label is true: nothing without access, none, controlled while a call r
   assert.equal(await p.words(), "Agent Controlled", "the first call still runs");
   assert.equal((await slow).status, "completed");
   assert.equal(await p.words(), "Agent Controlled", "an agent thinks between its calls");
-  await is(p, "No Agent Attached");
+  await is(p, "Agents can help");
   // The access ends in the middle: the call stops and the page is left as it was.
   const cut = p.tool("act", { actions: [{ type: "wait", ms: 5000 }, { type: "navigate", url: p.site.url("/env.html") }] });
   await is(p, "Agent Controlled");
@@ -97,7 +97,7 @@ test("what is shown is renewed while it is so, and runs out by itself when PKM i
   for (const end = Date.now() + 3000; Date.now() < end; await new Promise(r => setTimeout(r, 40))) assert.equal(await p.words(), "Agent Controlled", "a call longer than the label is valid");
   process.kill(host, "SIGSTOP");
   t.after(() => { try { process.kill(host, "SIGCONT"); } catch { /* gone */ } });
-  await is(p, "No Agent Attached");
+  await is(p, "Agents can help");
   process.kill(host, "SIGCONT");
 });
 

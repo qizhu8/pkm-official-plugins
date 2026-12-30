@@ -110,13 +110,29 @@ test("a computer with Edge: a browser needs a name and one click, opens as its o
   await view.locator("#open").click();
   await view.locator("#handWindow", { hasText: "Agents cannot use this window." }).waitFor();
   assert.deepEqual([(await rb("state")).windows, await view.locator("#start").isHidden(), await view.locator("#close").isVisible()], [[], true, true]);
+  // At a glance, in the list and above its page, by the same names as at the browser; the first time also in words.
+  await view.locator("#mode", { hasText: "By hand only (whole browser)" }).waitFor();
+  await view.locator("#firstModeText", { hasText: /open by hand only: agents cannot see it\. Change that/ }).waitFor();
+  assert.equal(await view.locator("#list .rb-mode").getAttribute("data-mode"), "hand");
   await shot("en-03-by-hand");
+  const choices = async () => (await view.locator(".pkm-context button").allInnerTexts()).map(x => x.trim().split("\n")[0]);
+  await view.locator("#list .rb-mode").click();
+  assert.deepEqual(await choices(), ["Agents can help", "Agents blind for this tab", "By hand only (whole browser)"]);
+  await shot("en-03-choices-by-hand"); await page.keyboard.press("Escape");
+  await view.locator("#firstModeOk").click(); assert.ok(await view.locator("#firstMode").isHidden());
   await view.locator("#toControl").click();
   await view.locator("#dialogText", { hasText: "closes and opens again with the same pages" }).waitFor();
   await shot("en-03-let-agents-help");
   await view.locator("#dialogOk").click();
   await view.locator("#ownWindow").waitFor();
-  await view.locator("#toHand", { hasText: "Continue by hand only" }).waitFor();
+  await view.locator("#firstModeText", { hasText: "Agents can help in this browser; they ask you first." }).waitFor();
+  await view.locator("#mode", { hasText: "Agents can help" }).click();
+  await view.locator(".pkm-context button", { hasText: "Agents blind for this tab" }).click();
+  await view.locator("#mode", { hasText: "Agents blind for this tab" }).waitFor();
+  assert.ok(await view.locator("#firstMode").isHidden(), "he found it");
+  await shot("en-03-blind");
+  await view.locator("#list .rb-mode").click(); await shot("en-03-choices"); await view.locator(".pkm-context button", { hasText: "Agents can help" }).click();
+  await view.locator("#mode", { hasText: "Agents can help" }).waitFor();
   const w = (await rb("state")).windows[0];
   assert.equal(w.headless, false, "its own window");
   await rb("view.navigate", { window: w.windowId, url: site.url("/env.html") });
@@ -127,12 +143,11 @@ test("a computer with Edge: a browser needs a name and one click, opens as its o
   await view.locator("#tabs li", { hasText: "Env" }).locator("button").click();
   await view.locator("#ownTitle", { hasText: "Env" }).waitFor();
   assert.ok(spy.seen().includes("Page.bringToFront") && !spy.seen().some(m => /Screencast|captureScreenshot|Metrics/.test(m)));
-  await view.locator("#ownEye", { hasText: "Hide this tab from agents" }).click();
-  await view.locator("#ownEye", { hasText: "Let agents see this tab" }).waitFor();
+  const eye = async (from, to) => { await view.locator("#mode", { hasText: from }).click(); await view.locator(".pkm-context button", { hasText: to }).click(); await view.locator("#mode", { hasText: to }).waitFor(); };
+  await eye("Agents can help", "Agents blind for this tab");
   assert.equal((await rb("state")).windows[0].tabs.filter(x => x.hidden).length, 1);
   await shot("en-04-open");
-  await view.locator("#ownEye").click();
-  await view.locator("#ownEye", { hasText: "Hide this tab from agents" }).waitFor();
+  await eye("Agents blind for this tab", "Agents can help");
 
   // From a phone or another computer the window on this one's screen is out of sight: only there it can be shown in PKM.
   const { origin } = await k.call("web.start", { address: "127.0.0.1:0", ui: uiShell, persist: false });

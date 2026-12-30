@@ -66,7 +66,7 @@
   let stateText = "", formsBehind = false;
   async function refresh() {
     let next;
-    try { next = await call("state"); } catch (error) { return fail(error); }
+    try { next = await call("state", { lang: document.documentElement.lang }); } catch (error) { return fail(error); }
     layout ??= next.layout;
     delete next.layout;
     const text = JSON.stringify(next);
@@ -127,11 +127,48 @@
         ...(i.burn || agentsOf(i).length ? [el("span", {}, i.burn ? el("span", { className: "codicon codicon-flame", title: t("rb.private") }) : null,
           agentsOf(i).length ? el("span", { className: "codicon codicon-robot", title: t("rb.agentActive") }) : null)] : []),
         ...(i.usedBy ? [el("span", { className: "codicon codicon-plug", title: t("rb.usedBy", { name: userName(i) }) })] : []),
-        el("span", { className: "pkm-meta", textContent: i.program.name }));
+        el("span", { className: "pkm-meta", textContent: i.program.name }), modeOf(i) && !i.usedBy ? modeButton(el("button", { type: "button", className: "pkm-btn icon rb-mode" }), i) : null);
       item.onclick = () => { if (selected !== i.id) { selected = i.id; live = null; draftSites = []; } render(); };
       item.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); item.onclick(); } };
       return item;
     }));
+  }
+  // ---- what this browser is for agents: three states, by the same names as at the browser itself ----
+  const frontOf = w => w?.tabs.find(x => x.active) ?? w?.tabs[0];
+  const modeOf = i => i.byHand ? "hand" : !windowOf(i) ? null : frontOf(windowOf(i))?.hidden ? "blind" : "help";
+  const modeIcon = mode => el("span", { className: mode === "hand" ? "rb-lid" : `codicon codicon-${mode === "blind" ? "eye-closed" : "eye"}` });
+  /** The eye: what is so, and one click to the three choices. */
+  function modeButton(b, i, words) {
+    const mode = modeOf(i), name = t(`rb.mode.${mode}`);
+    b.dataset.mode = mode;
+    b.replaceChildren(...[modeIcon(mode), words ? el("span", { textContent: name }) : null, words ? el("span", { className: "codicon codicon-chevron-down" }) : null].filter(Boolean));
+    b.title = words ? t("rb.mode.change") : `${name}. ${t("rb.mode.change")}`;
+    b.setAttribute("aria-label", `${name}. ${t("rb.mode.change")}`);
+    b.setAttribute("aria-haspopup", "menu");
+    b.onclick = event => { event.stopPropagation(); openMode(b, i); };
+    return b;
+  }
+  function openMode(b, { id }) {
+    const i = state.identities.find(x => x.id === id);
+    if (!i || !modeOf(i)) return;
+    const mode = modeOf(i), w = windowOf(i), tab = frontOf(w)?.targetId, hide = on => call("tab.hide", { window: w.windowId, tab, on }), apart = [t("rb.mode.again"), i.emulation.country ? t("rb.hand.noPretend", { country: countryName(i.emulation.country) }) : ""].filter(Boolean).join(" ");
+    const to = f => () => { toldOf(i, "hand"); toldOf(i, "help"); return f().then(refresh, fail); };
+    openMenu(b, [
+      { label: t("rb.mode.help"), icon: "eye", checked: mode === "help", ...(mode === "hand" ? { hint: t("rb.mode.again") } : {}), disabled: mode === "hand" && state.remote, run: mode === "help" ? undefined : to(() => mode === "hand" ? call("control", { identity: i.id }) : hide(false)) },
+      { label: t("rb.mode.blind"), icon: "eye-closed", checked: mode === "blind", disabled: mode === "hand" || !tab, run: mode === "blind" ? undefined : to(() => hide(true)) },
+      { label: t("rb.mode.hand"), checked: mode === "hand", ...(mode !== "hand" ? { hint: apart } : {}), disabled: mode !== "hand" && (state.remote || !state.display || !!i.usedBy || !!i.burn), run: mode === "hand" ? undefined : to(() => call("byhand", { identity: i.id })) },
+    ], true);
+  }
+  /** Said once for each of the two ways a browser opens: which it is, and where to change it. */
+  function toldOf(i, which) { if (layout.seen.includes(which)) return; layout.seen.push(which); void call("layout.set", { seen: which }).catch(() => {}); }
+  function renderMode(i) {
+    const mode = modeOf(i), which = mode === "hand" ? "hand" : "help", first = !!mode && !i.usedBy && !layout.seen.includes(which);
+    $("mode").hidden = !mode || !!i.usedBy;
+    if (!$("mode").hidden) { const shown = `${i.id} ${mode} ${document.documentElement.lang}`; if ($("mode").dataset.shown !== shown) { modeButton($("mode"), i, true); $("mode").dataset.shown = shown; } }
+    $("firstMode").hidden = !first;
+    if (!first) return;
+    setText($("firstModeText"), t(which === "help" ? "rb.mode.first.help" : state.eye && !state.remote ? "rb.mode.first.hand" : "rb.mode.first.handHere"));
+    $("firstModeOk").onclick = () => { toldOf(i, which); renderMode(i); };
   }
   /** The plugin a browser is for. */
   const userName = i => ({ "pkm.teams": "Teams" })[i.usedBy] ?? i.usedBy;
@@ -173,6 +210,7 @@
     $("pretend").hidden = !disguised;
     if (disguised) setText($("pretendText"), e.country ? t("rb.pretend.is", { country: countryName(e.country) }) : t("rb.pretend.other"));
     for (const s of document.querySelectorAll(".rb-part")) s.hidden = s.dataset.part !== part;
+    renderMode(i);
     renderLabel(i, w);
     renderAgentBar(i, w);
     renderStart(i, w);
@@ -218,13 +256,12 @@
   /** Until when: a time given here, or as long as the task they were allowed in PKM runs. */
   const untilText = list => list.some(g => g.expiresAt === null) ? t("rb.agents.task") : t("rb.agents.until", { time: clock(Math.max(...list.map(g => g.expiresAt))) });
   /** The eye: hide a tab from agents, or let them see it again. */
-  function setEye(button, hidden, words) {
+  function setEye(button, hidden) {
     button.setAttribute("aria-pressed", String(!!hidden));
     button.firstElementChild.className = `codicon codicon-${hidden ? "eye-closed" : "eye"}`;
-    const text = t(hidden ? "rb.eye.show" : "rb.eye.hide");
-    button.title = hidden ? `${t("rb.eye.hidden")} ${text}` : text;
+    const text = t(hidden ? "rb.mode.help" : "rb.mode.blind");
+    button.title = hidden ? `${t("rb.mode.blind")}. ${t("rb.eye.show")}` : t("rb.eye.hide");
     button.setAttribute("aria-label", text);
-    if (words) setText(button.lastElementChild, text);
   }
   // Agents in this browser: who does what now, and the user's ways in: look, take over, hand back, stop.
   function renderAgentBar(i, w) {
@@ -420,12 +457,8 @@
     setText($("ownTitle"), title);
     setText($("ownAddress"), address === title || r.url === "about:blank" ? "" : address);
     view.ownTab = r.tab;
-    view.ownHidden = r.hidden;
     view.ownUrl = /^https?:/.test(r.url) ? r.url : null;
     $("toUsual").hidden = !view.ownUrl;
-    $("toHand").hidden = state.remote || !!current()?.usedBy || !!current()?.burn;
-    $("ownEye").hidden = !r.tab;
-    setEye($("ownEye"), r.hidden, true);
     $("ownFront").hidden = state.remote;
     $("ownHere").hidden = !state.remote;
     $("ownTabs").hidden = w.tabs.length < 2;
@@ -647,7 +680,6 @@
     $("liveReload").onclick = () => nav({ action: "reload" });
     const hide = (tab, on) => call("tab.hide", { window: view.window, tab, on });
     $("liveEye").onclick = () => hide(view.tab, !(view.tabs ?? []).find(x => x.targetId === view.tab)?.hidden).then(r => { view.tabs = r.tabs; renderTabs(); return refresh(); }, fail);
-    $("ownEye").onclick = () => hide(view.ownTab, !view.ownHidden).then(refresh, fail);
     $("liveUrl").onkeydown = e => {
       if (e.key === "Enter" && $("liveUrl").value.trim()) { e.preventDefault(); nav({ url: $("liveUrl").value.trim() }); vp.focus(); }
       else if (e.key === "Escape") { e.preventDefault(); renderTabs(); vp.focus(); }
@@ -1376,8 +1408,8 @@
     };
     // Both ways the window closes for a moment: said once, in one line.
     const change = (method, title, text) => async () => { const i = current(); if (!await ask({ title: t(title), text: [t(text), method === "byhand" && i.emulation.country ? t("rb.hand.noPretend", { country: countryName(i.emulation.country) }) : ""].filter(Boolean).join(" "), ok: t(title) })) return; call(method, { identity: i.id }).then(refresh, fail); };
-    $("toHand").onclick = $("agentHand").onclick = change("byhand", "rb.hand.go", "rb.hand.go.text");
-    $("toControl").onclick = change("control", "rb.hand.back", "rb.hand.back.text");
+    $("agentHand").onclick = change("byhand", "rb.mode.hand", "rb.hand.go.text");
+    $("toControl").onclick = change("control", "rb.mode.help", "rb.hand.back.text");
     $("toUsual").onclick = () => PKM.call("browser", { url: view.ownUrl }).catch(fail);
     $("menu").onclick = () => {
       const w = windowOf(current());
