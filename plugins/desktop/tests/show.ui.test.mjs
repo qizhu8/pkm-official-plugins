@@ -41,6 +41,7 @@ for (const [lang, width, dark] of [["en", 760, false], ["zh-hans", 760, true], [
   await b(en ? "Cancel" : "取消").click();
   await view.locator("#learn-app").fill("paint"); await view.locator("#with-me").click();
   // Only one window of it is open: nothing to choose, one question.
+  await b(en ? "Yes, I talk" : "好，我边做边说").waitFor();
   await e.picture("2-talk"); await e.fits();
   await b(en ? "Yes, I talk" : "好，我边做边说").click();
   await view.locator(".dc-show li").nth(3).waitFor();

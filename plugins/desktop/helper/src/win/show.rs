@@ -121,7 +121,7 @@ fn lay(bar: &Value, here: bool, scale: f64) -> (Vec<Draw>, Vec<Button>, (i32, i3
     steps.push(Draw::Text { text: words.into(), rect: Rect { x, y: 0, width: w, height: high }, color: WHITE, bold: true, style: Style::Line });
     x += w + s(8);
     // His words come and go: the bar keeps its size meanwhile.
-    let w = if bar["wide"] == true { s(300) } else { (width(more, false) + s(4)).min(s(380)) };
+    let w = if bar["wide"] == true { s(350) } else { (width(more, false) + s(4)).min(s(380)) };
     if !more.is_empty() || bar["wide"] == true {
         steps.push(Draw::Text { text: more.into(), rect: Rect { x, y: 0, width: w, height: high }, color: WHITE, bold: false, style: Style::Line });
         x += w + s(10);
