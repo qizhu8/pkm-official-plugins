@@ -9,7 +9,7 @@ import { setup, skip } from "./support/session.mjs";
 
 const USER = { actor: "user:local", userAction: true }, text = functions => () => ({ text: `Here:\n${JSON.stringify({ about: "A program to draw.", functions })}` });
 const key = (messages, name) => { const all = messages.map(m => typeof m.content === "string" ? m.content : "").join("\n"), l = all.split("\n").find(x => x.includes(` "${name}"`) && /^k\d+ /.test(x)); assert.ok(l, `${name} is in the list`); return l.split(" ")[0]; };
-async function learn(t, app, script, { limit = 100, usage, scene = {}, during } = {}) {
+async function learn(t, app, script, { limit = 10, usage, scene = {}, during } = {}) {
   const env = await setup(t, script, { usage }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
   const { taskId } = await call("learn.start", { app, limit });
   await env.helper().request("sim.scene", { show: "basics", ...scene });
@@ -37,7 +37,7 @@ test("a drawing program: what works is proven by its ink, what does nothing or s
   const env = await learn(t, "Paint", [m => text(plans(m))(), m => { assert.match(JSON.stringify(m), /Choose blue.*not blue/); return text([{ name: "Magnify", absent: "it only has fixed sizes" }])(); }], { usage: () => ({ inputTokens: 3000, outputTokens: 900, copilotNanoAiu: 2e8 }) });
   assert.equal(env.s.state, "done", env.s.why);
   assert.deepEqual(env.of, { "Draw a free line": "proven", "Choose red": "proven", "Choose blue": "partly", "Pick a colour": "partly", Fill: "proven", Undo: "proven", Magnify: "partly", "Save it": "not-tried", "Draw text": "expected" });
-  assert.deepEqual([env.s.calls, env.s.spent, env.s.limit], [2, .4, 100]);
+  assert.deepEqual([env.s.calls, env.s.spent, env.s.limit], [2, .4, 10]);
   assert.match(env.s.items[0].saw, /13 of 13 places on the way have ink, 0 of 6 beside it/);
   const { manuals } = await env.call("learn.get"), [m] = manuals, line = m.functions.find(f => f.name === "Draw a free line");
   assert.deepEqual([m.name, m.functions.length, line.proof.saw.includes("13 of 13"), line.labels], ["Paint", 9, true, ["画线"]]);
@@ -112,12 +112,15 @@ test("the control tree of the real Paint: tools are pressed through their pictur
     { name: "Fill", area: "Draw", role: "fill", expect: "Fills.", steps: [{ press: k("Rectangle") }, DRAG, { press: k("Fill") }, { point: [.35, .45] }], check: { ink: "area" } },
     { name: "Zoom in", area: "View", role: "zoom", expect: "Shows it larger.", steps: [{ press: k("Zoom in") }], check: { value: k("Zoom"), is: "more" } },
     { name: "Draw after the zoom", area: "Draw", expect: "Draws.", steps: [{ press: k("Pencil") }, { drag: [[.2, .6], [.5, .3]] }], check: { ink: "line" } },
+    // Both came from a real model: the slider made it wide, not the crayon; and what was typed stood behind the old text.
+    { name: "Draw with a crayon", area: "Draw", expect: "Broad.", steps: [{ press: k("Crayon") }, { set: k("Size"), to: .9 }, DRAG], check: { width: "more" } },
+    { name: "Type a zoom", area: "View", expect: "Sets it.", steps: [{ press: k("Zoom") }, { type: "200" }], check: { text: "200", in: k("Zoom") } },
     { name: "Make stickers", area: "Draw", expect: "Asks a service.", steps: [{ press: k("Generate stickers") }], check: { opens: "x" } },
   ])(); }, m => text([])()], { scene: { real: true } });
   assert.equal(env.s.state, "done", env.s.why);
   const { text: all } = await env.call("learn.copy"), tried = JSON.parse(all.slice(all.indexOf("\n{"))).log.filter(x => x.what === "tried");
   if (process.env.SHOW) console.log(tried.map(x => `${x.name}: ${x.verdict} | ${x.before} | ${x.saw} | ${x.why ?? ""} | ${x.back} | ${x.ms}`).join("\n"));
-  assert.deepEqual(env.of, { "Draw a free line": "proven", "Make the line wider": "proven", Erase: "proven", "Draw with a marker": "proven", "Choose red": "proven", "The size does the colour": "partly", "Draw a rectangle": "proven", Fill: "proven", "Zoom in": "proven", "Draw after the zoom": "proven", "Make stickers": "not-tried" }, JSON.stringify(env.s.items, null, 1));
+  assert.deepEqual(env.of, { "Draw a free line": "proven", "Make the line wider": "proven", Erase: "proven", "Draw with a marker": "proven", "Choose red": "proven", "The size does the colour": "partly", "Draw a rectangle": "proven", Fill: "proven", "Zoom in": "proven", "Draw after the zoom": "proven", "Draw with a crayon": "partly", "Type a zoom": "partly", "Make stickers": "not-tried" }, JSON.stringify(env.s.items, null, 1));
   assert.match(env.s.items[1].saw, /the line is \d\d px wide, \d px without this/);
   assert.match(asked, /slider \\"Size\\" #|slider \\"Size\\" =\\"5 pixels\\"/);
   const { windows, log = [] } = await env.helper().request("sim.state"), did = JSON.stringify([windows, log]);
@@ -147,14 +150,16 @@ test("the text tool leaves a box and a sheet over the window: it is taken away b
   assert.deepEqual(env.of, { Write: "proven", "Draw a line": "proven", Fill: "proven" }, JSON.stringify(env.s.items));
 });
 
-test("nothing can be pressed: it stops at the second time, asks no model again, and leaves in the manual only where things are", { skip, timeout: 60_000 }, async t => {
+test("nothing can be pressed: it stops at the second time, asks no model again, and leaves in the manual where things are and no claim", { skip, timeout: 60_000 }, async t => {
   const env = await learn(t, "Calculator", [m => text(["Seven", "Eight", "Nine", "Zero"].map(n => ({ name: `Use ${n}`, area: "Draw", expect: "x", steps: [{ press: key(m, n) }, DRAG], check: { ink: "line" } })))(), () => assert.fail("no second call")]);
   assert.equal(env.s.state, "failed");
   assert.match(env.s.why, /twice for the same reason/);
   assert.deepEqual(Object.values(env.of), ["blocked", "blocked", "expected", "expected"]);
   // What the look found stays: it says where things are, and no trial is needed for that.
   const [m] = (await env.call("learn.get")).manuals;
-  assert.deepEqual([m.functions, m.places.find(g => g.names.includes("Seven")).menu], [[], false]);
+  assert.equal(m.places.find(g => g.names.includes("Seven")).menu, false);
+  // And the plans, for the next run; nothing is claimed of them.
+  assert.ok(m.functions.length === 4 && m.functions.every(f => f.state === "new" && !f.why && !f.steps.length && !f.proof));
   assert.match(fs.readFileSync(path.join(env.host.dataDir("pkm.desktop"), "user-manuals/calc/manual.md"), "utf8"), /## Where things are[\s\S]*Seven/);
 });
 
@@ -178,7 +183,7 @@ test("an open document of his is never used: Notepad that gives a tab in his win
 test("a calculator: the sum counts, not the buttons; the limit ends it before it is passed", { skip, timeout: 60_000 }, async t => {
   const sum = m => { const k = n => key(m, n); return text([{ name: "Multiply", area: "Calculate", role: "calculate", expect: "Multiplies.", steps: [{ press: k("Seven") }, { press: k("Multiply by") }, { press: k("Eight") }, { press: k("Equals") }], check: { text: "56" } },
     { name: "Wrong sum", area: "Calculate", expect: "Says 99.", steps: [{ press: k("Seven") }, { press: k("Equals") }], check: { text: "99" } }])(); };
-  const env = await learn(t, "Calculator", [sum, () => assert.fail("no second call")], { usage: () => ({ inputTokens: 1, outputTokens: 1, copilotNanoAiu: 60e9 }) });
+  const env = await learn(t, "Calculator", [sum, () => assert.fail("no second call")], { limit: 100, usage: () => ({ inputTokens: 1, outputTokens: 1, copilotNanoAiu: 60e9 }) });
   assert.deepEqual([env.s.state, env.of], ["done", { Multiply: "proven", "Wrong sum": "partly" }], env.s.why);
   assert.equal(env.s.spent, 60);
 });

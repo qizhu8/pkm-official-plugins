@@ -143,6 +143,7 @@
     .dc-stages { display: grid; gap: 5px; } .dc-stages > li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: var(--pkm-gap-s); align-items: start; } .dc-stages > li > div { overflow-wrap: anywhere; } .dc-stages > li > .codicon { margin-top: 1px; } .dc-stages strong { font-weight: 600; }
     .dc-add { all: unset; box-sizing: border-box; cursor: pointer; color: var(--pkm-accent); font-size: var(--pkm-fs-s); padding: 2px 0; } .dc-add:hover { text-decoration: underline; } .dc-add:focus-visible { outline: 1px solid var(--pkm-accent); outline-offset: 2px; } .dc-add[aria-pressed="true"] { font-weight: 600; text-decoration: underline; }
     .dc-folds { gap: var(--pkm-gap-m); } .dc-also { font-size: var(--pkm-fs-s); } .dc-path { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; } .dc-path > .codicon { font-size: var(--pkm-fs-m); color: var(--pkm-muted); }
+    .dc-credits { flex-wrap: nowrap; } .dc-credits > input { width: 5.5em; }
     .dc-known-top { display: grid; gap: var(--pkm-gap-s); padding: var(--pkm-gap-xs) var(--pkm-gap-s) var(--pkm-gap-s); } .dc-none-yet { margin: 0; padding: 4px 12px; }
     #known-pages { flex: 1; } #known-filter.on { color: var(--pkm-accent); }
     .dc-tip { position: fixed; z-index: 90; max-width: min(340px, calc(100vw - 12px)); box-sizing: border-box; padding: 6px 10px; border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m); background: var(--pkm-panel); color: var(--pkm-fg); box-shadow: var(--pkm-shadow); font-size: var(--pkm-fs-s); white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; }
@@ -203,7 +204,7 @@
         <section id="learn" class="dc-part" hidden>
           <form id="learn-form" class="dc-row">
             <input id="learn-app" class="pkm-input" list="learn-apps" maxlength="80" autocomplete="off" dir="auto"><datalist id="learn-apps"><option value="Paint"><option value="Notepad"><option value="Calculator"></datalist>
-            <select id="learn-limit" class="pkm-select"></select>
+            <label class="dc-row dc-credits"><input id="learn-limit" class="pkm-input" type="number" min="1" max="1000000" step="1" value="100" inputmode="numeric"><span class="pkm-muted" data-i18n="dc.tree.unit"></span></label>
             <button id="learn-own" class="pkm-btn primary" type="submit"></button><button id="with-me" class="pkm-btn" type="button" data-i18n="dc.learn.with" hidden></button>
           </form>
           <div id="with-me-here" class="dc-part" hidden></div>

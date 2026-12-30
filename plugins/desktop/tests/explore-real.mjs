@@ -9,9 +9,13 @@ const model = { manifest: { schema: "pkm.plugin/v3", id: "test.model", name: "Re
     chat: async p => { if (nano > Number(most) * 1e9) throw new Error("the credits of this test are used up"); const r = await rpc("capabilities.call", { capability: "pkm.model", provider: "pkm.model-copilot", method: "chat", params: { ...p, model: MODEL } }), v = r.value ?? r.result ?? r; nano += v.usage?.copilotNanoAiu ?? 0; return v; } } } } };
 const host = await createTestHost([{ manifest, definition: createPlugin({ lang: "en", timing: { grantTimeoutMs: 5000, noticeMs: 0 }, link: async () => { const l = stdioLink(bin); links.push(l); await l.ready; return l; } }) }, model], { "pkm.settings": { values: () => ({ values: { model: `test.model/${MODEL}` } }) } });
 const call = (m, a = {}) => host.call("pkm.desktop", m, a, undefined, USER), from = Date.now();
-await call("learn.start", { app, limit: 100 }); await links[0].request("sim.scene", { show: "basics", real: process.env.REAL === "1" }); await links[0].request("sim.physical", { kind: "card", card: "grant", button: "allow" });
-let s; do { await new Promise(r => setTimeout(r, 200)); s = (await call("learn.get")).session; } while (!["done", "failed", "stopped"].includes(s.state));
-console.log(`${MODEL}, ${app}: ${s.state}${s.why ? ` (${s.why})` : ""}: ${s.items.filter(i => i.state === "proven").length} of ${s.items.length} proven · ${(nano / 1e9).toFixed(3)} credits, ${s.calls} calls · ${((Date.now() - from) / 1000).toFixed(1)} s`);
-for (const i of s.items) console.log(`  [${i.state}] ${i.area} › ${i.name}${i.zh ? ` (${i.zh})` : ""}: ${i.saw ?? ""}${i.why && i.why !== i.saw ? ` | ${i.why}` : ""}`);
-if (process.env.COPY) fs.writeFileSync(process.env.COPY, (await call("learn.copy")).text);
+// RUNS: so many in a row, each goes on where the one before ended.
+for (let n = 1; n <= Number(process.env.RUNS ?? 1); n++) {
+  const at = Date.now(), was = nano;
+  await call("learn.start", { app, limit: Number(process.env.LIMIT ?? 100) }); await links.at(-1).request("sim.scene", { show: "basics", real: process.env.REAL === "1" }); await links.at(-1).request("sim.physical", { kind: "card", card: "grant", button: "allow" });
+  let s; do { await new Promise(r => setTimeout(r, 200)); s = (await call("learn.get")).session; } while (!["done", "failed", "stopped"].includes(s.state));
+  console.log(`${MODEL}, ${app}, run ${n}: ${s.state}${s.why ? ` (${s.why})` : ""}: new ${s.fresh}, confirmed ${s.confirmed}, before ${s.before}, given up ${s.given ?? 0} · ${((nano - was) / 1e9).toFixed(3)} credits, ${s.calls} calls · ${((Date.now() - at) / 1000).toFixed(1)} s${s.next?.length ? ` · nothing tried yet in: ${s.next.join(", ")}` : ""}`);
+  for (const i of s.items) console.log(`  [${i.state}] ${i.area} › ${i.name}${i.zh ? ` (${i.zh})` : ""}: ${i.saw ?? ""}${i.why && i.why !== i.saw ? ` | ${i.why}` : ""}`);
+  if (process.env.COPY) fs.writeFileSync(process.env.COPY.replace(/(\.\w+)?$/, `-${n}$1`), (await call("learn.copy")).text);
+}
 for (const l of links) await l.kill(); process.exit();

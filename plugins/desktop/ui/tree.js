@@ -80,7 +80,7 @@ const Tree = (() => {
       const twist = el("span", { className: `dc-twist codicon${can ? ` codicon-chevron-${on ? "down" : "right"}` : ""}`, ariaHidden: "true" });
       const own = large && o.care && !n.page && (n.kind === "fn" && !n.absent || n.kind === "area" && n.children.some(c => c.kind === "fn")), text = figure(n);
       const row = el("div", { className: `dc-node ${n.kind}${pale ? " pale" : ""}${o.current === n.id ? " active" : ""}${n.run?.state === "trying" ? " now" : ""}`, tabIndex: -1 }, twist, lead(n), el("span", { className: "dc-n", textContent: name, dir: "auto" }), bar(n), n.kind === "app" && n.done.of ? progress(n.done) : null, text ? el("span", { className: "dc-f pkm-muted", textContent: text }) : null, warns(n),
-        own ? el("span", { className: "dc-care-act" }, act("comment", "dc.tree.care.add", () => { folds[key(n)] = true; o.edit(n); })) : null);
+        own ? el("span", { className: "dc-care-act" }, n.kind === "fn" && !o.live && o.learn ? act("play", "dc.tree.try", () => o.learn(n)) : null, act("comment", "dc.tree.care.add", () => { folds[key(n)] = true; o.edit(n); })) : null);
       Tip.set(row, large ? "" : name, hint(n));
       row.style.setProperty("--d", d);
       row.dataset.key = n.id;
