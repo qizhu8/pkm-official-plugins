@@ -308,6 +308,8 @@ pub struct Shared {
     busy: AtomicBool,
     hashes: Mutex<Option<Vec<u64>>>,
     looked: Mutex<Looked>,
+    /// The elements read last: when, of which window.
+    read: Mutex<Option<(u64, isize, Vec<core::Node>)>>,
     seq: AtomicU64,
     snapshot: AtomicU64,
     last_physical: AtomicU64,
@@ -798,8 +800,12 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
     let max = tree["maxNodes"].as_u64().unwrap_or(150).clamp(1, 1500) as usize;
     let depth = tree["depth"].as_u64().unwrap_or(12).clamp(1, 60) as usize;
     let snapshot = shared.snapshot.fetch_add(1, Ordering::SeqCst) + 1;
-    let window = desktop.front().map(|f| f.area);
-    let asked = if readable { desktop.ui_tree(max, depth) } else { Some(Vec::new()) };
+    let front = desktop.front();
+    let window = front.map(|f| f.area);
+    // The picture is added to what was read a moment ago: reading it again may take longer than everything else.
+    let kept = (tree["same"] == true && readable).then(|| lock(&shared.read).take()).flatten().filter(|(at, id, _)| now_ms().saturating_sub(*at) < 1500 && front.is_some_and(|f| f.id == *id));
+    let asked = if !readable { Some(Vec::new()) } else if let Some((.., nodes)) = kept { Some(nodes) } else { desktop.ui_tree(max, depth) };
+    *lock(&shared.read) = front.filter(|_| readable).zip(asked.clone()).map(|(f, nodes)| (now_ms(), f.id, nodes));
     let unread = asked.is_none();
     let nodes: Vec<Value> = asked.unwrap_or_default().iter().enumerate().map(|(i, n)| {
         let mut v = element_json(map, &n.element);
@@ -866,38 +872,49 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
         screens::primary(&desktop.monitors()).cloned().ok_or("no screen is on")?
     };
     let monitors = lock(&shared.workplace).1.clone();
+    // Where the time goes, for the test and for whoever looks why it is slow.
+    let mut ms = serde_json::Map::new();
+    let mut part = began;
+    let mut took = |name: &str, part: &mut std::time::Instant| {
+        ms.insert(name.into(), json!(part.elapsed().as_millis() as u64));
+        *part = std::time::Instant::now();
+    };
+    // Only the window in front counts, and only it is copied, unless more is asked for: what moves beside it says nothing about it.
+    let wide = !matches!(what, "window" | "none");
+    let window = |desktop: &dyn Desktop| desktop.front().filter(|f| screens::of_window(&monitors, f.rect).is_none_or(|m| m.name == screen.name))
+        .and_then(|f| screen.bounds.intersect(f.area)).filter(|r| r.width >= 16 && r.height >= 16).unwrap_or(screen.bounds);
     // What the user hid is black before anything else is done with the picture.
-    let shoot = |desktop: &mut dyn Desktop| -> Result<frame::Bgra, String> {
+    let shoot = |desktop: &mut dyn Desktop, area: Rect| -> Result<frame::Bgra, String> {
         let hidden = policy::blinds();
         let before = desktop.areas(&hidden);
-        let mut shot = desktop.capture(screen.bounds)?;
+        let mut shot = desktop.capture(area)?;
         if !hidden.is_empty() {
             // Where such a window was before and is after it: it may have moved in between.
             let (all, info) = ([before, desktop.areas(&hidden)].concat(), desktop.foreground());
             let front = desktop.front().filter(|_| !policy::blind(info.pid)).map(|f| f.rect);
-            policy::black(screen.bounds, &all, front).into_iter().for_each(|r| shot.black(r));
+            policy::black(area, &all, front).into_iter().for_each(|r| shot.black(r));
         }
         Ok(shot)
     };
-    let mut shot = shoot(desktop.as_mut())?;
-    let mut hashes = frame::tile_hashes(&shot);
-    // Settle: wait until the screen stops changing (two captures `settleMs` apart are equal), at most 2 s.
+    let mut view = window(desktop.as_ref());
+    // Settle: wait until the window stops changing (two pictures `settleMs` apart are equal), at most 2 s.
     let settle = p["settleMs"].as_u64().unwrap_or(0).min(1000);
+    let mut shot = None;
     if settle > 0 {
         let until = now_ms() + 2000;
-        while now_ms() < until {
-            std::thread::sleep(std::time::Duration::from_millis(settle));
-            let next = shoot(desktop.as_mut())?;
-            let next_hashes = frame::tile_hashes(&next);
-            // A blinking caret or a small spinner is no reason to wait.
-            let same = frame::changed(Some(&hashes), &next_hashes) < 0.004;
-            shot = next;
-            hashes = next_hashes;
-            if same {
-                break;
-            }
-        }
+        let mut still = frame::Still::default();
+        let last = desktop.capture_until(view, settle, &mut |shot| still.is(shot) || now_ms() >= until)?;
+        // Good for the look itself when nothing has to be hidden in it and the window is still there.
+        let now = window(desktop.as_ref());
+        shot = Some(last).filter(|_| !wide && now == view && policy::blinds().is_empty());
+        view = now;
+        took("still", &mut part);
     }
+    let area = if wide { screen.bounds } else { view };
+    let mut shot = match shot { Some(shot) => shot, None => shoot(desktop.as_mut(), area)? };
+    took("capture", &mut part);
+    let inside = |r: Rect| Rect { x: r.x - area.x, y: r.y - area.y, ..r };
+    let hashes = if area == view { frame::tile_hashes(&shot) } else { frame::tile_hashes(&shot.crop(inside(view)).ok_or("the picture would be empty")?) };
     let changed = frame::changed(lock(&shared.hashes).as_deref(), &hashes);
     let seq = shared.seq.fetch_add(1, Ordering::SeqCst) + 1;
     // Which of the last looks were the same: whoever does the same from the same place goes round in circles.
@@ -915,6 +932,7 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
         let s = lock(&shared.session);
         (s.blocked.clone(), s.allowed.clone(), s.only.clone())
     };
+    took("compare", &mut part);
     // A window PKM never touches: what is in it is not read, and no picture is made of it alone.
     let refused = policy::refusal(&foreground, &blocked, &allowed).or_else(|| policy::outside(&foreground, &only));
     let here = front.is_none_or(|f| screens::of_window(&monitors, f.rect).is_none_or(|m| m.name == screen.name));
@@ -934,11 +952,10 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     let what = if region.is_none() { "none" } else { what };
     let region = region.unwrap_or(screen.bounds);
     if what == "window" || what == "area" && !lock(&shared.looked).whole {
-        // Windows of other programs that lie over it.
-        let pid = foreground.pid;
-        let all = desktop.windows();
-        let above = all.iter().position(|(_, w, _)| w.pid == pid).unwrap_or(0);
-        all[..above].iter().filter(|(_, w, _)| !w.own).filter_map(|(.., r)| region.intersect(*r)).for_each(|r| shot.black(Rect { x: r.x - screen.bounds.x, y: r.y - screen.bounds.y, ..r }));
+        // Windows of others that lie over it, and what is seen between its own.
+        let all = desktop.pieces();
+        let group = front.map(|f| core::pieces::group(&all, f.id)).unwrap_or_default();
+        core::pieces::foreign(region, &all, &group).into_iter().for_each(|r| shot.black(inside(r)));
     }
     if matches!(what, "window" | "screen") {
         lock(&shared.looked).whole = what == "screen";
@@ -948,7 +965,7 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     // `own`: only of a window of the task.
     let others = image["own"] == true && !desktop.may_ask_front();
     if what != "none" && !(what == "window" && (refused.is_some() || others)) {
-        let part = shot.crop(Rect { x: region.x - screen.bounds.x, y: region.y - screen.bounds.y, ..region }).ok_or("the picture would be empty")?;
+        let part = if region == area { shot } else { shot.crop(inside(region)).ok_or("the picture would be empty")? };
         // Models take images up to ~512 KiB (Copilot through VS Code): lower the quality, then the size, until it fits.
         let max_bytes = p["maxBytes"].as_u64().unwrap_or(480_000) as usize;
         let (mut rgb, _) = frame::downscale(&part, max_edge);
@@ -968,13 +985,13 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
         *lock(&shared.mapping) = map;
         picture = Some(jpeg);
     }
-    drop(shot);
+    took("encode", &mut part);
     let cursor = map.to_frame(desktop.cursor());
     let mut out = json!({
         "seq": seq, "like": like, "width": map.width, "height": map.height, "scale": map.scale(),
         "screen": { "number": screen.number, "width": screen.bounds.width, "height": screen.bounds.height }, "cursor": { "x": cursor.x, "y": cursor.y },
         "foreground": foreground, "changed": changed, "mime": "image/jpeg",
-        "tookMs": began.elapsed().as_millis() as u64, "idleMs": now_ms().saturating_sub(shared.last_physical.load(Ordering::SeqCst)),
+        "idleMs": now_ms().saturating_sub(shared.last_physical.load(Ordering::SeqCst)),
     });
     if let Some(why) = &refused {
         out["foreground"]["refused"] = json!(why);
@@ -996,8 +1013,12 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
         out["elsewhere"] = json!(front.and_then(|f| screens::of_window(&monitors, f.rect)).map(|m| m.number));
     }
     if let Some(tree) = p.get("uiTree").filter(|t| !t.is_null() && **t != Value::Bool(false)) {
+        part = std::time::Instant::now();
         out["uiTree"] = tree_json(shared, desktop.as_ref(), tree, &map, here && refused.is_none());
+        took("elements", &mut part);
     }
+    out["ms"] = Value::Object(ms);
+    out["tookMs"] = json!(began.elapsed().as_millis() as u64);
     Ok(out)
 }
 
@@ -1332,6 +1353,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             *lock(&shared.working) = None;
             *lock(&shared.hashes) = None;
             *lock(&shared.looked) = Looked::default();
+            *lock(&shared.read) = None;
             shared.last_physical.store(now_ms(), Ordering::SeqCst);
             shared.status_text("working");
             shared.begins(true);
@@ -1615,8 +1637,10 @@ impl Desktop for SimBox {
     }
     fn monitors(&self) -> Vec<Monitor> { self.0.monitors() }
     fn capture(&mut self, area: Rect) -> Result<frame::Bgra, String> { self.0.capture(area) }
+    fn capture_until(&mut self, area: Rect, pause: u64, enough: &mut dyn FnMut(&frame::Bgra) -> bool) -> Result<frame::Bgra, String> { self.0.capture_until(area, pause, enough) }
     fn front(&self) -> Option<crate::core::Front> { self.0.front() }
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> { self.0.windows() }
+    fn pieces(&self) -> Vec<core::pieces::Piece> { self.0.pieces() }
     fn placed(&self, window: isize) -> Option<Placed> { self.0.placed(window) }
     fn set_place(&mut self, window: isize, to: Rect, size: bool) -> Result<Rect, String> { self.0.set_place(window, to, size) }
     fn set_maximized(&mut self, window: isize, on: bool) -> Result<(), String> { self.0.set_maximized(window, on) }
@@ -1687,6 +1711,15 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             }
         }
         "over" => sim.show_over(),
+        "viewer" => sim.show_viewer(p["part"].as_str().unwrap_or("")),
+        "slow" => {
+            let n = |k: &str| p[k].as_u64().unwrap_or(0);
+            sim.delays = (n("picture"), n("million"), n("elements"));
+        }
+        "moving" => {
+            let n = |i: usize| p["at"][i].as_i64().unwrap_or(0) as i32;
+            sim.moving = p["at"].is_array().then(|| Rect { x: n(0), y: n(1), width: n(2), height: n(3) });
+        }
         "nothing" => sim.windows.clear(),
         "cover-corner" => sim.cover_corner_after(p["after"].as_u64().unwrap_or(0) as usize),
         "steal-focus" => sim.steal_focus_after(p["after"].as_u64().unwrap_or(0) as usize),
@@ -1869,7 +1902,7 @@ fn main() {
 fn build(backend: &'static str) -> Result<Shared, String> {
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
         out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
-        desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), seq: AtomicU64::new(0),
+        desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false),
         mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), unwatched: None,
     };

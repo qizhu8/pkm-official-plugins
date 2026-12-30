@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.0-beta.5
+
+- **PKM sees the whole program again.** Many programs are several windows: bars that float over a drawing, flyouts, dialogs. After a click on such a
+  bar Windows calls the bar the window in front, and PKM looked only at that strip: the rest of the program was missing in the picture, no button
+  had a name, and each step waited 10 seconds for one. Now everything of the program belongs to it, at its place; other programs stay black.
+- **What it saw**: under each task you can look at the pictures and texts the model got, and save them as one file. They stay on this computer for 3
+  days (*Settings* turns it off).
+- The pointer rests on an icon for a moment, so that its tip with the name shows. In a program that tells no names PKM stops waiting for one after 2
+  seconds. When Copilot answers through VS Code, the card says so also for a model you chose yourself.
+- **PKM looks much faster.** After each step it waited until nothing moved on the whole screen, up to 2 seconds each time when anything beside the
+  program moved, such as a chat that is being written. Now only the program's window counts and only it is copied, and a small part of it that never
+  stops is not waited for. When the elements say too little, the picture is added to them instead of looking at everything a second time. On a
+  pretended 4K screen a look took 3.0 seconds before and 0.5 now; how long it takes on yours stands in the task's details (`usage.looks`).
+
 ## 0.7.0-beta.4
 
 - **An agent can do the work itself, planned as a whole** (`desktop_task` with `hands: true`): it looks around in words, takes one picture as a

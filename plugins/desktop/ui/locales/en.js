@@ -38,6 +38,7 @@ PKM.i18n.register("en", {
   "dc.hands.line": "One long line", "dc.hands.whole": "{of} points in one go, none lost, {rate} a second.",
   "dc.hands.slow": "In a program that is slow", "dc.hands.rate": "{rate} points a second.", "dc.hands.never": "Points were lost at every speed.",
   "dc.hands.typed": "Text, also Chinese and emoji", "dc.hands.right": "{of} characters, none wrong, {rate} a second.", "dc.hands.wrong": "{n} of {of} characters were wrong.",
+  "dc.saw": "What it saw", "dc.saw.text": "These pictures and texts were sent to the model. They stay on this computer for 3 days. The saved file has all of them; look through it before you give it to anyone.", "dc.saw.save": "Save as one file", "dc.saw.none": "Nothing was kept.", "dc.saw.words": "No picture, only the names of buttons and fields", "dc.saw.alt": "Picture {n} that the model got",
   "dc.hands.kinds": "Buttons, wheel, keys held", "dc.hands.all": "All {of} right.", "dc.hands.not": "Not right: {names}.",
   "dc.hands.mouse": "Stops when you move the mouse", "dc.hands.esc": "Stops when you press Esc twice", "dc.hands.ms": "Noticed after {noticed} ms, still after {ms} ms. The last {n} points are doubtful.", "dc.hands.untried": "Not tried.", "dc.hands.down": "Still pressed: {names}.",
   "dc.hands.dies": "If PKM ends in the middle", "dc.hands.free": "Every key is let go.",

@@ -15,6 +15,7 @@ use crate::core::keys::{self, Key};
 use crate::core::mark::Act;
 use crate::core::open::Shell;
 use crate::core::overlay::{Cmd, Color, Draw, Op, Scene, Style, View, Win, PINK, PURPLE};
+use crate::core::pieces;
 use crate::core::placement::Placed;
 use crate::core::report::{self, lock};
 use crate::core::screens::{self, Monitor};
@@ -712,18 +713,36 @@ impl Desktop for WinDesktop {
         unseen::picture(curtain.map(|c| c as &dyn Curtain), || shoot(area))?
     }
 
+    fn capture_until(&mut self, area: Rect, pause: u64, enough: &mut dyn FnMut(&Bgra) -> bool) -> Result<Bgra, String> {
+        let secure = || input_desktop().as_deref() != Some("Default");
+        let words = || "secure-desktop: Windows shows a secure screen (sign-in, UAC or lock); PKM waits".to_string();
+        if secure() {
+            return Err(words());
+        }
+        let curtain = CURTAIN.get();
+        unseen::picture(curtain.map(|c| c as &dyn Curtain), || loop {
+            let shot = shoot(area)?;
+            if enough(&shot) {
+                return Ok(shot);
+            }
+            std::thread::sleep(Duration::from_millis(pause));
+            if secure() {
+                return Err(words());
+            }
+        })?
+    }
+
     fn front(&self) -> Option<Front> {
         let front = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) };
         if front.0.is_null() {
             return None;
         }
-        let rect = bounds_of(front);
-        // Menus, lists and dialogs are windows of their own.
-        let pid = process_of(front);
-        let area = visible(|h| h != front && unsafe {
-            process_of(h) == pid && (GetAncestor(h, GA_ROOTOWNER) == front || class_of(h) == "#32768" || GetWindowTextLengthW(h) == 0 && GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_POPUP.0 != 0)
-        }).into_iter().map(bounds_of).filter(|r| r.width > 0 && r.height > 0 && r.width < rect.width * 2).fold(rect, |a, b| a.union(b));
-        Some(Front { id: front.0 as isize, rect, area })
+        let id = front.0 as isize;
+        let all = self.pieces();
+        let group = pieces::group(&all, id);
+        // Not among what is on the screen (just closing): itself.
+        let area = if group.is_empty() { bounds_of(front) } else { pieces::area(&group) };
+        Some(Front { id, rect: bounds_of(front), area, main: pieces::main(&all, id) })
     }
 
     fn areas(&self, pids: &[u32]) -> Vec<Rect> {
@@ -736,6 +755,20 @@ impl Desktop for WinDesktop {
         pids.dedup();
         pids.retain(|pid| crate::core::policy::from_real_browser(&command_line(*pid)));
         pids
+    }
+
+    fn pieces(&self) -> Vec<pieces::Piece> {
+        visible(|_| true).into_iter().map(|h| unsafe {
+            let (style, more) = (GetWindowLongPtrW(h, GWL_STYLE) as u32, GetWindowLongPtrW(h, GWL_EXSTYLE) as u32);
+            let (root, titled) = (GetAncestor(h, GA_ROOTOWNER), GetWindowTextLengthW(h) > 0);
+            // Nothing of it is seen: it covers nothing.
+            let mut alpha = 255u8;
+            let mut how = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
+            let clear = more & WS_EX_LAYERED.0 != 0 && GetLayeredWindowAttributes(h, None, Some(&mut alpha), Some(&mut how)).is_ok() && how.contains(LWA_ALPHA) && alpha == 0;
+            pieces::Piece { id: h.0 as isize, rect: bounds_of(h), pid: process_of(h), root: root.0 as isize, titled,
+                usable: IsWindowEnabled(h).as_bool(), alone: titled && root == h && style & WS_MINIMIZEBOX.0 != 0 || matches!(class_of(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "NotifyIconOverflowWindow"),
+                through: more & WS_EX_TRANSPARENT.0 != 0 || clear }
+        }).filter(|p| p.rect.width > 0 && p.rect.height > 0).collect()
     }
 
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> {
@@ -834,7 +867,12 @@ impl Desktop for WinDesktop {
             let mut gui = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
             let focus = GetGUIThreadInfo(0, &mut gui).map(|_| gui.hwndFocus).unwrap_or_default();
             // The focused child gets the keys, if it is in that window.
-            window_info(if !focus.0.is_null() && GetAncestor(focus, GA_ROOT) == front { focus } else { front })
+            let mut w = window_info(if !focus.0.is_null() && GetAncestor(focus, GA_ROOT) == front { focus } else { front });
+            // A bar or a menu has no title: it is called by its program's window.
+            if w.title.is_empty() {
+                w.title = window_info(GetAncestor(front, GA_ROOTOWNER)).title;
+            }
+            w
         }
     }
 
@@ -905,7 +943,16 @@ impl Desktop for WinDesktop {
     fn ui_tree(&self, max_nodes: usize, depth: usize) -> Option<Vec<Node>> {
         // The same window is asked about and read, also when another one comes to the front meanwhile.
         let front = unsafe { GetForegroundWindow() };
-        (self.may_ask_front() && front == unsafe { GetForegroundWindow() }).then(|| tree(front, max_nodes, depth))
+        let front = unsafe { GetAncestor(front, GA_ROOT) };
+        (self.may_ask_front() && front == unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) }).then(|| {
+            let mut ids = pieces::read(&self.pieces(), front.0 as isize);
+            if ids.is_empty() {
+                ids.push(front.0 as isize);
+            }
+            // Its other windows are asked only when they are the task's, too.
+            let mine = |id: &isize| *id == front.0 as isize || self.0.may(&window_info(HWND(*id as _)), || web(HWND(*id as _)));
+            pieces::joined(ids.into_iter().filter(mine).map(|id| tree(HWND(id as _), max_nodes, depth)).collect(), max_nodes)
+        })
     }
 
     fn root_at(&self, p: Point) -> isize {

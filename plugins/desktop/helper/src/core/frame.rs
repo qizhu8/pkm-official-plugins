@@ -84,9 +84,13 @@ pub fn tile_hashes(src: &Bgra) -> Vec<u64> {
         for tc in 0..cols {
             let (x0, x1) = (tc * TILE, ((tc + 1) * TILE).min(src.width));
             let h = &mut out[tr * cols + tc];
-            for &byte in &src.data[row + x0 * 4..row + x1 * 4] {
-                *h ^= byte as u64;
-                *h = h.wrapping_mul(0x100000001b3);
+            // Two pixels at a time.
+            let mut words = src.data[row + x0 * 4..row + x1 * 4].chunks_exact(8);
+            for w in &mut words {
+                *h = (*h ^ u64::from_le_bytes([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]])).wrapping_mul(0x9e3779b97f4a7c15).rotate_left(23);
+            }
+            for &byte in words.remainder() {
+                *h = (*h ^ byte as u64).wrapping_mul(0x9e3779b97f4a7c15).rotate_left(23);
             }
         }
     }
@@ -98,6 +102,28 @@ pub fn changed(previous: Option<&[u64]>, current: &[u64]) -> f64 {
     match previous {
         Some(p) if p.len() == current.len() && !current.is_empty() => p.iter().zip(current).filter(|(a, b)| a != b).count() as f64 / current.len() as f64,
         _ => 1.0,
+    }
+}
+
+/// Whether a window stands still, picture by picture. A caret or a small spinner is no reason to wait, and neither is a small part
+/// that never stops (a film, an animation): what moves in the same tenth of the window for three pictures goes on doing so.
+#[derive(Default)]
+pub struct Still {
+    last: Option<Vec<u64>>,
+    moving: std::collections::HashSet<usize>,
+    rounds: u32,
+}
+
+impl Still {
+    pub fn is(&mut self, shot: &Bgra) -> bool {
+        let now = tile_hashes(shot);
+        let Some(last) = self.last.replace(now).filter(|l| l.len() == self.last.as_ref().map_or(0, Vec::len)) else { return false };
+        let now = self.last.as_ref().expect("just put there");
+        let moved: Vec<usize> = (0..now.len()).filter(|i| last[*i] != now[*i]).collect();
+        let small = moved.len() * 10 <= now.len() && moved.iter().filter(|i| !self.moving.contains(i)).count() <= 1;
+        self.rounds = if small && !self.moving.is_empty() { self.rounds + 1 } else { 0 };
+        self.moving = moved.iter().copied().collect();
+        (moved.len() as f64) < now.len() as f64 * 0.004 || self.rounds >= 2
     }
 }
 

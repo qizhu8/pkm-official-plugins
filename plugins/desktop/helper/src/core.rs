@@ -21,6 +21,7 @@ pub mod open;
 pub mod overlay;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod panel;
+pub mod pieces;
 pub mod placement;
 pub mod policy;
 pub mod reads;
@@ -148,8 +149,10 @@ pub struct Node {
 pub struct Front {
     pub id: isize,
     pub rect: Rect,
-    /// With its open menus, lists and dialogs, which may reach beyond it.
+    /// With everything else of its program that is on the screen: bars, menus, lists, dialogs (`pieces::group`).
     pub area: Rect,
+    /// The window all of these belong to.
+    pub main: isize,
 }
 
 /// The desktop: what the engine needs from a platform. Coordinates are screen pixels (physical, virtual-screen space).
@@ -158,6 +161,16 @@ pub trait Desktop: Send + open::Shell {
     fn monitors(&self) -> Vec<screens::Monitor>;
     /// A part of the virtual desktop as top-down BGRA; the agent's screen is the only one ever asked for.
     fn capture(&mut self, area: Rect) -> Result<frame::Bgra, String>;
+    /// Pictures of `area`, `pause` ms apart, until `enough`; the last one. The overlay is left out once for all of them.
+    fn capture_until(&mut self, area: Rect, pause: u64, enough: &mut dyn FnMut(&frame::Bgra) -> bool) -> Result<frame::Bgra, String> {
+        loop {
+            let shot = self.capture(area)?;
+            if enough(&shot) {
+                return Ok(shot);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(pause));
+        }
+    }
     fn front(&self) -> Option<Front>;
     /// Every window of these processes on the screen, also menus and those without a title.
     fn areas(&self, pids: &[u32]) -> Vec<Rect> {
@@ -167,6 +180,8 @@ pub trait Desktop: Send + open::Shell {
     fn real_browsers(&self) -> Vec<u32>;
     /// The open windows, front to back.
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)>;
+    /// Everything on the screens that is a window, also without a title, front first.
+    fn pieces(&self) -> Vec<pieces::Piece>;
     /// How a window is on the screen now.
     fn placed(&self, window: isize) -> Option<placement::Placed>;
     /// Puts a window that is not maximized at `to` and says where it is then. Nothing is activated; `size`: it can take another one.

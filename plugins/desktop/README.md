@@ -28,7 +28,7 @@ the mouse, one of them had taken almost 2 minutes.
 5. **Never**: password fields, Windows sign-in / UAC / credential prompts and the lock screen are yours: a card says what to
    do (see *When it needs you*). Admin windows and apps on your block list are left alone: PKM works in another window.
 6. When it ends, one line on the screen and the card in PKM Chat say what came of it. The card also shows the steps in words
-   ("click Send", "type 29 characters", never what was typed) and what the task used. Pictures of the screen are never stored.
+   ("click Send", "type 29 characters", never what was typed) and what the task used. What the model was shown stays on this computer for three days (below).
 
 ## A task, or an agent without one
 
@@ -305,9 +305,10 @@ Slack, browsers) notice that. VS Code may then show *Screen Reader Optimized* an
 
 ## Privacy
 
-- Frames exist in the helper's memory, then as **memory-only kernel blobs** (never written to disk, deleted after the
-  model call, at most 60 s) on their way to the model you chose (Settings › General › Desktop Control › Model; default Copilot
-  through VS Code, else another model that can see images). Nothing else leaves the machine.
+- **What the model saw** (`src/seen.ts`): each picture, the list of elements sent with it, the answer without what it types, and what came of it are
+  kept in the plugin's own folder on this computer (`seen/<task>`) for three days. The page shows it under the task and saves all of it as one HTML
+  file that needs nothing else. *Settings* turns it off. For PKM and the model themselves frames are **memory-only kernel blobs**, deleted after the
+  call (60 s at most), and only the model you chose gets them. Nothing else leaves the machine.
 - **Most steps send no picture.** The model gets one at the first look, when a window tells nothing about its elements (games, remote
   desktops, some web pages), when it asks for one, after something went wrong, after you did a step, and before every review
   (send, delete, pay, …); then only the active window, unless more is needed. Else it gets the names of the elements.
@@ -413,8 +414,14 @@ Pen and touch of Windows' own making are tried in the test window; whether anoth
 
 ## What a task sees and may use
 
-- **Pictures** are of the window in front, cut to its edge; titled windows of other programs that lie over it are black. No window of the task in
-  front: no picture. The whole screen (`look {what: "screen", why}`) is shown only after the user said yes to that reason, once for the task.
+- **Pictures** are of the program in front with all its windows (`core/pieces.rs`): bars that float over a drawing, flyouts, menus, tips and dialogs
+  are windows of their own, and a click on such a bar makes the bar the window in front. What belongs to the same outermost window counts, and what
+  the same process shows without a title; a second document does not. Windows of others that lie over it, and what is seen between its windows, are
+  black. PKM's own list is never in a picture. The elements are read from all of these windows. No window of the task in front: no picture. The
+  whole screen (`look {what: "screen", why}`) is shown only after the user said yes to that reason, once for the task.
+- **A look** copies only the window in front (the whole screen when that is asked for) and waits until it stands still, two seconds at most; what
+  moves beside it does not count, nor a small part that never stops (`core/frame.rs`, `Still`). `desktop_task_status` has the milliseconds of each
+  part in `usage.looks`: asking what the user hid, waiting, capture, compare, elements, encode, the way to the helper, handing the picture on.
 - **Limits**: `maxCredits` (20), `maxPictures` (40), `maxTokens`, `workMinutes` and `maxSteps` ask the user before it goes on. `limits: {credits,
   pictures}` of `desktop_task` is the caller's: nobody is asked, the task ends as `stopped`. Credits are known after a call, so no call begins that
   would pass the limit if it cost as much as the dearest one so far; a model whose provider reports no credits is held by the others.

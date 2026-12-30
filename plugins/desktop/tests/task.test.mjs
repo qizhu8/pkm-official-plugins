@@ -337,6 +337,9 @@ const left = r => on(r, -1920, -200, 1920, 1080), right = r => on(r, 0, 0, 1280,
 /** The helper has the screens before the task is asked for. */
 const screens = scenes => ({ wrap: link => { const ready = link.ready; Object.defineProperty(link, "ready", { value: ready.then(async () => { for (const s of scenes) await link.request("sim.scene", s); }) }); return link; } });
 
+/** Which of the two screens a picture was of: wholly on it. */
+const screenOf = r => r.x >= 0 ? 1 : r.x + r.width <= 0 ? 2 : "both";
+
 test("two screens: the card is where the mouse is, and the task works where Allow was clicked; the other screen has the emergency key", { skip }, async t => {
   const env = await setup(t, [() => act("Bring Notepad up", [{ type: "focus_app", app: "notepad" }]), m => act("Write", [{ type: "click", element: elementId(m, "Text editor") }, { type: "type", text: "Hi" }]), call("look", { what: "screen", screen: 1, why: "the other window" }), call("look", { what: "screen", screen: 7, why: "the other window" }), finish],
     { ...screens([...TWO, { show: "pointer", x: -900, y: 300 }]), timing: { noticeMs: 0 } });
@@ -358,7 +361,7 @@ test("two screens: the card is where the mouse is, and the task works where Allo
   assert.match(seen, /there is no screen 7/, "told, not ended");
   // Only ever one whole screen: the task's, then the one it asked for.
   const { captured } = await state(env);
-  assert.deepEqual([...new Set(captured.map(r => r.x))], [-1920, 0]);
+  assert.deepEqual([...new Set(captured.map(screenOf))], [2, 1]);
   assert.equal(captured.at(-1).x, 0);
   assert.equal(end.state, "done");
 });
@@ -381,7 +384,7 @@ test("the test of 2026-12-28: the browser opens on the other screen; PKM brings 
   const end = await env.until(taskId, x => x.state === "done");
   assert.ok(end.steps.every(x => x.status === "completed"));
   const after = await state(env);
-  assert.deepEqual([...new Set(after.captured.map(r => r.x))], [0], "never looked at the other screen");
+  assert.deepEqual([...new Set(after.captured.map(screenOf))], [1], "never looked at the other screen");
   assert.ok(right(await place(env, "msedge.exe")), "a new window stays");
   assert.deepEqual(await place(env, "notepad.exe"), [-1500, 0, 520, 330], "a window it does not use is not moved");
   // Moved first, then in front: it is never worked in where it opened.
@@ -444,7 +447,7 @@ test("a chosen screen: the windows of the task are brought there, the others sta
   assert.equal((await env.until(taskId, x => x.state === "done")).steps.every(s => s.status === "completed"), true);
   const { log, captured, overlay } = await state(env);
   assert.ok(log.some(l => /^bring notepad\.exe to \d+,\d+$/.test(l)) && !log.some(l => l.startsWith("bring OUTLOOK")), JSON.stringify(log));
-  assert.deepEqual([...new Set(captured.map(r => r.x))], [0], "only screen 1");
+  assert.deepEqual([...new Set(captured.map(screenOf))], [1], "only screen 1");
   assert.match(env.model.state.seen.join("\n"), /the user chose screen 1 for this task; screen 2 is not looked at/);
   assert.ok(overlay);
 });

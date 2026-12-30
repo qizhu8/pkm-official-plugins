@@ -56,6 +56,10 @@ pub struct SimDesktop {
     popup: Option<(usize, SimWindow)>,
     /// A small window of another program that stays on top without being in front.
     pub over: Option<SimWindow>,
+    /// What a real screen takes: ms for each picture, ms for each million pixels of it, ms to read the elements.
+    pub delays: (u64, u64, u64),
+    /// Here something moves all the time.
+    pub moving: Option<Rect>,
     /// Windows shows its secure screen (UAC, sign-in): nothing can be captured.
     pub secure: bool,
     /// Outlook says in a line that a mail went out, and with which number.
@@ -121,7 +125,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, over: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -149,6 +153,22 @@ impl SimDesktop {
     pub fn show_over(&mut self) {
         let at = self.windows.first().map(|w| w.rect).unwrap_or_default();
         self.over = Some(win("chat.exe", "Chat", Rect { x: at.x - 40, y: at.y - 40, width: 160, height: 120 }, [255, 250, 240], vec![]));
+    }
+
+    /// A viewer as CAD programs are built: the main window with a bar at the bottom, a floating bar over the drawing that is a window of
+    /// its own without a title, and what that bar opens. `part`: which of them the user or PKM clicked last and is in front now. Beside
+    /// and between them another program can be seen.
+    pub fn show_viewer(&mut self, part: &str) {
+        self.windows.retain(|w| w.app != "viewer.exe" && w.app != "chat.exe");
+        let owned = |mut w: SimWindow| { w.owner = Some(super::Owner { app: "viewer.exe".into(), ..Default::default() }); w };
+        let main = win("viewer.exe", "Part - Viewer", Rect { x: 200, y: 100, width: 600, height: 500 }, [90, 90, 200], vec![
+            el("menu item", "File", 210, 104, 50, 20), el("button", "Reset", 210, 560, 60, 36), el("button", "Measure", 280, 560, 60, 36), el("button", "Components", 700, 560, 90, 36)]);
+        let bar = owned(win("viewer.exe", "", Rect { x: 400, y: 150, width: 200, height: 30 }, [200, 90, 90], vec![]));
+        let flyout = owned(win("viewer.exe", "", Rect { x: 560, y: 180, width: 300, height: 80 }, [90, 200, 90], vec![]));
+        let dialog = owned(win("viewer.exe", "Save As", Rect { x: 700, y: 300, width: 300, height: 200 }, [230, 230, 120], vec![el("edit", "File name", 710, 400, 200, 24)]));
+        let chat = win("chat.exe", "Private chat", Rect { x: 780, y: 60, width: 400, height: 640 }, [250, 250, 250], vec![]);
+        let front: Vec<SimWindow> = match part { "bar" => vec![bar, main], "flyout" => vec![flyout, bar, main], "dialog" => vec![dialog, bar, main], _ => vec![main] };
+        self.windows.splice(0..0, front.into_iter().chain([chat]));
     }
 
     /// Notepad's own Save As dialog, a file dialog that a Windows program shows for Notepad, and one it shows for Mail.
@@ -375,11 +395,18 @@ impl Desktop for SimDesktop {
     }
 
     fn front(&self) -> Option<Front> {
-        self.windows.first().map(|w| Front { id: w.id, rect: w.rect, area: w.rect })
+        let all = self.pieces();
+        self.windows.first().map(|w| Front { id: w.id, rect: w.rect, area: super::pieces::area(&super::pieces::group(&all, w.id)), main: super::pieces::main(&all, w.id) })
     }
 
     fn real_browsers(&self) -> Vec<u32> {
         self.windows.iter().filter(|w| self.marked.contains(&w.app)).map(|w| Self::info(w).pid).collect()
+    }
+
+    fn pieces(&self) -> Vec<super::pieces::Piece> {
+        let root = |w: &SimWindow| w.owner.as_ref().and_then(|_| self.windows.iter().find(|m| m.app == w.app && m.owner.is_none())).map_or(w.id, |m| m.id);
+        self.over.iter().chain(&self.windows).map(|w| super::pieces::Piece { id: w.id, rect: w.rect, pid: Self::pid(&w.app), root: root(w), titled: !w.title.is_empty(), alone: w.owner.is_none() && !w.title.is_empty(), through: false,
+            usable: w.owner.is_some() || !self.windows.iter().any(|d| d.owner.is_some() && !d.title.is_empty() && root(d) == w.id) }).collect()
     }
 
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> {
@@ -469,6 +496,11 @@ impl Desktop for SimDesktop {
         if let Some(w) = &self.over {
             paint(w.rect, w.color);
         }
+        if let Some(r) = self.moving {
+            let n = self.looks.get() as u8;
+            paint(r, [n.wrapping_mul(37), n.wrapping_mul(91), 40]);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(self.delays.0 + self.delays.1 * (w * h) as u64 / 1_000_000));
         Ok(Bgra { width: w, height: h, data })
     }
 
@@ -477,7 +509,11 @@ impl Desktop for SimDesktop {
     }
 
     fn foreground(&self) -> WindowInfo {
-        self.windows.first().map(Self::info).unwrap_or_default()
+        let mut w = self.windows.first().map(Self::info).unwrap_or_default();
+        if w.title.is_empty() {
+            w.title = self.windows.iter().find(|m| m.app == w.app && !m.title.is_empty() && m.owner.is_none()).map(|m| m.title.clone()).unwrap_or_default();
+        }
+        w
     }
 
     fn window_at(&self, p: Point) -> WindowInfo {
@@ -511,23 +547,27 @@ impl Desktop for SimDesktop {
     }
 
     fn ui_tree(&self, max_nodes: usize, _depth: usize) -> Option<Vec<Node>> {
+        std::thread::sleep(std::time::Duration::from_millis(self.delays.2));
         self.looks.set(self.looks.get() + 1);
         let Some(w) = self.windows.first() else { return Some(Vec::new()) };
         if !self.ask(w) {
             return None;
         }
-        let mut nodes = vec![Node { element: Element { role: "window".into(), name: w.title.clone(), rect: w.rect, enabled: true, ..Default::default() }, parent: None }];
         let focused = self.focus.clone();
-        for e in w.elements.iter().take(w.shown.unwrap_or(usize::MAX)) {
-            let mut e = e.clone();
-            e.focused = focused.as_ref().is_some_and(|(t, n)| *t == w.title && *n == e.name);
-            if e.password {
-                e.value = None;
+        let of = |w: &SimWindow| {
+            let mut nodes = vec![Node { element: Element { role: "window".into(), name: w.title.clone(), rect: w.rect, enabled: true, ..Default::default() }, parent: None }];
+            for e in w.elements.iter().take(w.shown.unwrap_or(usize::MAX)) {
+                let mut e = e.clone();
+                e.focused = focused.as_ref().is_some_and(|(t, n)| *t == w.title && *n == e.name);
+                if e.password {
+                    e.value = None;
+                }
+                nodes.push(Node { element: e, parent: Some(0) });
             }
-            nodes.push(Node { element: e, parent: Some(0) });
-        }
-        nodes.truncate(max_nodes);
-        Some(nodes)
+            nodes
+        };
+        let ids = super::pieces::read(&self.pieces(), w.id);
+        Some(super::pieces::joined(ids.iter().filter_map(|id| self.windows.iter().find(|w| w.id == *id)).filter(|w| self.ask(w)).map(of).collect(), max_nodes))
     }
 
     fn root_at(&self, p: Point) -> isize {

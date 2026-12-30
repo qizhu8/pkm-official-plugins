@@ -20,6 +20,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { shownName, type Asker } from "./asker.js";
 import type { HelperEvent, HelperLink } from "./link.js";
+import { Seen } from "./seen.js";
 import { panel, result, PanelSender, type PanelPhase } from "./panel.js";
 import { canSay, chatAsks, clean, clearNeed, lineOf, moreWords, type MoreSpec, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
 import { review, type Opening, type Probe, type Review } from "./safety.js";
@@ -27,7 +28,7 @@ import { clock, fill, number, overlayLabels, words, type Lang } from "./text.js"
 import { byName, describe, holds, MOST_ACTIONS, needsPlan, parts, patience, type Raw } from "./plan.js";
 import type { TreeView } from "./tree.js";
 import { forItem, IN_A_ROW, outcome as jobOutcome, whole, type ItemState, type Job } from "./job.js";
-import { add, NOTHING, total, used, type Source, type Usage, type Used, type Spent } from "./usage.js";
+import { add, NO_LOOKS, NOTHING, total, used, type Source, type Usage, type Looks, type Used, type Spent } from "./usage.js";
 import type { Who } from "./who.js";
 import { Calls } from "./calls.js";
 import { Watch } from "./watch.js";
@@ -105,6 +106,8 @@ export interface TaskRecord {
   usage: Usage;
   /** Where the time at work went (ms). What the user needed for their part is not in it. */
   time?: Spent;
+  /** Where the time to look went. */
+  looks?: Looks;
   /** Where the model comes from, and which ones really answered as far as that is known. */
   source?: Source;
   answered?: string[];
@@ -137,11 +140,11 @@ export interface TaskRecord {
 }
 
 export interface Settings {
-  grantMinutes: number; workMinutes: number; maxTokens: number; idleMinutes: number; continueByItself: boolean; showPage: "window" | "tab"; keepWays: boolean; speed: string; blockedApps: string[]; allowedApps: string[];
+  grantMinutes: number; workMinutes: number; maxTokens: number; idleMinutes: number; continueByItself: boolean; showPage: "window" | "tab"; keepWays: boolean; keepSeen: boolean; speed: string; blockedApps: string[]; allowedApps: string[];
   model: string; maxSteps: number; maxCredits: number; maxPictures: number; waitMinutes: number;
 }
 export const DEFAULTS: Settings = {
-  grantMinutes: 30, workMinutes: 30, maxTokens: 200_000, idleMinutes: 10, speed: "normal", allowedApps: [], model: "", maxSteps: 60, maxCredits: 20, maxPictures: 40, waitMinutes: 30, continueByItself: true, showPage: "window", keepWays: true,
+  grantMinutes: 30, workMinutes: 30, maxTokens: 200_000, idleMinutes: 10, speed: "normal", allowedApps: [], model: "", maxSteps: 60, maxCredits: 20, maxPictures: 40, waitMinutes: 30, continueByItself: true, showPage: "window", keepWays: true, keepSeen: true,
   blockedApps: ["powershell.exe", "pwsh.exe", "cmd.exe", "WindowsTerminal.exe", "wt.exe", "conhost.exe", "regedit.exe", "Taskmgr.exe", "mmc.exe",
     "SecHealthUI.exe", "SystemSettings.exe", "Code.exe", "1Password", "Bitwarden", "KeePass", "LastPass", "Dashlane", "Credential Manager", "bank",
     "银行", "PayPal", "支付宝"],
@@ -352,7 +355,7 @@ export interface Around {
   job?: { allowed: boolean; /** A click on the card that leaves a row out counts there, too. Else only the job asks about that. */ vouched: boolean; /** What his "OK for the rest of this job" covers: it holds for all rounds of the job. */ rest: Set<string>; /** The row is over: whether the next one may begin. */ over(): Promise<boolean> };
 }
 
-interface LookOptions { uiTree?: boolean; maxEdge?: number; settleMs?: number; image?: Glance; screen?: number }
+interface LookOptions { /** `same`: what was read a moment ago stays; only the picture is added. */ uiTree?: boolean | "same"; maxEdge?: number; settleMs?: number; image?: Glance; screen?: number }
 
 /** The user's word on what a page is about to send. */
 export interface Sent { answer: "once" | "rest" | "no" | "denied" | "timeout" | "changed" | "end"; by: string; /** The kernel's review it was said to. */ approval?: string }
@@ -419,6 +422,7 @@ export class DesktopTask {
     this.record = { id: randomUUID(), kind: goal.kind ?? "task", ...(around.who ? { who: { name: around.who.name, kind: around.who.kind } } : {}), continues: settings.continueByItself, usage: { ...NOTHING }, ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, ...(goal.hands ? { hands: true } : {}), ...(goal.most ? { most: goal.most } : {}), ...(goal.job ? { job: goal.job } : {}), ...(goal.web ? { web: goal.web } : {}), context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
       steps: [], confirm: null, banner: null, steering: [], speed: settings.speed };
     if (timing.wholeScreen !== undefined) this.record.whole = timing.wholeScreen;
+    this.seen = new Seen(ctx, this.record.id, settings.keepSeen !== false);
     this.blind = new Blind(ctx, link);
     this.panelSender = new PanelSender(({ op: _, ...content }) => link.request("panel", content, 1000));
     this.offEvents = link.onEvent(e => this.onHelperEvent(e));
@@ -1042,6 +1046,7 @@ export class DesktopTask {
   async releaseFrame() {
     const ref = this.heldImage;
     this.heldImage = null;
+    this.jpeg = undefined;
     if (ref) await this.ctx.blobs.release(ref).catch(() => undefined);
   }
 
@@ -1056,6 +1061,9 @@ export class DesktopTask {
     }
   }
 
+  readonly seen: Seen;
+  /** The picture of the last look, until the model has it. */
+  jpeg: Buffer | undefined;
   private readonly blind: Blind;
   /** Right before a picture goes to the model: whether nothing in it was hidden by the user since it was taken. */
   async mayBeSeen(): Promise<boolean> {
@@ -1083,9 +1091,13 @@ export class DesktopTask {
   private async look(options: LookOptions = {}): Promise<Frame> {
     // The user may hide a tab in the middle of it: then it is looked at again, and what was read is thrown away.
     for (let i = 0; i < 4; i++) {
+      const from = performance.now(), looks = this.record.looks ??= { ...NO_LOOKS };
       await this.blind.more();
-      const frame = await this.lookOnce(options);
-      if (!(await this.blind.more())) return frame;
+      looks.hidden += performance.now() - from;
+      const frame = await this.lookOnce(options), then = performance.now(), more = await this.blind.more();
+      looks.hidden += performance.now() - then;
+      if (options.uiTree === "same") { looks.second++; looks.secondMs += performance.now() - from; }
+      if (!more) return frame;
       await this.releaseFrame();
       this.tree = null;
     }
@@ -1096,12 +1108,19 @@ export class DesktopTask {
     this.setPanelPhase("looking");
     // What comes in between from now on is after this look.
     this.disturbed = this.userBusy !== null;
+    const from = performance.now(), looks = this.record.looks ??= { ...NO_LOOKS };
     const r = await this.link.request<any>("observe", { maxEdge: options.maxEdge ?? 1366, quality: 70, settleMs: options.settleMs ?? 0, ...(options.image ? { image: options.image } : {}), ...(options.screen ? { screen: options.screen } : {}),
-      uiTree: options.uiTree === false ? null : { maxNodes: 700, depth: 25 } }, 20_000);
+      uiTree: options.uiTree === false ? null : { maxNodes: 700, depth: 25, ...(options.uiTree === "same" ? { same: true } : {}) } }, 20_000);
+    looks.n++;
+    looks.pipe += Math.max(0, performance.now() - from - (r.tookMs ?? 0));
+    for (const k of ["still", "capture", "compare", "elements", "encode"] as const) looks[k] += r.ms?.[k] ?? 0;
     await this.releaseFrame();
     let ref: BlobRef | undefined;
     if (r.image) {
-      ref = { ...await this.ctx.blobs.create(Buffer.from(String(r.image), "base64"), { memory: true, ttlMs: 60_000 }), mime: "image/jpeg" } as BlobRef;
+      const at = performance.now();
+      this.jpeg = Buffer.from(String(r.image), "base64");
+      ref = { ...await this.ctx.blobs.create(this.jpeg, { memory: true, ttlMs: 60_000 }), mime: "image/jpeg" } as BlobRef;
+      looks.store += performance.now() - at;
       this.heldImage = ref;
     }
     if (typeof r.tookMs === "number") { this.looks.n++; this.looks.ms += r.tookMs; }
@@ -1223,10 +1242,11 @@ export class DesktopTask {
           // After what was just done everything may be new.
           let found: ReturnType<typeof byName> = null;
           const look = () => { found = named ? byName(this.tree?.nodes ?? [], first.name, first.role, n => known.has(view.idOf(n) ?? "")) : { id: "" } as UiTree["nodes"][number]; return !!found && typeof found !== "string"; };
-          const ok = !i && look() || await this.until(view, named ? patience(first) : 1, look);
+          const ok = !i && look() || await this.until(view, named ? patience(first) : 1, look, first.seconds ? Infinity : 2);
           if (this.record.state !== "running") return stop({ status: "paused", results: [], reason: `the task is ${this.record.state}` });
           if (!ok) {
             const off = (this.tree?.nodes ?? []).some(n => n.enabled === false && n.name.toLowerCase().includes(String(first.name).toLowerCase()));
+            if (!view.readable && !found) return stop({ status: "failed", results: [], reason: `“${String(first.name)}” cannot be found by its name: this window does not tell what is in it. Use a picture and x, y, or a keyboard shortcut` });
             return stop({ status: "failed", results: [], reason: typeof found === "string" ? found : `“${String(first.name)}” did not appear within ${patience(first)} s${off ? " as something that can be used: it is disabled" : ""}` });
           }
           target = (found as unknown as { id: string }).id || null;
@@ -1263,9 +1283,10 @@ export class DesktopTask {
     return step;
   }
 
-  /** Looks again and again until it is so; the time in which the user has the computer does not count. */
-  private async until(view: TreeView, seconds: number, so: () => boolean): Promise<boolean> {
-    let left = seconds * 1000;
+  /** Looks again and again until it is so; the time in which the user has the computer does not count. `dumb`: so many seconds are enough
+   *  while the window tells nothing about what is in it; no name will ever come there. */
+  private async until(view: TreeView, seconds: number, so: () => boolean, dumb = Infinity): Promise<boolean> {
+    let left = seconds * 1000, silent = 0;
     for (;;) {
       if (!(await this.myTurn())) return false;
       const from = Date.now();
@@ -1276,9 +1297,11 @@ export class DesktopTask {
         continue;
       }
       if (so()) return true;
-      if (left <= 0) return false;
+      if (left <= 0 || silent >= dumb * 1000) return false;
       await new Promise(r => setTimeout(r, Math.min(120, left)));
-      left -= Date.now() - from;
+      const took = Date.now() - from;
+      left -= took;
+      silent = view.readable ? 0 : silent + took;
     }
   }
 
@@ -1299,6 +1322,8 @@ export class DesktopTask {
     const pointed = resolved.actions.some(a => (typeof a.x === "number" || Array.isArray(a.path)) && a.space !== "screen");
     if (ownAgent && pointed && !this.pictured) return { status: "failed", results: [], reason: `${NEEDS_PICTURE}: x and y are pixels of a picture, and you have none of the screen as it is now; the next message has one` };
     const said = of.said ?? actions.map(a => this.inWords(a));
+    // The pointer rests on it: programs show a tip only after about half a second.
+    if (ownAgent && resolved.actions.at(-1)?.type === "move") resolved.actions.push({ type: "wait", ms: 700 });
     // A part of a longer step belongs to it.
     const step = of.step ?? this.newStep(withoutTyped(intent, actions), said);
     if (of.step) step.actions = [...step.actions, ...said].slice(-30);
