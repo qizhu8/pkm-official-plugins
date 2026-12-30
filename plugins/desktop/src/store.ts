@@ -84,6 +84,16 @@ export const prove = (ctx: PluginContext, app: string, id: string, p: { saw: str
   f.state = "proven"; delete f.why;
   f.proof = { at: Date.now(), way: "desktop", saw: clean(p.saw, 300), digest: digestOf(f.steps, f.check), ...(p.version ? { version: p.version } : {}), ...(p.ms ? { ms: p.ms } : {}) };
 });
+/** Of runs before 0.7.0-beta.18 in which no button could be pressed: what they wrote says nothing about the program. Proven functions and what he showed stay. */
+export async function tidy(ctx: PluginContext): Promise<void> {
+  for (const m of await manuals(ctx)) {
+    if (!m.functions.some(f => f.state !== "proven" && /stale-target/.test(f.why ?? ""))) continue;
+    const gone = m.functions.filter(f => f.by === "pkm" && f.state !== "proven");
+    if (gone.length === m.functions.length) { await forget(ctx, m.app); continue; }
+    await change(ctx, m.app, x => { x.functions = x.functions.filter(f => !gone.some(g => g.id === f.id)); });
+    await Promise.all(gone.map(f => rm(path.join(folder(ctx, m.app), `${f.id}.md`), { force: true })));
+  }
+}
 export const setData = (ctx: PluginContext, app: string, data: Record<string, unknown>) => change(ctx, app, m => { m.data = { ...m.data, ...data }; });
 
 // ---- as text ----

@@ -7,6 +7,8 @@ pub mod art;
 #[cfg(any(test, feature = "fake"))]
 pub mod basics;
 #[cfg(any(test, feature = "fake"))]
+pub mod paint11;
+#[cfg(any(test, feature = "fake"))]
 pub mod canvas;
 pub mod drawings;
 pub mod easel;
@@ -157,6 +159,14 @@ pub struct Element {
     pub state: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none", rename = "automationId")]
     pub automation_id: Option<String>,
+    /// Something can be opened from it, whatever else its state says: a chosen button may have a list as well.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub opens: bool,
+}
+
+/// On a button, or around one; never what is pressed itself.
+pub fn is_decor(role: &str) -> bool {
+    matches!(role, "image" | "text" | "group" | "pane" | "custom" | "")
 }
 
 /// One node of a UI tree snapshot: an element and its parent's index.
@@ -242,6 +252,10 @@ pub trait Desktop: Send + open::Shell {
         self.windows().into_iter().map(|(_, w, _)| w.pid).collect()
     }
     fn element_at(&self, p: Point) -> Option<Element>;
+    /// What takes a press at a point when a picture or a text without a name of its own lies on it: outwards to the first thing that is more than that.
+    fn holder_at(&self, p: Point) -> Option<Element> {
+        self.element_at(p).filter(|e| !is_decor(&e.role))
+    }
     fn focused(&self) -> Option<Element>;
     /// All that stands in the field that gets the keys. None: a password, or it does not tell.
     fn field_text(&self) -> Option<String>;
