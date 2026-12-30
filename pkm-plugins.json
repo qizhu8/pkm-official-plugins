@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 76,
+  "sequence": 77,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -764,6 +764,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.8",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "11a149627a11f79969eb703d0397a062e4a86df81c8489f5da6cb5f006be4bf3",
+            "size": 1891456,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.8.tgz"
+          },
+          "manifestSha256": "ab6feb68511fe3a28178b05267eb884b245359b9a9640be08ed232282993b5e4",
+          "changelog": "- **The self-test shows everything on its white area**, large: what it does now, what comes next, what passed with ✓ or ✗ and one number, the seconds left.\n  When it needs you, one huge sentence and a countdown. The result stays there until you close it, with *Copy result*, *Again* and *Close*.\n- **It takes well under a minute** when nothing has changed: each kind of input runs once, at the pace this computer is known for. Only a run that is not\n  clean makes it look for the pace, and then it says why it takes longer. *Measure the limits anew* does the full search.\n- **It draws**: circle, square, triangle, star and a signature; with *Test everything* also a cube, a cylinder and a sphere at another angle and in\n  another light each time, and an apple with a cup. The drawings stay to be looked at; their number draws the same ones again.\n- **Long texts are typed faster and nothing is lost**, in tasks too: 1,500 characters at full speed, then PKM waits until the field has them.\n- With Ctrl, Shift or Alt the pointer goes to its place first, then the key is pressed, as a hand does it.",
+          "publishedAt": "2026-12-30T10:16:58.922Z"
+        },
         {
           "version": "0.7.0-beta.6",
           "channel": "prerelease",
@@ -1875,6 +1893,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.8",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.8"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.8"
+        },
+        {
           "version": "1.1.0-beta.7",
           "channel": "prerelease",
           "plugins": {
@@ -2163,5 +2189,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T09:52:18.185Z"
+  "generatedAt": "2026-12-30T10:16:58.922Z"
 }

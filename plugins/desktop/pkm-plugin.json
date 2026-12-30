@@ -1437,7 +1437,7 @@
   },
   "files": {
     "bin/win32-x64/pkm-desktop-helper.exe": "23082bfb5db16a3a260b589ea9a674a3133036e23602a3872c64907eb4e5684c",
-    "dist/index.js": "459b09835d38bb70d9e4947f20bc4d8e1e83603379c3d861ec647c791c027542",
+    "dist/index.js": "1c60004e6a389c1acc17e60287bdf9eb393aaeb7c314d99d82e306275db374bc",
     "ui/app.js": "91b9d8e9b93e6e202d03b0dd61ec188ae001ce2a6656f9a93ab45ac51abdff26",
     "ui/index.html": "c12068146bf18a43ad276c4bcb5b5b7429b7355ff9575e40d3f851fa7bf1b473",
     "ui/locales/en.js": "25a3ffbebac924bff537c0f099e3cb7c611758080430e907763b7fa963fe81f2",
