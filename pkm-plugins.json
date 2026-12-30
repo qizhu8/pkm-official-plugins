@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 93,
+  "sequence": 94,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -854,6 +854,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.20",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "2f2614dbbf673f37a58733d58a204b06721a1f21fe134269bb8627163369a460",
+            "size": 2149584,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.20.tgz"
+          },
+          "manifestSha256": "cf75ad2a64fba86c8db03e05b7c104c8b7c833c4b5c6433a2caff7357a81bd05",
+          "changelog": "- **User manuals: your programs as a tree.** At the left, *Programs*: each program with how much of it is proven, then its areas and functions. Every level folds, also by keyboard (←→), and\n  stays as you left it. A bar shows what is known of a function: where it is, how it is done, how one sees it, how to undo it. Open it for the steps, the proof and its Actions.\n  A program that was tried stands there also when nothing is proven yet.\n- **Attempts**: at the left, everything Desktop Control did here, by day: programs it learned, what you showed it, and tasks, with result, time and credits. Choose one kind or one program.\n  The newest hundred learning runs are kept, also when PKM ends in the middle. Delete can be undone for ten seconds.\n- **A learning run is the same tree**, while it goes on and afterwards: what is tried now is marked, what this run found is marked, the rest is pale (*Only this run* hides it). It says in plain\n  words why something did not work; the technical details are in *Copy result*.\n- **Learning goes on where it ended** (*Go on*), with any number of credits, which you can change while it runs. Learn one function alone (▶ on its line), *Look only* without credits, or *Start over*.\n- **Fewer words on the page.** Names, state and one figure stay; reasons, times, credits, versions and proofs come when you point at a line, reach it by keyboard, or hold a finger on it.\n- **Cautions stand where they belong**, first under the program, area or function, and a folded line shows how many are inside. Add, change or take away one yourself.\n- The test window is before your other windows only while the mouse draws or a test runs. Otherwise it is an ordinary window: cover it, minimise it, move it.\n- Drawing: PKM first tries how fast a program takes strokes, and goes slower when it sees that some are lost. It never begins a new sheet in the middle of a sketch.",
+          "publishedAt": "2026-12-30T23:15:03.236Z"
+        },
         {
           "version": "0.7.0-beta.19",
           "channel": "prerelease",
@@ -2275,6 +2293,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.20",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.20"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.20"
+        },
+        {
           "version": "1.1.0-beta.19",
           "channel": "prerelease",
           "plugins": {
@@ -2683,5 +2709,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T22:06:33.223Z"
+  "generatedAt": "2026-12-30T23:15:03.236Z"
 }

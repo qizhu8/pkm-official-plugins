@@ -1,12 +1,20 @@
 # Changelog
 
-## 0.7.0-beta.21
+## 0.7.0-beta.22
 
 - **Agent explores** and **I'll show it** are both always there, also while the Agent is at work and afterwards.
 - **You show what the Agent could not do**: after a run PKM asks once and lists those functions. Tick only what you can show. For each one: *Skip* or *I don't know either*; PKM does not ask you for
   that one again. You show it once, PKM practises it once at another place and checks it: then it is learned.
 - **Programs by the names you use**: a program is looked up in Windows' own list, with its icon. If the name fits none or several, PKM asks once and keeps your name for it. No list of
   program names is built in any more.
+
+## 0.7.0-beta.21
+
+- **Learning a program tries each function once.** PKM looks at the paper before and after, and what is new is the result: a line, a rectangle, its size, colour and thickness. It no longer draws
+  everything three times.
+- **Shapes come out as shapes.** In the real Paint, PKM took the paper for 3 pixels high, so that every rectangle became a flat line at the top. It measures the paper rightly now, and draws
+  shapes straight from corner to corner, holding at both ends.
+- Before each try, tool, colour and size are as at the beginning.
 
 ## 0.7.0-beta.20
 
