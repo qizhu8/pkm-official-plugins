@@ -175,7 +175,7 @@ export class Loop {
   /** How well an Action does, from its runs: the better one comes first the next time. */
   private async ran(part: Part, ok: boolean, ms: number) { const f = this.m.functions.find(x => x.does?.some(w => w.name === part.way)); if (f) this.m = await change1(this.ctx, this.o.app, f.id, f => { f.does = ran(f.does ?? [], part.way!, ok, ms); }); }
   /** What must be seen stays what the task wanted: a new way may name another place, but no weaker check. */
-  private goalOf(was: Plan, next: Plan): Plan["check"] { return "ink" in was.check || "text" in was.check ? was.check : measured(next.check); }
+  private goalOf(was: Plan, next: Plan): Plan["check"] { return ("ink" in was.check && !("ink" in next.check && /^(line|rectangle|ellipse)$/.test(next.check.ink)) || "text" in was.check) ? was.check : measured(next.check); }
   private sawWords(plan: Plan, saw: string) { const c = plan.check; return "text" in c || "opens" in c ? saw : this.stage.checkWords(c); }
 
   private async once(plan: Plan, aim: Step[]): Promise<Came> {
@@ -296,9 +296,12 @@ export class Loop {
       this.m = (await manual(ctx, app))!;
     }
     const fns = follows(part, this.m), single = fns.length === 1 ? fns[0] : undefined;
-    if (!fns.length && !named.length) {
+    // The same presses in the same order are the same function.
+    const own = String(signs(part.plan.steps)), twin = this.m.functions.find(f => planOf(f) && String(signs(planOf(f)!.steps)) === own);
+    if (twin) part.use = [twin.id];
+    if (!fns.length && !named.length && !twin) {
       // Worked out, and it worked: from now on the manual has it.
-      const f = { name: part.plan.name, area: part.plan.area, sentence: part.plan.expect || part.plan.name, steps: stage.words(part.plan.steps), check: stage.checkWords(part.plan.check), machine: { plan: part.plan }, sources: [`task: ${clean(this.o.goal, 120)}`], by: "pkm" as const, task: this.task.id };
+      const f = { name: part.learn?.name ?? part.plan.name, area: part.learn?.area ?? part.plan.area, ...(part.learn?.zh ? { labels: [part.learn.zh] } : {}), sentence: part.learn?.does || part.plan.expect || part.plan.name, steps: stage.words(part.plan.steps), check: stage.checkWords(part.plan.check), machine: { plan: part.plan }, sources: [`task: ${clean(this.o.goal, 120)}`], by: "pkm" as const, task: this.task.id };
       this.m = await learn(ctx, app, { functions: [f] });
       const made = this.m.functions.at(-1)!;
       changes.push({ id: randomUUID(), at: Date.now(), what: "added", app: this.m.app, appName: this.title, function: { id: made.id, name: this.nameOf(made) }, differences: [], because });
