@@ -7,7 +7,7 @@ import type { DesktopTask } from "../desktop.js";
 import { type Fn, manual } from "../store.js";
 import { again, type Came } from "./again.js";
 import { handsOf } from "./hands.js";
-import { keep, manualOf, possible } from "./manual.js";
+import { keep } from "./manual.js";
 import type { Showing } from "./recorder.js";
 import type { Tongue } from "./words.js";
 
@@ -33,10 +33,9 @@ export async function showOne(ctx: PluginContext, showing: Showing, task: Deskto
     // All of it is this one function, whatever it looks like.
     const first = r.steps[0].id;
     r = showing.edit(id, x => { x.cuts = []; x.names = { [first]: a.name }; });
-    const { kept } = await keep(ctx, showing, id, first, { lang: a.lang, area: a.area }).catch(error => { if (error.code === "EXISTS") return { kept: null }; throw error; });
+    const { kept } = await keep(ctx, showing, id, first, { lang: a.lang, area: a.area, over: true }).catch(error => { if (error.code === "EXISTS") return { kept: null }; throw error; });
     if (!kept) return { recording: id, first, fn: null };
-    const m = await possible(ctx) ? null : await manual(ctx, (await manualOf(ctx, a.app))?.id ?? a.app);
-    return { recording: id, first, fn: m?.functions.find(f => f.id === kept.function) ?? null };
+    return { recording: id, first, fn: (await manual(ctx, kept.manual))?.functions.find(f => f.id === kept.function) ?? null };
   } finally { showing.forTask = null; showing.answered(asked); }
 }
 

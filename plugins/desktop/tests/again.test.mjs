@@ -20,7 +20,7 @@ async function repeat(e, id, first, values = {}, { allow = true, during, only, f
 
 describe("PKM repeats it", { concurrency: 4 }, () => {
 test("with another number and another kind: it is done, a program saw it, and the manual says proven", { skip, timeout: 60_000 }, async t => {
-  const e = await show(t, { manuals: null });
+  const e = await show(t, {});
   await e.begin();
   await e.h("click", { name: "Number" }); await e.h("type", { text: "6901234" }); await e.wait(250);
   await e.h("click", { name: "Type" }); await e.wait(450); await e.h("click", { name: "QR" }); await e.wait(450);
@@ -39,7 +39,7 @@ test("with another number and another kind: it is done, a program saw it, and th
 });
 
 test("a line in the drawing program: drawn again as a part of the canvas, and seen on the picture; one step can be tried alone", { skip, timeout: 60_000 }, async t => {
-  const e = await show(t, { manuals: null, front: "mspaint.exe" });
+  const e = await show(t, { front: "mspaint.exe" });
   await e.begin();
   await e.h("click", { name: "Pencil" }); await e.wait(450);
   await e.h("drag", { name: "Using Pencil tool on Canvas", dx: 140, dy: 60 }); await e.wait(500);
@@ -58,7 +58,7 @@ test("a line in the drawing program: drawn again as a part of the canvas, and se
   assert.equal(one.state, "done");
 });
 test("he takes it back while he shows it: that is how it is undone, no step of it", { skip, timeout: 60_000 }, async t => {
-  const e = await show(t, { manuals: null, front: "mspaint.exe" });
+  const e = await show(t, { front: "mspaint.exe" });
   await e.begin();
   await e.h("click", { name: "Pencil" }); await e.wait(450);
   await e.h("drag", { name: "Using Pencil tool on Canvas", dx: 140, dy: 60 }); await e.wait(400); await e.h("key", { keys: ["CTRL", "Z"] }); await e.wait(500);
@@ -67,7 +67,7 @@ test("he takes it back while he shows it: that is how it is undone, no step of i
 });
 test("in the middle of a task he shows a part: the task waits, what he did is in the manual, and the task does it with another value", { skip, timeout: 60_000 }, async t => {
   let task;
-  const e = await show(t, { manuals: null, opened: x => { task = x; } }), user = { actor: "user:local", userAction: true };
+  const e = await show(t, { opened: x => { task = x; } }), user = { actor: "user:local", userAction: true };
   const { taskId } = await e.start("Make a label", { apps: ["labels.exe"], hands: true }), mine = e.helper();
   await mine.request("sim.scene", { show: "littles", front: "labels.exe" });
   await e.click("grant", "allow"); await e.until(taskId, x => x.state === "running");
@@ -86,7 +86,7 @@ test("in the middle of a task he shows a part: the task waits, what he did is in
   assert.deepEqual(task.trail.steps.slice(-2).map(s => [s.how, s.state, s.name]), [["shown", "done", "Add a barcode"], ["shown", "done", "Add a barcode"]]);
 });
 test("before something is written over he is asked, and no is no; a missing button stops it where it is", { skip, timeout: 90_000 }, async t => {
-  const e = await show(t, { manuals: null });
+  const e = await show(t, {});
   await e.begin();
   await e.h("click", { name: "Export…" }); await e.wait(500); await e.h("type", { text: "old.png" }); await e.wait(300); await e.h("click", { name: "Save" }); await e.wait(500); await e.h("click", { name: "Yes" }); await e.wait(2400);
   const id = await e.stop(), first = (await e.rec("get", { id })).parts[0].first, asks = answer => async () => { const c = (await e.host.call("pkm.desktop", "tasks.list")).tasks[0]?.confirm?.confirmId; if (!c) return false; await e.click(c, answer); return true; };

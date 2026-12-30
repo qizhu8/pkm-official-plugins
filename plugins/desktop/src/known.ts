@@ -41,6 +41,7 @@ export function sayOf(why: string): Say {
 
 interface Machine { stages?: Stage[]; elements?: Array<{ name?: string }>; back?: string }
 export function stagesOf(f: Fn): Stage[] {
+  if (f.stages) return f.stages;
   const m = (f.machine ?? {}) as Machine, fresh = f.state === "proven", proof = f.proof ? { at: f.proof.at, saw: f.proof.saw, ...(f.proof.version ? { version: f.proof.version } : {}) } : {}, final = f.cautions.some(c => c.kind === "final");
   const is = (stage: StageName, text: string | undefined, proven: boolean): Stage => ({ stage, state: !text ? "open" : proven ? "proven" : "said", ...(text ? { text } : {}), ...(text && proven ? proof : {}) });
   if (Array.isArray(m.stages)) return m.stages.map(s => s.state === "proven" ? { ...proof, ...s } : s);

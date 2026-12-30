@@ -40,6 +40,7 @@ import { knownTree, sayOf } from "./known.js";
 import { careIs, type Danger, forget as forgetLearned, functionText, groups, idOf, manuals as learnedManuals, tidy as tidyLearned } from "./store.js";
 import { again, programName, proved, RECORD, Showing, showMethods } from "./show/index.js";
 import { handsOf } from "./show/hands.js";
+import { answered, left, Lesson, MOST, toPractise } from "./show/guide.js";
 import { doShown, showOne } from "./show/one.js";
 import { filled, type Tried } from "./show/steps.js";
 import { sentence, type Tongue } from "./show/words.js";
@@ -59,6 +60,7 @@ export { review } from "./safety.js";
 export { Lines, Wire } from "./link.js";
 export { exitWords, startWords } from "./exit.js";
 export { tidyActions } from "./tidy.js";
+export * as manualStore from "./store.js";
 import { readWays, type Way as Given } from "./ways.js";
 export { byNames, readWays, toolsFor, wayLine } from "./ways.js";
 export { mayKey, mayPress, wanted } from "./trial.js";
@@ -518,10 +520,44 @@ export function createPlugin(options: Options = {}) {
         const good = came.state === "proven" || came.state === "done";
         const { pattern: _, ...said } = came;
         // While the manual is written he still sees that it runs.
-        if (came.state === "proven" && !a.only) { is({ ...said, ms, state: "running" }); const now = showing.get(a.id); now.tried = { ...now.tried, [a.first]: { ...said, ms, at: began } }; await proved(ctx, now, now.parts.find(x => x.first === a.first)!, came.pattern!, { ms, undone: came.undone === true, lang: a.lang, ...(about?.version ? { version: about.version } : {}) }); }
+        if (came.state === "proven" && !a.only) { is({ ...said, ms, state: "running" }); const now = showing.get(a.id); now.tried = { ...now.tried, [a.first]: { ...said, ms, at: began } }; await proved(ctx, now, now.parts.find(x => x.first === a.first)!, came.pattern!, { ms, lang: a.lang, ...(about?.version ? { version: about.version } : {}) }); }
         is({ ...said, ms });
         if (!task.final) await task.end(good ? "done" : "failed", came.why?.replace(/^\{.*\}$/, w.againDiffers) ?? came.saw ?? "", good ? fill(w.againDone, { saw: came.saw ?? "–" }) : undefined);
       } catch (error) { is({ state: "stopped", why: (error as Error).message }); if (!task.final) await task.end("failed", (error as Error).message); }
+    })();
+  }
+  /** He shows what the Agent could not do (show/guide.ts), inside one task: one permission for all of it. */
+  let lesson: Lesson | null = null;
+  const changedLesson = () => void ctx.publish("desktop.show.changed", {}, { durable: false }).catch(() => undefined);
+  async function lessonNow(): Promise<Record<string, unknown>> {
+    const s = learning?.session, over = s && ["done", "stopped", "failed"].includes(s.state);
+    return { ...(lesson ? { lesson: lesson.guide } : {}), learning: !!s && !over, ...(over && !lesson ? { left: { app: s.app, title: s.title, items: await left(ctx, s.app, s).catch(() => []), practise: (await toPractise(ctx, s.app).catch(() => [])).length } } : {}) };
+  }
+  async function showLeft(a: { app: string; ids: string[]; lang: Tongue }): Promise<void> {
+    const w = words(lang), s = learning?.session?.app === a.app ? learning.session : null, all = await left(ctx, a.app, s), show = all.filter(x => a.ids.includes(x.id)).slice(0, MOST), practise = a.ids.length ? [] : await toPractise(ctx, a.app);
+    if (!show.length && !practise.length) throw new Error("nothing is left to show");
+    const program = await programs.one({ exe: a.app });
+    const title = program.names?.[0] ?? program.name, task = await open({ goal: fill(show.length ? w.lessonGoal : w.practiseGoal, { app: title, n: show.length || practise.length }), apps: [program.exe.toLowerCase()], hands: true }, await settings(), "", undefined, false, undefined, undefined, program);
+    const mine = lesson = new Lesson(ctx, showing, task, { app: program.exe, title, show, practise }, { lang: a.lang, taken: w.againTaken, changed: changedLesson });
+    changedLesson();
+    void (async () => {
+      try {
+        if (!await task.requestGrant("")) return;
+        await mine.run();
+        const learned = mine.guide.items.filter(i => i.state === "learned").length;
+        if (!task.final) await task.end("done", fill(w.lessonDone, { n: learned, of: mine.guide.items.length }), fill(w.lessonDone, { n: learned, of: mine.guide.items.length }));
+      } catch (error) { if (!task.final) await task.end("failed", (error as Error).message, (error as Error).message); }
+      finally { mine.guide.phase = "over"; changedLesson(); }
+    })();
+  }
+  /** While the Agent explores: "Let me show you" for what it tries just now; then it goes on by itself. */
+  async function showNow(lang0: Tongue): Promise<void> {
+    const s = learning?.session, task = [...tasks.values()].find(t => t.id === s?.taskId), i = s?.items.find(x => x.state === "trying") ?? s?.items.find(x => x.state === "expected");
+    if (!s || !task || task.final || !i) throw new Error("the Agent explores nothing just now");
+    void (async () => {
+      const one = await task.showOne!({ app: s.app, name: i.name, area: i.area, expect: i.expect, lang: lang0 }).catch(error => { ctx.log.warn(`show now: ${(error as Error).message}`); return null; });
+      if (one) { i.state = "partly"; i.by = "you"; i.why = "you showed it; PKM practises it later"; }
+      if (!task.final) await task.resume("lesson");
     })();
   }
   const ownOf = (taskId: unknown): OwnHands => {
@@ -1154,7 +1190,7 @@ export function createPlugin(options: Options = {}) {
           return { cleared: done.length };
         },
       },
-      [RECORD]: showMethods(showing, showHost, { user: (info, args) => needUser(info, args), page: pageOnly, possible: possibleHere, again: a => showAgain(a) }),
+      [RECORD]: showMethods(showing, showHost, { user: (info, args) => needUser(info, args), page: pageOnly, possible: possibleHere, again: a => showAgain(a), lesson: lessonNow, show: a => showLeft(a), now: l => showNow(l), later: async (app, ids) => { await answered(ctx, app, "later", ids); changedLesson(); }, over: async () => { lesson = null; changedLesson(); } }),
       // The user's answer in Needs You.
       [DOER]: {
         allow: (args: any, _c, info) => doer().allow(args, info),

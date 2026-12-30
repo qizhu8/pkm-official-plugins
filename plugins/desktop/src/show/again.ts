@@ -82,13 +82,14 @@ export function holds(m: Mark, before: Look, now: Look): boolean {
 /** Without these the next step has nothing to stand on; the rest may be different (a clock, a number of rows). */
 const MUST = /^(opened|closed)$/;
 
-export async function again(h: Hands, r: Derived, p: Part, values: Record<string, string>, { only, keep }: { only?: string; /** For a task: what was done stays. */ keep?: boolean } = {}): Promise<Came> {
+export async function again(h: Hands, r: Derived, p: Part, values: Record<string, string>, { only, keep, elsewhere }: { only?: string; /** At another place of the canvas than he did it. */ elsewhere?: boolean; /** For a task: what was done stays. */ keep?: boolean } = {}): Promise<Came> {
   const put = <T>(v: T): T => typeof v === "string" ? filled(v, r.params, values) as T : Array.isArray(v) ? v.map(put) as T : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, put(x)])) as T : v;
   const main = flat(r.program.window), look = async (): Promise<Look> => {
     const [nodes, windows] = [await h.nodes(), await h.windows()], front = windows.find(w => w.front) ?? windows[0];
     return { event: "show.look", n: 0, at: Date.now(), done: true, secret: false, field: null, nodes, windows: windows.map(w => ({ ...w, main: windows.length === 1 || flat(w.title) === main || !windows.some(x => flat(x.title) === main) && w === front })) };
   };
   const steps = stepsOf(r, p).filter(s => only === undefined ? !s.looked : s.id === only).map(s => ({ ...s, do: put(s.do), ...(s.target ? { target: put(s.target) } : {}), ...(s.after ? { after: put(s.after) } : {}) }) as Step), draws = inked(steps), end = draws ? null : proofOf(steps);
+  if (elsewhere) aside(steps);
   let back: (() => Promise<boolean>) | null = null;
   let saw = "", at = steps[0].id;
   try {
@@ -168,6 +169,13 @@ export async function again(h: Hands, r: Derived, p: Part, values: Record<string
   }
 }
 
+/** All of it a little nearer to the middle of the canvas, so that it stays inside. */
+function aside(steps: Step[]): void {
+  const at = steps.map(s => s.target?.surface && "at" in s.do ? s.do : null).filter(d => d?.at) as Array<{ at: { x: number; y: number } }>;
+  if (!at.length) return;
+  const dx = at[0].at.x > .5 ? -.07 : .07, dy = at[0].at.y > .5 ? -.07 : .07;
+  for (const d of at) d.at = { x: Math.min(.98, Math.max(.02, d.at.x + dx)), y: Math.min(.98, Math.max(.02, d.at.y + dy)) };
+}
 /**
  * The way he took it back, else Ctrl+Z where something was drawn: the last thing done there is PKM's own, so nothing of his is touched. Not
  * tried where he did not show it and nothing tells whether there is anything to take back.

@@ -6,18 +6,45 @@
   const icon = (name, cls = "") => el("span", { className: `codicon codicon-${name} ${cls}`, ariaHidden: "true" }), words = error => error?.message ?? String(error);
   const day = at => new Date(at).toLocaleString(document.documentElement.lang || undefined, { dateStyle: "medium", timeStyle: "short" });
   const muted = text => el("span", { className: "pkm-muted", textContent: text });
-  let host = null, state = null, windows = null, view = null, open = null, list = [], problem = "", ways = {}, was = null, wants = null, chosen = null, opened = new Set();
+  let host = null, state = null, windows = null, view = null, open = null, list = [], problem = "", ways = {}, was = null, wants = null, chosen = null, opened = new Set(), ticked = new Set();
 
   const button = (key, act, cls = "", vars) => { const b = el("button", { type: "button", className: `pkm-btn${cls}`, textContent: t(key, vars) }); b.onclick = () => during(b, act); return b; };
-  const small = (name, key, act) => { const b = el("button", { type: "button", className: "pkm-btn icon", }, icon(name)); b.setAttribute("aria-label", t(key)); Hint.on(b, t(key)); b.onclick = () => during(b, act); return b; };
+  const small = (name, key, act) => { const b = el("button", { type: "button", className: "pkm-btn icon", }, icon(name)); b.setAttribute("aria-label", t(key)); Tip.set(b, t(key)); b.onclick = () => during(b, act); return b; };
   async function during(b, act) { const restore = PKM.busy(b); try { problem = ""; await act(); } catch (error) { problem = words(error); } finally { restore(); await refresh(); } }
   /** A field that is saved when he leaves it. */
   const field = (label, value, save, props = {}) => { const i = el("input", { className: "pkm-input dc-fill", value: value ?? "", placeholder: label, dir: "auto", maxLength: 300, ...props }); i.setAttribute("aria-label", label); i.onchange = () => during(i, () => save(i.value)); i.onkeydown = e => { if (e.key === "Enter") i.blur(); }; return i; };
 
+  // ---- what the Agent could not do ----
+  const LESSON = { next: ["circle-outline", ""], shows: ["record", "dc-bad"], shown: ["circle-large-outline", ""], practises: ["loading codicon-modifier-spin", ""], learned: ["pass", "dc-ok"], unclear: ["warning", "dc-warn"], skipped: ["dash", ""], nobody: ["question", ""] };
+  function lesson(g) {
+    return [el("ul", { className: "dc-lesson" }, ...g.items.map(i => {
+      const [name, cls] = LESSON[i.state], sign = icon(name, cls), says = t(`dc.show.lesson.${i.state}`);
+      sign.removeAttribute("aria-hidden"); sign.setAttribute("role", "img"); sign.setAttribute("aria-label", says);
+      return Tip.set(el("li", {}, sign, el("span", { textContent: i.name, dir: "auto" }), i.state === "unclear" ? el("span", { className: "pkm-muted", textContent: REASON(i.why), dir: "auto" }) : null), says);
+    })), ...(g.phase === "over" ? [el("div", { className: "dc-row" }, button("dc.show.lesson.close", () => rec("left.over")))] : [])];
+  }
+  /** Asked once, on top of what came of a run. Nothing is ticked: he may not know all of them either. */
+  function leftOver() {
+    const l = state.left;
+    if (state.learning) return [el("div", { className: "dc-row" }, button("dc.show.now", () => rec("left.now")))];
+    if (!l) return [];
+    const more = l.practise ? [el("div", { className: "dc-row" }, button("dc.show.practise", () => rec("left.show", { app: l.app, ids: [] }), "", { n: l.practise }))] : [];
+    if (!l.items.length) return more;
+    for (const id of [...ticked]) if (!l.items.some(i => i.id === id)) ticked.delete(id);
+    const zh = /^zh/i.test(document.documentElement.lang), go = button("dc.show.left.go", async () => { const ids = [...ticked]; ticked.clear(); await rec("left.show", { app: l.app, ids }); }, " primary");
+    go.disabled = !ticked.size;
+    return [el("section", { className: "dc-asks" }, el("strong", { textContent: t("dc.show.left", { n: l.items.length }) }), el("div", { className: "dc-ticks" }, ...l.items.map(i => {
+      const c = el("input", { type: "checkbox", checked: ticked.has(i.id), disabled: !ticked.has(i.id) && ticked.size >= 5 });
+      c.onchange = () => { if (c.checked) ticked.add(i.id); else ticked.delete(i.id); render(); };
+      const why = i.why && i.why.is !== "other" ? t(i.why.name ? `dc.tree.say.${i.why.is}.name` : `dc.tree.say.${i.why.is}`, { name: i.why.name ?? "" }) : "";
+      return Tip.set(el("label", {}, c, el("span", { textContent: zh && i.zh ? i.zh : i.name, dir: "auto" })), i.expect, why);
+    })), el("div", { className: "dc-row" }, go, button("dc.show.left.later", () => rec("left.later", { app: l.app, ids: l.items.map(i => i.id) })))), ...more];
+  }
+
   // ---- before ----
   const start = talk => async () => { const window = chosen.id; await rec("start", { window, talk, ...(wants ? { asked: wants } : {}) }); chosen = windows = wants = null; };
   /** Asked each time, so that it is not forgotten; both begin at once. */
-  const talk = () => el("div", { className: "dc-row" }, icon("mic"), Hint.on(el("strong", { textContent: t("dc.show.talk"), dir: "auto", tabIndex: 0 }), t("dc.show.promise")), button("dc.show.talk.yes", start(true), " primary"), button("dc.show.talk.no", start(false)), small("close", "dc.show.cancel", () => { chosen = windows = wants = null; }));
+  const talk = () => el("div", { className: "dc-row" }, icon("mic"), Tip.set(el("strong", { textContent: t("dc.show.talk"), dir: "auto", tabIndex: 0 }), t("dc.show.promise")), button("dc.show.talk.yes", start(true), " primary"), button("dc.show.talk.no", start(false)), small("close", "dc.show.cancel", () => { chosen = windows = wants = null; }));
   function choose() {
     if (chosen) return talk();
     const rows = (windows ?? []).map(w => {
@@ -39,8 +66,8 @@
     chosen = its.length === 1 ? its[0] : null;
   }
   const look = async () => { open = null; chosen = null; windows = (await rec("windows")).windows; };
-  const begin = () => [
-    ...(state.asked ?? []).map(a => el("div", { className: "dc-row" }, icon("question"), Hint.on(el("strong", { textContent: a.function, dir: "auto", tabIndex: 0 }), t("dc.show.asked", { app: a.program.replace(/\.exe$/i, "") })), button("dc.show.this", async () => { wants = a.id; await look(); }), small("close", "dc.show.no", () => rec("asked.drop", { asked: a.id }))))];
+  const begin = () => [...leftOver(), 
+    ...(state.asked ?? []).map(a => el("div", { className: "dc-row" }, icon("question"), Tip.set(el("strong", { textContent: a.function, dir: "auto", tabIndex: 0 }), t("dc.show.asked", { app: a.program.replace(/\.exe$/i, "") })), button("dc.show.this", async () => { wants = a.id; await look(); }), small("close", "dc.show.no", () => rec("asked.drop", { asked: a.id }))))];
 
   // ---- while he does it ----
   function live(r) {
@@ -48,12 +75,12 @@
     const on = r.mic === "on", mic = small(on ? "mic" : "mic-off", on ? "dc.show.mic.on" : "dc.show.mic.turn", () => rec("mic", { on: !on })), paused = r.state === "paused";
     if (on) mic.classList.add("dc-ok");
     return [el("div", { className: "dc-row" }, icon(paused ? "debug-pause" : "record", paused ? "" : "dc-bad"), el("strong", { textContent: r.program, dir: "auto" }), muted(String(r.steps)), mic, ...(r.words ? [el("em", { textContent: r.words, dir: "auto" })] : []),
-      small(paused ? "debug-continue" : "debug-pause", paused ? "dc.show.go" : "dc.pause", () => rec(paused ? "resume" : "pause")), button("dc.show.done", async () => { const id = r.id; await rec("stop"); open = id; host.opens(id); }, " primary")),
+      small(paused ? "debug-continue" : "debug-pause", paused ? "dc.show.go" : "dc.pause", () => rec(paused ? "resume" : "pause")), button("dc.show.done", async () => { const id = r.id; await rec("stop"); if (!state.lesson) { open = id; host.opens(id); } }, " primary")),
       steps.length ? el("ol", { start: first + 1, className: "dc-show" }, ...steps.slice(first).map(s => el("li", {}, ...said(view, s)))) : muted(t("dc.show.do"))];
   }
   function said(r, s) {
     const w = r.says[s.id];
-    return [Hint.on(el("span", { textContent: w.text, dir: "auto", tabIndex: 0 }), [w.after, w.how].filter(Boolean).join("\n")), ...r.notes.filter(n => n.step === s.id).map(n => el("div", { className: "dc-word" }, el("span", { textContent: n.text, dir: "auto" })))];
+    return [Tip.set(el("span", { textContent: w.text, dir: "auto", tabIndex: 0 }), [w.after, w.how].filter(Boolean).join("\n")), ...r.notes.filter(n => n.step === s.id).map(n => el("div", { className: "dc-word" }, el("span", { textContent: n.text, dir: "auto" })))];
   }
 
   // ---- afterwards ----
@@ -67,7 +94,7 @@
     if (!good) return el("span", { className: "dc-came" }, icon("warning", "dc-warn"), el("span", { textContent: REASON(x.why), dir: "auto" }));
     const sign = el("span", { className: "dc-came", tabIndex: 0 }, icon(x.state === "proven" ? "pass" : "check", x.old ? "pkm-muted" : "dc-ok"));
     sign.setAttribute("role", "img"); sign.setAttribute("aria-label", more);
-    return Hint.on(sign, more);
+    return Tip.set(sign, more);
   }
   const change = (r, method, args) => async () => { view = await rec(method, { id: r.id, ...args }); };
   function step(r, s, p, first) {
@@ -79,7 +106,7 @@
     }
     if (r.questions.some(q => q.step === s.id && q.about === "unread")) li.append(field(t("dc.show.typed"), "", v => v && change(r, "step", { step: s.id, text: v })()));
     for (const w of r.warns.filter(w => !w.taken && at(w.note))) li.append(el("div", { className: "dc-row" }, icon("warning", "dc-warn"), el("span", { textContent: t("dc.show.careful") }), button("dc.show.yes", change(r, "caution", { note: w.note, take: true, kind: w.kind })), button("dc.show.no", change(r, "caution", { note: w.note, take: false }))));
-    if (r.warns.some(w => w.taken && at(w.note))) { const sign = icon("warning", "dc-warn dc-careful"); sign.removeAttribute("aria-hidden"); sign.setAttribute("role", "img"); sign.setAttribute("aria-label", t("dc.show.isCareful")); li.querySelector(".dc-word:last-of-type")?.prepend(Hint.on(sign, t("dc.show.isCareful"))); }
+    if (r.warns.some(w => w.taken && at(w.note))) { const sign = icon("warning", "dc-warn dc-careful"); sign.removeAttribute("aria-hidden"); sign.setAttribute("role", "img"); sign.setAttribute("aria-label", t("dc.show.isCareful")); li.querySelector(".dc-word:last-of-type")?.prepend(Tip.set(sign, t("dc.show.isCareful"))); }
     const done = came(r.tried?.[`only:${s.id}`]);
     if (done) li.append(done);
     li.append(el("span", { className: "dc-tools" }, small("play", "dc.show.try", () => rec("again", { id: r.id, first: p.first, only: s.id })), ...(first ? (r.steps[0].id === s.id ? [] : [small("fold-up", "dc.show.join", change(r, "cut", { step: s.id, on: false }))]) : [small("split-vertical", "dc.show.cut", change(r, "cut", { step: s.id, on: true }))]), small("trash", "dc.show.remove", change(r, "step", { step: s.id, remove: true }))));
@@ -92,7 +119,7 @@
     const says = [t("dc.show.stages", { n: count.filter(s => s.state === "proven").length, of: count.length }), ...all.map(s => `${t(`dc.show.stage.${s.stage}`)}: ${s.stage === "use" ? t("dc.show.steps", { n: s.text ?? 0 }) : s.text ?? "?"} (${t(`dc.show.stage.is.${s.state}`)})`)].join("\n");
     const bar = el("span", { className: "dc-seg", tabIndex: 0 }, ...count.map(s => el("i", { className: s.state })));
     bar.setAttribute("role", "img"); bar.setAttribute("aria-label", says);
-    return Hint.on(bar, says);
+    return Tip.set(bar, says);
   }
   const tries = {}, closed = new Set();
   function part(r, p, i) {
@@ -118,14 +145,14 @@
     if (undo) { undo.setAttribute("aria-label", t("dc.show.undo.ask")); undo.onchange = () => during(undo, change(r, "undo.is", { first: p.first, text: undo.value })); }
     const main = kept ? button("dc.show.again.do", () => rec("again", { id: r.id, first: p.first, values: Object.fromEntries(Object.entries(his).filter(([, v]) => v)) }), " primary") : button(p.kept ? "dc.show.write.again" : "dc.show.write", write(), " primary");
     if (!p.name) { main.disabled = true; }
-    Hint.on(main, t(!p.name ? "dc.show.first" : kept ? "dc.show.again.text" : "dc.show.write.text"));
+    Tip.set(main, t(!p.name ? "dc.show.first" : kept ? "dc.show.again.text" : "dc.show.write.text"));
     return el("section", { className: "dc-group" }, head, el("ol", { className: "dc-show" }, ...steps.map((s, i) => step(r, s, p, !i))), ...varies,
-      Hint.on(field(t("dc.show.seen"), p.check, v => change(r, "part", { first: p.first, check: v })()), t("dc.show.when")),
+      Tip.set(field(t("dc.show.seen"), p.check, v => change(r, "part", { first: p.first, check: v })()), t("dc.show.when")),
       ...(way?.there ? [el("div", { className: "dc-asks" }, el("strong", { textContent: t("dc.show.there") }), el("p", { className: "dc-said pkm-muted", textContent: way.there.text, dir: "auto" }), el("div", { className: "dc-row" }, button("dc.show.replace", write(way.there.digest), " primary"), button("dc.show.leave", () => { delete ways[p.first]; })))]
         : [el("div", { className: "dc-row" }, main, ...(undo ? [undo] : []), ...[came(r.tried?.[p.first])].filter(Boolean))]));
   }
   function after(r) {
-    const rest = r.parts.filter(p => p.folded), title = Hint.on(el("h3", { textContent: r.program.product ?? r.program.exe.replace(/\.exe$/i, ""), dir: "auto", tabIndex: 0 }), [day(r.startedAt), t("dc.show.steps", { n: r.steps.length }), r.program.version, r.ended ? t("dc.show.ended", { why: r.ended }) : ""].filter(Boolean).join("\n"));
+    const rest = r.parts.filter(p => p.folded), title = Tip.set(el("h3", { textContent: r.program.product ?? r.program.exe.replace(/\.exe$/i, ""), dir: "auto", tabIndex: 0 }), [day(r.startedAt), t("dc.show.steps", { n: r.steps.length }), r.program.version, r.ended ? t("dc.show.ended", { why: r.ended }) : ""].filter(Boolean).join("\n"));
     const box = rest.length ? el("details", { className: "dc-how", open: opened.has("rest") }, el("summary", { textContent: t("dc.show.rest", { n: rest.length }) }), ...(opened.has("rest") ? rest : []).map(p => el("ol", { className: "dc-show" }, ...p.steps.map((id, i) => step(r, r.steps.find(s => s.id === id), p, !i))))) : null;
     if (box) box.ontoggle = () => { if (box.open) opened.add("rest"); else opened.delete("rest"); if (box.open && box.children.length === 1) render(); };
     return [el("div", { className: "dc-row dc-fn" }, el("div", { className: "dc-fill" }, title), small("copy", "dc.show.copy", async () => { await PKM.copy((await rec("copy", { id: r.id })).text); PKM.toast(t("dc.show.copied"), { icon: "copy" }); }),
@@ -136,7 +163,7 @@
 
   function render() {
     if (!host || state?.possible !== true) return;
-    const now = state.recording, body = now ? live(now) : windows ? [choose()] : open && view?.id === open ? after(view) : begin();
+    const now = state.recording, g = state.lesson, body = g ? [...lesson(g), ...(now ? live(now) : [])] : now ? live(now) : windows ? [choose()] : open && view?.id === open ? after(view) : begin();
     if (problem) body.unshift(el("p", { className: "pkm-error", role: "alert", textContent: problem }));
     host.busy(!!(now || windows || open));
     PKM.keep(host.at, () => host.at.replaceChildren(...body));
@@ -153,7 +180,7 @@
           if (state.possible !== true) continue;
           const live = state.recording?.id ?? null;
           // He ended it at the bar beside the program: here it is to be read.
-          if (was && !live) { open = was; host.opens(was); }
+          if (was && !live && !state.lesson) { open = was; host.opens(was); }
           was = live;
           if (!live) list = (await rec("list")).recordings;
           const id = live ?? open;
@@ -168,7 +195,7 @@
     })();
   }
   let soon = null;
-  PKM.events(["desktop.show.changed"], () => { soon ??= setTimeout(() => { soon = null; if (host) void refresh(); }, 250); });
+  PKM.events(["desktop.show.changed", "desktop.learn.changed"], () => { soon ??= setTimeout(() => { soon = null; if (host) void refresh(); }, 250); });
   addEventListener("pkm:locale", () => void (host && refresh()));
   /** `button`: "With me"; `program()`: which one he wrote; `changed(possible)`: whether it can be done on this computer; `busy(on)`: he is at it; `opens(id)`: this one is open now, or none. */
   window.WithMe = { mount(at, options) { host = { at, ...options }; host.button.onclick = () => during(host.button, withMe); void refresh(); }, refresh: () => host && refresh(),

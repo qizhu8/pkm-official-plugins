@@ -97,7 +97,7 @@ for (const lang of ["de", "fr", "es", "it", "pt-br", "ru", "ja", "ko", "ar"]) te
   for (const tab of ["room", "apps", "tasks"]) {
     await e.tab(tab);
     if (tab === "room") for (const id of ["text", "still"]) await view.locator(`#tests li[data-key="${id}"] .dc-line`).click();
-    if (tab === "apps") await view.locator('#app [data-key="sheets/told:sort"]').click();
+    if (tab === "apps") { await view.locator('#app [data-key="sheets/#data"]').click(); await view.locator('#app [data-key="sheets/told:sort"]').click(); }
     await e.fits();
     const text = await view.locator("#main").innerText();
     assert.doesNotMatch(text, /\bdc\.[a-z]/);

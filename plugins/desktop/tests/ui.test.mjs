@@ -145,12 +145,14 @@ for (const [lang, width] of [["en", 1000], ["zh-hans", 1000], ["en", 320]]) test
   assert.equal(await view.locator("#parts [data-value=apps]").innerText(), en ? "User manuals" : "使用说明书");
   await e.tab("apps");
   await app.locator(".dc-node").first().waitFor();
+  await app.locator('[data-key="sheets/#data"]').click();
   const all = await app.innerText();
-  assert.match(all, en ? /Sheets[\s\S]*0 of 5 functions proven · version 16\.2\.1\.0[\s\S]*Loses data · Sorting one column alone mixes up the rows <b>for good<\/b>[\s\S]*Asks you/ : /5 个功能，验证了 0 个[\s\S]*会丢数据/, "text, never markup");
+  assert.match(all, en ? /Sheets[\s\S]*0 of 5[\s\S]*Loses data · Sorting one column alone mixes up the rows <b>for good<\/b>[\s\S]*Asks you/ : /0\/5[\s\S]*会丢数据/, "text, never markup");
   assert.ok(all.indexOf(en ? "Loses data" : "会丢数据") < all.indexOf("Sort a table"), "what to be careful about comes first");
   assert.doesNotMatch(all, /merged cells|dc\./);
   const sort = app.locator('[data-key="sheets/told:sort"]');
-  assert.match(await sort.innerText(), en ? /2 of 4 · open: where it is/ : /2\/4 · 还差：在哪里/);
+  await sort.hover();
+  assert.match(await view.locator("[role=tooltip]").innerText(), en ? /2 of 4 · open: where it is/ : /2\/4 · 还差：在哪里/);
   await sort.click();
   assert.match(await app.innerText(), en ? /Click any cell[\s\S]*Cannot be undone · after saving[\s\S]*Sort: the window “Sort” opens[\s\S]*Not known yet[\s\S]*merged cells[\s\S]*Seen by the program on[\s\S]*the first row: Anna[\s\S]*Found out in a task/ : /不能撤销[\s\S]*还不知道的[\s\S]*程序在/);
   await e.fits();

@@ -53,7 +53,7 @@ for (const [lang, width, dark] of [["en", 760, false], ["zh-hans", 760, true], [
   assert.deepEqual([await one.locator("li").count(), await second.locator("li").count()], [3, 0]);
   await e.picture("4-read"); await e.fits();
   await one.getByText("Click “Select”").hover();
-  await view.locator("#dc-hint").getByText("Found by its name “Select”").waitFor(); await e.picture("4-hint"); await e.fits();
+  await view.locator("#dc-tip").getByText("Found by its name “Select”").waitFor(); await e.picture("4-hint"); await e.fits();
   await one.locator("li").first().hover(); await b(en ? "Try this step" : "试这一步", one).first().click();
   await one.locator(".dc-came").first().waitFor();
   assert.deepEqual((await saved("again"))[0].only, "s1");

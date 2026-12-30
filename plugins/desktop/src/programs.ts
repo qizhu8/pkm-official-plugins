@@ -147,8 +147,8 @@ export class Programs {
     return made;
   }
   /** The one of the list with this id, or with this open window. */
-  async one(c: { id?: unknown; window?: unknown }): Promise<Program> {
-    const p = (await this.all()).find(x => c.id ? x.id === c.id : typeof c.window === "number" && x.window === c.window);
+  async one(c: { id?: unknown; window?: unknown; exe?: string }): Promise<Program> {
+    const p = (await this.all()).find(x => c.exe ? x.exe.toLowerCase() === c.exe.toLowerCase() : c.id ? x.id === c.id : typeof c.window === "number" && x.window === c.window);
     if (!p) throw new Error("that program is not there any more; choose it again");
     if (p.never) throw new Error(`PKM does not work in ${p.name}`);
     return p;
