@@ -335,18 +335,21 @@ fn current_element(e: &IUIAutomationElement) -> Element {
             value,
             state: None,
             automation_id: e.CurrentAutomationId().ok().map(|s| s.to_string()).filter(|s| !s.is_empty()),
+            opens: false,
         }
     }
 }
 
 /// On or off, chosen, open: what a look at the picture would tell.
-fn cached_state(e: &IUIAutomationElement) -> Option<&'static str> {
+fn cached_state(e: &IUIAutomationElement, role: &str) -> Option<&'static str> {
     let number = |id| unsafe { e.GetCachedPropertyValueEx(id, true) }.ok().and_then(|v| whole(&v));
     let chosen = unsafe { e.GetCachedPropertyValueEx(UIA_SelectionItemIsSelectedPropertyId, true) }.ok().and_then(|v| truth(&v));
     match (number(UIA_ToggleToggleStatePropertyId), number(UIA_ExpandCollapseExpandCollapseStatePropertyId), chosen) {
         (Some(0), ..) => Some("off"),
         (Some(1), ..) => Some("on"),
         (Some(2), ..) => Some("mixed"),
+        // A chosen button whose list is open just now: that says more.
+        (_, Some(1 | 2), _) if matches!(role, "radio button" | "split button" | "button") => Some("expanded"),
         (_, _, Some(true)) => Some("selected"),
         (_, Some(0), _) => Some("collapsed"),
         (_, Some(1 | 2), _) => Some("expanded"),
@@ -375,8 +378,9 @@ fn cached_element(e: &IUIAutomationElement) -> Element {
             focused: e.CachedHasKeyboardFocus().map(|b| b.as_bool()).unwrap_or(false),
             password: e.CachedIsPassword().map(|b| b.as_bool()).unwrap_or(false),
             value: None,
-            state: cached_state(e),
+            state: cached_state(e, role_name(e.CachedControlType().map(|t| t.0).unwrap_or(0))),
             automation_id: e.CachedAutomationId().ok().map(|s| s.to_string()).filter(|s| !s.is_empty()),
+            opens: e.GetCachedPropertyValueEx(UIA_ExpandCollapseExpandCollapseStatePropertyId, true).ok().and_then(|v| whole(&v)).is_some_and(|n| n < 3),
         }
     }
 }
@@ -406,7 +410,7 @@ fn tree(hwnd: HWND, max_nodes: usize, depth: usize) -> Vec<Node> {
         }, |e| {
             let mut element = cached_element(e);
             // Without a picture the text of a field is only known from here. Each costs a call to the other program.
-            if !element.password && matches!(element.role.as_str(), "edit" | "combo box" | "document") && texts.get() < 40 {
+            if !element.password && matches!(element.role.as_str(), "edit" | "combo box" | "document" | "slider") && texts.get() < 40 {
                 texts.set(texts.get() + 1);
                 element.value = text_of(e);
             }
@@ -1069,6 +1073,27 @@ impl Desktop for WinDesktop {
             let own = e.CurrentProcessId().is_ok_and(|pid| pid as u32 == GetCurrentProcessId());
             (!own).then(|| current_element(&e))
         }
+    }
+
+    fn holder_at(&self, p: Point) -> Option<Element> {
+        let root = unsafe { GetAncestor(WindowFromPoint(POINT { x: p.x, y: p.y }), GA_ROOT) };
+        if !self.0.may(&self.window_at(p), || web(root)) {
+            return None;
+        }
+        unsafe {
+            let uia = uia()?;
+            let up = uia.ControlViewWalker().ok()?;
+            let mut e = uia.ElementFromPoint(POINT { x: p.x, y: p.y }).ok()?;
+            for _ in 0..6 {
+                let is = current_element(&e);
+                if !crate::core::is_decor(&is.role) {
+                    let own = e.CurrentProcessId().is_ok_and(|pid| pid as u32 == GetCurrentProcessId());
+                    return (!own).then_some(is);
+                }
+                e = up.GetParentElement(&e).ok()?;
+            }
+        }
+        None
     }
 
     fn focused(&self) -> Option<Element> {

@@ -4,7 +4,7 @@
   const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
   const icon = name => el("span", { className: `codicon codicon-${name}`, ariaHidden: "true" }), words = error => error?.message ?? String(error), show = (id, on) => { $(id).hidden = !on; };
   const zh = () => /^zh/i.test(document.documentElement.lang), OVER = ["done", "stopped", "failed"], n = v => Number(v).toLocaleString(document.documentElement.lang || undefined, { maximumFractionDigits: 2 });
-  const ICON = { expected: "circle-outline", trying: "loading codicon-modifier-spin", proven: "pass ok", partly: "question", absent: "circle-slash", "not-tried": "shield", new: "circle-outline" };
+  const ICON = { expected: "circle-outline", trying: "loading codicon-modifier-spin", proven: "pass ok", partly: "question", absent: "circle-slash", "not-tried": "shield", blocked: "warning", new: "circle-outline" };
   let state = null;
   const row = i => el("li", {}, icon(ICON[i.state]), el("div", {}, el("span", { textContent: zh() && i.zh ? i.zh : i.name, dir: "auto" }), el("div", { className: "pkm-muted", textContent: [t(`dc.learn.s.${i.state}`), i.state === "proven" ? i.saw : i.why ?? ""].filter(Boolean).join(" · "), dir: "auto" })));
   function book(m) {

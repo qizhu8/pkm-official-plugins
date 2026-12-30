@@ -686,8 +686,13 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
         v["id"] = json!(format!("e{i}@s{snapshot}"));
         v["parent"] = n.parent.map(|p| json!(format!("e{p}@s{snapshot}"))).unwrap_or(Value::Null);
         // Where to point at it, exactly: the middle of what shows of it (a long document reaches beyond its window).
-        let at = window.and_then(|w| w.intersect(n.element.rect)).unwrap_or(n.element.rect).center();
+        let at = window.and_then(|w| w.intersect(n.element.rect)).unwrap_or(n.element.rect);
+        let (size, at) = ([at.width, at.height], at.center());
         v["at"] = json!({ "x": at.x, "y": at.y });
+        // Where a place inside of it matters: a slider, a button that is a list as well.
+        if n.element.opens || matches!(n.element.role.as_str(), "slider" | "thumb") {
+            v["size"] = json!(size);
+        }
         v
     }).collect();
     for (i, e) in marks.iter().enumerate() {
