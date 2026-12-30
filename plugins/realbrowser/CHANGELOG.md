@@ -14,6 +14,7 @@
 - Write a word of explanation at any step; it stays with the step, also in the Recipe. Each picture shows only what you pressed and what stands around it.
 - What you say while you record can stand beside your steps, once Voice supports it. You can move and correct it.
 - Click into a page right after an agent worked there: your click counts at once.
+- Deleting a browser right after closing it could fail while it was still writing its last lines. PKM waits for that now, also before a window opens again.
 
 ## 0.10.0-beta.10
 
