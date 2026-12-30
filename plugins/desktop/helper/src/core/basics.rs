@@ -285,6 +285,10 @@ impl SimDesktop {
             self.basics_draw();
             return;
         }
+        // A shape that is still chosen: a click beside it only lets it go.
+        if b.real.as_mut().is_some_and(|r| r.picked.take().is_some_and(|p| !p.contains(q))) && matches!(b.tool.as_str(), "Line" | "Oval" | "Rectangle") {
+            return;
+        }
         b.history.push(b.paper.clone());
         b.future.clear();
         match b.tool.as_str() {
@@ -322,6 +326,8 @@ impl SimDesktop {
         if let Some(b) = self.basics.as_mut() {
             // A shape comes when the button is let go.
             if let (Some(a), Some(c)) = (b.from.take(), b.last) {
+                let frame = Rect { x: a.x.min(c.x) - 8, y: a.y.min(c.y) - 8, width: (a.x - c.x).abs() + 16, height: (a.y - c.y).abs() + 16 };
+                b.real.iter_mut().for_each(|r| r.picked = Some(frame));
                 let mix = |x: f64, y: f64| Point { x: (a.x as f64 + (c.x - a.x) as f64 * x).round() as i32, y: (a.y as f64 + (c.y - a.y) as f64 * y).round() as i32 };
                 for i in 0..=2000 {
                     let t = i as f64 / 2000.0;
@@ -346,6 +352,14 @@ impl SimDesktop {
         if let Some(r) = &b.real {
             // Zoomed, less of it is grey around: the paper is larger on the screen.
             if r.zoom > 100 { paint(Rect { x: home.x + PAPER.x + PAPER.width, y: home.y + PAPER.y, width: 80, height: PAPER.height }, [255; 3]) }
+            // White, and it touches the paper: as in his third run.
+            paint(Rect { x: home.x + PAPER.x - 12, y: home.y + PAPER.y, width: 12, height: 5 }, [255; 3]);
+            if let Some(f) = r.picked {
+                let (x, y) = (home.x + PAPER.x + f.x, home.y + PAPER.y + f.y);
+                for k in (0..f.width).step_by(8) { for dy in [0, f.height] { paint(Rect { x: x + k, y: y + dy, width: 4, height: 1 }, [0, 120, 212]) } }
+                for k in (0..f.height).step_by(8) { for dx in [0, f.width] { paint(Rect { x: x + dx, y: y + k, width: 1, height: 4 }, [0, 120, 212]) } }
+                for (dx, dy) in [(0, 0), (f.width, 0), (0, f.height), (f.width, f.height), (f.width / 2, 0), (f.width / 2, f.height)] { paint(Rect { x: x + dx - 4, y: y + dy - 4, width: 9, height: 9 }, [0, 120, 212]) }
+            }
             // The tool shows itself under the pointer.
             if let Some(q) = self.on_paper(self.cursor) { paint(Rect { x: home.x + PAPER.x + q.x - 3, y: home.y + PAPER.y + q.y - 3, width: 7, height: 7 }, [90; 3]) }
         }
@@ -356,7 +370,7 @@ impl Basics {
     pub(super) fn drawn(&self) -> bool { !self.history.is_empty() }
     pub(super) fn undo(&mut self) { if let Some(p) = self.history.pop() { self.future.push(std::mem::replace(&mut self.paper, p)) } }
     fn dot(&mut self, q: Point) {
-        let wide = match &self.real { Some(r) if self.tool != "Eraser" => r.size / 2, Some(r) => r.size.max(12) / 2, None if self.tool == "Pencil" => 0, _ => 2 };
+        let wide = match &self.real { Some(r) if self.tool != "Eraser" => r.width(&self.tool) / 2, Some(r) => r.size.max(12) / 2, None if self.tool == "Pencil" => 0, _ => 2 };
         let colour = if self.tool == "Eraser" { [255; 3] } else { self.colour };
         for (dx, dy) in (-wide..=wide).flat_map(|dx| (-wide..=wide).map(move |dy| (dx, dy))) {
             let (x, y) = (q.x + dx, q.y + dy);

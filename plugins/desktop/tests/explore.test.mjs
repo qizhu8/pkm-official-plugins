@@ -34,20 +34,20 @@ test("a drawing program: what works is proven by its ink, what does nothing or s
     { name: "Save it", area: "File", expect: "Saves.", steps: [{ key: "Ctrl+S" }], check: { opens: "Save as" } },
     { name: "Draw text", area: "Draw", expect: "Writes.", steps: [] },
   ]; };
-  const env = await learn(t, "Paint", [m => text(plans(m))(), m => { assert.match(JSON.stringify(m), /Choose blue.*not blue/); return text([{ name: "Magnify", absent: "it only has fixed sizes" }])(); }], { usage: () => ({ inputTokens: 3000, outputTokens: 900, copilotNanoAiu: 2e8 }) });
+  const env = await learn(t, "Paint", [m => text(plans(m))(), () => assert.fail("one question for a run")], { usage: () => ({ inputTokens: 3000, outputTokens: 900, copilotNanoAiu: 2e8 }) });
   assert.equal(env.s.state, "done", env.s.why);
   assert.deepEqual(env.of, { "Draw a free line": "proven", "Choose red": "proven", "Choose blue": "partly", "Pick a colour": "partly", Fill: "proven", Undo: "proven", Magnify: "partly", "Save it": "not-tried", "Draw text": "expected" });
-  assert.deepEqual([env.s.calls, env.s.spent, env.s.limit], [2, .4, 10]);
-  assert.match(env.s.items[0].saw, /13 of 13 places on the way have ink, 0 of 6 beside it/);
+  assert.deepEqual([env.s.calls, env.s.spent, env.s.limit], [1, .2, 10]);
+  assert.match(env.s.items[0].saw, /^line 19\d × 10\d px, black/);
   const { manuals } = await env.call("learn.get"), [m] = manuals, line = m.functions.find(f => f.name === "Draw a free line");
-  assert.deepEqual([m.name, m.functions.length, line.proof.saw.includes("13 of 13"), line.labels], ["Paint", 9, true, ["画线"]]);
+  assert.deepEqual([m.name, m.functions.length, line.proof.saw.startsWith("line 19"), line.labels], ["Paint", 9, true, ["画线"]]);
   const dir = path.join(env.host.dataDir("pkm.desktop"), "user-manuals"), md = f => fs.readFileSync(path.join(dir, "mspaint", f), "utf8");
   assert.match(md("manual.md"), /- \[x\] \[Undo\]\(edit\/undo\.md\).*\n[\s\S]*- \[\/\] \[Magnify\]/);
   assert.match(md("draw/draw-a-free-line.md"), /1\. Press \*\*Pencil\*\* \(button\)\n2\. Drag on the paper .*\n\nCheck: a straight line between both ends/);
   // Private, and with all that is needed to repair it, but no picture.
   assert.equal(fs.statSync(path.join(dir, "mspaint/_data/desktop.json")).mode & 0o77, 0);
   const { text: copied } = await env.call("learn.copy");
-  for (const want of ["Pencil", "Choose blue", '"steps"', '"ms"', "2 calls", "not blue"]) assert.ok(copied.includes(want), want);
+  for (const want of ["Pencil", "Choose blue", '"steps"', '"ms"', "1 calls", "not blue"]) assert.ok(copied.includes(want), want);
   assert.ok(!/data:image|mine\.txt|my own words/.test(copied), "nothing of his other windows");
   assert.equal(env.model.state.images.length, 0);
   // Nobody but he starts it or sees it.
@@ -82,8 +82,9 @@ test("the control tree of the real Paint: tools are pressed through their pictur
   assert.match(asked, /slider \\"Size\\" #|slider \\"Size\\" =\\"5 pixels\\"/);
   const { windows, log = [] } = await env.helper().request("sim.state"), did = JSON.stringify([windows, log]);
   assert.ok(!/NEVER/.test(did), did.match(/NEVER.{30}/)?.[0]);
-  // The first line is no proof of the pencil, as the brush draws it too: another tool makes the difference.
-  assert.match(tried[0].before, /with “\w[\w ]*” instead it does not come out/);
+  // One try for each, and the program itself says which tool was chosen: no other try is needed for it.
+  assert.deepEqual([tried[0].before, tried.length, new Set(tried.map(x => x.name)).size], ["", 13, 13]);
+  assert.match(env.s.items.find(i => i.name === "Draw a rectangle").saw, /^rectangle 19\d × 10\d px/);
   // His mail stands on a button: neither a model nor Copy result gets it.
   for (const x of [asked, all]) { assert.ok(!/sam\.example/.test(x)); assert.match(x, /‹name›/); }
   assert.ok(tried.every(x => !/ not$|^not$/.test(x.back)), JSON.stringify(tried.map(x => x.back)));
