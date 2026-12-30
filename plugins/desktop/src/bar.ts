@@ -8,10 +8,11 @@ import { credits } from "./usage.js";
 export interface Badge { kind: How; text: string }
 export interface HowShown { how?: Badge; right?: string; under?: Array<{ is: "note" | "wrote" | "gone" | "came"; text: string }> }
 export interface TrailPanel { now: string; how?: Badge; sum: string; news?: true; mouse?: true; keys?: true; asks?: string }
-export type Shown = HowShown & { /** What a click on the badge opens. */ ref?: TrailStep["ref"] } & { state: "done" | "failed" | "now" | "next" | "waits"; text: string; inner?: boolean };
+export type Shown = HowShown & { /** The way in one word. */ word?: string } & { /** What a click on the badge opens. */ ref?: TrailStep["ref"] } & { state: "done" | "failed" | "now" | "next" | "waits"; text: string; inner?: boolean };
 /** So long a change of a manual stands in the bar. */
 export const NEWS_MS = 2500;
 
+const bare = (t: string) => t.replace(/\*\*/g, "");
 type W = ReturnType<typeof words>["trail"];
 export const badge = (s: Pick<TrailStep, "how" | "name">, w: W): Badge => ({ kind: s.how, text: s.how === "hand" ? w.hand : s.how === "shown" ? s.name ? fill(w.shownIt, { name: s.name }) : w.shown : fill(w[s.how], { name: s.name ?? "" }) });
 const cost = (nano: number, w: W, lang: Lang) => nano === 1e9 ? w.credit : fill(w.credits, { n: credits(nano, lang) });
@@ -35,10 +36,18 @@ export function withHow(r: TaskRecord, lang: Lang): Shown[] {
     if (s.failed) under.push({ is: "note", text: s.failed });
     for (const c of r.trail?.manual.filter(c => c.step === s.id && !c.undone) ?? []) {
       under.push({ is: "wrote", text: wroteLine(c, w) });
-      if (c.what === "changed") for (const d of c.differences.slice(0, 3)) { if (d.was) under.push({ is: "gone", text: `${d.line}: ${d.was}` }); if (d.now) under.push({ is: "came", text: `${d.line}: ${d.now}` }); }
+      if (c.what === "changed") for (const d of c.differences.slice(0, 3)) { if (d.was) under.push({ is: "gone", text: `${d.line}: ${bare(d.was)}` }); if (d.now) under.push({ is: "came", text: `${d.line}: ${bare(d.now)}` }); }
     }
-    return { state: s.state === "skipped" ? "failed" : s.state, text: clean(s.words, 500), ...(s.under ? { inner: true } : {}), how: badge(s, w), ...(s.ref ? { ref: s.ref } : {}), ...(secs ? { right: [secs, s.nano ? credits(s.nano, lang) : ""].filter(Boolean).join(" · ") } : {}), ...(under.length ? { under } : {}) };
+    return { state: s.state === "skipped" ? "failed" : s.state, text: clean(s.words, 500), ...(s.under ? { inner: true } : {}), how: badge(s, w), word: w.kind[s.how], ...(s.ref ? { ref: s.ref } : {}), ...(secs ? { right: [secs, s.nano ? credits(s.nano, lang) : ""].filter(Boolean).join(" · ") } : {}), ...(under.length ? { under } : {}) };
   });
+}
+
+/** For the bar: what is over takes one line with its way in a word; only the step it does says more (its way stands at the top). */
+export function forBar(r: TaskRecord, lang: Lang): Shown[] {
+  const w = words(lang).trail;
+  return withHow(r, lang).map(({ ref: _, word: __, how, right, under, ...s }): Shown => s.state === "now" || s.state === "waits" ? { ...s, ...(under?.length ? { under: under.slice(-3) } : {}) }
+    : s.state === "next" ? s
+    : { ...s, right: [how ? w.kind[how.kind] : "", right?.split(" · ")[0]].filter(Boolean).join(" · "), ...(s.state === "failed" && under?.length ? { under: under.slice(-1) } : {}) });
 }
 
 export function trailPanel(r: TaskRecord, lang: Lang, ms: number, now: string, his: boolean): TrailPanel {

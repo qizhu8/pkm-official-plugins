@@ -97,14 +97,15 @@
     .dc-care > li > .codicon { color: var(--pkm-warn); margin-top: 1px; }
     .dc-shot { width: min(100%, 420px); aspect-ratio: auto; }
     .dc-shot img { height: auto; min-height: 60px; }
-    .dc-trail { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--pkm-gap-s); }
-    .dc-trail > li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 2px var(--pkm-gap-s); align-items: start; }
-    .dc-trail > li.inner { margin-inline-start: 24px; }
-    .dc-trail > li > div { display: grid; gap: 3px; justify-items: start; min-width: 0; overflow-wrap: anywhere; }
-    .dc-trail > li.now > div > strong { font-weight: 600; } .dc-trail strong { font-weight: 400; }
-    .dc-trail > li.next > div > strong { color: var(--pkm-muted); }
-    .dc-how { all: unset; box-sizing: border-box; max-width: 100%; font-size: var(--pkm-fs-s); padding: 1px 7px; border-radius: var(--pkm-radius-s, 4px); background: var(--pkm-hover); overflow-wrap: anywhere; }
-    button.dc-how { cursor: pointer; } button.dc-how:hover { text-decoration: underline; } button.dc-how:focus-visible { outline: 1px solid var(--pkm-accent); }
+    .dc-trail { list-style: none; margin: 0; padding: 0; width: 100%; }
+    .dc-trail summary { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; gap: var(--pkm-gap-s); align-items: baseline; padding: 4px 0; cursor: pointer; list-style: none; }
+    .dc-trail summary::-webkit-details-marker { display: none; }
+    .dc-trail summary > .codicon { align-self: center; }
+    .dc-trail strong { font-weight: 400; overflow-wrap: anywhere; } .dc-trail .now strong { font-weight: 600; } .dc-trail .next strong { color: var(--pkm-muted); }
+    .dc-trail .inner { margin-inline-start: 24px; }
+    .dc-trail details > div { display: grid; gap: 4px; justify-items: start; padding: 0 0 6px 26px; overflow-wrap: anywhere; }
+    [dir="rtl"] .dc-trail details > div { padding: 0 26px 6px 0; }
+    .dc-how { all: unset; box-sizing: border-box; cursor: pointer; color: var(--pkm-link, var(--pkm-accent)); } .dc-how:hover, .dc-how:focus-visible { text-decoration: underline; }
     .dc-wrote { border-inline-start: 3px solid var(--pkm-ok); padding-inline-start: 8px; } .dc-wrote.gone { text-decoration: line-through; color: var(--pkm-muted); } .dc-wrote.came { color: var(--pkm-ok); }
     /* Which program. */
     .dc-which-field { position: relative; flex: 1 1 200px; min-width: 0; display: grid; } .dc-which-note { margin: 4px 0 0; }
@@ -188,13 +189,7 @@
           <div id="not-here" class="pkm-empty" hidden><p id="not-here-text"></p><div class="dc-row" style="justify-content:center;margin-top:var(--pkm-gap-m)"><button id="ask-chat" class="pkm-btn" type="button" data-i18n="dc.else.chat"></button></div></div>
           <form id="ask" class="dc-ask" hidden>
             <textarea id="goal" rows="2" maxlength="2000" dir="auto"></textarea>
-            <div class="dc-row"><span class="pkm-muted" data-i18n="dc.ask.note"></span><button id="begin" class="pkm-btn primary" type="submit" data-i18n="dc.ask.start"></button></div>
-          </form>
-          <form id="loop" class="dc-ask" hidden>
-            <h4 data-i18n="dc.loop.title"></h4>
-            <textarea id="loop-goal" rows="2" maxlength="2000" dir="auto"></textarea>
-            <div class="dc-row"><select id="loop-app" class="pkm-select"></select><select id="loop-limit" class="pkm-select"></select><button id="loop-begin" class="pkm-btn primary" type="submit" data-i18n="dc.ask.start"></button></div>
-            <span class="pkm-muted" data-i18n="dc.loop.note"></span>
+            <div class="dc-row"><select id="with" class="pkm-select" hidden></select><button id="begin" class="pkm-btn primary" type="submit" data-i18n="dc.ask.start"></button></div>
           </form>
           <p id="problem" class="pkm-error" role="alert" hidden></p>
           <div id="running" class="dc-items" hidden></div>

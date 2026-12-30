@@ -2,7 +2,7 @@ import type { TaskRecord } from "./desktop.js";
 import { clean, shortOf } from "./request.js";
 import { progress, type Item } from "./job.js";
 import { fill, words, type Lang } from "./text.js";
-import { type HowShown, type TrailPanel, trailPanel, withHow } from "./bar.js";
+import { type HowShown, type TrailPanel, forBar, trailPanel } from "./bar.js";
 import { head, used } from "./usage.js";
 
 export type PanelPhase = "looking" | "choosing";
@@ -68,7 +68,7 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
   if (job || !record.trail) return base;
   // How each step is done. A task in parts shows them all from the start; else it is the list as it was, each step worked out.
   const t = trailPanel(record, lang, ms, line(now) || w.panelChoosing, asks), parts = record.trail.steps.length > 0, question = record.trail.asks;
-  return { ...base, trail: t, steps: parts ? [...withHow(record, lang).map(({ ref: _, ...s }) => s), ...(asks ? [{ state: "waits" as const, text: line(now) }] : [])] : steps,
+  return { ...base, trail: t, steps: parts ? [...forBar(record, lang), ...(asks ? [{ state: "waits" as const, text: line(now) }] : [])] : steps,
     tools: [...base.tools ?? [], ...(question?.buttons ?? []).map(b => ({ id: `ask:${b.id}`, label: b.label })), ...(record.teaches && !question ? [{ id: "teach", label: w.trail.teach }] : [])] };
 }
 

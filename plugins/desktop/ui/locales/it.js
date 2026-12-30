@@ -2,8 +2,7 @@ PKM.i18n.register("it", {
   "dc.answer": "Rispondi in «Serve a te»",
   "dc.ask.placeholder": "Che cosa devo fare su questo computer?",
   "dc.ask.start": "Avvia",
-  "dc.ask.note": "PKM ti chiede prima il permesso.",
-  "dc.bad.screens": "Un clic o un punto non è arrivato esattamente dove doveva.",
+    "dc.bad.screens": "Un clic o un punto non è arrivato esattamente dove doveva.",
   "dc.bad.across": "Qualcosa si è perso per strada.",
   "dc.bad.text": "Si sono persi dei caratteri.",
   "dc.bad.clicks": "Alcuni pulsanti o tasti non sono arrivati bene.",
@@ -273,5 +272,5 @@ PKM.i18n.register("it", {
   "dc.what.own": "Cattura qualsiasi cosa sullo schermo. PKM la disegna accanto all’originale: a punti, a contorni riempiti o a matita. Sparisce quando chiudi la finestra, a meno che tu scelga di tenerla.",
   "dc.what.pops": "Spuntano figure, ogni volta più brevi, finché PKM ne manca più della metà.",
   "dc.what.packet": "Arrivano messaggi. PKM apre subito la busta rossa e non tocca altro.",
-  "dc.loop.title": "Con un manuale d’uso", "dc.loop.what": "Che cosa deve fare PKM in questo programma?", "dc.loop.app": "Programma", "dc.loop.note": "PKM mostra i passi nella barra sullo schermo, li controlla uno per uno e corregge il manuale se è sbagliato. Niente viene salvato, inviato o eliminato."
+  "dc.loop.none": "Senza manuale", "dc.loop.with": "Manuale: {name}", "dc.loop.app": "Manuale d’uso", "dc.loop.credits": "{n} crediti"
 });

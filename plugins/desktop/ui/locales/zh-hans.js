@@ -2,8 +2,7 @@ PKM.i18n.register("zh-hans", {
   "dc.answer": "去“需要你”里回答",
   "dc.ask.placeholder": "要在这台电脑上做什么？",
   "dc.ask.start": "开始",
-  "dc.ask.note": "开始前 PKM 会先请你允许。",
-  "dc.bad.screens": "有点击或线条没有准确到位。",
+    "dc.bad.screens": "有点击或线条没有准确到位。",
   "dc.bad.across": "拖动的路上丢了点。",
   "dc.bad.text": "丢了字符。",
   "dc.bad.clicks": "有些鼠标键或按键没有正确送到。",
@@ -487,5 +486,5 @@ PKM.i18n.register("zh-hans", {
   "dc.what.own": "在屏幕上随便截一张图，PKM 在原图旁边把它画出来：打点、先描边再填色，或者铅笔素描。关掉窗口图就没了，除非你点“存到 PKM”。",
   "dc.what.pops": "图形一闪而过，越来越短，一直到 PKM 有一半以上打不中为止。",
   "dc.what.packet": "消息不断进来。红包一出现，PKM 马上点开，别的都不碰。",
-  "dc.loop.title": "照说明书来做", "dc.loop.what": "要在这个程序里做什么？", "dc.loop.app": "程序", "dc.loop.note": "步骤会显示在屏幕上的提示栏里，每一步都由程序检查；说明书写错了会顺便改正。不保存、不发送、不删除任何内容。"
+  "dc.loop.none": "不用说明书", "dc.loop.with": "说明书：{name}", "dc.loop.app": "使用说明书", "dc.loop.credits": "{n} 额度"
 });

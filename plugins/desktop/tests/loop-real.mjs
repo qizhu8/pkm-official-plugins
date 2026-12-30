@@ -18,7 +18,7 @@ const model = { manifest: { schema: "pkm.plugin/v3", id: "test.model", name: "Re
       const r = await rpc("capabilities.call", { capability: "pkm.model", provider: "pkm.model-copilot", method: "chat", params: { ...p, messages, model: MODEL } }), v = r.value ?? r.result ?? r, n = v.usage?.copilotNanoAiu ?? 0; nano += n; dearest = Math.max(dearest, n); calls++; return v; } } } } };
 const host = await createTestHost([{ manifest, definition: createPlugin({ lang: "en", timing: { grantTimeoutMs: 5000, noticeMs: 0 }, link: async () => { const l = stdioLink(bin); links.push(l); await l.ready; return l; } }) }, model], { "pkm.settings": { values: () => ({ values: { model: `test.model/${MODEL}` } }) } });
 const call = (m, a = {}) => host.call("pkm.desktop", m, a, undefined, USER), wait = ms => new Promise(r => setTimeout(r, ms)), link = () => links.at(-1);
-const begin = async scene => { await link().request("sim.scene", { show: "basics", ...scene }); };
+const begin = async scene => { await link().request("sim.scene", { show: "basics", ...(process.env.REAL ? { real: true } : {}), ...scene }); };
 const allow = () => link().request("sim.physical", { kind: "card", card: "grant", button: "allow" });
 
 // MANUALS=<folder>: what was learned once is used again.

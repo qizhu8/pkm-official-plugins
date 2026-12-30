@@ -1,0 +1,52 @@
+// A task from a User manual on the page: he starts it, sees how each step is done and what was written into the manual, and answers its question there.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Trail, withHow } from "../dist/index.js";
+import { shown } from "./support/page.mjs";
+
+const FN = { id: "draw/line", name: "Draw a <b>line</b>", labels: ["画线"], area: "Draw", sentence: "A line.", state: "proven", steps: [], check: "", cautions: [], unknown: [], sources: [], by: "pkm", at: 1, text: "# Line" };
+function task(state, asks) {
+  const t = new Trail(), ref = { app: "mspaint", function: "draw/line" }, a = t.begin({ words: "Draw the <i>upper</i> line", how: "action", run: "r1", name: "Draw a line", ref });
+  t.wrote([{ id: "c1", at: 1, what: "changed", app: "mspaint", appName: "Paint", function: { id: FN.id, name: "Line" }, differences: [{ line: "Step 1", was: "Press **Pencil**", now: "Press **Pen**" }], because: { kind: "task" } }]);
+  t.end(a, { state: "done", saw: "a straight line", nano: 5e7 });
+  const b = t.begin({ words: "Draw the lower line", how: "hand", why: "not in the manual yet" });
+  if (asks) void t.ask("I can't get this done.", [{ id: "again", label: "Try again", main: true }, { id: "skip", label: "Leave it out" }]); else t.end(b, { state: "done" });
+  const r = { id: "t1", goal: "Two lines", state, createdAt: 1798600000000, endedAt: state === "done" ? 1798600040000 : undefined, steps: [], trail: t.data(), how: "2 steps: 1 Action, 1 worked out · 0:16" };
+  return { ...r, shown: { en: withHow(r, "en"), "zh-hans": withHow(r, "zh-hans") } };
+}
+const before = (list, manuals = [{ app: "mspaint", name: "Paint", at: 1, about: "", cautions: [], functions: [FN] }]) => `window.learned = ${JSON.stringify({ possible: true, modes: ["own"], session: null, manuals })}; window.tasks = ${JSON.stringify(list)};`;
+
+for (const [lang, width, dark] of [["en", 760, false], ["zh-hans", 320, true]]) test(`a task with a User manual: started, followed, answered (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
+  const zh = lang !== "en", e = await shown(t, { lang, width, dark, before: before([]) }), { view, page } = e, said = m => page.evaluate(m => calls.filter(c => JSON.stringify(c).includes(`"${m}"`)).length, m);
+  await view.locator("#with").waitFor();
+  assert.equal(await view.locator("#begin").isDisabled(), true);
+  await view.locator("#with").selectOption("mspaint");
+  await view.locator("#goal").fill(zh ? "画两条线" : "Two lines");
+  await e.picture("loop-1"); await e.fits();
+  await view.locator("#begin").click();
+  await page.waitForFunction(() => calls.some(c => JSON.stringify(c).includes('"loop.start"')));
+  assert.match(await page.evaluate(() => JSON.stringify(calls.find(c => JSON.stringify(c).includes('"loop.start"')))), /"app":"mspaint"/);
+  assert.equal(await said("user.start"), 0, "one of them, not both");
+  await page.evaluate(list => { window.tasks = list; event("desktop.task.changed"); }, [task("running", true)]);
+  await view.locator(".dc-trail").waitFor();
+  // One line for each step; the rest when it is opened.
+  const line = view.locator(".dc-trail li").first(), folded = await view.locator("#running").innerText();
+  assert.ok(!/seen|看到|corrected|改正|0\.05/.test(folded), folded);
+  await e.picture("loop-2"); await e.fits();
+  await line.locator("summary").click();
+  await view.locator(".dc-trail li").last().locator("summary").click();
+  const text = await view.locator("#running").innerText();
+  for (const want of zh ? ["Action：Draw a line", "说明书已改正：Paint › Line", "自己想的", "看到：a straight line"] : ["Action: Draw a line", "Manual corrected: Paint › Line", "Worked out", "seen: a straight line", "not in the manual yet"]) assert.ok(text.includes(want), `${want} in ${text}`);
+  assert.ok(text.includes("Draw the <i>upper</i> line"), "words are text, never a page");
+  await e.picture("loop-3"); await e.fits();
+  await view.getByRole("button", { name: "Leave it out" }).click();
+  await page.waitForFunction(() => calls.some(c => JSON.stringify(c).includes('"trail.answer"')));
+  assert.equal(await said("trail.answer"), 1);
+  await page.evaluate(list => { window.tasks = list; event("desktop.task.ended"); }, [task("done", false)]);
+  await view.locator("#ask").waitFor();
+});
+test("without a manual there is nothing to start", { timeout: 60_000 }, async t => {
+  const { view } = await shown(t, { before: before([], []) });
+  await view.locator("#ask").waitFor();
+  assert.equal(await view.locator("#with").isVisible(), false);
+});
