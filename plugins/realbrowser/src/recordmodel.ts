@@ -37,8 +37,8 @@ export type Do =
 
 export interface Step {
   id: string; from: number; to: number; tab: string; frame?: FrameName[]; do: Do; target?: Target;
-  /** The state it leads to: a box that is on already is not pressed again. */
-  makes?: { checked: boolean };
+  /** The state it leads to: a box that is on already, or a part that is open, is not pressed again. */
+  makes?: { checked?: boolean; open?: boolean };
   /** It submits, sends, buys or deletes: asked before, each time. */
   risk?: string;
   /** The tab this step opened. */
@@ -59,7 +59,7 @@ export interface Param { key: string; example: string; from: "typed" | "chosen" 
 export type Why = "you" | "sign-in" | "code" | "payment" | "check" | "hidden";
 export interface Pause { from: number; to?: number; why: Why }
 export interface Recording {
-  schema: "pkm.realbrowser.record/v1"; id: string; title: string; clock: "epoch-ms"; browser: string; identity: string;
+  schema: "pkm.realbrowser.record/v1"; /** His own, from the first moment; whatever is made of it later is private too, until he shares that himself. */ privacy: "private"; id: string; title: string; clock: "epoch-ms"; browser: string; identity: string;
   size: { width: number; height: number; dpr: number }; startedAt: number; endedAt?: number; ended?: string;
   tabs: Array<{ key: string; url: string; opened: "before" | "step" | "user" }>;
   pauses: Pause[]; steps: Step[]; notes: Note[];
@@ -150,8 +150,8 @@ export function derive(raw: Recording): Derived {
     if (a?.type === "type") { if (a.secret) add(label || "Password", "", "typed", s.id, true); else if (a.text) add(label, a.text, "typed", s.id); }
     else if (a?.type === "choose") add(label, a.option, "chosen", s.id);
     else if (s.do.tool === "upload") s.do.files.forEach(f => add(label || "File", f, "file", s.id));
-    else if (a && t?.row?.key) add(t.row.column || t.list?.name || "Row", t.row.key, "row", s.id);
-    else if (a && t?.name && t.role === "option") add(t.in?.find(x => x.name)?.name || t.list?.name || "Choice", t.name, "chosen", s.id);
+    else if (a && t?.row?.key) { if (!params.some(p => p.from === "typed" && p.example === t.row!.key)) add(t.row.column || t.list?.name || "Row", t.row.key, "row", s.id); }
+    else if (a && t?.name && t.role === "option") add(t.list?.name || t.in?.find(x => x.name)?.name || "Choice", t.name, "chosen", s.id);
   }
   const ids = (url: string, step: string) => parts(url, (v, name) => {
     const known = params.find(p => p.example === v && !p.secret);

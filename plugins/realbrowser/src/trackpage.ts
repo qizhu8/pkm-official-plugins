@@ -148,7 +148,7 @@ export function trackPage() {
   const rowOf = (e: Element): Target["row"] => {
     const row = near(e, ROW);
     if (!row || near(row, "thead")) return undefined;
-    const cells = cellsOf(row), i = cells.findIndex(c => /[\p{L}\p{N}]/u.test(words(c)) && !c.querySelector("input[type=checkbox]")), key = i < 0 ? "" : words(cells[i]).slice(0, 120);
+    const cells = cellsOf(row), own = cells.findIndex(c => c.contains(e) && words(c) && !e.matches("button, input, [role=button], [role=checkbox]")), i = own >= 0 ? own : cells.findIndex(c => /[\p{L}\p{N}]/u.test(words(c)) && !c.querySelector("input[type=checkbox], button")), key = i < 0 ? "" : words(cells[i]).slice(0, 120);
     if (!key) return undefined;
     const table = near(row, "table, [role=grid], [role=table], [role=treegrid]"), heads = table ? [...table.querySelectorAll("th, [role=columnheader]")].filter(shown) : [];
     const at = cells[i].getBoundingClientRect(), head = heads.find(h => { const r = h.getBoundingClientRect(); return Math.abs(r.left - at.left) < 12; }) ?? heads[i], column = head && head !== cells[i] ? words(head).replace(/[^\p{L}\p{N} _.-]/gu, "").trim().slice(0, 60) : "";
@@ -156,6 +156,8 @@ export function trackPage() {
   };
   const scrolls = (e: Element) => e.scrollHeight > e.clientHeight + 20 && e.clientHeight > 40 && /auto|scroll|overlay/.test(getComputedStyle(e).overflowY);
   const listOf = (e: Element): Target["list"] => {
+    const box = roleOf(e) === "option" ? near(e, "[role=listbox]") : null, by = box && !flat(box.getAttribute("aria-label")) ? deep('[aria-expanded="true"][aria-haspopup], [role=combobox][aria-expanded="true"]')[0] : null;
+    if (box) return { role: "listbox", name: (flat(box.getAttribute("aria-label")) || (by ? nameOf(by) : "")).slice(0, 80), at: 0 };
     for (let p = up(e); p && p !== document.body && p !== document.documentElement; p = up(p)) if (scrolls(p)) { const n = near(p, "[aria-label], [aria-labelledby]") ?? p; return { role: roleOf(p), name: nameless(n) ? "" : flat(n.getAttribute("aria-label")).slice(0, 80), at: Math.round(100 * p.scrollTop / Math.max(1, p.scrollHeight - p.clientHeight)) / 100 }; }
     return undefined;
   };
@@ -245,12 +247,13 @@ export function trackPage() {
     return first && first !== document.body && first !== document.documentElement && words(first) && words(first).length <= 120 ? first : null;
   };
   const checkedOf = (e: Element): boolean | null => (e as HTMLInputElement).type === "checkbox" || (e as HTMLInputElement).type === "radio" ? (e as HTMLInputElement).checked : e.hasAttribute("aria-checked") ? e.getAttribute("aria-checked") === "true" : null;
+  const openOf = (e: Element): boolean | null => e.hasAttribute("aria-expanded") ? e.getAttribute("aria-expanded") === "true" : e.localName === "summary" ? (e.parentElement as HTMLDetailsElement).open : null;
   const boxOf = (e: Element): [number, number, number, number] => { const r = (target(e) ?? e).getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round) as [number, number, number, number]; };
   type Draft = Omit<Extract<Told, { t: "step" }>, "t" | "id" | "marks" | "secret" | "to">;
   const tell = (d: Draft, to: number): string => { const id = `${doc}${++count}`; say({ t: "step", id, ...d, to, marks: marks(), secret: secretShown() }); return id; };
   const draft = (e: Element, from: number, what: Step["do"]): Draft => {
     const t = describe(e), risk = classify(e), was = checkedOf(e), press = what.tool === "act" && what.action.type === "click";
-    return { from, do: what, target: t, box: boxOf(e), ...(press && was !== null ? { makes: { checked: (e as HTMLInputElement).type === "radio" || roleOf(e) === "radio" || !was } } : {}), ...(risk.risky && press ? { risk: risk.kind } : {}), ...(!t.name && !t.testid && !t.field && !t.near ? { weak: "nameless" as const } : t.of && t.of > 1 ? { weak: "several" as const } : {}) };
+    return { from, do: what, target: t, box: boxOf(e), ...(press && was !== null ? { makes: { checked: (e as HTMLInputElement).type === "radio" || roleOf(e) === "radio" || !was } } : press && openOf(e) !== null ? { makes: { open: !openOf(e) } } : {}), ...(risk.risky && press ? { risk: risk.kind } : {}), ...(!t.name && !t.testid && !t.field && !t.near ? { weak: "nameless" as const } : t.of && t.of > 1 ? { weak: "several" as const } : {}) };
   };
   let down: { x: number; y: number; e: Element; d: Draft; marks: Mark[]; secret: boolean } | null = null, before: { id: string; e: Element; at: number; x: number; y: number } | null = null;
   let typing: { id: string; e: Element; text: string; editor: boolean } | null = null;
@@ -373,7 +376,7 @@ export function trackPage() {
     lists: (t: Target) => lists(t).map(refOf),
     /** On through a list: from its start, or by the better part of what is seen. False: this was the end. */
     roll(ref: string, start: boolean) { const e = at(ref); if (!e) return false; const old = e.scrollTop; e.scrollTop = start ? 0 : old + e.clientHeight * .75; return start || e.scrollTop > old + 1; },
-    checked: (ref: string) => { const e = at(ref); return e ? checkedOf(e) : null; },
+    state: (ref: string) => { const e = at(ref); return { checked: e && checkedOf(e), open: e && openOf(e) }; },
     secretAt: (ref: string) => secretField(at(ref)),
     editorAt: (ref: string) => { const e = at(ref); return !!e && editor(e); },
     empty: (ref: string) => !(at(ref) as HTMLInputElement | null)?.value,

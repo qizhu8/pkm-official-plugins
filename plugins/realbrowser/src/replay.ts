@@ -121,8 +121,9 @@ export class Replay {
     throw new Halt({ why: "tab", choices: ["myself", "stop"] }, "the tab of this step is not open");
   }
   private async begin(key: string, url: string) {
-    const tab = this.tabs.get(key)!, now = this.w.tabs.get(tab)?.url ?? "";
-    if (now.split("#")[0] !== url.split("#")[0] || now !== url) await this.go(tab, url);
+    // Also when the address is this one already: how the page stands there now is not known.
+    const tab = this.tabs.get(key)!;
+    if (this.w.tabs.get(tab)?.url === url) await this.host.driver(this.w, tab).reload(); else await this.go(tab, url);
   }
   private async go(tab: string, url: string, approval?: string) {
     if (!/^https?:\/\//i.test(url)) throw new Halt({ why: "address", choices: ["myself", "stop"] }, "this step has no address that can be opened");
@@ -191,10 +192,11 @@ export class Replay {
       await this.keys(f, () => d.press(action.keys));
       return { result: "done", proof: await this.proven(s, before, tab, next) };
     }
-    if (s.makes && await f.track<boolean | null>(frame, "checked", ref) === s.makes.checked) return { result: "already", proof: true };
+    if (s.makes && await this.is(f, frame, ref, s.makes)) return { result: "already", proof: true };
     return this.press(s, f, frame, ref, d, tab, next, approval);
   }
 
+  private async is(f: Frames, frame: Frame, ref: string, want: NonNullable<Step["makes"]>) { const now = await f.track<{ checked: boolean | null; open: boolean | null }>(frame, "state", ref).catch(() => null); return !!now && (want.checked !== undefined ? now.checked === want.checked : now.open === want.open); }
   /** Until it is there, seen and stands still. In a list that shows only a part of itself it is looked for. */
   private async reach(f: Frames, s: Step): Promise<{ frame: Frame; ref: string }> {
     const t = s.target!, start = Date.now(), end = () => start + this.wait;
@@ -202,6 +204,8 @@ export class Replay {
     for (;;) {
       await this.stand(f);
       frame = s.frame?.length ? f.find(s.frame) : f.top;
+      // Not where it was: perhaps in another part of the page, when only one has it.
+      if (Date.now() - start > 4000 && !(frame && found?.ref)) { const l = (await Promise.all([...f.all.values()].map(async x => (await f.track<Found>(x, "find", t).catch(() => null))?.ref ? x : null))).filter(x => !!x); if (l.length === 1) frame = l[0]; }
       if (frame) {
         found = await f.track<Found>(frame, "find", t).catch(() => null);
         if (found?.ref) {
@@ -263,9 +267,11 @@ export class Replay {
   private keys<T>(f: Frames, fn: () => Promise<T>) { return this.hold(f, fn, 30_000); }
 
   /** The mouse on it, for sure: the page itself says where it saw it. */
-  private async point(f: Frames, frame: Frame, ref: string, d: Driver): Promise<{ x: number; y: number }> {
-    let why = "it moved";
-    for (let n = 0; n < 6; n++) {
+  private async point(f: Frames, frame: Frame, first: string, d: Driver, t: Target): Promise<{ x: number; y: number; ref: string }> {
+    let why = "it moved", ref = first;
+    for (let n = 0; n < 8; n++) {
+      // Lists draw their rows anew at any time: then it is another element with the same names.
+      if (n) ref = (await f.track<Found>(frame, "find", t).catch(() => null))?.ref ?? ref;
       const a = await f.job<Aim | { why: string }>(frame, "aim", ref), at = await f.corner(frame);
       if (a.why !== undefined || !at) { why = a.why ?? "its frame is gone"; await sleep(150); continue; }
       const k = this.ratio.get(f.tab) ?? 1, to = { x: (at.x + (a as Aim).x) * k, y: (at.y + (a as Aim).y) * k };
@@ -273,15 +279,16 @@ export class Replay {
       await this.hold(f, () => d.mouse("mouseMoved", to.x, to.y));
       let o = { on: false, x: null as number | null, y: null as number | null };
       for (let m = 0; m < 12 && o.x === null; m++) { if (m) await sleep(15); o = await f.track(frame, "over", ref); }
-      if (o.on) return to;
+      if (o.on) return { ...to, ref };
+      if (await f.job<Aim | { why: string }>(frame, "aim", ref).then(x => x.why !== undefined, () => true)) continue;
       // The page counts in other pixels than the mouse when it is zoomed: measured on the page's own word.
       const top = f.top!;
       await f.track(top, "away");
       await this.hold(f, () => d.mouse("mouseMoved", 7, 3));
       await sleep(30);
-      const t = await f.track<{ x: number | null; y: number | null }>(top, "over", ref), m = await f.send<{ layoutViewport: { clientWidth: number }; cssLayoutViewport: { clientWidth: number } }>("Page.getLayoutMetrics");
+      const saw = await f.track<{ x: number | null; y: number | null }>(top, "over", ref), m = await f.send<{ layoutViewport: { clientWidth: number }; cssLayoutViewport: { clientWidth: number } }>("Page.getLayoutMetrics");
       const zoom = m.layoutViewport.clientWidth / m.cssLayoutViewport.clientWidth, dpr = await f.run<number>(top, "devicePixelRatio");
-      this.ratio.set(f.tab, t.x ? 7 / t.x : n % 2 ? zoom : zoom / Math.max(1, Math.round(dpr / zoom)) || 1);
+      this.ratio.set(f.tab, saw.x ? 7 / saw.x : n % 2 ? zoom : zoom / Math.max(1, Math.round(dpr / zoom)) || 1);
       why = "something covers it";
     }
     throw new Halt({ why: "not-ready", choices: ["again", "myself", "stop"] }, `the mouse does not get to it: ${why}`);
@@ -297,13 +304,15 @@ export class Replay {
     await f.send("Page.setInterceptFileChooserDialog", { enabled: true }).catch(() => undefined);
     const mods = (a.modifiers ?? []).reduce((m, k) => m | ({ ALT: 1, CTRL: 2, META: 4, SHIFT: 8 }[k] ?? 0), 0), plain = a.type !== "right_click" && a.button !== "middle";
     for (let n = 0; ; n++) {
-      const at = await this.point(f, frame, ref, d);
+      const at = await this.point(f, frame, ref, d, s.target!);
+      ref = at.ref;
       this.click = { id: this.click.id + 1, state: "" };
       if (plain) await f.job(frame, "arm", ref, this.click.id);
       this.marks?.pressed({ x: at.x, y: at.y });
       await this.hold(f, () => d.withNavigation(() => d.click(at.x, at.y, a.type === "right_click" ? "right" : a.button ?? "left", a.type === "double_click" ? 2 : 1, mods)), 20_000);
       if (!plain) break;
       for (let m = 0; m < 40 && (this.click.state === "" || this.click.state === "down"); m++) { if (this.click.state === "down" && m > 12) break; await sleep(20); }
+      await f.job(frame, "disarm").catch(() => undefined);
       if (this.click.state === "yes" || this.click.state === "down") break;
       // It fell on something else, and that was held back: nothing was pressed.
       if (this.click.state === "no" && n < 2 && await f.job<boolean>(frame, "scroll", ref).catch(() => false)) continue;
@@ -319,10 +328,13 @@ export class Replay {
     if (s.download) {
       const come = await this.until(() => [...this.w.downloads.values()].find(x => !files.has(x.guid)));
       if (!come) throw new Halt({ why: "different", choices: ["again", "myself", "stop"] }, "no file came this time");
+      // Begun is not there: said only when it is.
+      const end = await this.until(() => { const now = this.w.downloads.get(come.guid)?.state; return now && now !== "inProgress" ? now : null; }, 60_000);
+      if (end !== "completed") throw new Halt({ why: "different", choices: ["again", "myself", "stop"] }, end ? "the file did not come through" : "the file is still coming after a minute");
       return { result: "done", proof: true };
     }
-    if (s.makes) {
-      const ok = await this.until(async () => await f.track<boolean | null>(frame, "checked", ref).catch(() => null) === s.makes!.checked, 3000);
+    if (s.makes?.checked !== undefined) {
+      const ok = await this.until(() => this.is(f, frame, ref, s.makes!), 3000);
       if (!ok && !s.after) throw new Halt({ why: "different", choices: ["again", "myself", "stop"] }, `“${name.slice(0, 80)}” did not change`);
       return { result: "done", proof: !!ok };
     }
@@ -341,7 +353,8 @@ export class Replay {
     const before = await this.seen(f), set = await this.hold(f, () => f.job<{ why?: string; set?: boolean }>(frame, "ready", ref, text));
     if (set.set) return { result: "done", proof: true };
     if (set.why) throw new Halt({ why: "not-ready", choices: ["again", "myself", "stop"] }, `“${name.slice(0, 80)}”: ${set.why}`);
-    const at = await this.point(f, frame, ref, d);
+    const at = await this.point(f, frame, ref, d, s.target!);
+    ref = at.ref;
     await this.hold(f, () => d.click(at.x, at.y));
     if (a.editor) await this.keys(f, () => f.send("Input.insertText", { text }));
     else {

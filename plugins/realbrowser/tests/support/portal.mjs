@@ -15,7 +15,7 @@ const h = (tag, props = {}, ...kids) => { const e = document.createElement(tag);
 const asks = new Map();
 window.where = async label => {
   const e = labels.get(label), seen = e?.isConnected && e.getClientRects().length;
-  if (seen) { let r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) { e.scrollIntoView({ block: "center", inline: "nearest" }); r = e.getBoundingClientRect(); } return { x: r.left + Math.min(r.width / 2, 60), y: r.top + r.height / 2 }; }
+  if (seen) { let r = e.getBoundingClientRect(); const hit = (x, y) => { let q = document.elementFromPoint(x, y); while (q?.shadowRoot?.elementFromPoint(x, y) && q.shadowRoot.elementFromPoint(x, y) !== q) q = q.shadowRoot.elementFromPoint(x, y); return q; }; if (!e.contains(hit(r.left + Math.min(r.width / 2, 60), r.top + r.height / 2))) { e.scrollIntoView({ block: "center", inline: "nearest" }); r = e.getBoundingClientRect(); } return { x: r.left + Math.min(r.width / 2, 60), y: r.top + r.height / 2 }; }
   for (const f of document.querySelectorAll("iframe")) {
     const id = Math.random(), got = await new Promise(done => { asks.set(id, done); f.contentWindow.postMessage({ where: label, id }, "*"); setTimeout(() => done(null), 400); });
     asks.delete(id);
@@ -32,7 +32,7 @@ const main = h("main", {}), nav = h("div", { class: "nav", role: "navigation", s
 for (const n of side ? ["Home", "Data", "Jobs", "Models", "Endpoints"] : ["Home", "Jobs", "Endpoints", "Data", "Models"]) nav.append(T(n, h("button", { id: uid(), onclick: () => { history.pushState({}, "", base + "/" + n.toLowerCase()); show(n); } }, n)));
 function show(n) { main.replaceChildren(h("h1", { text: n })); if (n !== "Jobs") { late(() => main.append(h("p", { text: "Nothing in " + n + " yet" }))); return; }
   late(() => { const src = C.other + "/list"; const f = frame(src); main.append(C.wrap ? (() => { const w = h("iframe", { title: "Shell", style: "width:100%;height:" + (innerHeight - 110) + "px", srcdoc: "<style>body{margin:0}</style>" }); w.onload = () => { const s = w.contentDocument.createElement("script"); s.textContent = "const asks=new Map();window.where=async l=>{const f=document.querySelector('iframe');const id=Math.random();const got=await new Promise(d=>{asks.set(id,d);f.contentWindow.postMessage({where:l,id},'*');setTimeout(()=>d(null),300)});return got};addEventListener('message',async e=>{if(e.data.where)e.source.postMessage({at:await where(e.data.where),id:e.data.id},'*');else if(e.data.id)asks.get(e.data.id)?.(e.data.at)})"; w.contentDocument.body.append(f, s); f.style.height = (innerHeight - 130) + "px"; }; return w; })() : f); }); }
-app.append(h("header", { style: "background:#123;color:#fff;padding:8px 12px" }, "Contoso Studio"), ...(C.banner ? [h("div", { role: "status", style: "background:#fe9;padding:6px" }, "Planned work on Sunday " + C.seed)] : []), nav, main);
+app.append(h("header", { style: "background:#123;color:#fff;padding:8px 12px" }, "Example Studio"), ...(C.banner ? [h("div", { role: "status", style: "background:#fe9;padding:6px" }, "Planned work on Sunday " + C.seed)] : []), nav, main);
 show("Home");
 </script>`;
 
@@ -131,15 +131,16 @@ export async function portal(t) {
   return site;
 }
 
-/** The user in front of the browser: a real mouse and keys, sent past PKM. `zoom`: as he set it in the browser. */
+/** The user in front of the browser: a real mouse and keys, sent past PKM. */
 export function person(eyes, until) {
-  const me = { tab: null, zoom: 1, at: null };
+  const me = { tab: null };
   const send = async (method, params) => eyes.send(method, params, await eyes.session(me.tab)), sleep = ms => new Promise(r => setTimeout(r, ms));
-  const mouse = (type, p, more = {}) => send("Input.dispatchMouseEvent", { type, x: p.x * me.zoom, y: p.y * me.zoom, ...more });
+  const mouse = (type, p, more = {}) => send("Input.dispatchMouseEvent", { type, x: p.x, y: p.y, ...more });
   me.where = async label => {
     let last = null;
     return until(async () => { const p = await eyes.evaluate(me.tab, `window.where?.(${JSON.stringify(label)})`), still = p && last && Math.abs(p.x - last.x) < 1 && Math.abs(p.y - last.y) < 1; last = p; if (!still) await sleep(40); return still && p; }, `“${label}” in the page`, 15_000);
   };
+  me.there = label => eyes.evaluate(me.tab, `window.where?.(${JSON.stringify(label)})`);
   me.press = async (p, { button = "left", count = 1 } = {}) => { await mouse("mouseMoved", p); for (let n = 1; n <= count; n++) { await mouse("mousePressed", p, { button, clickCount: n, buttons: button === "right" ? 2 : 1 }); await sleep(15); await mouse("mouseReleased", p, { button, clickCount: n }); } };
   me.click = async (label, how) => me.press(await me.where(label), how);
   me.key = async (key, code = key, keyCode = 0, modifiers = 0) => { for (const type of ["rawKeyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: keyCode, modifiers }); };

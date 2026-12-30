@@ -47,14 +47,14 @@ export class Repeats {
 
   private async go(w: BrowserWindow, run: Run, tab: string | null) {
     try {
-      let at = tab ?? (Object.keys(run.request.map ?? {}).length ? w.activeTarget : await w.visibleTab());
-      at ??= await w.newTab();
+      // In a tab of its own, unless he names one: what he has open stays as it is.
+      const first = run.request.map?.[run.request.steps[run.request.from ?? 0]?.tab], at = tab ?? (first && w.tabs.has(first) ? first : await w.newTab());
       for (;;) {
         const lease = control.lease(w.id, at, "PKM", "repeat", { by: "plugin", holds: () => !run.stop });
         const check = () => { if (run.stop) throw fail("STOPPED", "you stopped it"); if (!w.alive) throw fail("NO_WINDOW", "the window was closed"); lease.check(); };
         const replay = new Replay(w, run.request, { driver: this.host.driver, check, files: this.host.files, site: async () => null,
-          ask: (w, url, risk, approval) => this.host.ask(w, at!, url, risk, approval), told: (step, index) => { Object.assign(run, { step, index }); this.tell(run); } });
-        try { run.outcome = await asAgent({ lease, actor: "PKM", op: "repeat" }, async () => { lease.touch(at); await w.label.confirm(at); return replay.run(at!); }); }
+          ask: (w, url, risk, approval) => this.host.ask(w, at, url, risk, approval), told: (step, index) => { Object.assign(run, { step, index }); this.tell(run); } });
+        try { run.outcome = await asAgent({ lease, actor: "PKM", op: "repeat" }, async () => { lease.touch(at); await w.label.confirm(at); return replay.run(at); }); }
         finally { lease.end(); run.request = { ...run.request, map: replay.map }; }
         const o = run.outcome;
         // His yes in PKM, and it goes on from there. No answer: it stays as it is.

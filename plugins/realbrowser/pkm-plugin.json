@@ -1245,7 +1245,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "1ae4f970abcdb04fa77b1453f07e6c63fb0c6f62bf693169e5e21ad008c00378",
+    "dist/index.js": "cad30b0d93c2792a4c26abef9e0e64e9ea81f1d9f0ebb19f3ddae373398c12eb",
     "dist/launcher.js": "3b6de30bc89a1bd2ae0d5f2002d2d5ce01cb398015a68b125dbf46200b898e84",
     "dist/saver.js": "2773833092de617e87d966493bbd2faa0bc1d170f6135d74455e9f2a0c034564",
     "extension/eye16.png": "0f2e8344b8014c6b6be25e6ec95b7d5ba15022f96060576eab35e0f61f12212e",

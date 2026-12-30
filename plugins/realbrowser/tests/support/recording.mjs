@@ -32,7 +32,6 @@ export async function setup(t, { headless = false } = {}) {
   const zoom = async factor => {
     const worker = (await eyes.targets()).find(x => x.type === "service_worker" && x.url.startsWith("chrome-extension://"));
     await eyes.evaluate(worker.targetId, `chrome.tabs.query({}).then(l => Promise.all(l.map(t => chrome.tabs.setZoom(t.id, ${factor}))))`);
-    me.zoom = factor;
   };
   const size = async (width, height) => { const { windowId } = await eyes.send("Browser.getWindowForTarget", { targetId: me.tab }); await eyes.send("Browser.setWindowBounds", { windowId, bounds: { width, height } }); };
   return { k, rb, id, w, eyes, me, site, scratch, home, display, open, run, zoom, size, fixture: name => fixture(k, scratch, name) };
@@ -42,6 +41,8 @@ export async function setup(t, { headless = false } = {}) {
 export async function showLog({ me }, job, { search = true } = {}) {
   await me.click("Jobs");
   if (search) await me.enter("filter", job);
+  // Without it he looks through the list with the wheel.
+  else for (await me.where("scroller"); !await me.there(`job ${job}`); ) await me.wheel("scroller", 420);
   await me.click(`job ${job}`);
   await me.click("Outputs + logs");
   await me.click("user_logs");
@@ -51,4 +52,86 @@ export async function showLog({ me }, job, { search = true } = {}) {
   await me.key("ArrowDown", "ArrowDown", 40);
   await me.key("Enter", "Enter", 13);
   await me.click("wrap");
+}
+
+export const PASSWORD = "Tr0ub4dor-seventeen";
+/** In the data explorer: a new item with a password among its fields. */
+export async function addItem({ me }, v) {
+  await me.click(`db ${v.db}`);
+  await me.click(`container ${v.container}`);
+  await me.click("New item");
+  await me.enter("item id", v.id);
+  await me.click("owner");
+  await me.click(`owner ${v.owner}`);
+  await me.enter("note", v.note);
+  await me.enter("access key", PASSWORD);
+  await me.press(await me.where("size"));
+  await me.key("ArrowDown", "ArrowDown", 40);
+  await me.key("Enter", "Enter", 13);
+  await me.click("Save");
+}
+/** A question in the editor, then one of the answers by its menu into a tab of its own, and its file. */
+export async function askData(p, v) {
+  const { me } = p;
+  await me.click(`db ${v.db}`);
+  await me.click(`container ${v.container}`);
+  await me.click("editor");
+  await me.type(`SELECT * WHERE owner = '${v.who}'`);
+  await me.click("Run query");
+  await until(() => p.site.did.some(d => d.query), "the answer");
+  await me.click(`item ${v.item}`, { button: "right" });
+  const tabs = new Set((await p.eyes.targets()).map(t => t.targetId));
+  await me.click("menu Open in new tab");
+  me.tab = await until(async () => (await p.eyes.targets()).find(t => t.type === "page" && !tabs.has(t.targetId))?.targetId, "the new tab");
+  await me.click("Download");
+}
+const keyOf = (rec, example) => rec.params.find(p => p.example === example)?.key;
+
+/** One flow recorded on one day and done again on another. Says what became of it and what really happened. */
+export async function once(p, flow, a, b, { zoom = [1, 1], size = [[1100, 760], [1100, 760]], change = () => {}, picture } = {}) {
+  const { rb, w, me, site, eyes } = p, first = me.tab, pick = (seed, l) => l[Math.floor(random(seed * 31 + flow.length)() * l.length)];
+  site.seed = a; site.change = {}; site.login = false;
+  const alone = async () => { for (const t of (await eyes.targets()).filter(t => t.type === "page" && t.targetId !== first)) await eyes.send("Target.closeTarget", { targetId: t.targetId }).catch(() => {}); await eyes.send("Target.activateTarget", { targetId: first }); me.tab = first; };
+  await alone();
+  await p.size(...size[0]);
+  let start, act, values, want;
+  const shown = pick(a, site.jobs).name, other = pick(b + 1, site.jobs.filter(j => j.name !== shown)).name, items = site.items, i = a % items.length, j = (i + 1 + b % (items.length - 1)) % items.length;
+  if (flow === "log") {
+    start = site.home; act = () => showLog(p, shown, { search: a % 3 > 0 });
+    values = rec => ({ [keyOf(rec, shown)]: other });
+    want = d => { const l = d.at(-1); return l?.job === other && l.file === "std_log.txt" && l.lines === "Last 100 lines" && l.wrap === true; };
+  } else if (flow === "item") {
+    const v = { db: "People", container: "devices", id: `lamp-${a}`, owner: items[i].owner, note: "first of many" }, n = { id: `clock-${b}`, owner: items[j].owner, note: "Second, with ümlauts" };
+    start = `${site.url}/data`; act = () => addItem(p, v);
+    values = rec => ({ [keyOf(rec, v.id)]: n.id, [keyOf(rec, v.owner)]: n.owner, [keyOf(rec, v.note)]: n.note });
+    want = d => { const s = d.at(-1)?.saved; return !!s && s.id === n.id && s.owner === n.owner && s.note === n.note && s.size === "Medium" && s.c === "devices" && s.key === "mine-now-22"; };
+  } else {
+    const v = { db: "Orders", container: "orders-live", who: items[i].owner, item: items[i].id }, n = { who: items[j].owner, item: items[j].id };
+    start = `${site.url}/data`; act = () => askData(p, v);
+    values = rec => ({ [keyOf(rec, `SELECT * WHERE owner = '${v.who}'`)]: `SELECT * WHERE owner = '${n.who}'`, [keyOf(rec, v.item)]: n.item });
+    want = (d, r) => d.some(x => x.menu === "Open in new tab" && x.item === n.item) && r.downloads.includes(`${n.item}.json`);
+  }
+  // The browser keeps a zoom for each site.
+  await p.open(start);
+  await p.zoom(zoom[0]);
+  site.did.length = 0;
+  await rb("record.start", { window: w.windowId, title: flow });
+  await act();
+  const flowed = Date.now();
+  await until(async () => (await rb("record.state")).recording.steps >= 6, "the steps");
+  if (picture) await picture();
+  const { id } = await rb("record.stop"), rec = await rb("record.get", { id });
+  // Another day: other layout, zoom, window; and the first tab again.
+  await alone();
+  site.seed = b; change(site, { shown, other }); site.did.length = 0;
+  await p.size(...size[1]); await p.zoom(zoom[1]);
+  const files = new Set((await rb("state")).windows[0].downloads?.map(d => d.guid) ?? []);
+  let r = await p.run({ id, tab: first, values: values(rec) }), stops = [];
+  for (let n = 0; n < 6 && !(r.state === "over" && r.outcome.status === "completed"); n++) {
+    if (r.state === "asks") { stops.push("asks"); await p.k.call("approvals.decide", { id: r.approvalId, decision: "approve" }); r = { run: r.run, ...await until(async () => { const s = await rb("record.run", { run: r.run, waitMs: 3000 }); return s.state !== "running" && !(s.state === "asks" && s.approvalId === r.approvalId) && s; }, "on after the yes", 60_000) }; continue; }
+    if (r.outcome.status === "yours" && r.outcome.why === "secret") { stops.push("secret"); await me.enter("access key", "mine-now-22"); r = await p.run({ again: r.run, from: r.outcome.index }); continue; }
+    break;
+  }
+  const downloads = fs.existsSync(path.join(p.home, "Downloads")) ? fs.readdirSync(path.join(p.home, "Downloads")) : [];
+  return { flow, a, b, rec, id, outcome: r.outcome, stops, right: want(site.did, { downloads }), did: site.did.slice(-2), shown, other, flowed };
 }

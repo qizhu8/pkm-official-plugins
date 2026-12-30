@@ -150,6 +150,8 @@ export function jobPage(classify: typeof classifyElement, draw: typeof drawn) {
     // Clicked only when it got the click itself: it may have been replaced in between.
     else if (type === "click" && armed.state === "down" && own()) report(armed.id, armed.state = "yes");
     if (armed.state === "no") { e.stopImmediatePropagation(); e.preventDefault(); }
+    // Over with this click: the next one may be the user's own, and it is never held back.
+    if (type === "click") armed = null;
   }, true);
   const watch = new MutationObserver(l => { if (l.every(m => m.target === card || m.type === "childList" && [...m.addedNodes, ...m.removedNodes].every(n => n === lastCard))) return; changes++; woken?.(); });
   watch.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
@@ -336,6 +338,7 @@ export function jobPage(classify: typeof classifyElement, draw: typeof drawn) {
     },
     /** For the click that comes now: should the page move under it, whatever else it falls on does not get it. */
     arm(ref: string, id: number): boolean { const e = at(ref); armed = e && { id, of: [e, ...(e as HTMLInputElement).labels ?? []], state: "", until: Date.now() + 5000 }; return !!e; },
+    disarm() { armed = null; },
     /** Ready to be typed into: focused, with everything in it selected. `set`: done already (dates and the like). */
     ready(ref: string, text: string): { why?: string; set?: boolean } {
       const e = at(ref) as HTMLInputElement | null;

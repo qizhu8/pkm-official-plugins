@@ -2,7 +2,8 @@
  * Recording what the user himself does in a window of this browser. He starts and ends it by his own click; an agent can do
  * neither, and as long as it runs no agent gets into this window (control.ts). Nothing is recorded in a tab that does not show the red frame.
  * It pauses itself on a page for signing in, for a code or for paying, and in a tab he hides from agents. What is recorded stays on
- * this computer, in one folder for each recording, until he deletes it.
+ * this computer, in one folder for each recording, until he deletes it. It is private from its first moment: it lies in this plugin's own
+ * folder, which no other account can read and GitHub Sync never takes, and says so itself (`privacy`), before the first step is in it.
  *
  * Another plugin may add what he says meanwhile (`notes`) and pass on his spoken commands; they are the same functions as the
  * buttons. All times are on this computer's clock, in milliseconds since 1970.
@@ -63,13 +64,14 @@ export class Recorder {
     if ([...s.tabs.values()].some(t => t.busy)) throw fail("BUSY", "PKM is working in this browser; stop it first");
     const front = await w.visibleTab(), at = Date.now();
     if (!front) throw fail("NO_TAB", "this window has no tab");
-    const rec: Recording = { schema: "pkm.realbrowser.record/v1", id: randomUUID(), title: String(p.title ?? "").replace(/\s+/g, " ").trim().slice(0, 120), clock: "epoch-ms", browser: w.engineUserAgent.match(/(?:Edg|Chrome)\/[\d.]+/)?.[0] ?? "", identity: w.identity.name, size: { width: 0, height: 0, dpr: 1 }, startedAt: at, tabs: [], pauses: [], steps: [], notes: [] };
+    const rec: Recording = { schema: "pkm.realbrowser.record/v1", privacy: "private", id: randomUUID(), title: String(p.title ?? "").replace(/\s+/g, " ").trim().slice(0, 120), clock: "epoch-ms", browser: w.engineUserAgent.match(/(?:Edg|Chrome)\/[\d.]+/)?.[0] ?? "", identity: w.identity.name, size: { width: 0, height: 0, dpr: 1 }, startedAt: at, tabs: [], pauses: [], steps: [], notes: [] };
     const live: Live = this.live = { rec, w, tabs: new Map(), front, byUser: false, lang: /^zh/i.test(String(p.lang ?? "")) ? "zh" : "en", count: 0, notes: 0, open: null, ids: new Map(), skip: null, timer: setInterval(() => void this.show(), SHOWN_MS / 3), writing: null, turn: Promise.resolve(), ended: false };
     live.timer.unref?.();
     // From here on the window is his alone.
     control.keep(w.id, true);
     try {
       fs.mkdirSync(this.folder(rec.id), { recursive: true, mode: 0o700 });
+      this.write(rec);
       const first = this.follow(front, "before");
       await first.ready;
       if (!first.shown) throw fail("NOT_SHOWN", "this page cannot show that it is recorded; open a web page first");

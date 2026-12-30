@@ -149,20 +149,24 @@ export class Frames {
     return { x, y };
   }
 
-  /** The frame that is called so now. The best at each step down; null: there is none (yet). */
+  /** The frame that is called so now: step by step down to it, or, when there is one more or less around it today, by its own names. */
   find(name: FrameName[]): Frame | null {
     let at = this.top;
     for (const want of name) {
-      if (!at) return null;
-      const kids = [...this.all.values()].filter(f => f.parent === at!.id);
-      const rate = (f: Frame): number => { const is = f.name.at(-1); return !is ? -1 : (want.name && is.name === want.name ? 4 : 0) + (want.title && is.title === want.title ? 4 : 0) + (want.id && is.id === want.id ? 3 : 0) + (want.host === is.host ? 2 : 0) + (want.path ? alike(want.path, is.path) : 0) + (want.at === is.at ? 1 : 0); };
-      const best = kids.map(f => ({ f, n: rate(f) })).sort((a, b) => b.n - a.n)[0];
-      if (!best || best.n < Math.min(3, rateAll(want))) return null;
+      const best = [...this.all.values()].filter(f => f.parent === at?.id).map(f => ({ f, n: rate(want, f) })).sort((a, b) => b.n - a.n)[0];
+      if (!best || best.n < Math.min(3, rateAll(want))) { at = null; break; }
       at = best.f;
     }
-    return at;
+    if (at || !name.length) return at;
+    const want = name.at(-1)!, l = [...this.all.values()].filter(f => f.parent).map(f => ({ f, n: rate(want, f) })).sort((a, b) => b.n - a.n);
+    return l[0] && l[0].n >= 5 && !(l[1] && l[1].n === l[0].n) ? l[0].f : null;
   }
 }
+const rate = (want: FrameName, f: Frame): number => {
+  const is = f.name.at(-1);
+  if (!is) return -1;
+  return (want.name && is.name === want.name ? 4 : 0) + (want.title && is.title === want.title ? 4 : 0) + (want.id && is.id === want.id ? 3 : 0) + (want.host === is.host ? 2 : 0) + (want.path ? alike(want.path, is.path) : 0) + (want.at === is.at ? 1 : 0);
+};
 const rateAll = (w: FrameName) => (w.name ? 4 : 0) + (w.title ? 4 : 0) + (w.id ? 3 : 0) + 2 + 1;
 /** The same page of that site, whatever the ids in its address are. */
 const alike = (a: string, b: string | undefined) => { if (!b) return 0; const [x, y] = [a, b].map(p => p.split("/").filter(Boolean)); return x.length === y.length && x.every((p, i) => p === y[i] || /\d/.test(p) && /\d/.test(y[i])) ? 3 : x[0] === y[0] ? 1 : 0; };
