@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 86,
+  "sequence": 87,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -836,6 +836,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.14",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "5fd60bc9e8fa173bbfa21d2b3ffa8310d7f72ce420656f05a3b3fd2b8916e701",
+            "size": 1803287,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.14.tgz"
+          },
+          "manifestSha256": "1dafd59b720fefd7969da64589b906702a4400f834d1084060dfa4df154bf24f",
+          "changelog": "- **A task can be forced to go one way.** Say for example \"draw it with the mouse, nothing else\": then PKM uses only the mouse, although keys or a file would be\n  shorter. The ways are mouse, keyboard, buttons and fields by their names, and files or pages (`ways` of `desktop_task`). The card says which way it is. The\n  program itself refuses every other way, and counts what it really sent; both stand in the result, such as \"Only with the mouse: 14 clicks, 2,310 movements.\n  Other ways refused: 1 × keyboard.\" What cannot be done that way is not done another way: PKM says so.\n- **The self-test shows no wrong ✗ when somebody else presses a key in the middle.** PKM knows its own input by a mark; when a key or button without it\n  spoiled a try, that one is done again. If it fails without such a disturbance, it is still a ✗.\n- The desktop program is a quarter of a megabyte smaller: the pretended desktop of our tests is no longer in it.",
+          "publishedAt": "2026-12-30T17:06:29.379Z"
+        },
         {
           "version": "0.7.0-beta.13",
           "channel": "prerelease",
@@ -2105,6 +2123,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.14",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.14"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.14"
+        },
+        {
           "version": "1.1.0-beta.13",
           "channel": "prerelease",
           "plugins": {
@@ -2449,5 +2475,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T16:11:53.519Z"
+  "generatedAt": "2026-12-30T17:06:29.379Z"
 }
