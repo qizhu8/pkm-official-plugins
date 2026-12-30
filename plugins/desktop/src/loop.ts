@@ -184,7 +184,8 @@ export class Loop {
       return answer === "skip" ? "left" : "stop";
     }
     if (part.way) await this.ran(part, true, Date.now() - at);
-    await this.writeBack(part, failed.length > 0, came.saw, id);
+    // The part is done: what cannot be written down is no reason to call it undone.
+    try { await this.writeBack(part, failed.length > 0, came.saw, id); } catch (error) { if (error instanceof Halt || this.task.final) throw error; this.note("not written", { why: (error as Error).message }); }
     if ("size" in part.plan.check) await this.stage.keepPaper();
     trail.end(id, { state: "done", saw: this.sawWords(part.plan, came.saw), nano: this.spent - nano });
     return "done";
@@ -251,22 +252,31 @@ export class Loop {
 
   /** A net over the paper, and close together along the way of this part: a thin line lies between the knots. */
   private places(plan: Plan): Spot[] {
-    const net = Array.from({ length: 600 }, (_, i): Spot => [((i % 30) + .5) / 30, (Math.floor(i / 30) + .5) / 20]), way = plan.steps.flatMap(s => "drag" in s ? s.drag.slice(1).flatMap((b, i) => [[s.drag[i], b], [s.drag[i], [b[0], s.drag[i][1]] as Spot], [s.drag[i], [s.drag[i][0], b[1]] as Spot]]) : []);
+    const net = Array.from({ length: NET }, (_, i): Spot => [((i % 30) + .5) / 30, (Math.floor(i / 30) + .5) / 20]), way = plan.steps.flatMap(s => "drag" in s ? s.drag.slice(1).flatMap((b, i) => [[s.drag[i], b], [s.drag[i], [b[0], s.drag[i][1]] as Spot], [s.drag[i], [s.drag[i][0], b[1]] as Spot]]) : []);
     return [...net, ...way.flatMap(([a, b]) => Array.from({ length: 25 }, (_, i): Spot => [a[0] + (b[0] - a[0]) * i / 24, a[1] + (b[1] - a[1]) * i / 24])), ...plan.steps.flatMap(s => "point" in s ? [s.point] : [])];
   }
   private async remember(places: Spot[]): Promise<Look> {
+    // The pointer and its preview of the pen are no ink.
+    await this.stage.aside(true);
     const p = await this.stage.paper();
     return { places, colours: p.paper ? (await this.stage.paper(places.map(s => this.stage.spot(p, s)))).at : [], texts: (await this.stage.look()).filter(x => /^(document|edit)$/.test(x.role)).map(x => x.value ?? "").join("\n") };
   }
   /** Exactly as it was before this part: undone until it is so; when that does not come, what was undone is done again. */
   private async takeBack(to: Look): Promise<boolean> {
-    const is = async () => { const n = await this.remember(to.places); return n.texts === to.texts && n.colours.length === to.colours.length && n.colours.every((c, i) => String(c) === String(to.colours[i])); };
+    // How near it came, for whoever has to repair it.
+    let nearest: { places: number; first: unknown[]; texts?: string[] } | null = null;
+    const is = async () => {
+      const n = await this.remember(to.places), odd = to.places.map((p, i) => [p, to.colours[i], n.colours[i]]).filter(([, x, y]) => String(x) !== String(y)), text = n.texts !== to.texts;
+      if (!nearest || odd.length < nearest.places) nearest = { places: odd.length, first: odd.slice(0, 5), ...(text ? { texts: [to.texts.slice(0, 200), n.texts.slice(0, 200)] } : {}) };
+      // A dot that flickers somewhere is no ink; on the way of this part everything counts.
+      return !text && odd.length <= 2 && odd.every(([p]) => to.places.indexOf(p as Spot) < NET);
+    };
     if (await is()) return true;
     const key = async (...keys: string[]) => { await this.stage.send({ type: "keypress", keys }); await new Promise(r => setTimeout(r, 150)); };
     let n = 0;
     for (; n < 8; n++) { await key("CTRL", "Z"); if (await is()) return true; }
     for (; n > 0; n--) await key("CTRL", "Y");
-    this.note("could not be taken back");
+    this.note("could not be taken back", { nearest });
     return false;
   }
 
@@ -338,7 +348,10 @@ export class Loop {
     if (corrected || changes.length) this.task.trail.turn(step, "", this.how(part, this.runs));
   }
   private async corrected(f: Fn, plan: Plan, because: ManualChange["because"]): Promise<ManualChange[]> {
-    const steps = this.stage.words([...plan.before ?? [], ...plan.steps]), check = this.stage.checkWords(plan.check), differences = [...steps.map((s, i) => ({ line: fill(this.w.step, { n: i + 1 }), was: f.steps[i], now: s })), { line: this.w.check, was: f.check, now: check }].filter(d => d.was !== d.now);
+    let steps: string[], check: string;
+    // It uses something else that is gone, too: that is found out when it is needed.
+    try { [steps, check] = [this.stage.words([...plan.before ?? [], ...plan.steps]), this.stage.checkWords(plan.check)]; } catch { return []; }
+    const differences = [...steps.map((s, i) => ({ line: fill(this.w.step, { n: i + 1 }), was: f.steps[i], now: s })), { line: this.w.check, was: f.check, now: check }].filter(d => d.was !== d.now);
     if (!differences.length) return [];
     // His own words are not written over: he is told what is different.
     const own = f.by === "you";
@@ -353,5 +366,7 @@ function placed(steps: Step[], aim: Step[]): Step[] {
   let n = 0;
   return steps.map(s => goes(s) ? aim[n++] : s);
 }
+/** Knots of the net over the paper. */
+const NET = 600;
 const CLOSES = /^(ok|okay|close|got it|no,? thanks|not now|skip|later|maybe later|dismiss|关闭|知道了|确定|好的?|以后再说|暂不|跳过)$/i;
 const same = (a: Thing, b: Thing) => a.role === b.role && a.name === b.name && (a.id ?? "") === (b.id ?? "");

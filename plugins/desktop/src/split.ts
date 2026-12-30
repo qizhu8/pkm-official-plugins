@@ -51,7 +51,7 @@ export function promised(name: string, c: Check): Check {
   if (!("ink" in c)) return c;
   const low = name.toLowerCase(), hues = [...new Set([...Object.keys(HUES).filter(h => new RegExp(`\\b${h}\\b`).test(low)), ...LIKE.filter(([re]) => re.test(low)).map(([, h]) => h)])], shapes = SHAPES.filter(([re]) => re.test(low)).map(([, s]) => s);
   // Two of them ("a red square with a black edge") say nothing about which one is meant here.
-  return { ...c, ...(!c.colour && hues.length === 1 ? { colour: hues[0] } : {}), ...(c.ink === "drag" && shapes.length === 1 ? { ink: shapes[0] } : {}) };
+  return { ...c, ...(hues.length === 1 ? { colour: hues[0] } : {}), ...(c.ink === "drag" && shapes.length === 1 ? { ink: shapes[0] } : {}) };
 }
 /** Numbers and quoted words of the task that no part has: then it is not the task that would be done. */
 export function forgotten(goal: string, parts: Part[]): string[] {

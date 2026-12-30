@@ -42,10 +42,10 @@ export function withHow(r: TaskRecord, lang: Lang): Shown[] {
   });
 }
 
-/** For the bar: what is over takes one line with its way in a word; only the step it does says more. */
+/** For the bar: what is over takes one line with its way in a word; only the step it does says more (its way stands at the top). */
 export function forBar(r: TaskRecord, lang: Lang): Shown[] {
   const w = words(lang).trail;
-  return withHow(r, lang).map(({ ref: _, word: __, how, right, under, ...s }): Shown => s.state === "now" || s.state === "waits" ? { ...s, how, ...(under?.length ? { under: under.slice(-3) } : {}) }
+  return withHow(r, lang).map(({ ref: _, word: __, how, right, under, ...s }): Shown => s.state === "now" || s.state === "waits" ? { ...s, ...(under?.length ? { under: under.slice(-3) } : {}) }
     : s.state === "next" ? s
     : { ...s, right: [how ? w.kind[how.kind] : "", right?.split(" · ")[0]].filter(Boolean).join(" · "), ...(s.state === "failed" && under?.length ? { under: under.slice(-1) } : {}) });
 }

@@ -361,7 +361,7 @@ export class Showing {
   list() {
     let ids: string[] = [];
     try { ids = fs.readdirSync(this.root); } catch { /* none yet */ }
-    return ids.flatMap(id => { try { const r = this.read(id), d = derive(r); return [{ id: r.id, title: r.title || d.parts.map(p => p.name).filter(Boolean).join(", "), program: r.program.product ?? r.program.exe, startedAt: r.startedAt, endedAt: r.endedAt ?? null, steps: r.steps.length, kept: d.parts.filter(p => p.kept && !p.kept.old).length, of: d.parts.length }]; } catch { return []; } }).sort((a, b) => b.startedAt - a.startedAt);
+    return ids.flatMap(id => { try { const r = this.read(id), d = derive(r); return [{ id: r.id, title: r.title || d.parts.map(p => p.name).filter(Boolean).join(", "), program: r.program.product ?? r.program.exe, exe: r.program.exe, startedAt: r.startedAt, endedAt: r.endedAt ?? null, steps: r.steps.length, kept: d.parts.filter(p => p.kept && !p.kept.old).length, of: d.parts.length }]; } catch { return []; } }).sort((a, b) => b.startedAt - a.startedAt);
   }
   picture(id: unknown, step: unknown): Buffer | null { const s = this.read(id).steps.find(x => x.id === step); return s?.picture ? fs.readFileSync(path.join(this.folder(id), path.basename(s.picture.file))) : null; }
   rename(id: unknown, title: unknown) { return this.edit(id, r => { r.title = line(title, 120); }, false); }
@@ -452,8 +452,19 @@ export class Showing {
     this.told();
     return { deleted: true };
   }
+  /** Deleted, and what it returns puts it back; `forget` is the end of it. */
+  away(id: unknown): { back: () => void; forget: () => void } {
+    if (this.live?.rec.id === id) throw fail("RECORDING", "end the recording first");
+    const from = this.folder(id), to = path.join(this.host.ctx().dataDir, "shown-gone", path.basename(from));
+    fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 });
+    fs.rmSync(to, { recursive: true, force: true });
+    fs.renameSync(from, to);
+    if (this.late?.rec.id === id) this.late = null;
+    this.told();
+    return { back: () => { fs.renameSync(to, from); this.told(); }, forget: () => fs.rmSync(to, { recursive: true, force: true }) };
+  }
   /** Left by a PKM that ended in the middle: what is there stays. */
-  sweep() { for (const { id, endedAt } of this.list()) if (endedAt === null && this.live?.rec.id !== id) { const r = this.read(id); r.endedAt = r.steps.at(-1)?.to ?? r.startedAt; r.ended = "PKM ended"; this.write(r); } }
+  sweep() { fs.rmSync(path.join(this.host.ctx().dataDir, "shown-gone"), { recursive: true, force: true }); for (const { id, endedAt } of this.list()) if (endedAt === null && this.live?.rec.id !== id) { const r = this.read(id); r.endedAt = r.steps.at(-1)?.to ?? r.startedAt; r.ended = "PKM ended"; this.write(r); } }
 
   // ---- asked for ---------------------------------------------------------------------------------------------------------------------
 

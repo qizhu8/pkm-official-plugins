@@ -112,8 +112,9 @@ export class Stage {
 
   /** Something was done on the paper: the pointer is still on it, and many programs draw their tool under it. */
   private over = false;
-  private async aside() {
-    if (!this.over) return;
+  /** `anyway`: also when nothing was done yet; he may have left it there. */
+  async aside(anyway = false) {
+    if (!this.over && !anyway) return;
     this.over = false;
     const { paper: r, window: w } = await this.paper();
     if (!r || w.length < 4) return;

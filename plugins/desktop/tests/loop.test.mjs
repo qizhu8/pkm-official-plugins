@@ -14,11 +14,11 @@ const MANUAL = m => { const k = n => key(m, n); return say([
 const red = (k, name, a, b) => ({ name, use: ["colour/draw-in-red"], area: "Colour", steps: [{ press: k("Pencil") }, { press: k("Red") }, drag(a, b)], check: { ink: "line", colour: "red" } });
 const TWO = m => { const k = n => key(m, n); return say([red(k, "Draw the upper line", [.1, .2], [.7, .2]), red(k, "Draw the lower line", [.1, .7], [.7, .7])]); };
 
-async function learned(t, script, { credits = 20, lang, usage, scene = {}, goal = "two red lines", change, during } = {}) {
+async function learned(t, script, { credits = 20, lang, usage, scene = {}, first: plans = MANUAL, goal = "two red lines", change, during } = {}) {
   let first = true;
-  const env = await setup(t, [m => first ? (first = false, MANUAL(m)) : assert.fail(), ...script], { usage, lang }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
+  const env = await setup(t, [m => first ? (first = false, plans(m)) : assert.fail(), ...script], { usage, lang }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
   await call("learn.start", { app: "Paint", limit: 100 });
-  await env.helper().request("sim.scene", { show: "basics" });
+  await env.helper().request("sim.scene", { show: "basics", ...scene });
   await env.click("grant", "allow");
   for (let s; !["done", "failed", "stopped"].includes(s); await new Promise(r => setTimeout(r, 30))) s = (await call("learn.get")).session.state;
   const again = async (what = goal, how = change, act = during) => {
@@ -130,8 +130,8 @@ test("values that do not fit an Action are asked for once more, and never carrie
 
 test("what a part says it does is what is checked, and what the task names must be in a part", () => {
   const ink = (ink, colour) => ({ ink, ...(colour ? { colour } : {}) });
-  assert.deepEqual([promised("Black oval", ink("ellipse")), promised("画一个黑色椭圆", ink("drag")), promised("Draw a straight line", ink("drag")), promised("A red square with a black edge", ink("rectangle")), promised("Blue line", ink("line", "blue")), promised("Black text", { text: "x" })],
-    [ink("ellipse", "black"), ink("ellipse", "black"), ink("line"), ink("rectangle"), ink("line", "blue"), { text: "x" }]);
+  assert.deepEqual([promised("Black oval", ink("ellipse")), promised("画一个黑色椭圆", ink("drag")), promised("Draw a straight line", ink("drag")), promised("A red square with a black edge", ink("rectangle")), promised("Blue line", ink("line", "blue")), promised("Black text", { text: "x" }), promised("Indigo oval", ink("ellipse", "purple"))],
+    [ink("ellipse", "black"), ink("ellipse", "black"), ink("line"), ink("rectangle"), ink("line", "blue"), { text: "x" }, ink("ellipse", "blue")]);
   const part = (steps, name = "x") => ({ plan: { name, steps }, aim: [], use: [] }), g = "a line from 20 % across and 92 % down to 4.5 % and 7 %";
   assert.deepEqual(forgotten(g, [part([{ drag: [[.2, .92], [.045, .07]] }])]), []);
   assert.deepEqual(forgotten(g, [part([{ drag: [[.2, .85], [.045, .07]] }])]), ["92"]);
@@ -144,4 +144,12 @@ test("a colour that was left from before is no success; a number that was change
     m => { assert.match(JSON.stringify(m), /not black/); return say([{ name: "Black line", area: "Draw", steps: [{ press: key(m, "Black") }, { press: key(m, "Pencil") }, drag([.1, .2], [.7, .2])], check: { ink: "line", colour: "black" } }]); }], { goal, scene: { colour: "Red" } });
   assert.equal(e.r.state, "done", e.r.result?.summary);
   assert.deepEqual([...new Set(await e.ink(BOTH.slice(0, 3)))], ["0,0,0"]);
+});
+
+test("Paint of Windows 11: a shape in the wrong colour is taken back wholly before another way is tried", { skip, timeout: 90_000 }, async t => {
+  const oval = (m, colour) => ({ name: "Blue oval", area: "Shapes", steps: [{ press: key(m, colour) }, { press: key(m, "Oval") }, drag([.2, .2], [.6, .7])], check: { ink: "ellipse", colour: "blue" } });
+  const e = await learned(t, [m => parts([oval(m, "Red")]), m => { assert.match(JSON.stringify(m), /not blue/); return say([oval(m, "Indigo")]); }, () => assert.fail("not a third time")], { goal: "one blue oval", scene: { real: true }, first: m => say([{ name: "Draw a line", area: "Draw", expect: "A line.", steps: [{ press: key(m, "Pencil") }, WAY], check: { ink: "line" } }]) });
+  assert.equal(e.r.state, "done", e.r.result?.summary);
+  assert.deepEqual([...new Set(await e.ink([[.4, .2], [.4, .7], [.2, .45], [.6, .45]]))], ["63,72,204"]);
+  assert.ok(!JSON.parse((await e.call("loop.copy")).text).some(l => l.what === "could not be taken back"));
 });

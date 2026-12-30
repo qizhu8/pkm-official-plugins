@@ -8,9 +8,7 @@ const Loop = (() => {
   /** To the function in its manual. */
   function open({ app, function: fn }) {
     document.querySelector('#parts [data-value="apps"]').click();
-    const at = $(`manual:${app}:${fn}`);
-    for (let d = at; d; d = d.parentElement?.closest("details")) d.open = true;
-    at?.scrollIntoView({ block: "center" });
+    Known.open(app, fn);
   }
   function line(task, s, i) {
     const id = `${task.id}:${i}`, [time, cost] = (s.right ?? "").split(" · "), more = [];

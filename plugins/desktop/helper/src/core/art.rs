@@ -109,7 +109,7 @@ impl Pic {
 }
 
 /// The `n` colours that stand for all of them best; the first is the paper.
-fn palette(pic: &Pic, n: usize) -> Vec<Rgb> {
+pub fn palette(pic: &Pic, n: usize) -> Vec<Rgb> {
     let small = pic.scaled(pic.w.min(110), pic.h.min(110));
     let mut all: Vec<Rgb> = vec![[255; 3]];
     let near = |all: &[Rgb], p: Rgb| all.iter().enumerate().map(|(i, c)| (apart(p, *c), i)).min().unwrap_or((0, 0));
@@ -135,12 +135,10 @@ fn palette(pic: &Pic, n: usize) -> Vec<Rgb> {
     }
     all
 }
-fn nearest(palette: &[Rgb], c: Rgb) -> usize {
-    if is_paper(c) {
-        return 0;
-    }
-    // The paper's own white only for what is white: else a light place looks as if it was forgotten.
-    palette.iter().enumerate().skip((palette.len() > 1) as usize).min_by_key(|(_, p)| apart(c, **p)).map_or(0, |x| x.0)
+pub fn nearest(palette: &[Rgb], c: Rgb) -> usize {
+    // The paper's own white only for what is white: else a light place looks as if it was forgotten. Wherever it stands in this palette.
+    let (white, best) = (is_paper(c), |of: &dyn Fn(Rgb) -> bool| palette.iter().enumerate().filter(|(_, p)| of(**p)).min_by_key(|(_, p)| apart(c, **p)).map(|x| x.0));
+    best(&|p| is_paper(p) == white).or_else(|| best(&|_| true)).unwrap_or(0)
 }
 
 /// As dots: the whole paper in one colour first, so that none of it is left white however early it ends. Then again and again the strokes that bring what is
@@ -148,11 +146,12 @@ fn nearest(palette: &[Rgb], c: Rgb) -> usize {
 /// the paper: so it is as good as it can be whenever the time is up, and what did not arrive is drawn again.
 pub struct Painter {
     pub palette: Vec<Rgb>,
-    /// Those of whoever paints before it, one for each size of dots, and the one for the whole paper.
+    /// Those of whoever paints before it, one for each size of dots, and the one for the whole paper; or those the program has.
     pub pens: Vec<i32>,
-    first: usize,
-    /// How far the dots of each size are apart, and which colour each of them has.
-    sizes: Vec<(f64, Vec<usize>)>,
+    /// How far the dots of each size are apart, which colour each of them has, and with which pen they are made; the large ones first.
+    sizes: Vec<(f64, Vec<usize>, usize)>,
+    /// The pen for the whole paper.
+    broad: usize,
     /// The colour of the whole paper: what most of the picture is.
     pub ground: usize,
     /// The picture as the strokes are chosen by, smaller when it is large.
@@ -170,30 +169,43 @@ fn most_of(is: &[usize], n: usize) -> usize {
     (0..n).max_by_key(|c| count[*c]).unwrap_or(0)
 }
 impl Painter {
-    pub fn dots(pic: &Pic) -> Painter {
-        let palette = palette(pic, 32);
+    /// `pens`: those that are taken for something else; `given`: all pens there are, else those it likes best are made.
+    pub fn new(pic: &Pic, palette: Vec<Rgb>, mut pens: Vec<i32>, given: Option<Vec<i32>>) -> Painter {
         let ground = most_of(&pic.scaled(pic.w.min(120), pic.h.min(120)).px.iter().map(|c| nearest(&palette, *c)).collect::<Vec<_>>(), palette.len());
-        Painter::new(pic, palette, Vec::new(), ground)
-    }
-    pub fn new(pic: &Pic, palette: Vec<Rgb>, mut pens: Vec<i32>, ground: usize) -> Painter {
-        let (first, side) = (pens.len(), pic.w.min(pic.h) as f64);
+        let side = pic.w.min(pic.h) as f64;
         let mut sizes = Vec::new();
-        let mut cell = (side / 14.0).clamp(6.0, 70.0);
-        while cell > 1.7 {
+        let mut size = |cell: f64, pen: usize| {
             let (gw, gh) = grid(pic, cell);
-            sizes.push((cell, pic.scaled(gw, gh).px.iter().map(|c| nearest(&palette, *c)).collect()));
-            pens.push(covers(cell));
-            cell /= 1.5;
-        }
-        pens.push((pic.w.max(pic.h) as i32 / 10).max(24));
+            sizes.push((cell, pic.scaled(gw, gh).px.iter().map(|c| nearest(&palette, *c)).collect(), pen));
+        };
+        let broad = if let Some(all) = given {
+            pens = all;
+            let mut order: Vec<usize> = (0..pens.len()).collect();
+            order.sort_by_key(|i| std::cmp::Reverse(pens[*i]));
+            order.dedup_by_key(|i| pens[*i]);
+            // As far apart as this pen still covers its square; one that is too broad for a dot of this picture is only for the whole paper.
+            for i in order.iter().filter(|i| pens[**i] as f64 <= side / 6.0) {
+                size(((pens[*i] - 1).max(1) as f64 / std::f64::consts::SQRT_2).max(1.0), *i);
+            }
+            order.first().copied().unwrap_or(0)
+        } else {
+            let mut cell = (side / 14.0).clamp(6.0, 70.0);
+            while cell > 1.7 {
+                size(cell, pens.len());
+                pens.push(covers(cell));
+                cell /= 1.5;
+            }
+            pens.push((pic.w.max(pic.h) as i32 / 10).max(24));
+            pens.len() - 1
+        };
         let by = (pic.w.max(pic.h) as f64 / 640.0).max(1.0);
-        Painter { palette, pens, first, sizes, ground, small: pic.scaled((pic.w as f64 / by) as usize, (pic.h as f64 / by) as usize) }
+        Painter { palette, pens, sizes, broad, ground, small: pic.scaled((pic.w as f64 / by) as usize, (pic.h as f64 / by) as usize) }
     }
     /// The whole paper, in bands that lie over each other; `seen`: only where some of it is still white.
     pub fn whole(&self, pic: &Pic, seen: Option<&Pic>) -> Vec<Stroke> {
-        let pen = self.pens.len() - 1;
+        let pen = self.broad;
         let wide = self.pens[pen];
-        let step = wide - 4;
+        let step = (wide - (wide / 8).clamp(1, 4)).max(1);
         (0..=(pic.h as i32 - 1) / step).map(|i| (i * step + step / 2).min(pic.h as i32 - 1)).filter(|y| seen.is_none_or(|s| {
             let rows = (y - step / 2).max(0) as usize * s.w..((y + step / 2 + 1).max(0) as usize * s.w).min(s.px.len());
             s.px[rows].iter().any(white)
@@ -207,9 +219,9 @@ impl Painter {
         // As people see it: an edge that is missing says more than a tone that is a little off.
         let off: Vec<i32> = self.small.px.iter().zip(&is.px).map(|(a, b)| apart(*a, *b)).collect();
         let mut all: Vec<(f32, usize, Stroke)> = Vec::new();
-        for (n, (cell, to)) in self.sizes.iter().enumerate() {
+        for (n, (cell, to, pen)) in self.sizes.iter().enumerate() {
             let (gw, gh) = grid(pic, *cell);
-            let r = self.pens[self.first + n] as f64 / 2.0 / by;
+            let r = self.pens[*pen] as f64 / 2.0 / by;
             let middle = |i: usize, n: usize, of: usize| ((i as f64 + 0.5) * of as f64 / n as f64).min(of as f64 - 1.0);
             // For each row of the round dot how far it reaches.
             let reach: Vec<(i32, i32)> = (-(r.ceil() as i32)..=r.ceil() as i32).filter(|y| (*y as f64).abs() <= r).map(|y| (y, (r * r - (y * y) as f64).sqrt() as i32)).collect();
@@ -240,7 +252,7 @@ impl Painter {
                         while b < x && (gains[y * gw + b] > 0.0 || b + 1 < x && gains[y * gw + b + 1] > 0.0) { sum += gains[y * gw + b]; if gains[y * gw + b] > 0.0 { end = b } b += 1 }
                         let p = |x: usize| (middle(x, gw, pic.w) as i32, middle(y, gh, pic.h) as i32);
                         let points = if a == end { vec![p(a)] } else { vec![p(a), p(end)] };
-                        all.push((sum / (points.len() + 2) as f32, n, Stroke { colour: c, pen: Some(self.first + n), points }));
+                        all.push((sum / (points.len() + 2) as f32, n, Stroke { colour: c, pen: Some(*pen), points }));
                         a = b.max(a + 1);
                     }
                 }
@@ -263,12 +275,13 @@ impl Painter {
             out.push(s);
         }
         // Large ones first: small ones lie on them. A few tools at a time, so that little is spent on choosing them.
-        out.sort_by_key(|s| (s.pen, s.colour, s.points[0].1, s.points[0].0));
-        joined(out, &|pen| self.sizes[pen - self.first].0 * 1.5)
+        let broad = |s: &Stroke| std::cmp::Reverse(s.pen.map_or(0, |p| self.pens[p]));
+        out.sort_by_key(|s| (broad(s), s.colour, s.points[0].1, s.points[0].0));
+        joined(out, &|pen| self.sizes.iter().find(|s| s.2 == pen).map_or(0.0, |s| s.0 * 1.5))
     }
     /// A dot on each place that is still white and must not be.
     pub fn last(&self, pic: &Pic, seen: &Pic) -> Vec<Stroke> {
-        let pen = self.first + self.sizes.iter().position(|s| s.0 < 9.0).unwrap_or(0);
+        let pen = self.sizes.iter().find(|s| s.0 < 9.0).or(self.sizes.last()).map_or(self.broad, |s| s.2);
         // The square that lies whole in the round dot.
         let wide = (self.pens[pen] as f64 / std::f64::consts::SQRT_2) as i32 - 1;
         let mut left: Vec<bool> = pic.px.iter().zip(&seen.px).map(|(p, d)| white(d) && !is_paper(*p)).collect();
@@ -449,16 +462,16 @@ fn edges(is: &[usize], ground: usize, w: usize, h: usize) -> Vec<(usize, Vec<(i3
 }
 
 pub struct Areas {
-    pub plan: Plan,
+    pub strokes: Vec<Stroke>,
     /// Which colour each pixel is to have.
     is: Vec<usize>,
-    /// The whole paper before it, and what is still off after it.
-    pub painter: Painter,
 }
 /// First the outlines of all areas, each closed and in its own colour; what is left of the movements is for `fills` and the dots.
-pub fn outlines(pic: &Pic, most: usize) -> Areas {
+/// `painter`: which colours and pens there are, and the colour of the whole paper before it.
+pub fn outlines(pic: &Pic, painter: &Painter, most: usize) -> Areas {
     let mut calm = pic.blurred(1);
-    let palette = palette(&calm, 22);
+    // The one that is nearest to three pixels: a line of that colour, not so thin that a bucket runs through it.
+    let pen = (0..painter.pens.len()).min_by_key(|i| (painter.pens[*i] - 3).abs()).unwrap_or(0);
     let (mut least, mut round) = (12, 0);
     loop {
         // Fur and leaves have too many edges for the time: then it looks from farther away.
@@ -466,30 +479,29 @@ pub fn outlines(pic: &Pic, most: usize) -> Areas {
         if round % 3 == 0 {
             calm = calm.blurred(1);
         }
-        let is = areas(&calm, &palette, least);
-        let ground = most_of(&is, palette.len());
-        let mut lines: Vec<Stroke> = edges(&is, ground, pic.w, pic.h).into_iter().map(|(c, l)| Stroke { colour: c, pen: Some(0), points: simpler(&l, 1.0) }).collect();
+        let is = areas(&calm, &painter.palette, least);
+        let mut lines: Vec<Stroke> = edges(&is, painter.ground, pic.w, pic.h).into_iter().map(|(c, l)| Stroke { colour: c, pen: Some(pen), points: simpler(&l, 1.0) }).collect();
         // A click for each area and what the lines cut off.
         if cost(&lines) + lines.len() * 5 <= most * 7 / 10 || round > 14 {
             // The large ones first, so that he sees early what it becomes.
             let long = |s: &Stroke| s.points.windows(2).map(|p| (p[0].0 - p[1].0).abs() + (p[0].1 - p[1].1).abs()).sum::<i32>();
             lines.sort_by_key(|s| std::cmp::Reverse((long(s) as u32).max(1).ilog2()));
             lines.chunks_mut(40).for_each(|c| c.sort_by_key(|s| s.colour));
-            let painter = Painter::new(pic, palette.clone(), vec![3], ground);
-            return Areas { plan: Plan { palette, pens: painter.pens.clone(), ink: Ink::Flat, strokes: lines }, is, painter };
+            return Areas { strokes: lines, is };
         }
         least = least * 4 / 3 + 2;
     }
 }
 impl Areas {
     /// A click into each field that has only the colour of the whole paper in what `seen` (the paper as it is now) shows, in the colour most of it should have.
-    pub fn fills(&self, seen: &Pic) -> Vec<Stroke> {
+    pub fn fills(&self, painter: &Painter, seen: &Pic) -> Vec<Stroke> {
         let (w, n) = (seen.w, seen.w * seen.h);
-        let ground = self.painter.ground;
-        let bare = self.plan.palette[ground];
+        let ground = painter.ground;
+        let bare = painter.palette[ground];
+        let pen = (0..painter.pens.len()).min_by_key(|i| (painter.pens[*i] - 3).abs()).unwrap_or(0);
         let white: Vec<bool> = seen.px.iter().map(|c| c.iter().zip(bare).all(|(a, b)| a.abs_diff(b) <= 2)).collect();
         let (of, all) = parts(&white, w);
-        let mut votes: Vec<Vec<u32>> = all.iter().map(|a| if a.0 { vec![0; self.plan.palette.len()] } else { Vec::new() }).collect();
+        let mut votes: Vec<Vec<u32>> = all.iter().map(|a| if a.0 { vec![0; painter.palette.len()] } else { Vec::new() }).collect();
         // How far each white pixel is from a line: the click goes into the middle.
         let mut far = vec![0u16; n];
         for k in (0..n).filter(|k| white[*k]) {
@@ -510,7 +522,7 @@ impl Areas {
             let c = votes[i].iter().enumerate().max_by_key(|v| v.1)?.0;
             let k = best[i].1;
             // Single pixels between two lines are touched with the pen: that takes its neighbours, too.
-            (c != ground).then(|| (a.1, Stroke { colour: c, pen: if a.1 >= 6 { None } else { Some(0) }, points: vec![((k % w) as i32, (k / w) as i32)] }))
+            (c != ground).then(|| (a.1, Stroke { colour: c, pen: if a.1 >= 6 { None } else { Some(pen) }, points: vec![((k % w) as i32, (k / w) as i32)] }))
         }).collect();
         out.sort_by_key(|o| std::cmp::Reverse(o.0));
         out.chunks_mut(80).for_each(|c| c.sort_by_key(|s| (s.1.pen, s.1.colour)));
@@ -957,21 +969,22 @@ mod tests {
             painted(e, &next);
             *spent += cost(&next);
         };
-        let p = Painter::dots(pic);
+        let p = Painter::new(pic, palette(pic, 32), Vec::new(), None);
         let mut a = easel(&Plan { palette: p.palette.clone(), pens: p.pens.clone(), ink: Ink::Smooth, strokes: Vec::new() }, pic);
         let whole = p.whole(pic, None);
         painted(&mut a, &whole);
         assert_eq!(a.paper.iter().filter(|c| white(c)).count(), if p.ground == 0 { a.paper.len() } else { 0 }, "no paper is left after the first strokes");
         let mut first = cost(&whole);
         paint(&p, &mut a, &mut first);
-        let o = outlines(pic, most);
-        let mut b = easel(&o.plan, pic);
-        painted(&mut b, &o.painter.whole(pic, None));
-        painted(&mut b, &o.plan.strokes);
-        let fills = o.fills(&seen(&b));
+        let q = Painter::new(pic, palette(pic, 22), vec![3], None);
+        let o = outlines(pic, &q, most);
+        let mut b = easel(&Plan { palette: q.palette.clone(), pens: q.pens.clone(), ink: Ink::Flat, strokes: Vec::new() }, pic);
+        painted(&mut b, &q.whole(pic, None));
+        painted(&mut b, &o.strokes);
+        let fills = o.fills(&q, &seen(&b));
         painted(&mut b, &fills);
-        let mut spent = cost(&o.plan.strokes) + cost(&fills);
-        paint(&o.painter, &mut b, &mut spent);
+        let mut spent = cost(&o.strokes) + cost(&fills);
+        paint(&q, &mut b, &mut spent);
         let s = sketch(pic, most);
         let layers = hatching(pic, &s, most.saturating_sub(cost(&s.strokes)), 7);
         let mut c = easel(&s, pic);

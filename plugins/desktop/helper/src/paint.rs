@@ -1,0 +1,171 @@
+//! Drawing in the window of a task: a picture is taken in, the paper is found, it is drawn with the tools the caller knows of (core/paint.rs), compared and
+//! repaired. Every answer comes from the screen; a program is never asked what arrived.
+
+use crate::core::art::Pic;
+use crate::core::engine::Pace;
+use crate::core::guard::Stop;
+use crate::core::hands::{sends, End, May};
+use crate::core::ink::Picture;
+use crate::core::paint::{self, of_screen, Click, Painting, Studio, Tools};
+use crate::core::report::{self, lock};
+use crate::core::{easel::Ink, now_ms, paper, Desktop, Point, Rect};
+use crate::Shared;
+use base64::Engine;
+use serde_json::{json, Value};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+/// So many are kept in memory; the oldest goes first.
+const KEPT: usize = 4;
+/// Larger ones only cost time: no paper on a screen shows more.
+const LARGE: usize = 2000;
+
+#[derive(Default)]
+pub struct Pictures {
+    n: u64,
+    all: Vec<(u64, Pic)>,
+}
+impl Pictures {
+    fn keep(&mut self, p: Pic) -> Value {
+        self.n += 1;
+        if self.all.len() >= KEPT {
+            self.all.remove(0);
+        }
+        let by = LARGE as f64 / p.w.max(p.h) as f64;
+        let p = if by < 1.0 { p.scaled((p.w as f64 * by) as usize, (p.h as f64 * by) as usize) } else { p };
+        let r = json!({ "picture": self.n, "width": p.w, "height": p.h });
+        self.all.push((self.n, p));
+        r
+    }
+    fn of(&self, id: &Value) -> Result<Pic, String> {
+        self.all.iter().find(|p| Some(p.0) == id.as_u64()).map(|p| p.1.clone()).ok_or("this picture is not there any more: read it again".into())
+    }
+}
+
+fn png(bytes: &[u8]) -> Result<Pic, String> {
+    let bad = |e: String| format!("the picture cannot be read: {e}");
+    let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
+    d.set_transformations(png::Transformations::normalize_to_color8());
+    let mut r = d.read_info().map_err(|e| bad(e.to_string()))?;
+    if r.info().width as u64 * r.info().height as u64 > 100_000_000 {
+        return Err("the picture is too large".into());
+    }
+    let mut buf = vec![0; r.output_buffer_size()];
+    let i = r.next_frame(&mut buf).map_err(|e| bad(e.to_string()))?;
+    let n = i.color_type.samples();
+    // What can be seen through lies on white paper.
+    let on = |c: u8, a: u8| ((c as u32 * a as u32 + 255 * (255 - a as u32)) / 255) as u8;
+    let px = buf[..i.buffer_size()].chunks(n).map(|c| match n { 1 => [c[0]; 3], 2 => [on(c[0], c[1]); 3], 3 => [c[0], c[1], c[2]], _ => [on(c[0], c[3]), on(c[1], c[3]), on(c[2], c[3])] }).collect();
+    Ok(Pic::new(i.width as usize, i.height as usize, px))
+}
+
+fn rect(v: &Value) -> Option<Rect> {
+    let n = |i: usize| v[i].as_i64().map(|n| n as i32);
+    Some(Rect { x: n(0)?, y: n(1)?, width: n(2)?, height: n(3)? }).filter(|r| r.width > 0 && r.height > 0)
+}
+
+/// `{path}` (png or jpeg), `{data}` (base64 of one), or `{region}` of the screen.
+pub fn read(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let pic = if let Some(r) = rect(&p["region"]) {
+        of_screen(&lock(&shared.desktop).capture(r)?)
+    } else {
+        let bytes = match (p["path"].as_str(), p["data"].as_str()) {
+            (Some(path), _) => std::fs::read(path).map_err(|e| format!("the picture cannot be read: {e}"))?,
+            (_, Some(d)) => base64::engine::general_purpose::STANDARD.decode(d).map_err(|e| format!("the picture cannot be read: {e}"))?,
+            _ => return Err("which picture: path, data or region?".into()),
+        };
+        if bytes.starts_with(b"\x89PNG") { png(&bytes)? } else { let j = Picture::read(&bytes)?; Pic::new(j.width as usize, j.height as usize, j.rgb.chunks(3).map(|c| [c[0], c[1], c[2]]).collect()) }
+    };
+    if pic.w < 16 || pic.h < 16 {
+        return Err("the picture is too small to be drawn".into());
+    }
+    Ok(lock(&shared.pictures).keep(pic))
+}
+
+/// The paper in the window in front: where it is, its colour, and the window.
+pub fn canvas(shared: &Shared) -> Result<Value, String> {
+    let mut desktop = lock(&shared.desktop);
+    let front = desktop.front().ok_or("no window is in front")?;
+    let info = desktop.foreground();
+    let b = desktop.capture(front.rect)?;
+    let (r, colour) = paper::find(&b).ok_or("no paper is seen in this window")?;
+    Ok(json!({ "canvas": [front.rect.x + r.x, front.rect.y + r.y, r.width, r.height], "colour": colour, "window": front.id, "app": info.app, "at": [front.rect.x, front.rect.y, front.rect.width, front.rect.height] }))
+}
+
+/// Where the picture goes on this paper: as large as it fits, in the middle.
+fn fitted(pic: &Pic, c: Rect) -> Rect {
+    let by = (c.width as f64 / pic.w as f64).min(c.height as f64 / pic.h as f64);
+    let (w, h) = ((pic.w as f64 * by) as i32, (pic.h as f64 * by) as i32);
+    Rect { x: c.x + (c.width - w) / 2, y: c.y + (c.height - h) / 2, width: w.max(1), height: h.max(1) }
+}
+
+/// The tools of a program, as the caller knows them: from its user manual.
+struct Known(Tools);
+impl Known {
+    fn read(v: &Value) -> Result<Known, String> {
+        let clicks = |v: &Value| v.as_array().into_iter().flatten().filter_map(|c| Some(Click { at: Point { x: c[0].as_i64()? as i32, y: c[1].as_i64()? as i32 }, wait: c[2].as_u64().unwrap_or(0).min(3000) })).collect::<Vec<_>>();
+        let n = |v: &Value| v.as_u64().unwrap_or(0).min(255) as u8;
+        let colours: Vec<_> = v["colours"].as_array().into_iter().flatten().map(|c| ([n(&c["rgb"][0]), n(&c["rgb"][1]), n(&c["rgb"][2])], clicks(&c["clicks"]))).collect();
+        let pens: Vec<_> = v["pens"].as_array().into_iter().flatten().map(|c| (c["width"].as_i64().unwrap_or(1).clamp(1, 400) as i32, clicks(&c["clicks"]))).collect();
+        if colours.is_empty() || pens.is_empty() {
+            return Err("which colours and pens does this program have?".into());
+        }
+        Ok(Known(Tools { colours, pens, fill: v["fill"].is_array().then(|| clicks(&v["fill"])), ink: Ink::Flat }))
+    }
+}
+impl Studio for Known {
+    fn has(&self) -> Option<Tools> {
+        Some(self.0.clone())
+    }
+    fn tools(&mut self, _: &mut dyn Desktop, _: &[[u8; 3]], _: &[i32], _: Ink) -> Result<Tools, String> {
+        Ok(self.0.clone())
+    }
+}
+
+/// `{picture, canvas, way, seconds, tools, goesOn?}`: on a thread of its own; the user can take the mouse at any moment. `goesOn`: what is there stays, and only
+/// what is still missing is drawn.
+pub fn draw(shared: Arc<Shared>, id: Value, p: Value) {
+    if !lock(&shared.session).active || shared.busy.swap(true, Ordering::SeqCst) {
+        shared.emit(json!({ "id": id, "ok": false, "error": "busy, or no session" }));
+        return;
+    }
+    std::thread::spawn(move || {
+        let reply = report::guard(|| draws(&shared, &p));
+        if !matches!(reply, Ok(Ok(_))) {
+            shared.release_held();
+        }
+        shared.busy.store(false, Ordering::SeqCst);
+        shared.emit(match reply {
+            Ok(Ok(result)) => json!({ "id": id, "ok": true, "result": result }),
+            Ok(Err(e)) => json!({ "id": id, "ok": false, "error": e }),
+            Err(e) => json!({ "id": id, "ok": false, "error": format!("internal error in the desktop helper: {e}") }),
+        });
+    });
+}
+fn draws(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let pic = lock(&shared.pictures).of(&p["picture"])?;
+    let at = fitted(&pic, rect(&p["canvas"]).ok_or("where is the paper?")?);
+    let pic = pic.scaled(at.width as usize, at.height as usize);
+    let mut studio = Known::read(&p["tools"])?;
+    let may = { let s = lock(&shared.session); May { blocked: s.blocked.clone(), allowed: s.allowed.clone(), only: s.only.clone() } };
+    let act = |d: &mut dyn Desktop, a: &[Value], pace: Pace| sends(d, a, pace, &may, &shared.interrupt, &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), &Shared::exactly);
+    let mut desktop = lock(&shared.desktop);
+    let way = p["way"].as_str().unwrap_or("dots");
+    let mut painting = Painting { desktop: desktop.as_mut(), act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at };
+    let done = painting.draw(&mut studio, way, &pic, p["seconds"].as_u64().unwrap_or(30).clamp(5, 600), p["goesOn"] == true);
+    drop(desktop);
+    let place = json!([at.x, at.y, at.width, at.height]);
+    match done {
+        Ok(mut r) => { r["status"] = json!("done"); r["at"] = place; Ok(r) }
+        Err(End::Stopped) => Ok(json!({ "status": if shared.interrupt.get() == Stop::Stop { "stopped" } else { "paused" }, "at": place })),
+        Err(End::Broken(e)) => Ok(json!({ "status": "failed", "why": e, "at": place })),
+    }
+}
+
+/// `{picture, canvas, way?}`: how like it what stands there now is.
+pub fn compare(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let pic = lock(&shared.pictures).of(&p["picture"])?;
+    let at = fitted(&pic, rect(&p["canvas"]).ok_or("where is the paper?")?);
+    let seen = of_screen(&lock(&shared.desktop).capture(at)?);
+    Ok(paint::compare(p["way"].as_str().unwrap_or("dots"), &pic.scaled(at.width as usize, at.height as usize), &seen))
+}
