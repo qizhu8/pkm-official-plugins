@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 66,
+  "sequence": 67,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -1148,6 +1148,24 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.4.0-beta.9",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "25865b24b29a447a5e4b72db8f0ccffd21828f7709a4af8dda31a8f12c498d13",
+            "size": 964529,
+            "path": "artifacts/pkm.voice-0.4.0-beta.9.tgz"
+          },
+          "manifestSha256": "e118de1f85feab21b751cb8d4b5fce7bb831374e108fb4afa0296f8be8611c9d",
+          "changelog": "**Voice as steps of a Recipe** (PKM 5.1.56 and later, page Automation)\n- *Write down a recording* turns a WAV file of your PKM folder into text. No microphone is used.\n- *Make a sound file of a text* writes a sound file. You play it when you like; a Recipe never plays it, also not at its end or on a schedule.\n- The models run only while the step runs, on your own computers. An agent or a schedule that wants a sound file asks you first, unless you allowed it.",
+          "publishedAt": "2026-12-30T01:59:17.473Z"
+        },
+        {
           "version": "0.4.0-beta.8",
           "channel": "prerelease",
           "minKernel": "0.1.0",
@@ -1785,6 +1803,14 @@
       "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
         {
+          "version": "1.3.0-beta.13",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.9"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.9"
+        },
+        {
           "version": "1.3.0-beta.12",
           "channel": "prerelease",
           "plugins": {
@@ -1904,5 +1930,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T01:55:23.562Z"
+  "generatedAt": "2026-12-30T01:59:17.473Z"
 }
