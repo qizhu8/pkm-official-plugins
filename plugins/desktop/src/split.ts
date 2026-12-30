@@ -5,7 +5,7 @@ import { clean } from "./request.js";
 import type { Fn, Manual } from "./store.js";
 import type { Plan, Step, Thing } from "./trial.js";
 
-export interface Part { plan: Plan; /** Functions of the manual it is made of. */ use: string[] }
+export interface Part { plan: Plan; /** Where the task wants to see it, whatever way is taken. */ aim: Step[]; /** Functions of the manual it is made of. */ use: string[] }
 export const planOf = (f: Fn): Plan | null => (f.machine as { plan?: Plan } | undefined)?.plan ?? null;
 /** What a step presses; places, texts and waiting are the task's own values. */
 export const signs = (steps: Step[]): string[] => steps.flatMap(s => "press" in s ? [`press ${s.press}`] : "key" in s ? [`key ${s.key.toUpperCase().replace(/\s/g, "")}`] : []);
@@ -24,7 +24,17 @@ export function splitQuestion(goal: string, m: Manual, things: Thing[], paper: b
 export function readParts(text: string): { parts: Part[]; cannot: string[]; odd: string[] } {
   const r = read(text), use = new Map<string, string[]>();
   try { for (const f of JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)).functions) use.set(clean(f?.name, 80).toLowerCase(), (Array.isArray(f?.use) ? f.use : []).map(String)); } catch { /* said in odd */ }
-  return { parts: r.plans.map(plan => ({ plan, use: use.get(plan.name.toLowerCase()) ?? [] })), cannot: r.bare.map(b => b.name), odd: r.odd };
+  // Only choosing (a colour, a tool) shows nothing: it is the beginning of the part that comes next.
+  const parts: Part[] = [];
+  let chosen: Step[] = [], uses: string[] = [];
+  for (const [i, plan] of r.plans.entries()) {
+    const used = use.get(plan.name.toLowerCase()) ?? [];
+    if ("selected" in plan.check && !plan.steps.some(s => "drag" in s || "point" in s || "type" in s) && i < r.plans.length - 1) { chosen.push(...plan.before ?? [], ...plan.steps); uses.push(...used); continue; }
+    const steps = [...chosen, ...plan.steps];
+    parts.push({ plan: { ...plan, steps }, aim: steps.filter(s => "drag" in s || "point" in s), use: [...new Set([...uses, ...used])] });
+    [chosen, uses] = [[], []];
+  }
+  return { parts, cannot: r.bare.map(b => b.name), odd: r.odd };
 }
 
 /** The functions a part really follows: everything it presses stands in them. None: it was worked out. */

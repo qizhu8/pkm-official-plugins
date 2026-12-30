@@ -16,7 +16,7 @@ import { follows, type Part, planOf, readParts, signs, splitQuestion } from "./s
 import { type Fn, learn, type Manual, manual, prove, setData } from "./store.js";
 import { fill, words, type Lang } from "./text.js";
 import type { ManualChange } from "./trail.js";
-import { Halt, Interrupted, type Plan, Stage, type Spot, type Step, type Thing, type Tried } from "./trial.js";
+import { Halt, Interrupted, mayPress, type Plan, Stage, type Spot, type Step, type Thing, type Tried } from "./trial.js";
 import { callUsage, estimateInput } from "./usage.js";
 
 export interface LoopLimits { nano: number; minutes: number }
@@ -103,6 +103,8 @@ export class Loop {
     const ask = () => this.think(splitQuestion(this.o.goal, this.m, this.stage.things, this.paper, words(this.lang).loop.language), 4000);
     let r = readParts(await ask());
     if (!r.parts.length && !r.cannot.length || r.odd.length) { this.note("odd", { odd: r.odd }); r = readParts(await ask()); }
+    // Not known is not the same as not there: looked at once, with what its buttons open.
+    if (r.cannot.length && await this.survey(this.stage.things.filter(t => /button/.test(t.role) && !t.via && !this.m.functions.some(f => signs(planOf(f)?.steps ?? []).includes(`press ${t.k}`))).slice(0, 12).map(t => t.k))) { this.note("looked again", { cannot: r.cannot }); r = readParts(await ask()); }
     if (r.cannot.length) throw new Error(fill(this.w.cannot, { what: r.cannot.join(", ") }));
     if (!r.parts.length || r.odd.length) throw new Error(this.w.noPlan);
     return r.parts;
@@ -122,7 +124,7 @@ export class Loop {
     const failed: Array<{ plan: Plan; tried: Tried }> = [];
     let tries = 0, between = 0, hands = 0, looked = false, came: Came;
     const another = async (survey: boolean): Promise<boolean> => {
-      if (survey) await this.survey();
+      if (survey) await this.survey(signs(part.plan.steps).filter(s => s.startsWith("press ")).map(s => s.slice(6)));
       const r = read(await this.think(askAgain(this.title, this.stage.things, this.paper, failed.slice(-2)), 2500)), next = r.plans[0];
       if (!next) return false;
       part.plan = { ...next, name: part.plan.name, area: part.plan.area, check: this.goalOf(part.plan, next) };
@@ -130,7 +132,7 @@ export class Loop {
     };
     for (;;) {
       this.inTime();
-      came = await this.once(part.plan);
+      came = await this.once(part.plan, part.aim);
       this.note("tried", { part: part.plan.name, steps: part.plan.steps, check: part.plan.check, ...came });
       if (came.yes) break;
       if (came.kind === "hand") { if (++hands > HANDS || !(await this.task.myTurn())) return "stop"; trail.turn(id, this.w.goesOn); continue; }
@@ -162,7 +164,8 @@ export class Loop {
   private goalOf(was: Plan, next: Plan): Plan["check"] { return "ink" in was.check || "text" in was.check ? was.check : next.check; }
   private sawWords(plan: Plan, saw: string) { const c = plan.check; return "text" in c || "opens" in c ? saw : this.stage.checkWords(c); }
 
-  private async once(plan: Plan): Promise<Came> {
+  private async once(plan: Plan, aim: Step[]): Promise<Came> {
+    const seen = { ...plan, steps: aim.length ? aim : plan.steps };
     const no = this.stage.refuses({ ...plan, steps: plan.steps.map(s => "type" in s ? { type: s.type.slice(0, 80) } : s) });
     const missing = [...plan.before ?? [], ...plan.steps].flatMap(s => "press" in s ? [s.press] : []).find(k => { try { this.stage.thing(k); return false; } catch { return true; } });
     if (missing) return { yes: false, saw: "", why: no ?? "", kind: "missing", missing, before: "" };
@@ -172,16 +175,16 @@ export class Loop {
       const closed = await this.clear();
       if (closed) return { yes: false, saw, kind: "between", why: closed, before: "" };
       before = await this.remember(this.places(plan));
-      const was = await this.stage.was(plan), start = { texts: [] as string[], was };
+      const was = await this.stage.was(seen), start = { texts: [] as string[], was };
       for (const s of [...plan.before ?? [], ...plan.steps]) { began = true; await this.stage.step(s); }
-      let r = await this.stage.is(plan, start);
-      for (const end = Date.now() + 1500; !r.yes && Date.now() < end; r = await this.stage.is(plan, start)) await new Promise(x => setTimeout(x, 200));
+      let r = await this.stage.is(seen, start);
+      for (const end = Date.now() + 1500; !r.yes && Date.now() < end; r = await this.stage.is(seen, start)) await new Promise(x => setTimeout(x, 200));
       if (r.yes) return { ...r, before: "" };
       saw = r.saw;
-      const seen = { new: (await this.stage.look()).filter(x => !this.stage.things.some(b => same(b, x))).slice(0, 25).map(x => ({ role: x.role, name: x.name, state: x.state, value: x.value?.slice(0, 60) })) };
+      const news = { new: (await this.stage.look()).filter(x => !this.stage.things.some(b => same(b, x))).slice(0, 25).map(x => ({ role: x.role, name: x.name, state: x.state, value: x.value?.slice(0, 60) })) };
       const between = await this.clear();
       await this.takeBack(before);
-      return { yes: false, saw, seen, before: "", ...(between ? { kind: "between" as const, why: between } : {}) };
+      return { yes: false, saw, seen: news, before: "", ...(between ? { kind: "between" as const, why: between } : {}) };
     } catch (error) {
       if (error instanceof Halt || this.task.final) throw error instanceof Halt ? error : new Halt(this.w.stopped);
       if (error instanceof Interrupted) {
@@ -233,14 +236,24 @@ export class Loop {
   // ---- the manual ----
 
   /** What is in the window now, under the numbers the manual has; what is new gets its own. */
-  private async survey() {
-    const was = this.stage.things;
+  private async survey(also: string[] = []): Promise<boolean> {
+    const was = this.stage.things, names = also.map(k => was.find(t => t.k === k)).filter(t => t !== undefined);
     await this.stage.survey(() => undefined);
+    // A button that opens something does not always say that it can: these are pressed, and what appears belongs to them.
+    for (const b of names) {
+      const t = this.stage.things.find(x => same(x, b));
+      if (!t || this.stage.things.some(x => x.via === t.k) || !mayPress(t.name)) continue;
+      const before = await this.stage.look();
+      try { await this.stage.step({ press: t.k }); await new Promise(r => setTimeout(r, 300)); } catch (error) { if (error instanceof Halt || error instanceof Interrupted) throw error; continue; }
+      for (const x of await this.stage.look()) if (x.name && !before.some(y => same(x, y)) && !this.stage.things.some(y => same(x, y))) this.stage.things.push({ ...x, k: `new${this.stage.things.length}`, via: t.k });
+      await this.stage.home();
+    }
     const now = this.stage.things, number = new Map<string, string>(), free = () => { for (let i = was.length + number.size + 1; ; i++) if (!was.some(t => t.k === `k${i}`) && ![...number.values()].includes(`k${i}`)) return `k${i}`; };
     for (const t of now) number.set(t.k, was.find(b => same(b, t))?.k ?? "");
     for (const [k, v] of number) if (!v) number.set(k, free());
     this.stage.things = now.map(t => ({ ...t, k: number.get(t.k)!, ...(t.via ? { via: number.get(t.via) } : {}) }));
     this.gone = was.filter(b => !this.stage.things.some(t => t.k === b.k));
+    return this.stage.things.some(t => !was.some(b => b.k === t.k));
   }
   private gone: Thing[] = [];
 
@@ -248,6 +261,7 @@ export class Loop {
   private async writeBack(part: Part, corrected: boolean, saw: string, step: string) {
     const { ctx, stage, o: { app } } = this, because: ManualChange["because"] = { kind: corrected ? "task" : "operated", ref: this.task.id, text: clean(this.o.goal, 120) }, changes: ManualChange[] = [];
     const version = this.m.version, named = this.m.functions.filter(f => part.use.includes(f.id) && planOf(f));
+    if (stage.things.some(t => !(this.m.data.elements as Thing[] ?? []).some(e => e.k === t.k))) await setData(ctx, app, { elements: stage.things.map(({ at: _a, rect: _r, value: _v, ...t }) => t) });
     if (corrected) {
       // One control in the place of one that is gone: it has another name now.
       const old = named.flatMap(f => { const p = planOf(f)!; return signs([...p.before ?? [], ...p.steps]); }).filter(s => s.startsWith("press ")).map(s => s.slice(6)).filter(k => this.gone.some(g => g.k === k));
