@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 73,
+  "sequence": 74,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,24 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.10.0-beta.7",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "0c862d0ceb629c5a8d4cd3eb0466775ebcaf65590799506ab5d82235e53757f5",
+            "size": 511649,
+            "path": "artifacts/pkm.realbrowser-0.10.0-beta.7.tgz"
+          },
+          "manifestSha256": "0e6a85890648b428e958ef527399437503dae1b7f57dff90b4c260ceb955cd36",
+          "changelog": "- **The switch is where you look for it: an eye at the browser.** Three states, by the same names everywhere: *Agents can help*, *Agents blind for this tab*,\n  *By hand only (whole browser)*. Click the eye and choose. When the window has to open again for it, the list says so.\n- A browser by hand only has the eye too, on Windows: closed and blue, at the right of its title bar. It belongs to PKM, not to the browser: sites still see a normal browser.\n- In PKM the same eye stands beside each open browser in the list and above its page. The first time, one line tells you which state a browser is in and where to change it.\n- After PKM was restarted, the eye comes back to a browser that stayed open.",
+          "publishedAt": "2026-12-30T08:21:53.321Z"
+        },
         {
           "version": "0.10.0-beta.6",
           "channel": "prerelease",
@@ -1548,6 +1566,14 @@
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
         {
+          "version": "1.13.0-beta.9",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.realbrowser": "0.10.0-beta.7"
+          },
+          "changelog": "pkm.realbrowser 0.10.0-beta.7"
+        },
+        {
           "version": "1.13.0-beta.8",
           "channel": "prerelease",
           "plugins": {
@@ -2085,5 +2111,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T07:56:48.607Z"
+  "generatedAt": "2026-12-30T08:21:53.321Z"
 }
