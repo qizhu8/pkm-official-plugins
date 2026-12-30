@@ -16,7 +16,9 @@ const home = os.homedir(), paths = [[home, "/build"], [process.env.CARGO_HOME ??
 const flags = [...paths.map(([from, to]) => `--remap-path-prefix=${from}=${to}`), "-Clink-arg=/PDBALTPATH:%_PDB%"];
 // Beside the flags cargo xwin adds for the target, which RUSTFLAGS would replace.
 const clean = ["--config", `target.'cfg(windows)'.rustflags=${JSON.stringify(flags)}`];
-const cargo = process.platform === "win32" ? ["cargo", ["build", "--release", "--target", target, ...clean]] : ["cargo", ["xwin", "build", "--release", "--target", target, ...clean]];
+// Without the fake desktop of the tests.
+const shipped = ["--release", "--no-default-features", "--target", target, ...clean];
+const cargo = process.platform === "win32" ? ["cargo", ["build", ...shipped]] : ["cargo", ["xwin", "build", ...shipped]];
 const r = spawnSync(cargo[0], cargo[1], { cwd: path.join(here, "helper"), stdio: "inherit", env: { ...process.env, CARGO_TARGET_DIR: targetDir } });
 if (r.status !== 0) process.exit(r.status ?? 1);
 const arch = target.startsWith("aarch64") ? "arm64" : "x64";

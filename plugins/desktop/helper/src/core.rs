@@ -4,7 +4,9 @@
 
 pub mod apart;
 pub mod art;
+#[cfg(any(test, feature = "fake"))]
 pub mod basics;
+#[cfg(any(test, feature = "fake"))]
 pub mod canvas;
 pub mod drawings;
 pub mod easel;
@@ -38,16 +40,20 @@ pub mod pops;
 pub mod reads;
 pub mod report;
 pub mod screens;
+#[cfg(any(test, feature = "fake"))]
 pub mod sim;
 pub mod stretch;
 pub mod survey;
 pub mod teams;
 pub mod tongues;
+#[cfg(any(test, feature = "fake"))]
 pub mod teams_sim;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod tree;
 pub mod unseen;
 pub mod user;
+pub mod ways;
+#[cfg(any(test, feature = "fake"))]
 pub mod viewer;
 
 use serde::Serialize;
@@ -275,6 +281,10 @@ pub trait Desktop: Send + open::Shell {
     }
     fn button(&mut self, b: Button, down: bool);
     fn wheel(&mut self, dx: i32, dy: i32);
+    /// Presses what is at `p`, or writes `text` into it, by its name in Windows: without pointer and keys. What stands there then, if it says.
+    fn by_name(&mut self, _p: Point, _text: Option<&str>) -> Result<Option<String>, String> {
+        Err("this desktop knows no names".into())
+    }
     fn key(&mut self, k: keys::Key, down: bool) -> Result<(), String>;
     fn text(&mut self, text: &str);
     /// The open windows of `app` (exe name or title words), front to back, each with a handle for `raise`.
@@ -303,6 +313,7 @@ pub trait Desktop: Send + open::Shell {
     /// that `title` (empty: not known). Which window; none has it.
     fn show_page(&mut self, windows: &[isize], page: &str, title: &str) -> Option<isize>;
     /// The scripted fake desktop behind this one, if it is that (test scenes).
+    #[cfg(any(test, feature = "fake"))]
     fn as_sim(&mut self) -> Option<&mut sim::SimDesktop> {
         None
     }
