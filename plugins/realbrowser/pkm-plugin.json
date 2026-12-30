@@ -1276,8 +1276,8 @@
   },
   "files": {
     "bin/win32-x64/pkm-eye.exe": "9c2e3db2cfcb50ef9bd99f5f35331d1d3009eaf6e25074e5349d1c4ac2646c4f",
-    "dist/index.js": "618883523f4b08d84b6c13bfed54d49dc464d5befa69ff9919ad46eaecd2414e",
-    "dist/launcher.js": "ca4e7b12cf7c0fb7477016a4092ca5106c5fe0fbc740fd76d37ec85e0f2bea81",
+    "dist/index.js": "2754e44d454bd67aedec2ff6910a37e24d703cd98560dba1165022901d18ad17",
+    "dist/launcher.js": "3ab389c2c42d4a3b6c5ac4c66a2b19a0ba77f4b61c0bc68740c2837282f28ae0",
     "dist/saver.js": "2773833092de617e87d966493bbd2faa0bc1d170f6135d74455e9f2a0c034564",
     "extension/eye16.png": "0f2e8344b8014c6b6be25e6ec95b7d5ba15022f96060576eab35e0f61f12212e",
     "extension/eye48.png": "1a893bae3fc9263a9e4a9c875346c06755eaeacd236e269bab8134677d090ac7",

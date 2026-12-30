@@ -133,8 +133,17 @@ test("a computer with Edge: a browser needs a name and one click, opens as its o
   await shot("en-03-blind");
   await view.locator("#list .rb-mode").click(); await shot("en-03-choices"); await view.locator(".pkm-context button", { hasText: "Agents can help" }).click();
   await view.locator("#mode", { hasText: "Agents can help" }).waitFor();
+  // Pages that did not come back when it opened again: said at once, with their addresses, and opened on his click.
+  const note = path.join(root, ".pkm/kernel/data/pkm.realbrowser/identities", made.id, "pages.json"), gone = [site.url("/env.html"), site.url("/live.html"), site.url("/store.html")];
+  fs.writeFileSync(note, JSON.stringify({ at: Date.now(), to: "control", windows: [{ pages: gone.map(url => ({ url })) }], missing: gone.slice(1) }));
+  await view.locator("#lostText", { hasText: "Pages that did not come back: 2." }).waitFor();
+  await view.locator("#lostShow").click(); await view.locator("#dialogBody label").nth(1).waitFor(); await shot("en-03-lost");
+  await view.locator("#dialogOk").click(); await view.locator("#lost").waitFor({ state: "hidden" });
+  const back = async () => (await rb("state")).windows[0].tabs.filter(x => /live|store/.test(x.url));
+  assert.equal((await back()).length, 2); assert.ok(!fs.existsSync(note));
   const w = (await rb("state")).windows[0];
   assert.equal(w.headless, false, "its own window");
+  for (const x of await back()) await rb("view.tab", { window: w.windowId, action: "close", targetId: x.targetId });
   await rb("view.navigate", { window: w.windowId, url: site.url("/env.html") });
   await rb("view.tab", { window: w.windowId, action: "new", url: site.url("/live.html") });
   await view.locator("#ownTitle", { hasText: "Live" }).waitFor();

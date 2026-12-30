@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { atEnd } from "../../../test-support/end.mjs";
 import { cachedEngine } from "./support/engine.mjs";
 import { available, firstParty, pluginDir, scratchDir, startKernel } from "./support/kernel.mjs";
@@ -45,6 +45,8 @@ async function setup(t) {
   return { k, rb, id, mine, pid, agent, hits, scratch, folder, display, url: `http://127.0.0.1:${server.address().port}`, told: (...paths) => until(() => paths.every(p => hits.some(h => h.startsWith(`/told${p}`))) && hits.splice(0), `told: ${paths}`) };
 }
 
+// Each has a PKM and a browser of its own: they run side by side.
+describe("by hand only", { concurrency: true }, () => {
 test("a page sees the same in it as in the program started without PKM; with control it says so", options, async t => {
   const p = await setup(t);
   if (!p) return;
@@ -157,4 +159,5 @@ test("it is his: it stays when this plugin is updated, and is known again", opti
   process.kill(pid, 0);
   await p.rb("close", { identity: p.id });
   assert.throws(() => process.kill(pid, 0));
+});
 });

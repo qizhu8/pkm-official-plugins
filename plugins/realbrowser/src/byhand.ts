@@ -14,6 +14,7 @@ import { AsyncResource } from "node:async_hooks";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { standing } from "./alive.js";
 import { written } from "./kept.js";
 import type { Identity } from "./model.js";
 import type { Bridge } from "./proxy.js";
@@ -46,6 +47,12 @@ export function inUse(profile: string, platform: NodeJS.Platform = process.platf
   // Of another computer that shares this folder: not known here, so taken for open.
   if (to.slice(0, at) !== os.hostname()) return { pid: null };
   try { process.kill(pid, 0); return { pid }; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM" ? { pid } : null; }
+}
+
+/** What a browser that was ended by force left lying: its mark, whose process is gone. The next one sometimes stumbles over it. */
+export function clearLeft(profile: string): void {
+  if (process.platform === "win32" || inUse(profile)) return;
+  for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) try { fs.unlinkSync(path.join(profile, name)); } catch { /* none */ }
 }
 
 const versions = new Map<string, number | null>();
@@ -98,7 +105,7 @@ export class ByHand {
     if (back) throw fail(`This browser was last opened with version ${back.had}, and ${program.name} here is version ${back.is}. An older version could damage what is kept in it. Update ${program.name} first.`, "OLDER_VERSION");
     const ctx = this.host.ctx(), args = handArgs(identity, profile, { ...o, bridgePort: o.bridge?.port });
     // It keeps this plugin running, so that somebody notices when he closes it.
-    const created = await ctx.executions.create({ kind: "realbrowser-by-hand", input: { identity: identity.id }, start: true, leaseMs: LEASE_MS }), execution = { id: created.execution.id, epoch: created.lease!.epoch };
+    const execution = await standing(ctx, "realbrowser-by-hand", { identity: identity.id }, LEASE_MS);
     let started: { process: string };
     try { started = await ctx.call<{ process: string }>("pkm.process", "spawn", { argv: [process.execPath, path.join(ctx.pluginDir, "dist", "launcher.js"), JSON.stringify({ executable: program.path, args, byHand: true })], stdin: true, cwd: profile, executionId: execution.id }); }
     catch (error) { await o.bridge?.close().catch(() => undefined); await ctx.executions.update(execution.id, execution.epoch, { state: "failed", error: { message: (error as Error).message } }).catch(() => undefined); throw error; }
@@ -134,7 +141,7 @@ export class ByHand {
     this.watch();
     this.host.shown(hand, profile);
     // As one that was just started: it keeps this plugin running, and so its eye.
-    void this.host.ctx().executions.create({ kind: "realbrowser-by-hand", input: { identity: identity.id }, start: true, leaseMs: LEASE_MS }).then(c => { hand.execution = { id: c.execution.id, epoch: c.lease!.epoch }; if (this.open.get(identity.id) !== hand) void this.finish(hand); }).catch(() => undefined);
+    void standing(this.host.ctx(), "realbrowser-by-hand", { identity: identity.id }, LEASE_MS).then(held => { hand.execution = held; if (this.open.get(identity.id) !== hand) void this.finish(hand); }).catch(() => undefined);
   }
   /** Its process, found another way: on Windows the profile does not say it. */
   known(identity: string, pid: number) { const h = this.open.get(identity); if (h && h.pid !== pid) { h.pid = pid; this.note(h); } }

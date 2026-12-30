@@ -27,11 +27,13 @@ function controlled() {
   const child = spawnProcess(config.executable, config.args, { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"], windowsHide: false });
   const toBrowser = child.stdio[3] as NodeJS.WritableStream;
   const fromBrowser = child.stdio[4] as NodeJS.ReadableStream;
+  // A browser that ends breaks the pipe before its end is told: how it ended says why, not this.
+  for (const pipe of [toBrowser, fromBrowser]) pipe.on("error", error => say(`the pipe to the browser broke: ${error.message}`));
   process.stdin.pipe(toBrowser);
   fromBrowser.pipe(process.stdout);
   child.stdio[2]!.on("data", (chunk: Buffer) => process.stderr.write(chunk));
   child.on("error", error => { say(`cannot start ${config.executable}: ${error.message}`); process.exit(127); });
-  child.on("exit", (code, signal) => process.exit(code ?? (signal ? 128 : 0)));
+  child.on("exit", (code, signal) => { if (code || signal) say(`the browser ended: ${signal ?? code}`); process.exit(code ?? (signal ? 128 : 0)); });
   // The plugin closes stdin (or kills us) to stop the window: take the browser down with us.
   const stop = () => { try { child.kill("SIGTERM"); } catch { /* gone */ } setTimeout(() => { try { child.kill("SIGKILL"); } catch { /* gone */ } }, 3000).unref(); };
   process.stdin.on("end", stop);

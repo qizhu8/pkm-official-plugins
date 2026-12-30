@@ -175,6 +175,8 @@ export class Control {
     e?.last.delete(tab);
   }
 
+  /** Something runs there now, an agent's call, a job or a recording. */
+  working(window: string): boolean { const e = this.entries.get(window), now = this.now(); return !!e && (this.busy(window).length > 0 || e.recordings.size > 0 || [...e.jobs.values()].some(j => j.until > now)); }
   /** Calls running now that reached the window. */
   busy(window: string): Lease[] { return [...this.entries.get(window)?.leases ?? []].filter(l => l.touched); }
 

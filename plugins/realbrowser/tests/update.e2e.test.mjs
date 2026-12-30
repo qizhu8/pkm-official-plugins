@@ -87,3 +87,13 @@ test("a browser that stays open while an older version of this plugin is replace
   await until(async () => { await new Promise(r => setTimeout(r, 3000)); const c = await code(); return c?.[0] === version && c[1].endsWith("/menu.html"); }, "the new eye", 20_000);
   assert.equal((await p.rb("state")).identities[0].eyeOld, false);
 });
+
+test("an open window holds nothing up; an agent that works in it does, until it is done", { skip: !engine.executable && engine.reason, timeout: 60_000 }, async t => {
+  const p = await open(t, {}, true), running = async () => (await p.k.call("executions.list", { owner: "pkm.realbrowser", state: "running" })).executions.map(e => e.kind).sort();
+  assert.deepEqual(await running(), ["realbrowser-window"]);
+  await p.rb("grants.grant", { identityId: p.id, kinds: ["control"], minutes: 5, sites: "any" });
+  const act = p.k.call("tools.call", { name: "pkm.realbrowser/act", arguments: { window: p.w.windowId, actions: [{ type: "wait", ms: 2500 }] } });
+  await until(async () => (await running()).includes("realbrowser-work"), "work");
+  await act;
+  await until(async () => !(await running()).includes("realbrowser-work"), "over");
+});

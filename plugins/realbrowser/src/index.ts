@@ -24,7 +24,8 @@ import { accountOf, adopt, type Program, programId, programOf, programs, signsIn
 import { appLimit, browserMemory, CHECK_MS, HIDDEN_LIMIT, judge, judgeApp, measure, occupied, SETTLED_MS } from "./memory.js";
 import { inputCommands, LiveView, type ViewOptions } from "./live.js";
 import { BrowserWindow, languagesFile, preparePreferences, type HandedOver } from "./window.js";
-import { ByHand, byHandOnly, goesBack, inUse } from "./byhand.js";
+import { Work } from "./alive.js";
+import { ByHand, byHandOnly, clearLeft, goesBack, inUse } from "./byhand.js";
 import { Eyes } from "./eye.js";
 import { MODES, modes, speak } from "./modes.js";
 import { afterClosing, missing, openNow, PageBook, pagesOf as pagesIn, type PageWindow } from "./kept.js";
@@ -73,6 +74,18 @@ const starting = new Map<string, Promise<BrowserWindow>>();
 const handoffs = new Map<string, { kind: string; reason: string; url: string; at: number }>();
 const captures = new Map<string, { capture: Capture; windowId: string; tab: string; by: By }>();
 const drivers = new Map<string, Driver>();
+/** Browsers that close and open again just now. */
+let reopening = 0;
+/** What an update of this plugin would break off. An open window is not among it. */
+const work = new Work(() => current, () => {
+  const open = [...windows.values()].filter(w => w.alive);
+  if (reopening) return { en: "A browser opens again with its pages", "zh-hans": "浏览器正在带着网页重新打开" };
+  if (captures.size) return { en: "The sound of a browser is recorded", "zh-hans": "正在录制浏览器的声音" };
+  if (open.some(w => control.working(w.id))) return { en: "An agent works in a browser", "zh-hans": "智能体正在使用浏览器" };
+  if (open.some(w => [...w.downloads.values()].some(d => d.state === "inProgress"))) return { en: "A browser downloads a file", "zh-hans": "浏览器正在下载文件" };
+  return null;
+});
+control.onChange(() => work.look());
 let sweeper: NodeJS.Timeout | null = null;
 let tender: NodeJS.Timeout | null = null;
 let tending: Promise<void> | null = null;
@@ -332,7 +345,7 @@ function wire(ctx: PluginContext, w: BrowserWindow) {
   });
   w.onHidden = () => noteHidden(w);
   w.onTabs = () => jobs.look();
-  w.onDownload = (d, frame) => { if (frame === null) jobs.files.moves(w, d); else void jobs.files.begins(w, d, frame); };
+  w.onDownload = (d, frame) => { work.look(); if (frame === null) jobs.files.moves(w, d); else void jobs.files.begins(w, d, frame); };
   if (!w.options.headless) void pidOf(w).then(() => jobs.look());
   w.label.place = placeOf(ctx) ?? w.label.place;
   w.onPlace = place => { for (const x of windows.values()) x.label.place = place; try { fs.writeFileSync(placeFile(ctx), JSON.stringify(place)); } catch { /* the next time */ } };
@@ -417,6 +430,7 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
 async function freeProfile(profile: string, file: string, name: string) {
   // One that was just closed may still be writing.
   for (const end = Date.now() + 4000; inUse(profile); await new Promise(r => setTimeout(r, 50))) if (Date.now() > end) throw fail("This browser is open already, but PKM does not hold it. Close its window first.", "IN_USE");
+  clearLeft(profile);
   const back = goesBack(profile, file);
   if (back) throw fail(`This browser was last opened with version ${back.had}, and ${name} here is version ${back.is}. An older version could damage what is kept in it. Update ${name} first.`, "OLDER_VERSION");
 }
@@ -442,7 +456,11 @@ async function startByHand(ctx: PluginContext, id: string, o: { restore?: boolea
   return hand.start(identity, { path: file, name }, profile, { ...o, bridge, passwordStore: passwordStore(false) });
 }
 /** From a window that agents could use to one that is his alone, with the same pages. No agent has access to it afterwards. */
-async function toHand(ctx: PluginContext, id: string) {
+/** It is not broken off: an update waits until the pages are there. */
+async function again<T>(fn: () => Promise<T>): Promise<T> { reopening++; work.look(); try { return await fn(); } finally { reopening--; work.look(); } }
+const toHand = (ctx: PluginContext, id: string) => again(() => goByHand(ctx, id));
+const toControl = (ctx: PluginContext, id: string, by: string) => again(() => goControlled(ctx, id, by));
+async function goByHand(ctx: PluginContext, id: string) {
   const identity = store.get(id), w = runningOf(id);
   if (hand.get(id)) return;
   if (apps.ownerOf(id)) throw fail("this browser belongs to a plugin", "INVALID_ARGUMENT");
@@ -509,7 +527,7 @@ async function compareControlled(w: BrowserWindow, was: PageWindow[] | null) {
   if (miss.length) book.write(id, { at: Date.now(), to: "control", windows: was, missing: miss }); else book.done(id);
 }
 /** Agents are let in: closed, and opened again with the same pages, so that it can be controlled. */
-async function toControl(ctx: PluginContext, id: string, by: string) {
+async function goControlled(ctx: PluginContext, id: string, by: string) {
   if (!hand.get(id)) return null;
   if (store.get(id).burn) throw fail("Closing this browser deletes it, so it cannot open again. Close it yourself first.", "INVALID_ARGUMENT");
   const profile = hand.profileOf(id)!, early: Array<PageWindow[] | null> = [], oneByOne = await hand.close(id, true, () => early.push(openNow(profile)));
@@ -2495,7 +2513,7 @@ export default definePlugin({
     // When this version runs: PKM delivers its events only then.
     setTimeout(() => void dropOldSettings(ctx), 500).unref?.();
     await sweepLeftovers(ctx, kept).catch(error => ctx.log.warn(`cleanup of leftovers: ${(error as Error).message}`));
-    sweeper = setInterval(() => { void refreshAccess(); }, 5000);
+    sweeper = setInterval(() => { void refreshAccess(); work.look(); }, 5000);
     sweeper.unref?.();
     tender = setInterval(() => { tending ??= tendHidden(ctx).catch(error => ctx.log.warn(`hidden browsers: ${(error as Error).message}`)).finally(() => { tending = null; }); }, CHECK_MS);
     tender.unref?.();
@@ -2514,6 +2532,7 @@ export default definePlugin({
     },
   },
   async deactivate() {
+    await work.end();
     eyes.closeAll();
     apps.shutdown();
     attend.stop();

@@ -25,6 +25,7 @@ import { micChunks, micShim } from "./mic.js";
 import type { Bridge } from "./proxy.js";
 import { NetworkLog, type IdentityLog } from "./activity.js";
 import { asPkm, gate, newTabPage } from "./acting.js";
+import { standing } from "./alive.js";
 import { control, type Agent } from "./control.js";
 import { Frame, framePreferences, opensPagesAgain } from "./frame.js";
 import { Label } from "./label.js";
@@ -188,8 +189,8 @@ export class BrowserWindow {
     preparePreferences(identity, profileDir, !!options.eye);
     const keep = options.eye && (options.restore || opensPagesAgain(profileDir));
     const args = launchArgs(identity, profileDir, { ...options, bridgePort: bridge?.port, startUrl: "about:blank" });
-    const created = await ctx.executions.create({ kind: "realbrowser-window", input: { identity: identity.id, headless: !!options.headless }, start: true, leaseMs: LEASE_MS });
-    const execution = { id: created.execution.id, epoch: created.lease!.epoch };
+    const held = await standing(ctx, "realbrowser-window", { identity: identity.id, headless: !!options.headless }, LEASE_MS);
+    const execution = held;
     let info: ProcessInfo;
     try {
       info = await ctx.call<ProcessInfo>("pkm.process", "spawn", {
@@ -220,8 +221,8 @@ export class BrowserWindow {
     cdp.next = h.next;
     // Its lease keeps this plugin running. It may have run out while no version ran.
     await ctx.executions.heartbeat(h.execution.id, h.execution.epoch, { leaseMs: LEASE_MS }).catch(async () => {
-      const e = await ctx.executions.create({ kind: "realbrowser-window", input: { identity: identity.id, headless: !!h.options.headless }, start: true, leaseMs: LEASE_MS });
-      w.execution = { id: e.execution.id, epoch: e.lease!.epoch };
+      const held = await standing(ctx, "realbrowser-window", { identity: identity.id, headless: !!h.options.headless }, LEASE_MS);
+      w.execution = held;
     });
     fs.mkdirSync(w.dir, { recursive: true });
     w.labelled = true;

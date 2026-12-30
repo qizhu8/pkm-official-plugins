@@ -10,6 +10,7 @@
   browser that may be asleep, PKM hears your choice in two ways, and if it cannot answer, the menu says so and what to do.
 - *By hand only* did not stand in that menu any more after the browser had rested, and the eye could disappear altogether. Both are mended.
 - After an update of PKM with the browser open, the eye is renewed. Where that is not possible, one line on the browser's page tells you.
+- An open browser no longer holds up *Update all* (PKM 5.1.59). An agent at work, a download, a recording and a window that is just opening again do.
 
 ## 0.10.0-beta.7
 
