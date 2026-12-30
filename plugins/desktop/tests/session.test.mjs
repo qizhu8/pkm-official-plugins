@@ -169,7 +169,7 @@ const inEditor = { x: 960, y: 580 };
 const inMail = { x: 500, y: 200 };
 /** Run one scripted task limited to `apps`; `scene` is shown before it is allowed. */
 async function limited(t, apps, script, scene = null, until = s => s.state === "done") {
-  const env = await setup(t, script);
+  const env = await setup(t, script, { timing: { bring: false } });
   const { taskId } = await env.start("Write a note", { apps });
   if (scene) await env.helper().request("sim.scene", scene);
   await env.click("grant", "allow");
@@ -248,27 +248,35 @@ test("app limit: the block list wins over it, and without a limit every app that
   const script = () => [() => act("Focus", [{ type: "focus_app", app: "notepad" }]), () => act("Write", [{ type: "click", ...inEditor }]), () => act("Read", [{ type: "click", ...inMail }])];
   const free = await limited(t, undefined, script());
   assert.deepEqual(free.steps, ["completed", "completed", "completed"]);
-  const env = await setup(t, [() => act("Write", [{ type: "click", ...inEditor }])], { blockedApps: ["notepad.exe"] });
+  const env = await setup(t, [() => act("Write", [{ type: "click", ...inEditor }])], { blockedApps: ["notepad.exe"], timing: { bring: false } });
   const { taskId } = await env.start("Write", { apps: ["notepad.exe"] });
   await env.click("grant", "allow");
   const task = await env.until(taskId, s => s.state === "done");
   assert.deepEqual([task.steps[0].status, /notepad\.exe.*focus_app or open/.test(task.steps[0].error)], ["denied", true], "refused; the user is not asked for anything");
 });
 
-test("app limit: the third refusal hands the task to the user, who resumes it; the card names programs and says what is not limited", { skip }, async t => {
+test("app limit: PKM itself brings a program of the task to the front, at the start and after three refusals; the user is never asked for it", { skip }, async t => {
   const outside = () => act("Look at the mail", [{ type: "click", ...inMail }]);
-  const env = await setup(t, [outside, outside, outside, outside]);
+  const env = await setup(t, [outside, outside, outside]);
   const { taskId } = await env.start("Write a note", { apps: ["Word", "notepad.exe"] });
   const lines = (await env.helper().request("sim.state")).overlay.card.rows.map(r => r.text).join("\n");
   assert.match(lines, /only winword\.exe, notepad\.exe/);
   assert.match(lines, /These may open others/);
   await env.click("grant", "allow");
-  const handed = await env.until(taskId, s => s.state === "handoff");
-  assert.deepEqual(handed.steps.map(s => s.status), ["denied", "denied", "handoff"]);
-  assert.match(handed.banner.text, /^Bring an app of this task to the front, or close Outlook\.$/);
-  await env.host.call("pkm.desktop", "user.control", { taskId, op: "resume" });
-  const done = await env.until(taskId, s => s.state === "done");
-  assert.equal(done.steps[3].status, "denied", "resuming does not lift the limit");
+  const done = await env.until(taskId, s => s.endedAt || s.state === "handoff");
+  assert.equal(done.state, "done");
+  assert.match(env.model.state.seen[0], /Active window: notepad/i, "Outlook was in front");
+  assert.deepEqual(done.steps.map(s => s.status), ["denied", "denied", "denied"], "the limit stays");
+  assert.match(done.steps[2].error, /PKM brought a program of this task to the front/);
+});
+
+test("app limit: no program of the task can be had: it ends and says so", { skip }, async t => {
+  const outside = () => act("Look at the mail", [{ type: "click", ...inMail }]);
+  const env = await setup(t, [outside, outside, outside]), { taskId } = await env.start("Write", { apps: ["Word"] });
+  await env.click("grant", "allow");
+  const end = await env.until(taskId, s => s.endedAt || s.state === "handoff");
+  assert.equal(end.state, "failed");
+  assert.match(end.reason, /none of the programs of this task \(winword\.exe\) could be brought to the front or opened/);
 });
 
 test("app limit: pkm.computer v2 sessions are limited by apps.allow; a limit that names no program is refused", { skip }, async t => {

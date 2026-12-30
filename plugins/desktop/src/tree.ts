@@ -66,7 +66,7 @@ export class TreeView {
       const key = `${base}|${nth}`, id = this.ids.get(key) ?? `e${this.next++}`;
       ids.set(key, id);
       const flags = [n.password ? "password" : "", n.state ?? "", n.focused ? "focused" : "", n.enabled === false ? "disabled" : ""].filter(Boolean).join(" ");
-      const value = n.password ? "" : flat(n.value) && flat(n.value) !== name ? ` ="${middle(flat(n.value), 100)}"` : "";
+      const value = n.password ? "" : flat(n.value) && flat(n.value) !== name ? ` ="${middle(flat((n.value ?? "").trimEnd().replace(/\r\n|[\r\n]/g, " ⏎ ")), 100)}"` : "";
       const twice = (same.get(`${n.role}|${name}`) ?? 0) > 1 || !name;
       const place = twice && n.rect ? ` @${Math.round(n.rect.x + n.rect.width / 2)},${Math.round(n.rect.y + n.rect.height / 2)}` : "";
       return { id, node: n, text: `${id} ${ROLE[n.role] ?? n.role}${name ? ` "${cut(name, 80)}"` : ""}${value}${flags ? ` ${flags}` : ""}${place}` };

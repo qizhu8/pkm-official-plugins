@@ -951,6 +951,21 @@ impl Desktop for WinDesktop {
         unsafe { uia.GetFocusedElement() }.ok().map(|e| current_element(&e))
     }
 
+    fn field_text(&self) -> Option<String> {
+        if !self.may_ask_front() {
+            return None;
+        }
+        unsafe {
+            let e = uia()?.GetFocusedElement().ok()?;
+            if e.CurrentIsPassword().map_or(true, |p| p.as_bool()) {
+                return None;
+            }
+            // An editor's text first: the value of a long one may be cut.
+            let text = e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok().and_then(|p| p.DocumentRange().ok()?.GetText(200_000).ok()).map(|t| t.to_string());
+            text.or_else(|| e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok()?.CurrentValue().ok().map(|v| v.to_string()))
+        }
+    }
+
     fn ui_tree(&self, max_nodes: usize, depth: usize) -> Option<Vec<Node>> {
         // The same window is asked about and read, also when another one comes to the front meanwhile.
         let front = unsafe { GetForegroundWindow() };

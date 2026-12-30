@@ -19,17 +19,24 @@ test("he starts it with one click, its table is kept, and the next task uses the
   const e = await env(t);
   assert.deepEqual([(await e.call("hands.get")).table, (await e.call("hands.get")).possible], [null, true]);
   await e.call("hands.test");
-  assert.match((await e.call("hands.get")).running, /test window|leave them alone|line|Clicks/i);
+  assert.match((await e.call("hands.get")).running, /test window| of 8 · /i);
   await assert.rejects(e.start("Something else"), /tests mouse and keyboard just now/);
   const { table, failed } = await e.over();
   assert.equal(failed, null);
-  assert.deepEqual([table.done, table.long.lost, table.long.whole, table.kinds.wrong, table.text.wrong, table.down, table.screens[0].hits.within1], [true, 0, true, [], 0, [], 40], JSON.stringify(table));
+  assert.deepEqual([table.done, table.drawings.map(d => [d.name, d.lost]), table.kinds.wrong, table.text.wrong, table.down, table.screens[0].hits.within1], [true, [["basic", 0], ["signature", 0]], [], 0, [], 20], JSON.stringify(table));
   assert.equal(e.asked.some(([op]) => op === "observe" || op === "card"), false, "no picture, no question");
   assert.equal(e.model.state?.seen?.length ?? 0, 0, "no model");
   const { taskId } = await e.start("Look once");
   await e.host.call("pkm.desktop", "user.grant", { taskId, decision: "allow" });
   await e.until(taskId, x => x.state === "done");
   assert.deepEqual(e.asked.findLast(([op]) => op === "session.begin")[1].pace, table.pace);
+  // The next test begins with what is known and draws something else; the same number draws the same, and the rest of the table stays.
+  await e.call("hands.test");
+  const second = (await e.over()).table, known = e.asked.findLast(([op]) => op === "hands.test")[1].known;
+  assert.deepEqual([known.point, known.character, typeof known.seconds.text], [table.pace.pointUs, table.pace.characterUs, "number"]);
+  await e.host.call("pkm.desktop", "hands.test", { seed: table.seed });
+  const third = (await e.over()).table;
+  assert.deepEqual([third.seed, third.drawings.map(d => d.points), third.text], [table.seed, table.drawings.map(d => d.points), second.text]);
 });
 
 test("stopped in the middle it says so, and does not take the place of a whole one", { skip: skip || !bin, timeout: 60_000 }, async t => {

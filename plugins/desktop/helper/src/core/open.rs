@@ -115,6 +115,12 @@ pub fn decide(a: &Value, shell: &dyn Shell, blocked: &[String], allowed: &[Strin
     } else if nowhere(&app) {
         app = file_name(&app).to_string();
     }
+    // The path of a program that Windows installed and that is allowed by its name, or known by it, is that name said longer.
+    let same = |p: &str| { let exe = KNOWN.iter().find(|(n, _)| *n == app.to_lowercase()).map_or(app.as_str(), |(_, e)| e); app.is_empty() || file_name(exe).trim_end_matches(".exe").eq_ignore_ascii_case(file_name(p).to_lowercase().trim_end_matches(".exe")) };
+    if local(&target) && extension(&target) == "exe" && shell.installed(&target.replace('/', "\\")) && same(&target)
+        && (only.iter().any(|o| o.eq_ignore_ascii_case(file_name(&target))) || KNOWN.iter().any(|(_, e)| e.eq_ignore_ascii_case(file_name(&target)))) {
+        app = std::mem::take(&mut target);
+    }
     let mut start = Start { app: String::new(), file: String::new(), argument: None, shown: String::new(), verdict: Verdict::Yes };
     let no = |mut s: Start, why: String| { s.verdict = Verdict::No(why); s };
     if app.is_empty() && target.is_empty() {

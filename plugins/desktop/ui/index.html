@@ -37,6 +37,7 @@
     .dc-run-open[aria-expanded="true"] .dc-turn { transform: rotate(90deg); }
     .dc-run-body { display: grid; gap: var(--pkm-gap-m); padding: var(--pkm-gap-m) 0; min-width: 0; }
     .dc-run-body p, .dc-run-body dd { overflow-wrap: anywhere; user-select: text; }
+    .dc-asks { display: grid; gap: var(--pkm-gap-s); padding: var(--pkm-gap-s) var(--pkm-gap-m); border: 1px solid var(--pkm-accent); border-radius: var(--pkm-radius-l); }
     .dc-said { white-space: pre-line; }
     .dc-checks { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px var(--pkm-gap-s); margin: 0; }
     .dc-checks dt { font-weight: 600; }
@@ -108,10 +109,11 @@
           <summary><span class="codicon codicon-chevron-right dc-turn" aria-hidden="true"></span><h3 data-i18n="dc.hands.title"></h3><span id="tested" class="pkm-muted"></span></summary>
           <div>
             <p class="pkm-muted" data-i18n="dc.hands.text"></p>
-            <div class="dc-row"><button id="test" class="pkm-btn" type="button" data-i18n="dc.hands.start"></button><button id="copy" class="pkm-btn" type="button" data-i18n="dc.hands.copy" hidden></button></div>
+            <div class="dc-row"><button id="test" class="pkm-btn" type="button" data-i18n="dc.hands.start"></button><button id="everything" class="pkm-btn" type="button" data-i18n="dc.hands.everything" hidden></button><button id="copy" class="pkm-btn" type="button" data-i18n="dc.hands.copy" hidden></button></div>
             <p id="testing" role="status" hidden></p>
             <dl id="measured" class="dc-measured" hidden></dl>
             <p id="honest" class="pkm-muted" data-i18n="dc.hands.honest" hidden></p>
+            <div class="dc-row"><button id="same" class="pkm-btn" type="button" hidden></button><button id="limits" class="pkm-btn" type="button" data-i18n="dc.hands.limits" hidden></button></div>
           </div>
         </details>
       </div>

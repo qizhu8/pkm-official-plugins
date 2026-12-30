@@ -6,7 +6,7 @@
     "zh-hans": "桌面操控"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.7.0-beta.6",
+  "version": "0.7.0-beta.8",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -381,6 +381,26 @@
               "type": "string",
               "maxLength": 8000,
               "description": "What you know of the program: shortcuts, where things are, what goes wrong. Its model reads it before it begins; it is kept on this computer for the next task there"
+            },
+            "checks": {
+              "type": "array",
+              "maxItems": 20,
+              "description": "What has to be proven before it is done, e.g. [{\"what\": \"the result\", \"shows\": \"56,088\"}] or [\"both lines stand in the note\"]. PKM finds the words on the screen itself and closes nothing before. Without it the numbered questions of the goal count.",
+              "items": {
+                "type": [
+                  "string",
+                  "object"
+                ],
+                "properties": {
+                  "what": {
+                    "type": "string"
+                  },
+                  "shows": {
+                    "type": "string",
+                    "description": "the words that must stand on the screen"
+                  }
+                }
+              }
             }
           },
           "required": [
@@ -855,6 +875,13 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 100
+            },
+            "seen": {
+              "type": [
+                "boolean",
+                "integer"
+              ],
+              "description": "true: what the model saw, as a list; a number: one picture (as desktop_task_seen, for a caller on another machine)"
             }
           },
           "required": [
@@ -865,7 +892,7 @@
       },
       {
         "name": "desktop_task_seen",
-        "description": "What the model saw in a desktop_task that you started, when the user allowed it on the task's card: first the list, as text (step, what was read there); with n one picture of it. Read the list first; most questions are answered there. Pictures of the whole screen only the user can look at.",
+        "description": "What the model saw in a desktop_task that you started: first the list, as text (step, what was read there); with n one picture of it. When the user did not allow it on the task's card, this call asks them once, with the pictures in front of them; call again later. Read the list first; most questions are answered there. Pictures of the whole screen only the user can look at.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1409,16 +1436,16 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "fcaf2ef22ca61cc28564375d3daceaadd6d6e345b6639f67952971485f9de46a",
-    "dist/index.js": "2963582381d6b7755530d89b1461054d01c493b54b43beeac7386fa528117fef",
-    "ui/app.js": "9cc0dc7883d16454d1a3795ce290b064dc52fae96e6d860e4f47878625212491",
-    "ui/index.html": "b11f92a6d1ff7c62ee28a2692cfd65427fab1a59627be820772c6af75386a336",
-    "ui/locales/en.js": "120e1d2ee719f0d23fca7f9b35310f959a0739edf57414842e96eb3a0b273488",
-    "ui/locales/zh-hans.js": "b366bbad274f2334ab6b99e88bd4c1139735e6ca2ea56004493b8996a922d007",
+    "bin/win32-x64/pkm-desktop-helper.exe": "23082bfb5db16a3a260b589ea9a674a3133036e23602a3872c64907eb4e5684c",
+    "dist/index.js": "1c60004e6a389c1acc17e60287bdf9eb393aaeb7c314d99d82e306275db374bc",
+    "ui/app.js": "91b9d8e9b93e6e202d03b0dd61ec188ae001ce2a6656f9a93ab45ac51abdff26",
+    "ui/index.html": "c12068146bf18a43ad276c4bcb5b5b7429b7355ff9575e40d3f851fa7bf1b473",
+    "ui/locales/en.js": "25a3ffbebac924bff537c0f099e3cb7c611758080430e907763b7fa963fe81f2",
+    "ui/locales/zh-hans.js": "bc5b08d44b2595f3c0b72a592bc3b8eeb205a0b4e4a52b3602606574ab4791fc",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
     "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
-    "ui/seen.js": "474f4458fdd48730f596968fe6598f827c55f7e86a5687408b09ac55d6542de5"
+    "ui/seen.js": "1ac1daef871c942e9031ce83af2a15b572d5f950564717a3ed8cfa4c4ab2537d"
   }
 }

@@ -33,7 +33,8 @@ import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
 import { forgetGuide, guides } from "./guide.js";
-import { checksOf, emptyBin, keepRun, looks, onePage, pathOf, picture, putBack, remove, runs, stillThere, tidySeen } from "./seen.js";
+import { checksOf, emptyBin, keepRun, looks, onePage, pathOf, picture, putBack, remove, runs, shareRun, stillThere, tidySeen } from "./seen.js";
+import { checksFor, type Check } from "./checks.js";
 import { OwnHands, Refusal, tidy, type StretchArgs, type Stretched } from "./own.js";
 import { planWeb, Web, type TabState, type WebPlan } from "./web.js";
 import { total, used } from "./usage.js";
@@ -77,7 +78,7 @@ export function createPlugin(options: Options = {}) {
   let current: DesktopTask | null = null;
   /** It is over, and its list is still on the screen with the result. */
   let ended: DesktopTask | null = null;
-  const sessions = new Map<string, DesktopTask>();
+  const sessions = new Map<string, DesktopTask>(), SHARE_PREFIX = "pkm.desktop/share:";
   const timing: Timing = { grantTimeoutMs: 5 * 60_000, ...options.timing };
   const lang = options.lang ?? systemLang();
   /** Jobs whose items an agent starts one by one, by asker and title. */
@@ -152,6 +153,17 @@ export function createPlugin(options: Options = {}) {
     }).catch(error => { rowsKept = false; ctx.log.warn(`keeping the rows of a job: ${(error as Error).message}`); });
   }
 
+  /** Keeps the plugin awake while a window of it is open, and holds nothing back (PKM before 5.1.59 keeps nothing back for any). What ends it; null: it could not be. */
+  async function resting(en: string, zh: string): Promise<(() => Promise<void>) | null> {
+    try {
+      const made = await ctx.executions.create({ kind: "desktop-list", start: true, leaseMs: LEASE_MS, standing: true, title: { en, "zh-hans": zh } } as never), { id } = made.execution, epoch = made.lease!.epoch;
+      const end = () => ctx.executions.update(id, epoch, { state: "succeeded", result: {} }).then(() => undefined, () => undefined);
+      const beat = setInterval(() => void ctx.executions.heartbeat(id, epoch, { leaseMs: LEASE_MS }).catch(() => undefined), LEASE_MS / 3);
+      beat.unref?.();
+      return async () => { clearInterval(beat); await end(); };
+    } catch { return null; }
+  }
+
   async function startLink(executionId?: string): Promise<HelperLink> {
     if (options.link) return options.link(ctx, executionId);
     if (options.helper) return ProcessLink.start(ctx, options.helper[0], executionId, options.helper.slice(1));
@@ -201,7 +213,7 @@ export function createPlugin(options: Options = {}) {
     if (hands.now) throw new Error("the user tests mouse and keyboard just now; try again in a minute");
     // The list of the job before makes room.
     ended?.closeList();
-    const created = await ctx.executions.create({ kind: "desktop-task", input: { goal: goal.goal.slice(0, 200) }, start: true, leaseMs: LEASE_MS });
+    const created = await ctx.executions.create({ kind: "desktop-task", input: { goal: goal.goal.slice(0, 200) }, start: true, leaseMs: LEASE_MS, title: each(l => words(l).running.task) } as never);
     const execution = { id: created.execution.id, epoch: created.lease!.epoch };
     let link: HelperLink, displays: Display[];
     try {
@@ -239,10 +251,14 @@ export function createPlugin(options: Options = {}) {
       // The next one can begin while this list is still read.
       if (current === task) [current, ended] = [null, task];
       // The screen says what came of it first.
+      const over = () => ctx.executions.update(execution.id, execution.epoch, task.state === "failed"
+        ? { state: "failed", error: { message: task.record.reason ?? "failed" } } : { state: "succeeded", result: { state: task.state } }).catch(() => undefined);
+      // The list that is still read only keeps the helper alive: an update need not wait for it.
+      const list = await resting(words("en").running.list, words("zh-hans").running.list);
+      if (list) await over();
       await Promise.race([task.said(), link.alive ? new Promise(() => undefined) : Promise.resolve()]);
       await link.close().catch(() => undefined);
-      await ctx.executions.update(execution.id, execution.epoch, task.state === "failed"
-        ? { state: "failed", error: { message: task.record.reason ?? "failed" } } : { state: "succeeded", result: { state: task.state } }).catch(() => undefined);
+      if (list) await list(); else await over();
       if (current === task) current = null;
       if (ended === task) ended = null;
       void tidied();
@@ -273,7 +289,7 @@ export function createPlugin(options: Options = {}) {
     return planWeb(ctx, { url }, [], files, true).catch(() => undefined);
   }
 
-  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan; most?: TaskRecord["most"]; given?: string }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
+  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan; most?: TaskRecord["most"]; given?: string; checks?: Check[] }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
     const minutes = refused.minutes(who);
     if (minutes) throw new Error(`REFUSED_RECENTLY: the user did not allow a task of ${who!.name} just now; they are not asked again for ${minutes} min. Do not repeat the call; ask them first if it is still needed.`);
     const s = await settings();
@@ -484,6 +500,34 @@ export function createPlugin(options: Options = {}) {
     return who;
   };
 
+  /** What the model saw, for the caller that started the task. */
+  const seenBy = async (args: any, info: CallInfo) => {
+        const id = String(args?.taskId ?? ""), run = (await runs(ctx)).find(r => r.task === id), who = await whoAsks(ctx, info ?? {} as CallInfo, lang);
+        // Another agent does not even learn that there is such a task.
+        if (!run || !run.asker || run.asker !== who.key) throw new Error(`no pictures of a task ${clean(id, 64)} that you started`);
+        if (!run.shared) {
+          if (run.refused && Date.now() - run.refused < 60 * 60_000) throw new Error("the user does not want you to see the pictures of this task. Do not ask again; they can give you what you need");
+          // This call is the question: the one place where the user sees what it is about, and answers.
+          if (!run.asks) {
+            await shareRun(ctx, id, { asks: Date.now() });
+            const n = (await looks(ctx, id)).filter(l => l.picture && !l.whole).length;
+            await ctx.call("pkm.attention", "raise", { item: { key: `${SHARE_PREFIX}${id}`, view: "pkm.desktop/task", severity: "info", requiresAction: true, reason: each(l => fill(words(l).share.asks, { who: run.askerName ?? "", n })), todo: each(l => words(l).share.todo), openLabel: each(l => words(l).share.open) } }, { deadlineMs: 5000 }).catch(error => ctx.log.warn(`asking for the pictures of a task: ${(error as Error).message}`));
+            void ctx.publish("desktop.task.changed", { taskId: id }, { durable: false }).catch(() => undefined);
+          }
+          return { taskId: id, asked: true, message: "The user is asked now, with the pictures in front of them (PKM › Tools › Desktop Control). Go on with something else and call again later; do not ask them another way" };
+        }
+        const there = await stillThere(ctx, id), all = await looks(ctx, id);
+        if (args?.n === undefined) {
+          const r = await recordOf(id);
+          return { taskId: id, goal: run.goal, ...(r?.result ? { result: r.result } : {}), looks: all.map(l => ({ n: l.n, ...(l.step ? { after: l.step } : {}), ...(l.check ? { check: l.check } : {}), ...(l.read ? { read: l.read } : {}), ...(l.outcome ? { then: clean(l.outcome, 160) } : {}),
+            picture: !l.picture ? "none" : l.whole ? "of the whole screen: only for the user" : !there(l) ? "deleted" : l.same ? `the same as ${l.same}` : l.like ? "nearly the same as the one before" : "yes" })) };
+        }
+        const l = all.find(x => x.n === Number(args.n));
+        if (!l?.picture || !there(l)) throw new Error(`there is no picture ${args.n}`);
+        if (l.whole) throw new Error("this picture shows the whole screen: only the user can look at it");
+        return { content: [{ type: "text", text: JSON.stringify({ n: l.n, after: l.step, read: l.read, window: l.window, width: l.picture.width, height: l.picture.height }) }, { type: "image", data: (await picture(ctx, id, l.n)).toString("base64"), mimeType: "image/jpeg" }] };
+      };
+
   function summary(task: DesktopTask) {
     const r = task.record;
     const last = r.steps[r.steps.length - 1];
@@ -503,8 +547,11 @@ export function createPlugin(options: Options = {}) {
       ...(q ? { request: { ...(q.type === "do" ? { type: "do", kind: q.kind } : q.type === "more" ? { type: "keep-going", why: q.why, done: q.done, left: q.left } : { type: "answer", question: q.question, choices: q.choices, youMayAnswer: !q.userOnly }), waitsUntil: new Date(q.until).toISOString() } } : {}),
       ...(last ? { lastStep: { intent: last.intent, status: last.status, ...(last.error ? { error: last.error } : {}) } } : {}),
       ...(r.job ? { job: { title: r.job.title, progress: progress(r.job, "en"), items: r.job.items.map(({ values: _v, sending: _s, pressed: _p, sent, ...i }) => task.final && sent ? { ...i, sent } : i), ...(r.job.checked && task.final ? { checked: r.job.checked } : {}) } } : {}),
+      ...(r.checks ? { checks: r.checks.map((c, i) => ({ n: i + 1, what: c.what, ...(c.proof ? { proven: c.proof.slice(0, 400), by: c.by === "code" ? "found on the screen by the program" : "read in a picture by the model" } : { proven: null }) })) } : {}),
+      // What explains a failure without a picture.
+      ...(r.refused ? { firstRefusedPlace: r.refused } : {}), ...(r.paper ? { paper: r.paper } : {}),
       ...(r.result ? { result: r.result } : {}), ...(r.reason && r.state !== "running" ? { reason: r.reason } : {}),
-      ...(r.usage.calls ? { usage: { ...(r.looks?.n ? { looks: { n: r.looks.n, withASecond: r.looks.second, msEach: Object.fromEntries((["hidden", "still", "capture", "compare", "elements", "encode", "pipe", "store"] as const).map(k => [k, Math.round(r.looks![k] / r.looks!.n)])), msSecond: r.looks.second ? Math.round(r.looks.secondMs / r.looks.second) : 0 } } : {}), ...(r.time ? { seconds: Object.fromEntries(Object.entries(r.time).map(([k, v]) => [k, Math.round(v / 100) / 10])) } : {}), steps: r.steps.length, stepsWithPicture: r.steps.filter(s => s.usage?.picture).length, modelCalls: r.usage.calls, pictures: r.usage.pictures, tokens: total(r.usage), inputTokens: r.usage.input, cachedInputTokens: r.usage.cached,
+      ...(r.usage.calls ? { usage: { ...(r.looks?.n ? { looks: { n: r.looks.n, withASecond: r.looks.second, nothingChanged: r.looks.quiet ?? 0, msEach: Object.fromEntries((["hidden", "still", "capture", "compare", "elements", "encode", "pipe", "store"] as const).map(k => [k, Math.round(r.looks![k] / r.looks!.n)])), msSecond: r.looks.second ? Math.round(r.looks.secondMs / r.looks.second) : 0 } } : {}), ...(r.time ? { seconds: Object.fromEntries(Object.entries(r.time).map(([k, v]) => [k, Math.round(v / 100) / 10])) } : {}), steps: r.steps.length, stepsWithPicture: r.steps.filter(s => s.usage?.picture).length, modelCalls: r.usage.calls, pictures: r.usage.pictures, tokens: total(r.usage), inputTokens: r.usage.input, cachedInputTokens: r.usage.cached,
         outputTokens: r.usage.output, estimated: r.usage.about, ...(r.limits ? { mostTokens: r.limits.tokens } : {}), model: r.model, text: used(r, "en").line, details: used(r, "en").details,
         // Null: GitHub Copilot did not report them for every call. Absent: the model is not billed in credits.
         ...(r.source?.copilot || r.usage.creditCalls ? { copilotCredits: (r.usage.creditCalls ?? 0) >= r.usage.calls ? r.usage.copilotNanoAiu! / 1e9 : null, creditsReportedFor: r.usage.creditCalls ?? 0 } : {}),
@@ -566,7 +613,7 @@ export function createPlugin(options: Options = {}) {
     },
     async deactivate() {
       await teams.stop();
-      await hands.stop();
+      await hands.close();
       for (const t of [...tasks.values(), ...sessions.values()]) if (!t.final) await t.end("stopped", "PKM stopped Desktop Control").catch(() => undefined);
     },
     events: {
@@ -614,7 +661,8 @@ export function createPlugin(options: Options = {}) {
         if (job?.save && !web) throw new Error("a job that saves files works in Real Browser: give web.url, the page it starts at");
         if (job?.save && !web!.features?.includes("download")) throw new Error("this Real Browser cannot save files for a job yet; the user has to update it (0.10 or later)");
         const chat = isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? "");
-        const start = (job: Job | undefined, by: Who): Promise<DesktopTask> => startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}), ...(most ? { most } : {}), ...(typeof args?.guide === "string" && args.guide.trim() ? { given: args.guide.trim().slice(0, 8000) } : {}) }, chat, by, table ? again : undefined);
+        const checks = checksFor(goal, args?.checks);
+        const start = (job: Job | undefined, by: Who): Promise<DesktopTask> => startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}), ...(most ? { most } : {}), ...(typeof args?.guide === "string" && args.guide.trim() ? { given: args.guide.trim().slice(0, 8000) } : {}), ...(checks && !job ? { checks: structuredClone(checks) } : {}) }, chat, by, table ? again : undefined);
         // The user's click on the end of the job: the same for the rows that were left out. It is asked on their screen again.
         const again = async (names: string[]) => {
           const rows = readTable(args.job, await rowsOf(String(args.job.title ?? "").trim()));
@@ -628,6 +676,8 @@ export function createPlugin(options: Options = {}) {
         return { ...summary(task), message: words("en")[(await settings()).continueByItself ? "grantStop" : "grantStopOnly"] };
       },
       desktop_task_status: async (args: any, _c, info) => {
+        // The same as desktop_task_seen: from another machine this one needs no question of Portal before ours.
+        if (args?.seen !== undefined && args.seen !== false) return seenBy({ taskId: args.taskId, ...(typeof args.seen === "number" ? { n: args.seen } : {}) }, info);
         const task = find(args?.taskId);
         const wait = remaining(info, Math.min(Number(args?.waitSeconds ?? 0), 100) * 1000);
         const mine = own.get(task.id);
@@ -650,22 +700,7 @@ export function createPlugin(options: Options = {}) {
         }
         return summary(task);
       },
-      desktop_task_seen: async (args: any, _c, info) => {
-        const id = String(args?.taskId ?? ""), run = (await runs(ctx)).find(r => r.task === id), who = await whoAsks(ctx, info ?? {} as CallInfo, lang);
-        // Another agent does not even learn that there is such a task.
-        if (!run || !run.asker || run.asker !== who.key) throw new Error(`no pictures of a task ${clean(id, 64)} that you started`);
-        if (!run.shared) throw new Error("the user did not allow you to see the pictures of this task (a choice on the task's card). They can look at them in PKM › Tools › Desktop Control and give you what you need");
-        const there = await stillThere(ctx, id), all = await looks(ctx, id);
-        if (args?.n === undefined) {
-          const r = await recordOf(id);
-          return { taskId: id, goal: run.goal, ...(r?.result ? { result: r.result } : {}), looks: all.map(l => ({ n: l.n, ...(l.step ? { after: l.step } : {}), ...(l.check ? { check: l.check } : {}), ...(l.read ? { read: l.read } : {}), ...(l.outcome ? { then: clean(l.outcome, 160) } : {}),
-            picture: !l.picture ? "none" : l.whole ? "of the whole screen: only for the user" : !there(l) ? "deleted" : l.same ? `the same as ${l.same}` : l.like ? "nearly the same as the one before" : "yes" })) };
-        }
-        const l = all.find(x => x.n === Number(args.n));
-        if (!l?.picture || !there(l)) throw new Error(`there is no picture ${args.n}`);
-        if (l.whole) throw new Error("this picture shows the whole screen: only the user can look at it");
-        return { content: [{ type: "text", text: JSON.stringify({ n: l.n, after: l.step, read: l.read, window: l.window, width: l.picture.width, height: l.picture.height }) }, { type: "image", data: (await picture(ctx, id, l.n)).toString("base64"), mimeType: "image/jpeg" }] };
-      },
+      desktop_task_seen: (args: any, _c, info) => seenBy(args, info),
       look_around: async (args: any) => {
         const mine = ownOf(args?.taskId);
         if (typeof args?.open === "string" && args.open.trim()) await mine.open(args.open.trim(), typeof args.target === "string" ? args.target : undefined);
@@ -723,7 +758,7 @@ export function createPlugin(options: Options = {}) {
         "seen.runs": async (_args: any, _c, info) => {
           pageOnly(info);
           const live = (id: string) => { const t = tasks.get(id); return !!t && !t.final; }, all = await runs(ctx, recordOf);
-          return { runs: all.map(({ asker: _, goal: _goal, ...r }) => ({ ...r, running: live(r.task) })), bytes: all.reduce((sum, r) => sum + r.bytes, 0) };
+          return { runs: all.map(({ asker, goal: _goal, ...r }) => ({ ...r, askerName: asker ? r.askerName : undefined, running: live(r.task) })), bytes: all.reduce((sum, r) => sum + r.bytes, 0) };
         },
         "seen.list": async (args: any, _c, info) => {
           pageOnly(info);
@@ -744,6 +779,13 @@ export function createPlugin(options: Options = {}) {
           if (!paths.length) throw new Error("no picture is chosen");
           const link = await startLink();
           try { return await link.request("pictures.copy", { paths }, 20_000); } finally { await link.close().catch(() => undefined); }
+        },
+        "seen.share": async (args: any, _c, info) => {
+          pageOnly(info);
+          const id = String(args?.taskId);
+          await shareRun(ctx, id, args?.on === true ? { shared: true, refused: undefined } : { shared: false, refused: Date.now() });
+          await ctx.call("pkm.attention", "clear", { key: `${SHARE_PREFIX}${id}` }, { deadlineMs: 5000 }).catch(() => undefined);
+          return {};
         },
         "seen.keep": async (args: any, _c, info) => { pageOnly(info); const id = String(args?.taskId); await keepRun(ctx, id, args?.keep === true, await recordOf(id)); return {}; },
         /** `n`: these pictures of one task; else all that was kept of these tasks, and with `what: "run"` the tasks themselves, too. */
@@ -856,7 +898,7 @@ export function createPlugin(options: Options = {}) {
         "hands.test": (args: any, _c, info) => {
           needUser(info, args);
           if (current && !current.final) throw new Error(words(lang).hands.busy);
-          hands.begin();
+          hands.begin({ ...(args?.limits === true ? { limits: true } : {}), ...(args?.everything === true ? { everything: true } : {}), ...(Number.isInteger(args?.seed) ? { seed: Number(args.seed) } : {}) });
           return { begun: true };
         },
         "hands.stop": async () => { await hands.stop(); return {}; },

@@ -25,7 +25,7 @@ export interface Source { copilot: boolean; name: string; model: string; routed:
 export interface Spent { model: number; look: number; act: number }
 /** Where the looks at the screen went, ms in all: `hidden` asks what the user hid, `still` waits until nothing moves, `pipe` is the way to
  *  the helper and back, `store` hands the picture on. `second`: looks that only added a picture, and what those took. */
-export interface Looks { n: number; hidden: number; still: number; capture: number; compare: number; elements: number; encode: number; pipe: number; store: number; second: number; secondMs: number }
+export interface Looks { n: number; hidden: number; still: number; capture: number; compare: number; elements: number; encode: number; pipe: number; store: number; second: number; secondMs: number; /** After what changed nothing: said in words, without a picture. */ quiet?: number }
 export const NO_LOOKS: Looks = { n: 0, hidden: 0, still: 0, capture: 0, compare: 0, elements: 0, encode: 0, pipe: 0, store: 0, second: 0, secondMs: 0 };
 export interface Used { line: string; details: string[] }
 export const NOTHING: Usage = { calls: 0, pictures: 0, input: 0, cached: 0, output: 0, about: false };

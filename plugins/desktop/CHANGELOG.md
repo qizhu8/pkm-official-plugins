@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.7.0-beta.8
+
+- **The self-test shows everything on its white area**, large: what it does now, what comes next, what passed with ✓ or ✗ and one number, the seconds left.
+  When it needs you, one huge sentence and a countdown. The result stays there until you close it, with *Copy result*, *Again* and *Close*.
+- **It takes well under a minute** when nothing has changed: each kind of input runs once, at the pace this computer is known for. Only a run that is not
+  clean makes it look for the pace, and then it says why it takes longer. *Measure the limits anew* does the full search.
+- **It draws**: circle, square, triangle, star and a signature; with *Test everything* also a cube, a cylinder and a sphere at another angle and in
+  another light each time, and an apple with a cup. The drawings stay to be looked at; their number draws the same ones again.
+- **Long texts are typed faster and nothing is lost**, in tasks too: 1,500 characters at full speed, then PKM waits until the field has them.
+- With Ctrl, Shift or Alt the pointer goes to its place first, then the key is pressed, as a hand does it.
+
+## 0.7.0-beta.7
+
+The basics: Calculator, Notepad and Paint, proven by the program and not by what a model says.
+
+- **PKM goes to the program itself.** After you allow a task, often in VS Code, it brings the program to the front or opens it. It no longer asks you to.
+  A program you allowed by its name also opens by its path without a second question, and *Calculator* is allowed together with what starts it.
+- **What is typed is read back** and compared: the task goes on only when exactly that stands there, else it says from which character on it is different.
+- **A task can say what has to be proven** (`checks`, or the numbered questions of its goal). PKM looks for the words on the screen itself. Before that a
+  task is not done, and PKM reminds the model before it closes anything. The result lists each check.
+- **Drawing in Paint** by what is meant: circle, rectangle, line, fill. PKM finds the paper in the picture before each piece, chooses the tool by its name and
+  looks at once whether the line is there. When it cannot, it says the size of the window, where the paper is, and which tools it found.
+- **After every action PKM compares the window itself.** Nothing changed: the model reads "Nothing happened" and gets no picture. In a window without
+  names a small change is sent as a cut-out. A blinking caret, a button that lights up under the pointer and what moves by itself do not count.
+- **An agent that wants to see the pictures of its task** asks you once, in *What it saw*, right above those pictures. You can also allow it there
+  afterwards. From another machine: `desktop_task_status` with `seen`.
+- Small models: *keys* is understood as *keypress*, and line breaks in a field are shown.
+- With PKM 5.1.59 *Update all* waits for a running task or test, not for the list of a finished one.
+
 ## 0.7.0-beta.6
 
 - **PKM gets to know a new program in one go.** Instead of a picture and a question to the model for each button, it rests on all of them, presses the

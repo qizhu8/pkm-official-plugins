@@ -3,7 +3,7 @@
 //! window is opened in the helper itself, so that the user gets his numbers all the same.
 
 use crate::core::hands::{Got, Place, Target};
-use crate::core::{now_ms, Desktop, Rect};
+use crate::core::{now_ms, Desktop, Point, Rect};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use crate::core::{apart::Apart, policy, report};
@@ -34,8 +34,15 @@ struct Window {
     edit: HWND,
     button: HWND,
     other: HWND,
-    text: String,
     last: Option<POINT>,
+    /// What the white area says (`Test::begins`, `shows_end`), and since when.
+    state: Value,
+    since: u64,
+    /// The pale original of a drawing, in the canvas.
+    original: Vec<Vec<POINT>>,
+    /// Copy, again, close; which one he clicked.
+    choices: [HWND; 3],
+    chosen: Option<&'static str>,
 }
 thread_local!(static WINDOW: RefCell<Window> = RefCell::default());
 
@@ -47,18 +54,167 @@ fn place_of(hwnd: HWND) -> Rect {
     Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top }
 }
 
-/// The part for the pointer, the field and the button, from the inside of the window.
+/// The part for the pointer, the field and the button, from the inside of the window. Above them what is tested now, at their right what is done:
+/// nothing the test does comes there.
 fn parts(hwnd: HWND) -> (Rect, Rect, Rect) {
-    let mut r = RECT::default();
     let mut at = POINT::default();
+    let (r, px) = inside(hwnd);
+    let _ = unsafe { ClientToScreen(hwnd, &mut at) };
+    let (top, below, wide) = (px(HEAD), px(96), r.right - list_width(hwnd));
+    let high = r.bottom - below;
+    (Rect { x: at.x, y: at.y + top, width: wide, height: high - top }, Rect { x: px(8), y: high + px(8), width: wide - px(150), height: below - px(16) }, Rect { x: wide - px(132), y: high + px(8), width: px(124), height: px(32) })
+}
+const HEAD: i32 = 136;
+fn inside(hwnd: HWND) -> (RECT, impl Fn(i32) -> i32) {
+    let mut r = RECT::default();
     let dpi = unsafe {
         let _ = GetClientRect(hwnd, &mut r);
-        let _ = ClientToScreen(hwnd, &mut at);
         GetDpiForWindow(hwnd).max(96) as i32
     };
-    let px = |n: i32| n * dpi / 96;
-    let (wide, high, below) = (r.right, r.bottom, px(96));
-    (Rect { x: at.x, y: at.y, width: wide, height: high - below }, Rect { x: px(8), y: high - below + px(8), width: wide - px(150), height: below - px(16) }, Rect { x: wide - px(132), y: high - below + px(8), width: px(124), height: px(32) })
+    (r, move |n: i32| n * dpi / 96)
+}
+fn list_width(hwnd: HWND) -> i32 {
+    let (r, px) = inside(hwnd);
+    (r.right * 2 / 5).min(px(620))
+}
+
+/// Text in `r`, as large as `size` (at 100 %), smaller when it does not fit. How high it became.
+fn write(hwnd: HWND, dc: HDC, text: &str, mut r: RECT, size: i32, colour: u32, bold: bool, right: bool) -> i32 {
+    let mut units: Vec<u16> = text.encode_utf16().collect();
+    if units.is_empty() {
+        return 0;
+    }
+    for size in [size, size * 5 / 6, size * 2 / 3, size / 2] {
+        unsafe {
+            let font = font_with(hwnd, size, if bold { 600 } else { 400 });
+            let old = SelectObject(dc, font.into());
+            let mut need = RECT { bottom: r.top, ..r };
+            let how = if right { DT_RIGHT | DT_SINGLELINE } else { DT_WORDBREAK } | DT_NOPREFIX;
+            DrawTextW(dc, &mut units, &mut need, how | DT_CALCRECT);
+            let fits = need.bottom <= r.bottom && need.right - need.left <= r.right - r.left || size == size / 2;
+            if fits || size <= 14 {
+                SetBkMode(dc, TRANSPARENT);
+                SetTextColor(dc, COLORREF(colour));
+                DrawTextW(dc, &mut units, &mut r, how);
+            }
+            SelectObject(dc, old);
+            let _ = DeleteObject(font.into());
+            if fits || size <= 14 {
+                return need.bottom - r.top;
+            }
+        }
+    }
+    0
+}
+
+/// The head and the list, on a sheet of their own that is then put there at once.
+fn board(hwnd: HWND, dc: HDC) {
+    let (r, px) = inside(hwnd);
+    let (state, since) = WINDOW.with_borrow(|w| (w.state.clone(), w.since));
+    let text = |k: &str| state[k].as_str().unwrap_or("").to_string();
+    let gone = now_ms().saturating_sub(since) as f64 / 1000.0;
+    let end = state["end"] == true;
+    let wide = r.right - list_width(hwnd);
+    let draw = |area: RECT, paint: &dyn Fn(HDC)| unsafe {
+        let (w, h) = (area.right - area.left, area.bottom - area.top);
+        let sheet = CreateCompatibleDC(Some(dc));
+        let bitmap = CreateCompatibleBitmap(dc, w.max(1), h.max(1));
+        let old = SelectObject(sheet, bitmap.into());
+        let _ = SetViewportOrgEx(sheet, -area.left, -area.top, None);
+        FillRect(sheet, &area, HBRUSH(GetStockObject(WHITE_BRUSH).0));
+        paint(sheet);
+        let _ = SetViewportOrgEx(sheet, 0, 0, None);
+        let _ = BitBlt(dc, area.left, area.top, w, h, Some(sheet), 0, 0, SRCCOPY);
+        SelectObject(sheet, old);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(sheet);
+    };
+    let fill = |dc: HDC, r: RECT, c: u32| unsafe {
+        let brush = CreateSolidBrush(COLORREF(c));
+        FillRect(dc, &r, brush);
+        let _ = DeleteObject(brush.into());
+    };
+    const DARK: u32 = 0x0020_2020;
+    const BLUE: u32 = 0x00c0_5a10;
+    draw(RECT { left: 0, top: 0, right: r.right, bottom: px(HEAD) }, &|dc| {
+        let huge = text("huge");
+        let line = RECT { left: px(16), top: px(6), right: r.right - px(16), bottom: px(HEAD - 14) };
+        if huge.is_empty() {
+            let used = write(hwnd, dc, &text("title"), RECT { bottom: px(52), ..line }, 34, DARK, true, false);
+            write(hwnd, dc, &text("line"), RECT { top: line.top + used + px(4), ..line }, 28, 0x0050_5050, false, false);
+        } else {
+            // From his place he has to see that it is his turn.
+            let left = state["count"].as_f64().map(|ms| (ms / 1000.0 - gone).ceil().max(0.0) as i64).unwrap_or(0);
+            write(hwnd, dc, &huge, RECT { right: r.right - px(150), ..line }, 64, 0x0020_20c0, true, false);
+            write(hwnd, dc, &left.to_string(), RECT { left: r.right - px(140), ..line }, 84, 0x0020_20c0, true, true);
+        }
+        let n = |k: &str| state[k].as_f64().unwrap_or(0.0);
+        let part = if n("seconds") > 0.0 { n("from") + (n("to") - n("from")) * (gone / n("seconds")).min(1.0) } else { n("to") };
+        fill(dc, RECT { left: 0, top: px(HEAD - 6), right: r.right, bottom: px(HEAD) }, 0x00e6_e6e6);
+        fill(dc, RECT { left: 0, top: px(HEAD - 6), right: (r.right as f64 * part) as i32, bottom: px(HEAD) }, BLUE);
+    });
+    draw(RECT { left: wide, top: px(HEAD), right: r.right, bottom: r.bottom - if end { px(64) } else { 0 } }, &|dc| {
+        fill(dc, RECT { left: wide, top: px(HEAD), right: wide + px(1), bottom: r.bottom }, 0x00d8_d8d8);
+        let done: Vec<Value> = state["done"].as_array().cloned().unwrap_or_default();
+        let room = (r.bottom - px(HEAD) - px(if end { 72 } else { 56 })) / (done.len().max(9) as i32);
+        let high = room.min(px(46));
+        for (i, d) in done.iter().enumerate() {
+            let line = RECT { left: wide + px(16), top: px(HEAD + 10) + i as i32 * high, right: r.right - px(14), bottom: px(HEAD + 10) + (i as i32 + 1) * high };
+            let ok = d[0] == true;
+            // Drawn, not written: no font is asked for it.
+            unsafe {
+                let pen = CreatePen(PS_SOLID, px(4), COLORREF(if ok { 0x0040_8020 } else { 0x0020_20c0 }));
+                let old = SelectObject(dc, pen.into());
+                let at = |x: i32, y: i32| POINT { x: line.left + px(x), y: line.top + px(y) };
+                if ok {
+                    let _ = Polyline(dc, &[at(2, 19), at(9, 27), at(23, 9)]);
+                } else {
+                    let _ = Polyline(dc, &[at(4, 10), at(21, 27)]);
+                    let _ = Polyline(dc, &[at(21, 10), at(4, 27)]);
+                }
+                SelectObject(dc, old);
+                let _ = DeleteObject(pen.into());
+            }
+            let middle = line.left + (line.right - line.left) * 58 / 100;
+            write(hwnd, dc, d[1].as_str().unwrap_or(""), RECT { left: line.left + px(36), right: middle, ..line }, 28, DARK, false, false);
+            write(hwnd, dc, d[2].as_str().unwrap_or(""), RECT { left: middle, ..line }, 28, 0x0050_5050, false, true);
+        }
+        if !end && state["left"].is_number() {
+            let left = (state["left"].as_f64().unwrap_or(0.0) - gone).ceil().max(0.0);
+            write(hwnd, dc, &format!("{left} s"), RECT { left: wide + px(16), top: r.bottom - px(46), right: r.right - px(14), bottom: r.bottom - px(4) }, 28, 0x0080_8080, false, true);
+        }
+    });
+}
+
+/// The canvas: a pale original, or at the end what was drawn.
+fn canvas(hwnd: HWND, dc: HDC) {
+    let (r, px) = inside(hwnd);
+    let (state, original) = WINDOW.with_borrow(|w| (w.state.clone(), w.original.clone()));
+    let wide = r.right - list_width(hwnd);
+    let lines = |lines: &[Vec<POINT>], colour: u32| unsafe {
+        let old = SelectObject(dc, GetStockObject(DC_PEN));
+        SetDCPenColor(dc, COLORREF(colour));
+        for l in lines.iter().filter(|l| l.len() > 1) {
+            let _ = Polyline(dc, l);
+        }
+        SelectObject(dc, old);
+    };
+    lines(&original, 0x00e8_ddd0);
+    let pictures = state["pictures"].as_array().cloned().unwrap_or_default();
+    if pictures.is_empty() {
+        return;
+    }
+    let (across, high) = (if pictures.len() > 1 { 2 } else { 1 }, r.bottom - px(HEAD) - px(64));
+    let down = pictures.len().div_ceil(across);
+    let (w, h) = (wide / across as i32, high / down as i32);
+    for (i, p) in pictures.iter().enumerate() {
+        let (x, y) = ((i % across) as i32 * w, px(HEAD) + (i / across) as i32 * h);
+        let of = |k: usize| p["size"][k].as_f64().unwrap_or(1.0).max(1.0);
+        let k = ((w - px(12)) as f64 / of(0)).min((h - px(12)) as f64 / of(1));
+        let all: Vec<Vec<POINT>> = p["lines"].as_array().into_iter().flatten().map(|l| l.as_array().into_iter().flatten().map(|q| POINT { x: x + px(6) + (q[0].as_f64().unwrap_or(0.0) * k) as i32, y: y + px(6) + (q[1].as_f64().unwrap_or(0.0) * k) as i32 }).collect()).collect();
+        lines(&all, 0x00c0_5a10);
+    }
+    write(hwnd, dc, state["number"].as_str().unwrap_or(""), RECT { left: px(16), top: r.bottom - px(52), right: wide - px(16), bottom: r.bottom - px(8) }, 20, 0x0080_8080, false, false);
 }
 
 fn note(kind: String, x: i32, y: i32, keys: u32) {
@@ -107,7 +263,7 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
         WM_MOUSEMOVE => {
             let (x, y) = on_screen();
             note("move".into(), x, y, wparam.0 as u32);
-            if wparam.0 & 1 != 0 {
+            if wparam.0 & 1 != 0 && WINDOW.with_borrow(|w| w.state["end"] != true) {
                 let (cx, cy) = low(lparam);
                 unsafe {
                     let dc = GetDC(Some(hwnd));
@@ -139,6 +295,13 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
                 _ => "up:middle",
             };
             note(kind.into(), x, y, wparam.0 as u32);
+            // The number under the drawings: the same ones again.
+            if message == WM_LBUTTONUP && WINDOW.with_borrow(|w| w.state["end"] == true) {
+                let ((r, px), (cx, cy)) = (inside(hwnd), low(lparam));
+                if cy > r.bottom - px(60) && cx < r.right - list_width(hwnd) {
+                    WINDOW.with_borrow_mut(|w| w.chosen = Some("same"));
+                }
+            }
             unsafe {
                 if message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK {
                     WINDOW.with_borrow_mut(|w| w.last = None);
@@ -172,6 +335,31 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
             note(name.into(), x, y, 0);
             done
         }
+        WM_COMMAND if wparam.0 >> 16 == BN_CLICKED as usize && WINDOW.with_borrow(|w| w.choices.iter().any(|c| c.0 as isize == lparam.0)) => {
+            WINDOW.with_borrow_mut(|w| {
+                let which = w.choices.iter().position(|c| c.0 as isize == lparam.0).unwrap_or(2);
+                if which == 0 {
+                    let text = w.state["copy"].as_str().unwrap_or("").replace('\n', "\r\n");
+                    let _ = super::to_clipboard(Some(hwnd), 13, &text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>());
+                } else {
+                    w.chosen = Some(["copy", "again", "close"][which]);
+                }
+            });
+            done
+        }
+        // The head and the time go on while it works; only what changes there is drawn.
+        WM_TIMER => {
+            unsafe {
+                let dc = GetDC(Some(hwnd));
+                board(hwnd, dc);
+                ReleaseDC(Some(hwnd), dc);
+            }
+            done
+        }
+        WM_CLOSE if WINDOW.with_borrow(|w| w.state["end"] == true) => {
+            WINDOW.with_borrow_mut(|w| w.chosen = Some("close"));
+            done
+        }
         WM_COMMAND if wparam.0 >> 16 == BN_CLICKED as usize && lparam.0 != 0 && WINDOW.with_borrow(|w| w.button.0 as isize == lparam.0) => {
             note("button".into(), 0, 0, 0);
             done
@@ -190,21 +378,8 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
             unsafe {
                 let mut ps = PAINTSTRUCT::default();
                 let dc = BeginPaint(hwnd, &mut ps);
-                let font = font_for(hwnd, 18);
-                let old = SelectObject(dc, font.into());
-                SetBkMode(dc, TRANSPARENT);
-                SetTextColor(dc, COLORREF(0x0030_3030));
-                let mut text: Vec<u16> = WINDOW.with_borrow(|w| w.text.encode_utf16().collect());
-                let mut r = RECT::default();
-                let _ = GetClientRect(hwnd, &mut r);
-                r.top += r.bottom / 5;
-                // An empty buffer has a dangling pointer, which DrawTextW reads: that ended this program at its first picture, before it
-                // had answered anything.
-                if !text.is_empty() {
-                    DrawTextW(dc, &mut text, &mut r, DT_CENTER | DT_WORDBREAK);
-                }
-                SelectObject(dc, old);
-                let _ = DeleteObject(font.into());
+                board(hwnd, dc);
+                canvas(hwnd, dc);
                 let _ = EndPaint(hwnd, &ps);
             }
             done
@@ -218,9 +393,12 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
 }
 
 fn font_for(hwnd: HWND, size: i32) -> HFONT {
+    font_with(hwnd, size, 400)
+}
+fn font_with(hwnd: HWND, size: i32, weight: i32) -> HFONT {
     unsafe {
         let height = -(size * GetDpiForWindow(hwnd).max(96) as i32 / 96);
-        CreateFontW(height, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"))
+        CreateFontW(height, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"))
     }
 }
 
@@ -263,11 +441,51 @@ fn answer(hwnd: HWND, ask: &Value) -> Value {
                 let _ = SetWindowTextW(edit, w!(""));
                 json!({})
             }
-            "say" => {
-                WINDOW.with_borrow_mut(|w| w.text = ask["text"].as_str().unwrap_or("").into());
+            "show" => {
+                let new = ask["state"].clone();
+                let end = new["end"] == true;
+                WINDOW.with_borrow_mut(|w| {
+                    if new["title"].is_string() || end {
+                        (w.state, w.since) = (new, now_ms());
+                    } else {
+                        // Only the sentence is another one.
+                        w.state["line"] = new["line"].clone();
+                    }
+                    w.original.clear();
+                });
+                if end {
+                    let (r, px) = inside(hwnd);
+                    let (edit, button, choices, names) = WINDOW.with_borrow(|w| (w.edit, w.button, w.choices, w.state["buttons"].clone()));
+                    let _ = ShowWindow(edit, SW_HIDE);
+                    let _ = ShowWindow(button, SW_HIDE);
+                    let left = r.right - list_width(hwnd);
+                    let wide = (r.right - left - px(32)) / 3;
+                    let font = font_for(hwnd, 20);
+                    for (i, c) in choices.into_iter().enumerate() {
+                        let name: Vec<u16> = names[i].as_str().unwrap_or(["Copy result", "Again", "Close"][i]).encode_utf16().chain([0]).collect();
+                        let _ = SetWindowTextW(c, PCWSTR(name.as_ptr()));
+                        SendMessageW(c, WM_SETFONT, Some(WPARAM(font.0 as usize)), Some(LPARAM(1)));
+                        let _ = SetWindowPos(c, None, left + px(10) + i as i32 * (wide + px(6)), r.bottom - px(54), wide, px(44), SWP_NOZORDER | SWP_SHOWWINDOW);
+                    }
+                    // He reads it as long as he likes; other windows may be before it now.
+                    let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    let _ = KillTimer(Some(hwnd), 1);
+                } else {
+                    SetTimer(Some(hwnd), 1, 250, None);
+                }
                 let _ = InvalidateRect(Some(hwnd), None, true);
                 json!({})
             }
+            "original" => {
+                let mut at = POINT::default();
+                let _ = ClientToScreen(hwnd, &mut at);
+                let all = ask["strokes"].as_array().into_iter().flatten().map(|l| l.as_array().into_iter().flatten().map(|p| POINT { x: p[0].as_i64().unwrap_or(0) as i32 - at.x, y: p[1].as_i64().unwrap_or(0) as i32 - at.y }).collect()).collect();
+                WINDOW.with_borrow_mut(|w| w.original = all);
+                let _ = InvalidateRect(Some(hwnd), None, true);
+                let _ = UpdateWindow(hwnd);
+                json!({})
+            }
+            "chosen" => json!({ "chosen": WINDOW.with_borrow_mut(|w| w.chosen.take()) }),
             "elsewhere" => {
                 let other = WINDOW.with_borrow(|w| w.other);
                 let r = place_of(hwnd);
@@ -290,12 +508,16 @@ fn make() -> Result<Made, String> {
         // The second time in this program it is there already.
         let registered = if RegisterClassW(&class) == 0 { Some(windows::core::Error::from_thread()) } else { None };
         let window = |style: WINDOW_STYLE, class: PCWSTR, text: PCWSTR, parent: Option<HWND>| CreateWindowExW(if parent.is_none() { WS_EX_TOPMOST } else { WINDOW_EX_STYLE(0) }, class, text, style, 0, 0, 640, 480, parent, None, Some(module.into()), None);
-        let hwnd = window(WS_OVERLAPPED | WS_CAPTION, w!("PkmHandsTest"), w!("PKM · Mouse and keyboard"), None).map_err(|e| format!("Windows did not make the window: {e}{}", registered.map(|r| format!("; its class: {r}")).unwrap_or_default()))?;
+        let hwnd = window(WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, w!("PkmHandsTest"), w!("PKM · Mouse and keyboard"), None).map_err(|e| format!("Windows did not make the window: {e}{}", registered.map(|r| format!("; its class: {r}")).unwrap_or_default()))?;
         let edit = window(WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | WINDOW_STYLE((ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32), w!("EDIT"), w!(""), Some(hwnd)).map_err(|e| format!("Windows did not make the text field: {e}"))?;
         SendMessageW(edit, 0x00C5, Some(WPARAM(1_000_000)), None); // EM_SETLIMITTEXT
         let button = window(WS_CHILD | WS_VISIBLE, w!("BUTTON"), w!("OK"), Some(hwnd)).map_err(|e| format!("Windows did not make the button: {e}"))?;
         let other = window(WS_OVERLAPPED | WS_CAPTION, w!("STATIC"), w!("PKM · another window"), None).map_err(|e| format!("Windows did not make the other window: {e}"))?;
-        WINDOW.with_borrow_mut(|w| *w = Window { edit, button, other, ..Default::default() });
+        let mut choices = [HWND::default(); 3];
+        for c in &mut choices {
+            *c = window(WS_CHILD, w!("BUTTON"), w!(""), Some(hwnd)).map_err(|e| format!("Windows did not make a button: {e}"))?;
+        }
+        WINDOW.with_borrow_mut(|w| *w = Window { edit, button, other, choices, ..Default::default() });
         Ok((hwnd, other))
     }
 }
@@ -402,6 +624,11 @@ impl Other {
         Ok(Other { way: Way::Inside(window), id: 0 })
     }
 
+    /// Which button he clicked under the result; Err: the window is gone.
+    pub fn chosen(&mut self) -> Result<Option<String>, String> {
+        self.ask(json!({ "op": "chosen" })).map(|v| v["chosen"].as_str().map(String::from))
+    }
+
     pub fn failure(&self) -> Option<Value> {
         match &self.way { Way::Apart(a) => a.failure.clone(), Way::Inside(_) => None }
     }
@@ -466,8 +693,11 @@ impl Target for Other {
     fn clear(&mut self, _desktop: &mut dyn Desktop) -> Result<(), String> {
         self.ask(json!({ "op": "clear" })).map(drop)
     }
-    fn say(&mut self, text: &str) -> Result<(), String> {
-        self.ask(json!({ "op": "say", "text": text })).map(drop)
+    fn show(&mut self, state: &Value) -> Result<(), String> {
+        self.ask(json!({ "op": "show", "state": state })).map(drop)
+    }
+    fn original(&mut self, strokes: &[Vec<Point>]) -> Result<(), String> {
+        self.ask(json!({ "op": "original", "strokes": strokes.iter().map(|s| s.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>()).collect::<Vec<_>>() })).map(drop)
     }
     fn elsewhere(&mut self, desktop: &mut dyn Desktop, on: bool) -> Result<(), String> {
         let id = self.ask(json!({ "op": "elsewhere", "on": on }))?["id"].as_i64().unwrap_or(0) as isize;

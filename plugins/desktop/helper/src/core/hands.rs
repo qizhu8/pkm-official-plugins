@@ -2,6 +2,7 @@
 //! down what reaches it. That window belongs to another process, so everything goes the way it goes to any program. No model, no
 //! picture. The result is a table; its pace is what the engine uses from then on for paths and characters that are given exactly.
 
+use super::drawings::drawing;
 use super::engine::{self, Context, Mapping, Pace};
 use super::guard::{Interrupt, Stop};
 use super::motion::Speed;
@@ -38,7 +39,10 @@ pub trait Target {
     fn busy(&mut self, desktop: &mut dyn Desktop, us: u64) -> Result<(), String>;
     fn text(&mut self, desktop: &mut dyn Desktop) -> Result<String, String>;
     fn clear(&mut self, desktop: &mut dyn Desktop) -> Result<(), String>;
-    fn say(&mut self, text: &str) -> Result<(), String>;
+    /// On the white area, beside where the test works: what is tested now, what is done, how much is left (`State` in win/target.rs).
+    fn show(&mut self, state: &Value) -> Result<(), String>;
+    /// The pale original below a drawing; an empty one wipes the canvas.
+    fn original(&mut self, strokes: &[Vec<Point>]) -> Result<(), String>;
     /// Another small window comes to the front, as if the user worked there; or goes.
     fn elsewhere(&mut self, desktop: &mut dyn Desktop, on: bool) -> Result<(), String>;
 }
@@ -61,6 +65,19 @@ pub struct Test<'a> {
     pub words: &'a Value,
     /// How long the user has to touch the mouse or press Esc twice (ms); 0: he is not asked.
     pub asks: u64,
+    /// The paces that lose nothing here (`point`, `slow`, `character`, µs) and how many seconds each test took: one clean run confirms them.
+    pub known: &'a Value,
+    /// Look for the fastest ones anew.
+    pub limits: bool,
+    pub done: Vec<Value>,
+    /// Which drawing it is: the same number draws the same.
+    pub seed: u64,
+    /// The large drawings, too.
+    pub everything: bool,
+    /// Only these; none: all of the run.
+    pub only: Vec<String>,
+    /// What was drawn, as the window received it: it stays to be looked at.
+    pub pictures: Vec<Value>,
 }
 
 const GAPS: [u64; 9] = [0, 100, 250, 500, 1000, 2000, 4000, 8000, 16000];
@@ -111,6 +128,20 @@ pub fn wrong(wanted: &str, is: &str) -> (usize, Option<usize>) {
     (a.iter().zip(&b).filter(|(x, y)| x != y).count() + a.len().abs_diff(b.len()), first)
 }
 
+/// How far `p` is from a line through these points.
+fn away(p: Point, line: &[Point]) -> f64 {
+    let d = |a: Point, b: Point| {
+        let (px, py, dx, dy) = ((p.x - a.x) as f64, (p.y - a.y) as f64, (b.x - a.x) as f64, (b.y - a.y) as f64);
+        let k = if dx == 0.0 && dy == 0.0 { 0.0 } else { ((px * dx + py * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0) };
+        (px - k * dx).hypot(py - k * dy)
+    };
+    match line {
+        [] => 9999.0,
+        [one] => d(*one, *one),
+        _ => line.windows(2).map(|w| d(w[0], w[1])).fold(9999.0, f64::min),
+    }
+}
+
 /// Milliseconds from `from` to `at`.
 fn after(at: u64, from: u64) -> u64 {
     at.saturating_sub(from)
@@ -155,10 +186,36 @@ impl Test<'_> {
             _ => Err(End::Broken(o.reason.unwrap_or_else(|| o.status.into()))),
         }
     }
-    fn say(&mut self, key: &str) -> Is<()> {
-        let text = self.words[key].as_str().unwrap_or(key).to_string();
+    fn word(&self, k: &str, id: &str) -> String {
+        self.words[k][id].as_str().unwrap_or(id).to_string()
+    }
+    fn fill(&self, k: &str, with: &[(&str, String)]) -> String {
+        with.iter().fold(self.words[k].as_str().unwrap_or("{n} / {of}").to_string(), |t, (k, v)| t.replace(&format!("{{{k}}}"), v))
+    }
+    fn seconds(&self, id: &str) -> f64 {
+        self.known["seconds"][id].as_f64().unwrap_or(match id { "basic" => 2.0, "signature" => 3.0, "solids" => 8.0, "still" => 7.0, "slow" => 3.0, "clicks" => 5.0, "text" => 5.0, "quiet" => 5.0, "long" => 8.0, "stop" => 1.5, _ => 3.0 }) * if self.limits && matches!(id, "basic" | "slow" | "text") { 6.0 } else { 1.0 }
+    }
+    /// The next one begins: `at` of `all`.
+    fn begins(&mut self, all: &[&str], at: usize) -> Is<()> {
+        let id = all[at];
+        let title = self.fill("now", &[("n", (at + 1).to_string()), ("of", all.len().to_string()), ("what", self.word("names", id))]);
+        (self.progress)(&title);
+        let sum = |ids: &[&str]| ids.iter().map(|i| self.seconds(i)).sum::<f64>();
+        let (whole, before) = (sum(all).max(0.1), sum(&all[..at]));
+        let hand = matches!(id, "mouse" | "esc");
+        let state = json!({ "title": title, "line": self.word("what", id), "done": self.done, "from": before / whole, "to": (before + self.seconds(id)) / whole, "seconds": self.seconds(id), "left": whole - before,
+            "huge": hand.then(|| self.word("what", id)), "count": hand.then_some(self.asks) });
+        self.target.show(&state).map_err(End::Broken)
+    }
+    fn ends(&mut self, id: &str, ok: bool, number: String) {
+        let name = self.word("names", id);
+        self.done.push(json!([ok, name, number, id]));
+    }
+    /// It takes longer now, and why.
+    fn searches(&mut self) -> Is<()> {
+        let text = self.fill("search", &[]);
         (self.progress)(&text);
-        self.target.say(&text).map_err(End::Broken)
+        self.target.show(&json!({ "line": text })).map_err(End::Broken)
     }
     fn place(&mut self, at: Rect) -> Is<Place> {
         self.target.place(self.desktop, at).map_err(End::Broken)
@@ -201,59 +258,143 @@ impl Test<'_> {
         Ok(json!({ "of": n, "arrived": downs.len(), "within1": off.iter().filter(|d| **d <= 1).count(), "worst": off.iter().max() }))
     }
 
-    /// The shortest time between two points at which none is lost, twice in a row.
-    fn fastest(&mut self, r: Rect, n: usize) -> Is<Value> {
-        let (mut tried, mut chosen) = (Vec::new(), None);
-        for gap in GAPS {
-            let (mut lost, mut rate) = (0, 0.0);
-            for _ in 0..2 {
-                self.fresh()?;
-                let points = wander(r, n);
-                let began = std::time::Instant::now();
-                self.does(&[path(&points, json!({ "gapUs": gap }))], Pace::default())?;
-                rate = n as f64 / began.elapsed().as_secs_f64().max(1e-6);
-                let got = self.got()?;
-                lost = lost.max(n - arrived(&points, &got));
-                if lost > 0 {
-                    break;
-                }
-            }
-            tried.push(json!({ "gapUs": gap, "perSecond": rate.round(), "lost": lost, "of": n }));
-            if lost == 0 {
-                chosen = Some((gap, rate));
-                break;
+    /// The shortest pause at which nothing is lost. One clean run at the known one is enough. Else the first of `coarse` that is clean, and from
+    /// there halfway to the last one that was not, until the two are 10 % apart. `once`: how many were lost, and how many went through a second.
+    fn search(&mut self, known: Option<u64>, coarse: &[u64], once: &mut dyn FnMut(&mut Self, u64) -> Is<(usize, f64)>) -> Is<Value> {
+        let mut tried = Vec::new();
+        let mut run = |s: &mut Self, gap: u64| -> Is<(usize, f64)> {
+            let (lost, rate) = once(s, gap)?;
+            tried.push(json!({ "gapUs": gap, "perSecond": rate.round(), "lost": lost }));
+            Ok((lost, rate))
+        };
+        let (mut bad, mut good) = (None, None);
+        if let Some(gap) = known.filter(|_| !self.limits) {
+            match run(self, gap)? {
+                (0, rate) => good = Some((gap, rate)),
+                _ => bad = Some(gap),
             }
         }
-        Ok(json!({ "tried": tried, "gapUs": chosen.map(|c| c.0), "perSecond": chosen.map(|c| c.1.round()) }))
+        if good.is_none() {
+            self.searches()?;
+            let first = bad;
+            for gap in coarse.iter().copied().filter(|g| first.is_none_or(|b| *g > b)) {
+                match run(self, gap)? {
+                    (0, rate) => {
+                        good = Some((gap, rate));
+                        break;
+                    }
+                    _ => bad = Some(gap),
+                }
+            }
+            while let (Some(b), Some((g, _))) = (bad, good) {
+                if (g - b) * 10 <= g || g - b < 20 {
+                    break;
+                }
+                let gap = b + (g - b) / 2;
+                match run(self, gap)? {
+                    (0, rate) => good = Some((gap, rate)),
+                    _ => bad = Some(gap),
+                }
+            }
+        }
+        Ok(json!({ "tried": tried, "gapUs": good.map(|g| g.0), "perSecond": good.map(|g| g.1.round()) }))
     }
 
-    fn typed(&mut self, field: Rect, n: usize) -> Is<Value> {
+    fn line_once(&mut self, r: Rect, n: usize, gap: u64) -> Is<(usize, f64)> {
+        self.fresh()?;
+        let points = wander(r, n);
+        let began = std::time::Instant::now();
+        self.does(&[path(&points, json!({ "gapUs": gap }))], Pace::default())?;
+        let rate = n as f64 / began.elapsed().as_secs_f64().max(1e-6);
+        let got = self.got()?;
+        Ok((n - arrived(&points, &got), rate))
+    }
+
+    /// `gap`: a pause after each character; none: in bursts, as PKM types (engine.rs).
+    fn text_once(&mut self, field: Rect, n: usize, gap: Option<u64>) -> Is<(usize, f64, Option<usize>)> {
         let text = long_text(n);
-        let mut tried = Vec::new();
-        for gap in [0, 250, 1000, 3000, 8000] {
-            self.clear()?;
-            self.does(&[click(field.center(), json!({}))], Pace::default())?;
-            let began = std::time::Instant::now();
-            self.does(&[json!({ "type": "type", "text": text, "exact": true, "gapUs": gap })], Pace::default())?;
-            let rate = n as f64 / began.elapsed().as_secs_f64().max(1e-6);
-            // The program may still be busy with it.
-            let mut is = self.text()?;
-            for _ in 0..200 {
-                (self.sleep)(100);
-                let now = self.text()?;
-                let same = now == is;
-                is = now;
-                if same {
-                    break;
-                }
+        self.clear()?;
+        self.does(&[click(field.center(), json!({}))], Pace::default())?;
+        let began = std::time::Instant::now();
+        self.does(&[with(json!({ "type": "type", "text": text, "exact": true }), gap.map_or(json!({}), |g| json!({ "gapUs": g })))], Pace::default())?;
+        // The program may still be busy with it: only then it is over.
+        let (mut is, mut took) = (self.text()?, began.elapsed());
+        for _ in 0..200 {
+            if wrong(&text, &is).0 == 0 {
+                break;
             }
-            let (bad, first) = wrong(&text, &is);
-            tried.push(json!({ "gapUs": gap, "perSecond": rate.round(), "wrong": bad, "of": n, "first": first, "there": first.map(|f| is.chars().skip(f.saturating_sub(3)).take(12).collect::<String>()) }));
-            if bad == 0 {
-                return Ok(json!({ "tried": tried, "gapUs": gap, "perSecond": rate.round(), "characters": n, "wrong": 0 }));
+            (self.sleep)(100);
+            let now = self.text()?;
+            let same = now == is;
+            is = now;
+            if same {
+                break;
+            }
+            took = began.elapsed();
+        }
+        let (bad, first) = wrong(&text, &is);
+        Ok((bad, n as f64 / took.as_secs_f64().max(1e-6), first))
+    }
+
+    /// 3,000 characters, more than Windows keeps for a program that is slower: a shorter text proves nothing.
+    fn typed(&mut self, field: Rect) -> Is<Value> {
+        const N: usize = 3000;
+        let (lost, rate, first) = self.text_once(field, N, None)?;
+        let mut out = json!({ "characters": N, "bursts": { "wrong": lost, "perSecond": rate.round(), "first": first } });
+        // The other way: the same pause after each. Only when bursts do not work here, or the limits are asked for.
+        if lost > 0 || self.limits {
+            let known = self.known["character"].as_u64();
+            // The longer the text, the surer the pace: what waits for a slow program fills up only slowly.
+            let n = if self.limits { 6000 } else { N };
+            let even = self.search(known, &[0, 250, 1000, 3000, 8000], &mut |s, gap| s.text_once(field, n, Some(gap)).map(|r| (r.0, r.1)))?;
+            out["even"] = even;
+        }
+        let even = out["even"]["perSecond"].as_f64();
+        let bursts = lost == 0 && even.is_none_or(|e| e <= rate);
+        out["way"] = json!(if bursts { "bursts" } else { "even" });
+        out["wrong"] = json!(if bursts || even.is_some() { 0 } else { lost });
+        out["perSecond"] = json!(if bursts { Some(rate.round()) } else { even });
+        // For a field that does not tell what is in it.
+        out["gapUs"] = if out["even"]["gapUs"].is_u64() { out["even"]["gapUs"].clone() } else { json!(self.known["character"].as_u64().unwrap_or(1000)) };
+        Ok(out)
+    }
+
+    /// One of the drawings (drawings.rs), stroke by stroke over its pale original. How far each line is from it is seen by what the window received.
+    fn draws(&mut self, kind: &str, place: Place, pace: Pace) -> Is<Value> {
+        let c = place.canvas;
+        let strokes = drawing(kind, self.seed, Rect { x: c.x + 10, y: c.y + 10, width: c.width - 20, height: c.height - 20 });
+        self.target.original(&strokes.iter().map(|s| s.points.clone()).collect::<Vec<_>>()).map_err(End::Broken)?;
+        self.fresh()?;
+        let actions: Vec<Value> = strokes.iter().map(|s| path(&s.points, if s.slow.is_empty() { json!({}) } else { json!({ "gapUs": s.slow.iter().map(|g| g + pace.point).collect::<Vec<_>>() }) })).collect();
+        let began = std::time::Instant::now();
+        self.does(&actions, pace)?;
+        let seconds = began.elapsed().as_secs_f64();
+        // From each press to its release.
+        let (mut lines, mut down): (Vec<Vec<Point>>, bool) = (Vec::new(), false);
+        for g in self.got()? {
+            let p = Point { x: g.x, y: g.y };
+            match g.kind.as_str() {
+                "down:left" | "double:left" => (down, _) = (true, lines.push(vec![p])),
+                "up:left" => down = false,
+                "move" if down => lines.last_mut().expect("pressed").push(p),
+                _ => {}
             }
         }
-        Ok(json!({ "characters": n, "wrong": tried.last().map(|t| t["wrong"].clone()), "gapUs": null, "tried": tried }))
+        let (mut largest, mut sum, mut n, mut lost) = (0.0f64, 0.0, 0usize, 0usize);
+        for (i, s) in strokes.iter().enumerate() {
+            let line = lines.get(i).map(Vec::as_slice).unwrap_or(&[]);
+            let mut k = 0;
+            for p in &s.points {
+                let d = away(*p, line);
+                (largest, sum, n) = (largest.max(d), sum + d, n + 1);
+                match line[k.min(line.len())..].iter().take(8).position(|q| (q.x - p.x).abs() <= 1 && (q.y - p.y).abs() <= 1) {
+                    Some(at) => k += at + 1,
+                    None => lost += 1,
+                }
+            }
+        }
+        self.pictures.push(json!({ "kind": kind, "lines": lines.iter().map(|l| l.iter().map(|p| [p.x - c.x, p.y - c.y]).collect::<Vec<_>>()).collect::<Vec<_>>(), "size": [c.width, c.height] }));
+        Ok(json!({ "name": kind, "strokes": strokes.len(), "arrived": lines.len(), "points": n, "lost": lost, "largest": (largest * 10.0).round() / 10.0, "mean": (sum / n.max(1) as f64 * 100.0).round() / 100.0, "seconds": (seconds * 10.0).round() / 10.0 }))
     }
 
     /// Buttons, double clicks, the wheel, what is held meanwhile, repeats: each once, and whether exactly that arrived.
@@ -265,17 +406,19 @@ impl Test<'_> {
         fn held(flag: u32) -> Right {
             Box::new(move |g| g.iter().any(|x| x.kind == "down:left" && x.flags & flag != 0))
         }
-        let c = place.canvas.center();
-        let wheel = |dx: i32, dy: i32| click(c, json!({ "type": "scroll", "dx": dx, "dy": dy }));
+        // Each at another place: two clicks at one would become a double click, or cost the time in which they do.
+        let places = Cell::new(0);
+        let c = || { let n = places.get(); places.set(n + 1); Point { x: place.canvas.x + place.canvas.width * (n % 5 + 1) / 6, y: place.canvas.y + place.canvas.height * (n % 3 + 1) / 4 } };
+        let wheel = |dx: i32, dy: i32| click(c(), json!({ "type": "scroll", "dx": dx, "dy": dy }));
         let line = wander(Rect { height: 40, ..place.canvas }, 60);
         let turns: Vec<(&str, Vec<Value>, Right)> = vec![
-            ("right click", vec![click(c, json!({ "button": "right" }))], Box::new(|g| n(g, "down:right") == 1 && n(g, "up:right") == 1)),
-            ("middle click", vec![click(c, json!({ "button": "middle" }))], Box::new(|g| n(g, "down:middle") == 1)),
-            ("double click", vec![click(c, json!({ "type": "double_click" }))], Box::new(|g| n(g, "double:left") == 1 && n(g, "up:left") == 2)),
-            ("click with Ctrl", vec![click(c, json!({ "hold": ["CTRL"] }))], held(8)),
-            ("click with Shift", vec![click(c, json!({ "hold": ["SHIFT"] }))], held(4)),
-            ("click with Alt", vec![click(c, json!({ "hold": ["ALT"] }))], held(32)),
-            ("click with Space", vec![click(c, json!({ "hold": ["SPACE"] }))], held(64)),
+            ("right click", vec![click(c(), json!({ "button": "right" }))], Box::new(|g| n(g, "down:right") == 1 && n(g, "up:right") == 1)),
+            ("middle click", vec![click(c(), json!({ "button": "middle" }))], Box::new(|g| n(g, "down:middle") == 1)),
+            ("double click", vec![click(c(), json!({ "type": "double_click" }))], Box::new(|g| n(g, "double:left") == 1 && n(g, "up:left") == 2)),
+            ("click with Ctrl", vec![click(c(), json!({ "hold": ["CTRL"] }))], held(8)),
+            ("click with Shift", vec![click(c(), json!({ "hold": ["SHIFT"] }))], held(4)),
+            ("click with Alt", vec![click(c(), json!({ "hold": ["ALT"] }))], held(32)),
+            ("click with Space", vec![click(c(), json!({ "hold": ["SPACE"] }))], held(64)),
             ("wheel down", vec![wheel(0, 300)], Box::new(|g| g.iter().filter(|x| x.kind == "wheel").map(|x| x.y).sum::<i32>() == -360)),
             ("wheel up", vec![wheel(0, -100)], Box::new(|g| g.iter().filter(|x| x.kind == "wheel").map(|x| x.y).sum::<i32>() == 120)),
             ("wheel sideways", vec![wheel(200, 0)], Box::new(|g| g.iter().filter(|x| x.kind == "wheel").map(|x| x.x).sum::<i32>() == 240)),
@@ -284,15 +427,13 @@ impl Test<'_> {
                 m.first() == Some(&false) && m.iter().any(|s| *s) && m.last() == Some(&false)
             })),
             // As games want it: down once, up once.
-            ("a key held", vec![click(c, json!({})), json!({ "type": "hold_key", "key": "K", "ms": 300 })], Box::new(|g| n(g, "key:75") == 1 && n(g, "keyup:75") == 1)),
-            ("a key that repeats", vec![click(c, json!({})), json!({ "type": "hold_key", "key": "RIGHT", "times": 12, "gapUs": 15000 })], Box::new(|g| n(g, "key:39") == 12 && n(g, "keyup:39") == 1)),
+            ("a key held", vec![click(c(), json!({})), json!({ "type": "hold_key", "key": "K", "ms": 300 })], Box::new(|g| n(g, "key:75") == 1 && n(g, "keyup:75") == 1)),
+            ("a key that repeats", vec![click(c(), json!({})), json!({ "type": "hold_key", "key": "RIGHT", "times": 12, "gapUs": 15000 })], Box::new(|g| n(g, "key:39") == 12 && n(g, "keyup:39") == 1)),
         ];
         let (of, mut bad, mut arrived, mut taken) = (turns.len(), Vec::new(), json!({}), Vec::new());
         // With an input method for Chinese or Japanese a letter would become a word: the engine turns it off for such a key.
         let composes = self.desktop.composes();
         for (name, actions, right) in turns {
-            // Two clicks at one place must not become a double click.
-            (self.sleep)(600);
             self.fresh()?;
             self.does(&actions, pace)?;
             let got = self.got()?;
@@ -404,7 +545,7 @@ impl Test<'_> {
     }
 
     fn window_on(m: &Monitor) -> Rect {
-        let (w, h) = ((m.work.width * 3 / 5).clamp(480, 1600), (m.work.height * 3 / 5).clamp(360, 1000));
+        let (w, h) = ((m.work.width * 4 / 5).clamp(480, 2200), (m.work.height * 17 / 20).clamp(400, 1500));
         Rect { x: m.work.x + (m.work.width - w) / 2, y: m.work.y + (m.work.height - h) / 2, width: w, height: h }
     }
 
@@ -425,6 +566,8 @@ impl Test<'_> {
             }
         }
         out["down"] = json!(self.desktop.pressed());
+        out["list"] = json!(self.done);
+        self.shows_end(&out);
         out["seconds"] = json!((now_ms() - began) as f64 / 1000.0);
         out
     }
@@ -432,86 +575,151 @@ impl Test<'_> {
     fn all(&mut self, out: &mut Value) -> Is<()> {
         let monitors = self.desktop.monitors();
         let home = monitors.iter().find(|m| m.primary).or(monitors.first()).cloned().ok_or_else(|| End::Broken("no screen is on".into()))?;
-        let place = self.place(Self::window_on(&home))?;
-        self.say("speed")?;
-        let fast = self.fastest(place.canvas, 1000)?;
-        out["path"] = fast.clone();
-        // A program that needs 3 ms for each movement, as one that draws a lot.
-        self.target.busy(self.desktop, 3000).map_err(End::Broken)?;
-        out["slow"] = self.fastest(place.canvas, 400)?;
-        self.target.busy(self.desktop, 0).map_err(End::Broken)?;
-        let mut pace = Pace { point: fast["gapUs"].as_u64().unwrap_or(16_000), ..Pace::default() };
-        self.say("long")?;
-        let points = wander(place.canvas, 10_000);
-        // What went well for a thousand points may lose one in ten thousand: then slower, until none is.
-        let mut slower = 0;
-        let (took, got) = loop {
-            self.fresh()?;
-            let t = std::time::Instant::now();
-            self.does(&[path(&points, json!({}))], pace)?;
-            let (took, got) = (t.elapsed().as_secs_f64(), self.got()?);
-            let next = GAPS.iter().find(|g| **g > pace.point).copied();
-            match next.filter(|_| slower < 3 && arrived(&points, &got) < points.len()) {
-                Some(gap) => (pace.point, slower) = (gap, slower + 1),
-                None => break (took, got),
+        let mut ids = vec!["basic", "signature"];
+        ids.extend(["solids", "still"].into_iter().filter(|_| self.everything));
+        ids.extend(self.limits.then_some("long"));
+        ids.extend(["slow", "clicks", "text", "screens", "quiet", "stop"]);
+        ids.extend(["mouse", "esc"].into_iter().filter(|_| self.asks > 0));
+        ids.retain(|i| self.only.is_empty() || self.only.iter().any(|o| o == i));
+        out["seed"] = json!(self.seed);
+        out["drawings"] = json!([]);
+        let (mut sure, mut searched) = (!self.limits, false);
+        let known = |k: &str| self.known[k].as_u64();
+        let (point, slow) = (known("point"), known("slow"));
+        let mut pace = Pace { point: point.unwrap_or(0), ..Pace::default() };
+        out["tests"] = json!({});
+        for (n, id) in ids.iter().enumerate() {
+            let place = self.place(Self::window_on(&home))?;
+            self.begins(&ids, n)?;
+            let from = std::time::Instant::now();
+            match *id {
+                "basic" | "signature" | "solids" | "still" => {
+                    let mut r = if sure { self.draws(id, place, pace)? } else { json!({ "lost": 1 }) };
+                    // Where a point is missing the line is still right; the pace is not, and that is looked for once.
+                    let off = |r: &Value| r["strokes"] != r["arrived"] || r["largest"].as_f64().is_none_or(|l| l > 2.0);
+                    if !searched && r["lost"] != 0 || off(&r) {
+                        searched = true;
+                        // The pace that was right before is not any more.
+                        let found = self.search(point.filter(|_| sure), &GAPS, &mut |s, gap| s.line_once(place.canvas, 1000, gap))?;
+                        pace.point = found["gapUs"].as_u64().unwrap_or(16_000);
+                        out["path"] = found;
+                        self.pictures.pop();
+                        r = self.draws(id, place, pace)?;
+                    }
+                    sure = true;
+                    let fine = !off(&r);
+                    self.ends(id, fine, format!("{} px · {} s", r["largest"], r["seconds"]));
+                    out["drawings"].as_array_mut().expect("a list").push(r);
+                }
+                "long" => {
+                    let points = 10_000;
+                    let mut slower = 0;
+                    let (took, lost) = loop {
+                        let (lost, rate) = self.line_once(place.canvas, points, pace.point)?;
+                        match GAPS.iter().find(|g| **g > pace.point).copied().filter(|_| slower < 3 && lost > 0) {
+                            Some(gap) => (pace.point, slower) = (gap, slower + 1),
+                            None => break (points as f64 / rate, lost),
+                        }
+                    };
+                    self.ends(id, lost == 0, format!("{} / {points}", points - lost));
+                    out["long"] = json!({ "points": points, "lost": lost, "whole": true, "slower": slower, "seconds": (took * 10.0).round() / 10.0 });
+                }
+                "slow" => {
+                    // A program that needs 3 ms for each movement, as one that draws a lot. Windows keeps only the last movement for it: no burst helps.
+                    self.target.busy(self.desktop, 3000).map_err(End::Broken)?;
+                    let r = self.search(slow.or(Some(4000)), &GAPS, &mut |s, gap| s.line_once(place.canvas, 300, gap));
+                    self.target.busy(self.desktop, 0).map_err(End::Broken)?;
+                    let r = r?;
+                    self.ends(id, r["gapUs"].is_u64(), format!("{}/s", r["perSecond"].as_f64().unwrap_or(0.0)));
+                    out["slow"] = r;
+                }
+                "clicks" => {
+                    let r = self.kinds(place, pace)?;
+                    let (of, bad) = (r["of"].as_u64().unwrap_or(0), r["wrong"].as_array().map_or(0, Vec::len) as u64);
+                    self.ends(id, bad == 0, format!("{} / {of}", of.saturating_sub(bad)));
+                    out["kinds"] = r;
+                }
+                "text" => {
+                    let r = self.typed(place.field)?;
+                    let (of, bad) = (r["characters"].as_u64().unwrap_or(0), r["wrong"].as_u64().unwrap_or(0));
+                    self.ends(id, bad == 0, format!("{} / {of} · {}/s", of.saturating_sub(bad), r["perSecond"].as_f64().unwrap_or(0.0)));
+                    out["pace"] = json!({ "pointUs": pace.point, "characterUs": r["gapUs"], "bursts": r["way"] == "bursts" });
+                    out["text"] = r;
+                }
+                "screens" => self.on_screens(&monitors, &home, pace, out)?,
+                "quiet" => {
+                    let r = self.quiet(place)?;
+                    let n = r.as_array().map_or(0, |a| a.iter().filter(|q| q["works"] == true).count());
+                    // Which of them a computer has is no mistake; one is enough.
+                    self.ends(id, n > 0, format!("{n} / 5"));
+                    out["quiet"] = r;
+                }
+                "stop" => {
+                    let r = self.stops(place, pace, None)?;
+                    self.ends(id, r["down"].as_array().is_some_and(Vec::is_empty), format!("{} ms", r["ms"]));
+                    out["stop"]["itself"] = r;
+                    if let Some((before, after)) = (self.dies)() {
+                        out["dies"] = json!({ "wasDown": before, "isDown": after });
+                    }
+                }
+                by => {
+                    (self.sleep)(1500);
+                    (self.again)();
+                    let r = self.stops(place, pace, Some(by))?;
+                    self.ends(by, r["tried"] == true && r["noticed"].as_u64().is_some_and(|n| n < 200), if r["tried"] == true { format!("{} ms", r["noticed"]) } else { "–".into() });
+                    out["stop"][by] = r;
+                    (self.sleep)(1200);
+                    (self.again)();
+                }
             }
-        };
-        let count = |kind: &str| got.iter().filter(|g| g.kind == kind).count();
-        let whole = count("down:left") == 1 && count("up:left") == 1 && got.iter().position(|g| g.kind == "up:left").is_some_and(|u| !got[u..].iter().any(|g| g.kind == "move" && g.flags & 1 != 0));
-        out["long"] = json!({ "points": points.len(), "lost": points.len() - arrived(&points, &got), "whole": whole, "slower": slower, "seconds": (took * 10.0).round() / 10.0 });
-        self.say("clicks")?;
-        out["kinds"] = self.kinds(place, pace)?;
-        self.say("text")?;
-        let text = self.typed(place.field, 10_000)?;
-        out["text"] = text.clone();
-        out["pace"] = json!({ "pointUs": pace.point, "characterUs": text["gapUs"] });
-        let mut screens = Vec::new();
-        for m in &monitors {
-            self.say("screens")?;
-            let place = self.place(Self::window_on(m))?;
-            let hits = self.hits(place.canvas, 40, pace)?;
-            self.fresh()?;
-            let points = wander(place.canvas, 1000);
-            self.does(&[path(&points, json!({}))], pace)?;
-            let lost = points.len() - arrived(&points, &self.got()?);
-            screens.push(json!({ "number": m.number, "width": m.bounds.width, "height": m.bounds.height, "x": m.bounds.x, "y": m.bounds.y, "scale": m.scale, "hits": hits, "lost": lost, "of": points.len() }));
+            out["tests"][*id] = json!((from.elapsed().as_secs_f64() * 10.0).round() / 10.0);
         }
+        Ok(())
+    }
+
+    fn on_screens(&mut self, monitors: &[Monitor], home: &Monitor, pace: Pace, out: &mut Value) -> Is<()> {
+        let mut screens = Vec::new();
+        for m in monitors {
+            let place = self.place(Self::window_on(m))?;
+            let hits = self.hits(place.canvas, 20, pace)?;
+            let (lost, _) = self.line_once(place.canvas, 500, pace.point)?;
+            screens.push(json!({ "number": m.number, "width": m.bounds.width, "height": m.bounds.height, "x": m.bounds.x, "y": m.bounds.y, "scale": m.scale, "hits": hits, "lost": lost, "of": 500 }));
+        }
+        let sum = |k: &str| screens.iter().map(|s| s["hits"][k].as_u64().unwrap_or(0)).sum::<u64>();
+        let (ok, of) = (sum("within1"), sum("of"));
+        let screens_lost = screens.iter().map(|s| s["lost"].as_u64().unwrap_or(0)).sum::<u64>();
+        let mut fine = ok == of && screens.iter().all(|s| s["lost"] == 0);
         out["screens"] = json!(screens);
         if let Some(other) = monitors.iter().find(|m| m.name != home.name) {
             // Pressed on one screen, released on the other, without letting go between.
-            let place = self.place(Self::window_on(&home))?;
+            let place = self.place(Self::window_on(home))?;
             self.fresh()?;
             let (a, b) = (place.canvas.center(), other.work.center());
             let points: Vec<Point> = (0..=400).map(|i| Point { x: a.x + (b.x - a.x) * i / 400, y: a.y + (b.y - a.y) * i / 400 }).filter(|p| monitors.iter().any(|m| m.bounds.contains(*p))).collect();
             self.does(&[path(&points, json!({ "leaves": true }))], pace)?;
             let got = self.got()?;
-            out["across"] = json!({ "of": points.len(), "lost": points.len() - arrived(&points, &got), "whole": got.iter().filter(|g| g.kind == "up:left").count() == 1 });
+            let lost = points.len() - arrived(&points, &got);
+            fine &= lost == 0;
+            out["across"] = json!({ "of": points.len(), "lost": lost, "whole": got.iter().filter(|g| g.kind == "up:left").count() == 1 });
         }
-        let place = self.place(Self::window_on(&home))?;
-        self.say("quiet")?;
-        out["quiet"] = self.quiet(place)?;
-        let place = self.place(Self::window_on(&home))?;
-        self.say("stop")?;
-        out["stop"] = json!({ "itself": self.stops(place, pace, None)? });
-        if self.asks > 0 {
-            for by in ["mouse", "esc"] {
-                self.say(by)?;
-                (self.sleep)(1500);
-                (self.again)();
-                out["stop"][by] = self.stops(place, pace, Some(by))?;
-                (self.sleep)(1200);
-                (self.again)();
-            }
-        }
-        if let Some((before, after)) = (self.dies)() {
-            out["dies"] = json!({ "wasDown": before, "isDown": after });
-        }
+        let gone = screens_lost + out["across"]["lost"].as_u64().unwrap_or(0);
+        self.ends("screens", fine, if gone > 0 { format!("{ok} / {of} · −{gone}") } else { format!("{ok} / {of}") });
         Ok(())
+    }
+
+    /// The whole result stays on the white area until he closes it.
+    fn shows_end(&mut self, out: &Value) {
+        let bad: Vec<String> = self.done.iter().filter(|d| d[0] == false).filter_map(|d| d[3].as_str()).map(|id| self.word("bad", id)).collect();
+        let title = if out["done"] != true { self.fill("stopped", &[]) } else if bad.is_empty() { self.fill("passed", &[]) } else { self.fill("failed", &[("n", bad.len().to_string())]) };
+        let list: Vec<String> = self.done.iter().map(|d| format!("{} {}: {}", if d[0] == true { "✓" } else { "✗" }, d[1].as_str().unwrap_or(""), d[2].as_str().unwrap_or(""))).collect();
+        let _ = self.target.show(&json!({ "title": title, "line": if bad.is_empty() { String::new() } else { bad.join(" ") }, "done": self.done, "end": true, "from": 1.0, "to": 1.0, "seconds": 0, "left": 0, "buttons": self.words["buttons"], "pictures": self.pictures, "number": self.fill("number", &[("n", self.seed.to_string())]),
+            "copy": format!("{title}\n{}\n\n{out}", list.join("\n")) }));
     }
 }
 
 /// The window of the test on the scripted fake desktop.
-pub struct SimTarget;
+#[derive(Default)]
+pub struct SimTarget(pub Vec<Value>);
 impl Target for SimTarget {
     fn place(&mut self, desktop: &mut dyn Desktop, at: Rect) -> Result<Place, String> {
         desktop.as_sim().map(|s| s.test_window(at)).ok_or("not the fake desktop".into())
@@ -531,7 +739,11 @@ impl Target for SimTarget {
     fn clear(&mut self, desktop: &mut dyn Desktop) -> Result<(), String> {
         desktop.as_sim().map(|s| s.test_text(String::new())).ok_or("not the fake desktop".into())
     }
-    fn say(&mut self, _text: &str) -> Result<(), String> {
+    fn show(&mut self, state: &Value) -> Result<(), String> {
+        self.0.push(state.clone());
+        Ok(())
+    }
+    fn original(&mut self, _strokes: &[Vec<Point>]) -> Result<(), String> {
         Ok(())
     }
     fn elsewhere(&mut self, desktop: &mut dyn Desktop, on: bool) -> Result<(), String> {
@@ -545,27 +757,66 @@ mod tests {
     use super::*;
 
     fn test(desktop: &mut SimDesktop, words: &Value) -> Value {
+        tests(desktop, words).0
+    }
+    fn tests(desktop: &mut SimDesktop, words: &Value) -> (Value, Vec<Value>) {
         let clock = desktop.clock.clone();
         let interrupt = Interrupt::default();
         let add = |us: u64| drop(clock.fetch_add(us.max(20), std::sync::atomic::Ordering::SeqCst));
         desktop.reads.begin(Vec::new(), &[TEST_APP.into()]);
-        Test { desktop, target: &mut SimTarget, interrupt: &interrupt, app: TEST_APP.into(), touched: &|| 0, again: &|| interrupt.clear(), sleep: &|ms| add(ms * 1000), pause: &add, progress: &|_| {}, dies: &|| None, words, asks: 0 }.run()
+        let mut target = SimTarget::default();
+        let r = Test { desktop, target: &mut target, interrupt: &interrupt, app: TEST_APP.into(), touched: &|| 0, again: &|| interrupt.clear(), sleep: &|ms| add(ms * 1000), pause: &add, progress: &|_| {}, dies: &|| None, words, asks: 0, known: &words["known"], limits: words["limits"] == true, done: Vec::new(), seed: 48213, everything: words["everything"] == true, only: Vec::new(), pictures: Vec::new() }.run();
+        (r, target.0)
     }
 
     #[test]
-    fn the_pace_is_the_fastest_at_which_nothing_is_lost_and_all_of_it_arrives() {
+    fn one_clean_run_at_the_known_pace_is_enough_and_the_window_shows_how_far_it_is() {
         let mut d = SimDesktop::scene();
-        d.loses = 700;
-        let r = test(&mut d, &json!({}));
+        let (r, shown) = tests(&mut d, &json!({ "now": "{n} of {of} · {what}", "passed": "All passed", "names": { "text": "Typing" } }));
         assert_eq!(r["done"], true, "{r}");
-        assert_eq!((&r["pace"]["pointUs"], &r["path"]["tried"][0]["lost"]), (&json!(1000), &json!(998)), "{r}");
-        assert_eq!(r["slow"]["gapUs"], 4000, "a slow program needs its own pace");
-        assert_eq!((&r["long"]["lost"], &r["long"]["whole"]), (&json!(0), &json!(true)));
-        assert_eq!((&r["kinds"]["wrong"], &r["text"]["wrong"], &r["down"]), (&json!([]), &json!(0), &json!([])), "{r}");
-        assert_eq!((&r["screens"][0]["hits"]["within1"], &r["screens"][0]["lost"]), (&json!(40), &json!(0)));
+        assert_eq!((r["path"].is_null(), r["slow"]["tried"].as_array().map(Vec::len), &r["text"]["way"], r["text"]["even"].is_null()), (true, Some(1), &json!("bursts"), true), "nothing is looked for: {r}");
+        assert_eq!((&r["kinds"]["wrong"], &r["text"]["wrong"], &r["down"], &r["pace"]["pointUs"]), (&json!([]), &json!(0), &json!([]), &json!(0)), "{r}");
+        for s in r["drawings"].as_array().unwrap() {
+            assert!(s["lost"] == 0 && s["largest"].as_f64() == Some(0.0) && s["strokes"] == s["arrived"], "{s}");
+        }
+        assert_eq!((&r["screens"][0]["hits"]["within1"], &r["screens"][0]["lost"]), (&json!(20), &json!(0)));
         let stop = &r["stop"]["itself"];
         assert_eq!((&stop["tried"], &stop["down"], &stop["at"]), (&json!(true), &json!([]), &json!(298)), "{r}");
-        assert_eq!(r["quiet"].as_array().unwrap().iter().filter(|q| q["works"] == true).count(), 0, "the fake desktop has none");
+        assert!(shown.iter().any(|s| s["title"] == "5 of 8 · Typing" && s["done"].as_array().map(Vec::len) == Some(4) && s["left"].as_f64() > Some(0.0)), "{shown:?}");
+        let end = shown.last().unwrap();
+        assert_eq!((&end["end"], end["done"].as_array().map(Vec::len)), (&json!(true), Some(8)));
+        assert_eq!(end["pictures"].as_array().map(Vec::len), Some(2));
+        assert_eq!(end["title"], json!("1 / {of}"), "the fake desktop has no quiet way, so one did not pass");
+    }
+
+    #[test]
+    fn when_it_is_not_clean_the_pace_is_found_by_halving_and_he_reads_why_it_takes_longer() {
+        let mut d = SimDesktop::scene();
+        d.loses = 700;
+        let (r, shown) = tests(&mut d, &json!({ "search": "looking for the right pace", "known": { "point": 0, "slow": 4000, "character": 0 } }));
+        let gap = r["pace"]["pointUs"].as_u64().unwrap();
+        assert!((680..=780).contains(&gap), "{gap}: {}", r["path"]);
+        assert!(r["drawings"].as_array().unwrap().iter().all(|s| s["lost"] == 0), "{r}");
+        assert!(shown.iter().any(|s| s["line"] == "looking for the right pace"));
+    }
+
+    #[test]
+    fn all_four_drawings_arrive_line_by_line() {
+        let r = test(&mut SimDesktop::scene(), &json!({ "everything": true }));
+        let d = r["drawings"].as_array().unwrap();
+        assert_eq!(d.len(), 4);
+        assert!(d.iter().all(|s| s["lost"] == 0 && s["largest"] == 0.0 && s["strokes"] == s["arrived"]), "{d:?}");
+    }
+
+    #[test]
+    fn a_program_that_drops_what_comes_too_fast_gets_bursts_and_loses_nothing() {
+        let mut d = SimDesktop::scene();
+        d.queue = Some((2200, 1000));
+        let r = test(&mut d, &json!({}));
+        assert_eq!((&r["text"]["way"], &r["text"]["wrong"]), (&json!("bursts"), &json!(0)), "{}", r["text"]);
+        let r = test(&mut d, &json!({ "limits": true, "known": { "character": 1000 } }));
+        let even = &r["text"]["even"];
+        assert!(even["tried"][0]["lost"].as_u64() > Some(0) && even["gapUs"].as_u64().is_some_and(|g| (600..=1100).contains(&g)) && r["long"]["lost"] == 0, "{r}");
     }
 
     #[test]
@@ -586,7 +837,7 @@ mod tests {
         d.monitors.insert(0, Monitor { name: "sim2".into(), number: 2, bounds, work: bounds, scale: 2.0, primary: false });
         let r = test(&mut d, &json!({}));
         assert_eq!((r["done"] == true, r["screens"].as_array().map(Vec::len), &r["across"]["lost"], &r["across"]["whole"]), (true, Some(2), &json!(0), &json!(true)), "{r}");
-        assert!(r["screens"].as_array().unwrap().iter().all(|s| s["hits"]["within1"] == 40 && s["lost"] == 0), "{r}");
+        assert!(r["screens"].as_array().unwrap().iter().all(|s| s["hits"]["within1"] == 20 && s["lost"] == 0), "{r}");
     }
 
     #[test]

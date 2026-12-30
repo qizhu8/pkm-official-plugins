@@ -202,10 +202,11 @@ test("a picture at the first look, then only when it is needed; what each step u
   const pictures = env.model.state.sent.map(p => Array.isArray(p.messages.at(-1).content));
   // First; two of text; asked for; and since it was asked for in this window, with the next ones at once: so the send needs no
   // second call for its picture.
-  assert.deepEqual(pictures, [true, false, false, true, true, true, true]);
+  // Sent, and nothing in the window shows it: that is said in words.
+  assert.deepEqual(pictures, [true, false, false, true, true, true, false]);
   assert.deepEqual(end.steps.map(s => [s.intent, s.usage.picture]), [["Write the reply", true], ["Look at the list", false], ["Point at it", true], ["Send the reply to Anna", true]]);
   assert.equal(end.steps.reduce((n, s) => n + s.usage.tokens, 0) < end.usage.input + end.usage.output, true);
-  assert.deepEqual([end.usage.pictures, end.usage.calls, end.usage.about], [5, 7, true]);
+  assert.deepEqual([end.usage.pictures, end.usage.calls, end.usage.about], [4, 7, true]);
   assert.ok((await state(env)).log.includes("sent"));
 });
 
@@ -215,8 +216,10 @@ test("a window without readable elements is worked on by pictures; an element-on
     () => act("Click into it", [{ type: "click", x: 960, y: 600 }]), finish,
   ], { scene: { show: "tree", app: "notepad.exe", elements: 0 } });
   await env.ended();
-  const last = env.model.state.sent.at(-1).messages.at(-1);
-  assert.ok(Array.isArray(last.content), "Notepad tells nothing about itself, so every look has a picture");
+  const { sent } = env.model.state;
+  assert.ok(Array.isArray(sent.at(-2).messages.at(-1).content), "Notepad tells nothing about itself, so a look has a picture");
+  assert.ok(!Array.isArray(sent.at(-1).messages.at(-1).content), "but not after a click that changed nothing");
+  assert.match(env.model.state.seen.at(-1), /Nothing happened \(clicked at 960, 600 of the screen/);
   assert.match(env.model.state.seen.join("\n"), /notepad\.exe[^]*tells nothing about its elements/);
 });
 

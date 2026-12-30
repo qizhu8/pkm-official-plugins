@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const { chromium } = await import(process.env.PKM_PLAYWRIGHT ?? createRequire(import.meta.url).resolve("playwright"));
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), ui = path.join(root, "ui");
-const TABLE = { at: 1798600000000, seconds: 96.4, done: true, pace: { pointUs: 500, characterUs: 0 }, long: { points: 10000, lost: 0, whole: true, seconds: 5.2 }, slow: { perSecond: 240 },
+const TABLE = { seed: 48213, drawings: [{ name: "basic", strokes: 4, arrived: 4, points: 532, lost: 0, largest: 0.4, mean: 0.02, seconds: 0.6 }, { name: "signature", strokes: 5, arrived: 5, points: 777, lost: 0, largest: 0, mean: 0, seconds: 2.1 }], at: 1798600000000, seconds: 96.4, done: true, pace: { pointUs: 500, characterUs: 0 }, long: { points: 10000, lost: 0, whole: true, seconds: 5.2 }, slow: { perSecond: 240 },
   text: { characters: 10000, wrong: 0, perSecond: 4200 }, kinds: { of: 14, wrong: ["wheel sideways", "a key that repeats", "a shortcut with Ctrl and Shift"], taken: ["CTRL+SHIFT+F9"] }, across: { of: 400, lost: 0, whole: true }, dies: { wasDown: true, isDown: false },
   stop: { mouse: { tried: true, noticed: 9, ms: 12, doubtful: 6, down: [] }, esc: { tried: false } }, screens: [{ number: 1, scale: 1.5, hits: { of: 40, within1: 40 }, lost: 0, of: 1000 }, { number: 2, scale: 1, hits: { of: 40, within1: 38 }, lost: 3, of: 1000 }],
   quiet: [{ way: "pen", works: true, movesPointer: false, takesFocus: true }, { way: "touch", works: true, movesPointer: true, takesFocus: false }, { way: "messages", works: true, movesPointer: false }, { way: "element", works: true, movesPointer: false }, { way: "field", works: false }] };
@@ -127,7 +127,7 @@ for (const [lang, width] of [["en", 860], ["zh-hans", 860], ["zh-hans", 380]]) t
     window.jpeg = c.toDataURL("image/jpeg").split(",")[1];
     const picture = { width: 900, height: 560, bytes: 130000 }, look = (n, more) => ({ n, at: n, window: "viewer.exe — Part", picture, ...more });
     window.looks = { state: "stopped", summary: `1. ${say.r[0]}\n2. ${say.r[1]}`, checks: say.c.map((text, i) => ({ n: i + 1, text })), looks: [look(1), look(2, { step: say.s[0], read: say.r[0], check: 1 }), look(3, { step: say.s[0], like: true }), look(4, { step: say.s[0], same: 3 }), { n: 5, at: 5, window: "x" }, look(6, { step: say.s[1], read: say.r[1], check: 2 }), look(7, { step: say.s[2] }), look(8, { sheet: true, step: say.s[2] })] };
-    window.runs = ["r1", "r2", "r3"].map((task, i) => ({ task, title: i ? `${say.goal} ${i + 1}` : say.goal, at: 1798600000000 - i * 9e6, pictures: i ? 16 : 7, bytes: i ? 2.1e6 : 9e5, keep: i === 2, running: false }));
+    window.runs = ["r1", "r2", "r3"].map((task, i) => ({ task, title: i ? `${say.goal} ${i + 1}` : say.goal, at: 1798600000000 - i * 9e6, pictures: i ? 16 : 7, bytes: i ? 2.1e6 : 9e5, keep: i === 2, running: false, ...(i ? {} : { askerName: "Linux (A6000)", asks: 1 }) }));
     tasks = [{ id: "r1", goal: say.goal, state: "stopped", createdAt: Date.now(), steps: [], reason: "x", usage: { calls: 2 } }];
     event("desktop.task.ended");
   }, say);
@@ -148,6 +148,12 @@ for (const [lang, width] of [["en", 860], ["zh-hans", 860], ["zh-hans", 380]]) t
   assert.ok(width < 500 ? wide > 120 : wide > 170 && wide < 230, `${wide} px`);
   await e.picture("saw");
   await e.fits();
+  // The agent asks: answered where the pictures are.
+  assert.match(await view.locator(".dc-asks").innerText(), en ? /Linux \(A6000\) asks to see these 7 pictures/ : /Linux \(A6000\)想看这 7 张截图/);
+  await view.locator(".dc-asks button").first().click();
+  assert.match((await e.calls("seen\\.share", 1))[0], /"on":true/);
+  await page.waitForTimeout(600);
+  await tile.first().locator("img[src]").waitFor();
   // Large, and on with the arrows.
   await tile.nth(1).locator(".dc-thumb").click();
   const large = view.locator("#large");
@@ -203,6 +209,11 @@ for (const lang of ["en", "zh-hans"]) test(`the test of mouse and keyboard, and 
   for (const said of en ? [/Clicks on screen 1 \(150 %\) 40 of 40 within 1 pixel\./, /3 of 1,000 points were lost/, /10,000 points in one go, none lost, 1,923 a second/, /Not right: wheel sideways, a key that repeats, a shortcut with Ctrl and Shift\./, /Shortcut CTRL\+SHIFT\+F9: taken by another program/, /Noticed after 9 ms, still after 12 ms\. The last 6 points are doubtful/, /Not tried/, /Every key is let go/, /Works\. Your pointer stays where it is\. The window comes to the front/, /Does not work here/]
     : [/屏幕 1 上的点击（150%） 40 次里有 40 次误差不超过 1 像素/, /10,000 个点一笔画完/, /9 毫秒后发现，12 毫秒后完全停下。最后 6 个点不能算数/, /不正确：滚轮横向/, /被别的程序占用/, /所有按键都会松开/]) assert.match(table, said);
   assert.doesNotMatch(table, /dc\.hands/);
+  assert.match(table, en ? /4 strokes, 532 points in 0\.6 s, none lost\. At most 0\.4 px beside the line/ : /4 笔、532 个点，用时 0\.6 秒/);
+  // Said on the page and true: hands.test has no model and sends no picture (tests/hands.test.mjs).
+  assert.match(await view.locator("#hands").innerText(), en ? /No AI model is used: it costs no credits, and no picture leaves this computer/ : /不用 AI 模型：不花 credits，也没有截图离开这台电脑/);
+  await view.locator("#same").click();
+  assert.match((await e.calls("hands\\.test", 1))[0], /"seed":48213/);
   await e.picture("hands");
   // One that came to nothing: what he can do is on the page, what is known goes with Copy; the table before it stays.
   await set(e, () => { hands = { ...hands, failed: "PKM could not test. Try again.", last: { at: 1798600900000, done: false, code: "window", why: "window: it ended", apart: { exitCode: 5 } } }; hands.table.apart = { exitCode: 5 }; event("desktop.hands.changed"); });

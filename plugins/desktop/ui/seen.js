@@ -13,7 +13,7 @@ const Saw = (() => {
 
   let runs = [], total = 0, first = true, undoing = null;
   /** What is open, and what is ticked: it stays while the list is drawn again. */
-  const opened = new Set(), chosen = new Set(), bodies = new Map();
+  const asked = new Set(), opened = new Set(), chosen = new Set(), bodies = new Map();
 
   /** The browser downloads it; in VS Code the system's Save window asks where. */
   function saveFile(name, blob) {
@@ -58,6 +58,17 @@ const Saw = (() => {
   /** The list of tasks may be another one, too. */
   const changed = () => document.dispatchEvent(new Event("dc:changed"));
 
+  // ---- who else may see them ----
+  /** Asked for by the agent, or only possible: the pictures are right below. */
+  function share(run, n) {
+    const who = run.askerName, set = on => b => during(b, async () => { await call("seen.share", { taskId: run.task, on }); bodies.delete(run.task); changed(); });
+    if (run.shared) return el("p", { className: "pkm-muted" }, el("span", { textContent: `${t("dc.saw.shared", { who })} ` }), button("dc.saw.unshare", set(false)));
+    if (!n) return null;
+    const yes = button("dc.saw.share", set(true), run.asks ? " primary" : "");
+    yes.textContent = t("dc.saw.share", { n, who });
+    return run.asks ? el("div", { className: "dc-asks", role: "group" }, el("strong", { textContent: t("dc.saw.asks", { who, n }) }), el("div", { className: "dc-row" }, yes, button("dc.saw.noshare", set(false)))) : el("div", { className: "dc-row" }, yes);
+  }
+
   // ---- a task ----
   async function body(run, box) {
     const { looks, checks, summary } = await call("seen.list", { taskId: run.task });
@@ -98,6 +109,7 @@ const Saw = (() => {
       button("dc.saw.delete", b => remove(b, { taskId: run.task, n: [...ticks].flatMap(x => [x.look.n, ...x.more.map(l => l.n)]) }, [...ticks].flatMap(x => [x.look, ...x.more.filter(l => !l.same)]).reduce((sum, l) => sum + l.picture.bytes, 0))));
     const parts = checks.length ? [0, ...checks.map(c => c.n)].map(n => [n, tiles.filter(x => x.check === n)]).filter(([, some]) => some.length) : [[0, tiles]];
     box.replaceChildren(...[
+      run.askerName ? share(run, looks.filter(l => l.picture && !l.whole).length) : null,
       summary ? el("p", { className: "dc-said", textContent: summary, dir: "auto" }) : null,
       checks.length ? el("dl", { className: "dc-checks" }, ...checks.flatMap(c => [el("dt", { textContent: c.n }), el("dd", { dir: "auto" }, el("div", { className: "pkm-muted", textContent: c.text }), el("div", { textContent: reads(c.n) || t("dc.saw.unread") }))])) : null,
       ...parts.filter(([, some]) => some.length).map(([n, some]) => el("section", {}, checks.length ? el("h4", { textContent: n ? `${n} · ${checks[n - 1].text}` : t("dc.saw.first"), dir: "auto" }) : null, grid(some))),
@@ -147,6 +159,8 @@ const Saw = (() => {
   async function refresh() {
     try { ({ runs, bytes: total } = await call("seen.runs")); } catch { runs = []; total = 0; }
     if (first && runs.length) { first = false; opened.add(runs[0].task); }
+    // Somebody asks for them: that is why the page was opened.
+    for (const r of runs) if (r.asks && !asked.has(r.task)) { asked.add(r.task); opened.add(r.task); bodies.delete(r.task); $("saw").open = true; }
     render();
     return new Set(runs.map(r => r.task));
   }

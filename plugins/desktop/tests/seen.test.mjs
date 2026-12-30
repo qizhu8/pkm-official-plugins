@@ -7,7 +7,7 @@ import { setup, skip } from "./support/session.mjs";
 
 const look = (seen, what = "window") => () => ({ name: "look", arguments: { what, why: "two programs", ...(seen ? { seen } : {}) } }), finish = () => ({ name: "done", arguments: { status: "done", summary: "1. It is 40 mm wide." } });
 const step = (intent, seen) => () => ({ name: "act", arguments: { intent, seen, look: "window", actions: [{ type: "wait", ms: 1 }] } });
-const GOAL = "Look at the part. 1. How wide is it? 2. How many parts has it?";
+const GOAL = "Look at the part. 1. Its width. 2. The number of its parts.";
 const agent = session => ({ caller: null, actor: "mcp:external/copilot:1", client: { session } });
 /** A task of the agent `a1`; `shared`: he ticks on the card that it may see the pictures. */
 async function run(t, { shared = false, script, env = null, ...options } = {}) {
@@ -22,7 +22,7 @@ async function run(t, { shared = false, script, env = null, ...options } = {}) {
 
 test("each picture with the step before it and what was read there; the same picture is stored once; only the user may read it", { skip }, async t => {
   const { page, env, taskId, folder } = await run(t), { looks, checks, summary } = await page("list");
-  assert.deepEqual(checks.map(c => c.text), ["How wide is it?", "How many parts has it?"]);
+  assert.deepEqual(checks.map(c => c.text), ["Its width.", "The number of its parts."]);
   assert.equal(summary, "1. It is 40 mm wide.");
   const read = looks.filter(l => l.read);
   assert.deepEqual(read.map(l => [l.read, l.check]), [["40 mm wide", 1], ["12 parts", 2]]);
@@ -34,13 +34,21 @@ test("each picture with the step before it and what was read there; the same pic
   // Made private at once: no other user of this computer, and nothing outside the plugin's folder.
   if (process.platform !== "win32") assert.deepEqual([fs.statSync(path.join(folder, taskId)).mode & 0o777, fs.statSync(path.join(folder, taskId, files[0])).mode & 0o777, fs.statSync(path.join(folder, taskId, "run.json")).mode & 0o777], [0o700, 0o600, 0o600]);
   const own = env.definition.capabilities["pkm.desktop"];
-  for (const who of [agent("a1"), { caller: "pkm.chat", actor: "agent:chat" }, { caller: "pkm.portal-network", actor: "plugin:pkm.portal-network", client: { peer: "h1" } }, { caller: "some.plugin", actor: "plugin:some.plugin", origin: "user:local" }, { caller: null, actor: "program:x" }]) for (const method of ["seen.runs", "seen.list", "seen.picture", "seen.page", "seen.copy", "seen.delete", "seen.undo", "seen.keep", "guides.list", "guides.forget"])
+  for (const who of [agent("a1"), { caller: "pkm.chat", actor: "agent:chat" }, { caller: "pkm.portal-network", actor: "plugin:pkm.portal-network", client: { peer: "h1" } }, { caller: "some.plugin", actor: "plugin:some.plugin", origin: "user:local" }, { caller: null, actor: "program:x" }]) for (const method of ["seen.runs", "seen.list", "seen.picture", "seen.page", "seen.copy", "seen.delete", "seen.undo", "seen.keep", "seen.share", "guides.list", "guides.forget"])
     await assert.rejects(async () => own[method]({ taskId, n: 1 }, null, who), /only the user looks at this/, `${method} ${JSON.stringify(who)}`);
 });
 
 test("the agent that asked sees them only when the user ticked it on the card; no other agent, and never the whole screen", { skip }, async t => {
   const no = await run(t);
-  await assert.rejects(no.seen(), /the user did not allow you/);
+  // The call itself is the question, once; the answer is given at the pictures.
+  assert.equal((await no.seen()).asked, true);
+  assert.equal((await no.env.definition.tools.desktop_task_status({ taskId: no.taskId, seen: true }, null, agent("a1"))).asked, true);
+  const listed = async () => (await no.page("runs")).runs[0];
+  assert.ok((await listed()).asks && (await listed()).askerName && !(await listed()).asker);
+  await no.page("share", { on: true });
+  assert.ok((await no.seen()).looks.length && !(await listed()).asks);
+  await no.page("share", { on: false });
+  await assert.rejects(no.seen(), /does not want you to see/);
   const { seen } = await run(t, { shared: true, script: [look(), step("Press Measure", "1: 40 mm wide"), look("", "screen"), look("", "screen"), finish] });
   const list = await seen();
   assert.equal(list.result.summary, "1. It is 40 mm wide.");
