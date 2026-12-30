@@ -542,7 +542,7 @@ export class Stage {
     }
   }
   /** A click on an empty corner of the paper, away from what was drawn. */
-  private async letGo(plan: Plan): Promise<boolean> {
+  async letGo(plan: Plan): Promise<boolean> {
     const way = this.way(plan.steps), p = await this.paper(), free = ([[.94, .94], [.06, .94], [.94, .06]] as Spot[]).find(s => way.every(w => Math.hypot(w[0] - s[0], w[1] - s[1]) > .12));
     if (!p.paper || !free) return false;
     const [x, y] = this.spot(p, free);

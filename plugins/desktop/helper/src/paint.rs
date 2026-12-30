@@ -92,6 +92,16 @@ pub fn canvas(shared: &Shared) -> Result<Value, String> {
     Ok(json!({ "canvas": [front.rect.x + r.x, front.rect.y + r.y, r.width, r.height], "colour": colour, "window": front.id, "app": info.app, "at": [front.rect.x, front.rect.y, front.rect.width, front.rect.height] }))
 }
 
+/// `{canvas}`: the colours this program offers, found by looking at its window.
+pub fn tools(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let c = rect(&p["canvas"]).ok_or("where is the paper?")?;
+    let mut desktop = lock(&shared.desktop);
+    let w = desktop.front().ok_or("no window is in front")?.rect;
+    let b = desktop.capture(w)?;
+    let all = paper::palette(&b, Rect { x: c.x - w.x, y: c.y - w.y, ..c });
+    Ok(json!({ "colours": all.iter().map(|(rgb, r)| { let m = r.center(); json!({ "rgb": rgb, "clicks": [[w.x + m.x, w.y + m.y]] }) }).collect::<Vec<_>>() }))
+}
+
 /// Where the picture goes on this paper: as large as it fits, in the middle.
 fn fitted(pic: &Pic, c: Rect) -> Rect {
     let by = (c.width as f64 / pic.w as f64).min(c.height as f64 / pic.h as f64);
@@ -106,14 +116,19 @@ impl Known {
         let clicks = |v: &Value| v.as_array().into_iter().flatten().filter_map(|c| Some(Click { at: Point { x: c[0].as_i64()? as i32, y: c[1].as_i64()? as i32 }, wait: c[2].as_u64().unwrap_or(0).min(3000) })).collect::<Vec<_>>();
         let n = |v: &Value| v.as_u64().unwrap_or(0).min(255) as u8;
         let colours: Vec<_> = v["colours"].as_array().into_iter().flatten().map(|c| ([n(&c["rgb"][0]), n(&c["rgb"][1]), n(&c["rgb"][2])], clicks(&c["clicks"]))).collect();
-        let pens: Vec<_> = v["pens"].as_array().into_iter().flatten().map(|c| (c["width"].as_i64().unwrap_or(1).clamp(1, 400) as i32, clicks(&c["clicks"]))).collect();
-        if colours.is_empty() || pens.is_empty() {
-            return Err("which colours and pens does this program have?".into());
+        let pens: Vec<_> = v["pens"].as_array().into_iter().flatten().map(|c| (c["width"].as_i64().unwrap_or(0).clamp(0, 400) as i32, clicks(&c["clicks"]))).collect();
+        if colours.is_empty() {
+            return Err("which colours does this program have?".into());
         }
+        // Without a pen: the one it holds now, measured on the paper.
+        let pens = if pens.is_empty() { vec![(0, Vec::new())] } else { pens };
         Ok(Known(Tools { colours, pens, fill: v["fill"].is_array().then(|| clicks(&v["fill"])), ink: Ink::Flat }))
     }
 }
 impl Studio for Known {
+    fn knows(&mut self, t: &Tools) {
+        self.0 = t.clone();
+    }
     fn has(&self) -> Option<Tools> {
         Some(self.0.clone())
     }
@@ -122,7 +137,7 @@ impl Studio for Known {
     }
 }
 
-/// `{picture, canvas, way, seconds, tools, goesOn?}`: on a thread of its own; the user can take the mouse at any moment. `goesOn`: what is there stays, and only
+/// `{picture, canvas, way, seconds, tools, goesOn?}`; a pen without a width is measured first: on a thread of its own; the user can take the mouse at any moment. `goesOn`: what is there stays, and only
 /// what is still missing is drawn.
 pub fn draw(shared: Arc<Shared>, id: Value, p: Value) {
     if !lock(&shared.session).active || shared.busy.swap(true, Ordering::SeqCst) {

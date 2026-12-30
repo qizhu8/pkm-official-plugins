@@ -1499,6 +1499,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         "paint.read" => paint::read(shared, p),
         "paint.canvas" => paint::canvas(shared),
+        "paint.tools" => paint::tools(shared, p),
         "paint.compare" => paint::compare(shared, p),
         "paint.draw" => {
             paint::draw(shared.clone(), id.clone(), p.clone());

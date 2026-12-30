@@ -1,9 +1,10 @@
 /**
  * Drawing in a paint program by what is meant (a circle there, filled red), not by places on the screen: PKM looks before each piece where the paper is
- * (helper core/paper.rs), chooses colour and tool by their names, draws in one go, and measures on the paper itself whether that is there now
+ * (helper core/paper.rs), chooses the colour by its name or by what is seen beside the paper, and the tools the manual or the caller names, draws in one go, and measures on the paper itself whether that is there now
  * (figures.ts): round or square, closed, in these colours, at this place. If not, it is undone and drawn once more.
  */
 import type { DesktopTask } from "./desktop.js";
+import { palette } from "./canvas.js";
 import { colourNames, colourOf, colourSeen, described, differs, type Figure, finds, type Wanted } from "./figures.js";
 
 type At = [number, number];
@@ -11,9 +12,6 @@ type At = [number, number];
 export interface Shape { circle?: [number, number, number]; square?: [number, number, number]; rectangle?: [number, number, number, number]; line?: At[]; fill?: At; /** Of the line; black when not said. */ colour?: string; /** The colour inside of it. */ filled?: string }
 export interface Drawn { ok: boolean; done: string[]; why?: string; window?: number[]; scale?: number; paper?: number[] }
 interface Paper { window: number[]; app: string; scale: number; paper: number[] | null; colour: number[] | null; at: Array<number[] | null>; figures?: Figure[] | null }
-
-/** As Windows' own Paint calls them, in English and Chinese. */
-const PEN = /^(pencil|铅笔|brush|brushes|画笔|刷子)$/i, FILL = /^(fill( with colou?r)?|bucket|paint bucket|填充|用颜色填充|颜料桶|油漆桶)$/i;
 
 const near = (a: number[] | null | undefined, b: number[] | null | undefined) => !!a && !!b && a.every((v, i) => Math.abs(v - b[i]) <= 12);
 const known = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -68,22 +66,20 @@ export async function draw(task: DesktopTask, shapes: Shape[], tools: { pen?: st
   const has = (all: Awaited<ReturnType<typeof names>>) => all.map(n => n.name.trim()).slice(0, 60).join(", ") || "no names";
   const choose = async (kind: "pen" | "fill") => {
     if (tool === kind) return;
-    const wanted = tools[kind]?.trim().toLowerCase(), is = (n: string) => wanted ? n.trim().toLowerCase() === wanted : (kind === "pen" ? PEN : FILL).test(n.trim());
-    const all = await names(), t = all.find(n => is(n.name) && /pencil|铅笔/i.test(n.name)) ?? all.find(n => is(n.name));
-    // A paint program begins with something that draws.
-    if (!t) { if (kind === "pen" && !tool) return; throw new Error(`no tool called ${wanted ?? (kind === "pen" ? "Pencil" : "Fill")} was found. The window has: ${has(all)}. Say which one it is with tools`); }
+    const wanted = tools[kind]?.trim().toLowerCase(), all = await names(), t = wanted ? all.find(n => n.name.trim().toLowerCase() === wanted) : undefined;
+    // Such a program begins with something that draws.
+    if (!t) { if (kind === "pen" && !tool && !wanted) return; throw new Error(`${wanted ? `no tool called ${tools[kind]} was found` : `which one ${kind === "pen" ? "draws a line" : "fills"} is not known`}. The window has: ${has(all)}. Say it with tools: {"${kind}": its name here}`); }
     await press(t);
     tool = kind;
   };
   /** Before each piece, whatever the last one or the user left. False: this program has no such colour by name, and nobody asked for it. */
-  const paint = async (name: string, asked: boolean, again: boolean): Promise<boolean> => {
+  const paint = async (name: string, asked: boolean): Promise<boolean> => {
     if (colour === name) return true;
     const all = await names(), c = all.find(n => colourOf(n.name) === name && n.name.trim().toLowerCase() === name) ?? all.find(n => colourOf(n.name) === name);
-    if (!c) { if (asked) throw new Error(`no colour called ${name} was found. The window has: ${has(all)}`); return false; }
-    // Paint has two colours; a click on the palette sets the one that is chosen, which may be the second.
-    const first = again && all.find(n => /^(colou?r 1|颜色 ?1|foreground)/i.test(n.name.trim()));
-    if (first) await press(first);
-    await press(c);
+    // By its name; else what looks like it beside the paper, in any language.
+    const seen = c || !last?.paper ? undefined : (await palette(task, last.paper)).find(s => colourSeen(s.rgb) === name);
+    if (!c && !seen) { if (asked) throw new Error(`no colour called ${name} was found, and none that looks like it beside the paper. The window has: ${has(all)}`); return false; }
+    if (c) await press(c); else for (const [x, y] of seen!.clicks) await act({ type: "click", x, y, space: "screen" });
     colour = name;
     return true;
   };
@@ -100,7 +96,7 @@ export async function draw(task: DesktopTask, shapes: Shape[], tools: { pen?: st
         let undo = 0;
         /** The colour at that place is another one afterwards. */
         const pour = async ([px, py]: At, to: string, asked: boolean): Promise<string | null> => {
-          const set = await paint(to, asked, tries > 0);
+          const set = await paint(to, asked);
           await choose("fill");
           const probe = around(px, py, paper), before = (await look(probe)).at;
           if (before[0] && set && colourSeen(before[0]) === to) return null;
@@ -119,7 +115,7 @@ export async function draw(task: DesktopTask, shapes: Shape[], tools: { pen?: st
           why = await pour(points[0], line, s.colour !== undefined);
           said = `filled ${last!.at[0] ? colourSeen(last!.at[0]) : ""} at ${points[0].join(", ")}, seen`;
         } else {
-          const set = await paint(line, s.colour !== undefined, tries > 0);
+          const set = await paint(line, s.colour !== undefined);
           await choose("pen");
           const probe = points.filter((_, k) => k % Math.ceil(points.length / 30) === 0), before = (await look(probe, { keep: true })).at;
           await act({ type: "path", space: "screen", path: points, gapUs: 2500 });

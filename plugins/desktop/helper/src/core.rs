@@ -5,6 +5,8 @@
 pub mod apart;
 pub mod art;
 #[cfg(any(test, feature = "fake"))]
+pub mod atelier;
+#[cfg(any(test, feature = "fake"))]
 pub mod basics;
 #[cfg(any(test, feature = "fake"))]
 pub mod paint11;
