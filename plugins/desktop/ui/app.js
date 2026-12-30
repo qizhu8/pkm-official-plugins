@@ -14,7 +14,7 @@
   // ---- tasks ----
   const FINAL = ["done", "failed", "stopped", "denied"], SHOWN = 5;
   const ICON = { done: "pass", failed: "error", stopped: "circle-slash", denied: "circle-slash" };
-  let page = null, tasks = null, problem = "", all = false, jobs = null, banner = {};
+  let page = null, tasks = null, problem = "", all = false, jobs = null, guides = null, banner = {}, kept = new Set();
 
   const nameOf = task => task.job?.title ?? task.goal;
   /** A job: "12 of 45, 1 to check". */
@@ -41,55 +41,38 @@
       el("div", {}, el("span", { className: "dc-name dc-goal", textContent: nameOf(task), dir: "auto" }), el("span", { className: "pkm-muted", textContent: [approval ? "" : stateText(task), rows(task)].filter(Boolean).join(" · ") }),
         ...(step ? [el("span", { textContent: step })] : []), ...(approval ? [banner.at] : []), ...(buttons.length ? [el("div", { className: "dc-row" }, ...buttons)] : [])));
   }
-  /** The browser downloads it; in VS Code the system's Save window asks where. */
-  function saveFile(name, blob) {
-    if (PKM.saveFile) return PKM.saveFile({ name, blob });
-    const link = el("a", { href: URL.createObjectURL(blob), download: name });
-    document.body.append(link); link.click(); link.remove();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-  }
-  /** What its model was shown, one look after the other; asked for when he opens it. */
-  const boxes = new Map();
-  function saw(task) {
-    // The same one while the list is drawn again: what he opened stays, and its pictures are not asked for twice.
-    if (boxes.has(task.id)) return boxes.get(task.id);
-    const list = el("div", { className: "dc-saw" }), box = el("details", { className: "dc-seen" }, el("summary", { textContent: t("dc.saw") }), list);
-    box.ontoggle = async () => {
-      if (!box.open || list.childElementCount) return;
-      try {
-        const { looks } = await call("seen.list", { taskId: task.id });
-        if (!looks.length) { list.append(el("p", { className: "pkm-muted", textContent: t("dc.saw.none") })); return; }
-        const save = el("button", { type: "button", className: "pkm-btn", textContent: t("dc.saw.save") });
-        save.onclick = async () => {
-          const restore = PKM.busy(save);
-          try { const { name, html } = await call("seen.page", { taskId: task.id }); saveFile(name, new Blob([html], { type: "text/html" })); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); }
-        };
-        list.append(el("p", { className: "pkm-muted", textContent: t("dc.saw.text") }), save, ...looks.map(l => {
-          const item = el("figure", {}, el("figcaption", { textContent: `${l.n} · ${l.window}`, dir: "auto" }));
-          if (l.picture) {
-            const img = el("img", { alt: t("dc.saw.alt", { n: l.n }), width: l.picture.width, height: l.picture.height, loading: "lazy" });
-            new IntersectionObserver((seen, eye) => { if (!seen.some(x => x.isIntersecting)) return; eye.disconnect(); void call("seen.picture", { taskId: task.id, n: l.n }).then(r => { img.src = `data:image/jpeg;base64,${r.data}`; }, () => img.remove()); }).observe(img);
-            item.append(img);
-          } else item.append(el("span", { className: "pkm-muted", textContent: t("dc.saw.words") }));
-          return item;
-        }));
-      } catch (error) { list.replaceChildren(el("p", { className: "pkm-error", textContent: words(error) })); }
-    };
-    boxes.set(task.id, box);
-    return box;
-  }
   function past(task) {
     const steps = (task.steps ?? []).filter(s => s.intent), said = task.result?.summary || (task.state === "done" ? "" : task.state === "denied" ? "" : task.reason ?? "");
     const lines = [el("span", { className: "dc-goal", textContent: nameOf(task), dir: "auto" }), el("span", { className: "pkm-muted", textContent: [stateText(task), rows(task), date(task.endedAt ?? task.createdAt)].filter(Boolean).join(" · ") })];
     const inside = [...(said ? [el("p", { textContent: said, dir: "auto" })] : []), ...(steps.length ? [el("ol", {}, ...steps.map(s => el("li", { textContent: s.intent })))] : [])];
-    // Tasks of before had no model, or kept nothing.
-    if (task.usage?.calls && Date.now() - task.createdAt < 3 * 86_400_000) inside.push(saw(task));
+    if (kept.has(task.id)) { const b = el("button", { type: "button", className: "pkm-btn", textContent: t("dc.saw") }); b.onclick = () => Saw.open(task.id); inside.push(el("div", { className: "dc-row" }, b)); }
     const mark = icon(task.job?.items?.some(i => i.state === "check") ? "eye" : ICON[task.state] ?? "circle-outline");
     const turn = icon("chevron-right dc-turn");
     if (!inside.length) return el("div", { className: "dc-item" }, mark, el("div", {}, ...lines));
     return el("div", { className: "dc-item" }, mark, el("details", { className: "dc-past" }, el("summary", {}, ...lines, turn), ...inside));
   }
 
+  /** What is known of a program: its buttons and what they do, how it behaves, what somebody gave. */
+  function program(g) {
+    const does = b => {
+      const d = b.does;
+      if (!d) return b.not ? t("dc.guides.not") : "";
+      const what = t(`dc.guides.${d.what}`, { side: d.side ? t(`dc.guides.${d.side}`) : "", title: d.title ?? "" });
+      return d.back === null ? `${what} ${t("dc.guides.stays")}` : what;
+    };
+    const remove = el("button", { type: "button", className: "pkm-btn", textContent: t("dc.jobs.delete") });
+    remove.setAttribute("aria-label", t("dc.jobs.deleteOne", { name: g.app }));
+    remove.onclick = async () => {
+      if (!(await PKM.confirm({ title: t("dc.guides.ask", { name: g.app }), ok: t("dc.jobs.delete"), danger: true }))) return;
+      const restore = PKM.busy(remove);
+      try { await call("guides.forget", { app: g.app }); await refresh(); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); }
+    };
+    const from = l => t(`dc.guides.from.${l.from}`);
+    return el("div", { className: "dc-item dc-job" }, el("details", {}, el("summary", { textContent: g.app, dir: "auto" }),
+      ...(g.lines.length ? [el("ul", {}, ...g.lines.map(l => el("li", {}, el("span", { textContent: l.text, dir: "auto" }), el("span", { className: "pkm-muted", textContent: ` · ${from(l)}` }))))] : []),
+      ...(g.buttons.length ? [el("ul", {}, ...g.buttons.map(b => el("li", {}, el("strong", { textContent: b.name, dir: "auto" }), el("span", { textContent: does(b) ? `: ${does(b)}` : "" }))))] : []),
+      ...(g.given ? [el("p", { className: "dc-given", textContent: g.given, dir: "auto" })] : [])), remove);
+  }
   function render() {
     const live = (tasks ?? []).filter(x => !FINAL.includes(x.state)), over = (tasks ?? []).filter(x => FINAL.includes(x.state));
     show("ask", page?.possible && !live.length);
@@ -109,6 +92,9 @@
     $("more").textContent = t("dc.more", { n: over.length - SHOWN });
     show("more", !all && over.length > SHOWN);
     show("empty", page?.possible && tasks && !tasks.length);
+    show("programs", guides?.length);
+    $("programs-n").textContent = guides?.length ? String(guides.length) : "";
+    $("guides").replaceChildren(...(guides ?? []).map(program));
     show("known", jobs?.length);
     $("known-n").textContent = jobs?.length ? String(jobs.length) : "";
     show("all", jobs?.length > 1);
@@ -132,9 +118,10 @@
   }
   async function refresh() {
     try {
-      const [a, b, c] = await Promise.all([page ?? call("page"), call("tasks.list"), call("ways.list")]);
-      [page, tasks, jobs] = [a, b.tasks, c.jobs];
+      const [a, b, c, d] = await Promise.all([page ?? call("page"), call("tasks.list"), call("ways.list"), call("guides.list")]);
+      [page, tasks, jobs, guides] = [a, b.tasks, c.jobs, d.guides];
     } catch (error) { problem = words(error); }
+    kept = await Saw.refresh();
     render();
   }
   $("goal").oninput = () => { $("begin").disabled = !$("goal").value.trim(); };
@@ -150,6 +137,7 @@
   $("more").onclick = () => { all = true; render(); };
   $("settings").onclick = () => open("pkm.settings/settings", "pkm.desktop");
   $("ask-chat").onclick = () => open("pkm.chat/chat");
+  document.addEventListener("dc:changed", () => void refresh());
   // A task that runs says much; the page is drawn at most twice a second.
   let soon = null;
   PKM.events(["desktop.task.changed", "desktop.task.ended"], () => { soon ??= setTimeout(() => { soon = null; void refresh(); }, 400); });
@@ -200,7 +188,7 @@
   };
   PKM.events(["desktop.hands.changed"], () => void refreshHands());
 
-  addEventListener("pkm:locale", () => { boxes.clear(); render(); renderHands(); });
+  addEventListener("pkm:locale", () => { render(); renderHands(); });
   PKM.onShow(() => { page = null; void refresh(); void refreshHands(); });
   void refresh();
   void refreshHands();

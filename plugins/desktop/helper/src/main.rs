@@ -13,6 +13,7 @@
 
 mod core;
 mod own;
+mod tries;
 #[cfg(windows)]
 mod crash;
 #[cfg(windows)]
@@ -310,6 +311,13 @@ pub struct Shared {
     looked: Mutex<Looked>,
     /// The elements read last: when, of which window.
     read: Mutex<Option<(u64, isize, Vec<core::Node>)>>,
+    /// A program that is tried out, and its buttons that were learned.
+    pub(crate) tries: Mutex<Option<tries::Tries>>,
+    pub(crate) marks: Mutex<tries::Marks>,
+    /// The program's window the task looked at last: it comes to the front again after a question to the user.
+    works_in: Mutex<Option<isize>>,
+    /// He answered something, perhaps in another window, which is in front now. That is no part of the task.
+    answered: AtomicBool,
     seq: AtomicU64,
     snapshot: AtomicU64,
     last_physical: AtomicU64,
@@ -807,7 +815,9 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
     let asked = if !readable { Some(Vec::new()) } else if let Some((.., nodes)) = kept { Some(nodes) } else { desktop.ui_tree(max, depth) };
     *lock(&shared.read) = front.filter(|_| readable).zip(asked.clone()).map(|(f, nodes)| (now_ms(), f.id, nodes));
     let unread = asked.is_none();
-    let nodes: Vec<Value> = asked.unwrap_or_default().iter().enumerate().map(|(i, n)| {
+    let asked = asked.unwrap_or_default();
+    let marks = if readable { tries::nodes(shared, &asked) } else { Vec::new() };
+    let mut nodes: Vec<Value> = asked.iter().enumerate().map(|(i, n)| {
         let mut v = element_json(map, &n.element);
         v["id"] = json!(format!("e{i}@s{snapshot}"));
         v["parent"] = n.parent.map(|p| json!(format!("e{p}@s{snapshot}"))).unwrap_or(Value::Null);
@@ -816,12 +826,22 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
         v["at"] = json!({ "x": at.x, "y": at.y });
         v
     }).collect();
+    for (i, e) in marks.iter().enumerate() {
+        let (mut v, at) = (element_json(map, e), e.rect.center());
+        (v["id"], v["parent"], v["at"], v["mark"]) = (json!(format!("e{}@s{snapshot}", asked.len() + i)), Value::Null, json!({ "x": at.x, "y": at.y }), json!(true));
+        nodes.push(v);
+    }
     let truncated = nodes.len() >= max;
     let mut out = json!({ "snapshot": format!("s{snapshot}"), "window": desktop.foreground().title, "nodes": nodes, "truncated": truncated });
     if unread {
         out["unread"] = json!(true);
     }
     out
+}
+
+/// Whether there are learned buttons to look for in a picture.
+fn has_marks(shared: &Shared) -> bool {
+    !lock(&shared.marks).learned.is_empty()
 }
 
 /// Only the window in front and its elements, without looking at the screen: to see again and again whether something is
@@ -837,6 +857,12 @@ fn peek(shared: &Shared, p: &Value) -> Result<Value, String> {
     let monitors = lock(&shared.workplace).1.clone();
     let here = desktop.front().is_none_or(|f| screens::of_window(&monitors, f.rect).is_none_or(|m| m.name == screen.name));
     let map = *lock(&shared.mapping);
+    if has_marks(shared) && here && refused.is_none() {
+        if let Some(r) = desktop.front().and_then(|f| screen.bounds.intersect(f.area)) {
+            let shot = desktop.capture(r)?;
+            tries::seen(shared, &shot, r, screen.scale);
+        }
+    }
     let mut out = json!({ "foreground": foreground, "uiTree": tree_json(shared, desktop.as_ref(), &p["uiTree"], &map, here && refused.is_none()) });
     if let Some(why) = refused {
         out["foreground"]["refused"] = json!(why);
@@ -866,6 +892,13 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
         let front = desktop.front().map(|f| Ahead { id: f.id, rect: f.rect, usable: true, movable: !policy::fixed(&info) });
         lock(&shared.workplace).0.look_at(&monitors, number as u32, front)?;
         shared.arrange(desktop.as_ref());
+    }
+    if shared.answered.swap(false, Ordering::SeqCst) {
+        let id = *lock(&shared.works_in);
+        if let Some(id) = id.filter(|id| desktop.front().is_none_or(|f| f.main != *id) && desktop.placed(*id).is_some_and(|p| !p.minimized)) {
+            let _ = desktop.raise(id);
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        }
     }
     // A user who chose an area looks at the last picture: nothing may move meanwhile.
     let screen = if lock(&shared.session).active { shared.follow(desktop.as_mut())? } else {
@@ -932,10 +965,16 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
         let s = lock(&shared.session);
         (s.blocked.clone(), s.allowed.clone(), s.only.clone())
     };
+    if has_marks(shared) {
+        match if area == view { None } else { shot.crop(inside(view)) } { Some(part) => tries::seen(shared, &part, view, screen.scale), None => tries::seen(shared, &shot, view, screen.scale) }
+    }
     took("compare", &mut part);
     // A window PKM never touches: what is in it is not read, and no picture is made of it alone.
     let refused = policy::refusal(&foreground, &blocked, &allowed).or_else(|| policy::outside(&foreground, &only));
     let here = front.is_none_or(|f| screens::of_window(&monitors, f.rect).is_none_or(|m| m.name == screen.name));
+    if refused.is_none() && here {
+        *lock(&shared.works_in) = front.map(|f| f.main);
+    }
     // The part of the screen the picture shows.
     let before = *lock(&shared.mapping);
     let number = |k: &str| image[k].as_f64().unwrap_or(0.0);
@@ -1041,7 +1080,7 @@ fn probe(shared: &Shared, p: &Value) -> Value {
         if shared.overlay.hit(at) {
             window["self"] = json!(true);
         }
-        json!({ "window": window, "element": readable.then(|| desktop.element_at(at)).flatten().map(|e| element_json(&map, &e)) })
+        json!({ "window": window, "element": readable.then(|| desktop.element_at(at).filter(|e| !e.name.trim().is_empty() || tries::at(shared, at).is_none()).or_else(|| tries::at(shared, at))).flatten().map(|e| element_json(&map, &e)) })
     }).collect()).unwrap_or_default();
     shared.overlay.back();
     let front = desktop.foreground();
@@ -1354,6 +1393,9 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             *lock(&shared.hashes) = None;
             *lock(&shared.looked) = Looked::default();
             *lock(&shared.read) = None;
+            *lock(&shared.works_in) = None;
+            *lock(&shared.tries) = None;
+            *lock(&shared.marks) = tries::Marks::default();
             shared.last_physical.store(now_ms(), Ordering::SeqCst);
             shared.status_text("working");
             shared.begins(true);
@@ -1462,6 +1504,14 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             let (level, why) = match what.verdict { Verdict::Yes => ("ok", None), Verdict::Review(why) => ("review", Some(why)), Verdict::No(why) => ("refused", Some(why)) };
             Ok(json!({ "level": level, "why": why, "app": what.app, "shown": what.shown }))
         }
+        "tries.begin" => tries::begin(shared),
+        "tries.after" => tries::after(shared, p),
+        "tries.back" => tries::back(shared, p),
+        "pictures.copy" => tries::copy(shared, p),
+        "tries.tip" => tries::tip(shared),
+        "tries.sheet" => tries::sheet(shared, p),
+        "tries.end" => { *lock(&shared.tries) = None; Ok(json!({})) }
+        "marks.learn" => Ok(tries::learn(shared, p)),
         "own.windows" => Ok(own::windows(shared)),
         "own.look" => own::look(shared, p),
         "stretch.load" => own::load(shared, p),
@@ -1511,6 +1561,9 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                     shared.status_text("working");
                     // `after: "answer"`: the hand that clicked it is still on the mouse. After Resume it goes on at once.
                     shared.begins(p["after"] == "answer");
+                    if p["after"] == "answer" {
+                        shared.answered.store(true, Ordering::SeqCst);
+                    }
                 }
                 "stop" => shared.interrupt.raise(Stop::Stop),
                 "way" => {
@@ -1610,7 +1663,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             let mut desktop = lock(&shared.desktop);
             let (log, looks, captured, asked) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get(), s.captured.clone(), s.asked.borrow().clone())).unwrap_or_default();
             let windows: Vec<Value> = desktop.windows().into_iter().map(|(_, w, r)| json!({ "app": w.app, "at": [r.x, r.y, r.width, r.height] })).collect();
-            Ok(json!({ "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "busy": shared.busy.load(Ordering::SeqCst) }))
+            Ok(json!({ "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
         }
         "sim.fault" if shared.backend == "sim" => match p["kind"].as_str().unwrap_or("") {
             "exit" => {
@@ -1641,6 +1694,8 @@ impl Desktop for SimBox {
     fn front(&self) -> Option<crate::core::Front> { self.0.front() }
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> { self.0.windows() }
     fn pieces(&self) -> Vec<core::pieces::Piece> { self.0.pieces() }
+    fn text_of(&self, window: isize) -> String { self.0.text_of(window) }
+    fn copy_picture(&mut self, dib: &[u8]) -> Result<(), String> { self.0.copy_picture(dib) }
     fn placed(&self, window: isize) -> Option<Placed> { self.0.placed(window) }
     fn set_place(&mut self, window: isize, to: Rect, size: bool) -> Result<Rect, String> { self.0.set_place(window, to, size) }
     fn set_maximized(&mut self, window: isize, on: bool) -> Result<(), String> { self.0.set_maximized(window, on) }
@@ -1721,6 +1776,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             sim.moving = p["at"].is_array().then(|| Rect { x: n(0), y: n(1), width: n(2), height: n(3) });
         }
         "nothing" => sim.windows.clear(),
+        "survey" => sim.show_survey(p["turned"] == true),
         "cover-corner" => sim.cover_corner_after(p["after"].as_u64().unwrap_or(0) as usize),
         "steal-focus" => sim.steal_focus_after(p["after"].as_u64().unwrap_or(0) as usize),
         "file-dialogs" => sim.show_file_dialogs(),
@@ -1902,7 +1958,7 @@ fn main() {
 fn build(backend: &'static str) -> Result<Shared, String> {
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
         out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
-        desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), seq: AtomicU64::new(0),
+        desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), tries: Mutex::new(None), marks: Mutex::default(), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false),
         mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), unwatched: None,
     };

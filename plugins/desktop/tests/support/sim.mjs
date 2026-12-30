@@ -91,6 +91,7 @@ export function fakeModel(script, usage = () => undefined) {
       const step = script[state.calls++];
       if (!step) return { model: "fake-vision", text: "", toolCalls: [{ id: `c${state.calls}`, name: "done", arguments: JSON.stringify({ status: "done", summary: "finished" }) }], finishReason: "tool_calls", ...(usage(state.calls, params) ? { usage: usage(state.calls, params) } : {}) };
       const call = planned;
+      if (call.text !== undefined) return { model: "fake-vision", text: call.text, toolCalls: [], finishReason: "stop", ...(usage(state.calls, params) ? { usage: usage(state.calls, params) } : {}) };
       return { model: "fake-vision", text: "", toolCalls: [{ id: `c${state.calls}`, name: call.name, arguments: JSON.stringify(call.arguments) }], finishReason: "tool_calls", ...(usage(state.calls, params) ? { usage: usage(state.calls, params) } : {}) };
     },
   } } };

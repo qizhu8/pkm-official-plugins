@@ -89,6 +89,8 @@ pub struct SimDesktop {
     pub stuck: bool,
     pub canvas: Option<super::canvas::Canvas>,
     pub hand: Option<super::canvas::Hand>,
+    /// A program that tells no names (core/viewer.rs).
+    pub viewer: Option<super::viewer::Viewer>,
 }
 
 /// Its program.
@@ -125,7 +127,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -311,6 +313,10 @@ impl SimDesktop {
         may
     }
 
+    pub(super) fn held_buttons_none(&self) -> bool {
+        self.held_buttons.is_empty()
+    }
+
     /// In µs: a test's own clock when it has one.
     fn now(&self) -> u64 {
         match self.clock.load(std::sync::atomic::Ordering::SeqCst) {
@@ -403,9 +409,19 @@ impl Desktop for SimDesktop {
         self.windows.iter().filter(|w| self.marked.contains(&w.app)).map(|w| Self::info(w).pid).collect()
     }
 
+    fn copy_picture(&mut self, dib: &[u8]) -> Result<(), String> {
+        let n = |at: usize| i32::from_le_bytes(dib[at..at + 4].try_into().expect("four bytes"));
+        // A process of its own copies: the picture itself goes nowhere here.
+        if n(4) > 0 && n(8) > 0 && dib.len() > 40 { Ok(()) } else { Err("no picture".into()) }
+    }
+
+    fn text_of(&self, window: isize) -> String {
+        self.over.iter().chain(&self.windows).find(|w| w.id == window).map(|w| w.title.clone()).unwrap_or_default()
+    }
+
     fn pieces(&self) -> Vec<super::pieces::Piece> {
         let root = |w: &SimWindow| w.owner.as_ref().and_then(|_| self.windows.iter().find(|m| m.app == w.app && m.owner.is_none())).map_or(w.id, |m| m.id);
-        self.over.iter().chain(&self.windows).map(|w| super::pieces::Piece { id: w.id, rect: w.rect, pid: Self::pid(&w.app), root: root(w), titled: !w.title.is_empty(), alone: w.owner.is_none() && !w.title.is_empty(), through: false,
+        self.over.iter().chain(&self.windows).map(|w| super::pieces::Piece { id: w.id, rect: w.rect, pid: Self::pid(&w.app), root: root(w), titled: !w.title.is_empty(), alone: w.owner.is_none() && !w.title.is_empty(), through: false, tip: w.class == "tip",
             usable: w.owner.is_some() || !self.windows.iter().any(|d| d.owner.is_some() && !d.title.is_empty() && root(d) == w.id) }).collect()
     }
 
@@ -487,6 +503,7 @@ impl Desktop for SimDesktop {
                 paint(Rect { x: e.rect.x, y: e.rect.y, width: e.rect.width, height: 2 }, [180, 180, 180]);
                 paint(Rect { x: e.rect.x + 2, y: e.rect.y + 6, width: len, height: 8 }, [20, 20, 20]);
             }
+            self.viewer_paint(win.id, &mut paint);
             if let Some((_, r, dot)) = self.canvas_pixels().filter(|c| c.0 == win.id) {
                 for (x, y) in (0..r.width).flat_map(|x| (0..r.height).map(move |y| (x, y))) {
                     paint(Rect { x: r.x + x, y: r.y + y, width: 1, height: 1 }, dot(x, y));
@@ -547,7 +564,6 @@ impl Desktop for SimDesktop {
     }
 
     fn ui_tree(&self, max_nodes: usize, _depth: usize) -> Option<Vec<Node>> {
-        std::thread::sleep(std::time::Duration::from_millis(self.delays.2));
         self.looks.set(self.looks.get() + 1);
         let Some(w) = self.windows.first() else { return Some(Vec::new()) };
         if !self.ask(w) {
@@ -567,7 +583,14 @@ impl Desktop for SimDesktop {
             nodes
         };
         let ids = super::pieces::read(&self.pieces(), w.id);
-        Some(super::pieces::joined(ids.iter().filter_map(|id| self.windows.iter().find(|w| w.id == *id)).filter(|w| self.ask(w)).map(of).collect(), max_nodes))
+        Some(super::pieces::joined(ids.iter().filter_map(|id| self.windows.iter().find(|w| w.id == *id)).filter(|w| self.ask(w)).filter(|w| !self.reads.is_mute(&Self::info(w))).map(|w| {
+            // The main window is the one that takes long.
+            let ms = if w.owner.is_none() { self.delays.2 } else { 0 };
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            let nodes = of(w);
+            self.reads.took(&Self::info(w), ms, &nodes);
+            nodes
+        }).collect(), max_nodes))
     }
 
     fn root_at(&self, p: Point) -> isize {
@@ -603,6 +626,7 @@ impl Desktop for SimDesktop {
             self.reach("move", 0, 0);
             self.canvas_move(p);
         }
+        self.viewer_move(p);
         self.last_move = now;
     }
 
@@ -612,6 +636,7 @@ impl Desktop for SimDesktop {
             self.log.push(format!("press in {}", self.window_at(self.cursor).app));
             self.held_buttons.push(b);
             self.canvas_down(self.cursor);
+            self.viewer_down(self.cursor);
             let twice = b == Button::Left && self.clicked.is_some_and(|(p, at)| p == self.cursor && self.now() - at < 500_000);
             self.reach(&format!("{}:{name}", if twice { "double" } else { "down" }), 0, 0);
             return;
@@ -623,6 +648,9 @@ impl Desktop for SimDesktop {
         self.log.push(format!("release in {}", self.window_at(self.cursor).app));
         self.event();
         let p = self.cursor;
+        if b == Button::Left && self.viewer_up(p) {
+            return;
+        }
         let Some(i) = self.top_at(p) else { return };
         // A click brings the window to the front and focuses the element.
         let w = self.windows.remove(i);
@@ -649,6 +677,7 @@ impl Desktop for SimDesktop {
     fn wheel(&mut self, dx: i32, dy: i32) {
         self.reach("wheel", dx, dy);
         self.canvas_wheel(dy);
+        self.viewer_wheel(dy);
         self.log.push(format!("wheel {dx} {dy} in {}", self.window_at(self.cursor).app));
     }
 
@@ -673,6 +702,7 @@ impl Desktop for SimDesktop {
                 if let Some(c) = self.canvas.as_mut().filter(|_| chord == ["ESC"]) {
                     c.menu = false;
                 }
+                self.viewer_keys(&chord.join("+"));
                 if chord.join("+") == "CTRL+Z" {
                     self.canvas_undo();
                 }

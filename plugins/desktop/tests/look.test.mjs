@@ -96,6 +96,16 @@ test("a program that tells no names is not waited for: a name is given up after 
   assert.ok(Date.now() - from < 7000, `${Date.now() - from} ms`);
 });
 
+test("a window that takes long to say nothing is not asked again", { skip }, async t => {
+  const wait = i => () => act(`Wait ${i}`, [{ type: "wait", ms: 1 }]), env = await setup(t, [wait(1), wait(2), wait(3), wait(4), finish]), { taskId } = await env.start("Look", {});
+  await env.helper().request("sim.scene", { show: "survey" });
+  await env.helper().request("sim.scene", { show: "slow", elements: 700 });
+  await env.click("grant", "allow");
+  await env.until(taskId, x => x.state === "done", 30_000);
+  const out = await env.host.callTool("pkm.desktop", "desktop_task_status", { taskId }), { usage } = out.content ? JSON.parse(out.content[0].text) : out;
+  assert.ok(usage.looks.n >= 4 && usage.looks.msEach.elements * usage.looks.n < 1500, JSON.stringify(usage.looks));
+});
+
 test("what the model saw is kept for the user: pictures, texts, answers, never what was typed; nobody else gets it", { skip }, async t => {
   const env = await setup(t, [() => ({ name: "look", arguments: { what: "window" } }), () => act("Write it", [{ type: "focus_app", app: "notepad" }, { type: "type", text: "secret plans" }]), finish]), { taskId } = await env.start("Write");
   await env.click("grant", "allow");

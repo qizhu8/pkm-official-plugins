@@ -13,6 +13,22 @@ struct Task {
     /// Those with a window when the task began.
     there: Option<Vec<u32>>,
     only: Vec<String>,
+    /// Windows that took long to say nothing: program, kind of window and title. They are not asked again while these are the same.
+    mute: std::collections::HashSet<String>,
+}
+
+/// So long (ms) a window may take to say nothing before it is not asked again. One that names its buttons may take longer.
+const PATIENCE: u64 = 300;
+const PRESSED: [&str; 14] = ["button", "split button", "menu item", "tab item", "check box", "radio button", "list item", "tree item", "hyperlink", "combo box", "edit", "document", "data item", "slider"];
+/// Every window has these, whatever is in it.
+const FRAME: [&str; 14] = ["minimize", "maximize", "restore", "close", "system", "application", "最小化", "最大化", "还原", "向下还原", "关闭", "系统", "应用程序", "minimise"];
+/// Whether the elements say what there is to press or to write in.
+pub fn tells(nodes: &[super::Node]) -> bool {
+    nodes.iter().map(|n| &n.element).filter(|e| PRESSED.contains(&e.role.as_str()) && !e.name.trim().is_empty() && !FRAME.contains(&e.name.trim().to_lowercase().as_str())).take(3).count() >= 3
+}
+/// The kind of a window: WPF puts a number that is new each time into the name of its class.
+fn kind(w: &WindowInfo) -> String {
+    format!("{}|{}|{}", w.app.to_lowercase(), w.class.split(";;").next().unwrap_or(""), w.title)
 }
 
 #[derive(Default)]
@@ -24,11 +40,21 @@ impl Reads {
     }
 
     pub fn begin(&self, there: Vec<u32>, only: &[String]) {
-        *self.task() = Task { own: Vec::new(), there: Some(there), only: only.to_vec() };
+        *self.task() = Task { there: Some(there), only: only.to_vec(), ..Default::default() };
     }
 
     pub fn end(&self) {
         *self.task() = Task::default();
+    }
+
+    /// It said nothing before, and took long for it.
+    pub fn is_mute(&self, w: &WindowInfo) -> bool {
+        self.task().mute.contains(&kind(w))
+    }
+    pub fn took(&self, w: &WindowInfo, ms: u64, nodes: &[super::Node]) {
+        if ms > PATIENCE && !tells(nodes) {
+            self.task().mute.insert(kind(w));
+        }
     }
 
     /// The task works in this window from now on.

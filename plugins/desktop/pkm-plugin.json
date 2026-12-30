@@ -6,7 +6,7 @@
     "zh-hans": "桌面操控"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.7.0-beta.5",
+  "version": "0.7.0-beta.6",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -376,6 +376,11 @@
                   "minimum": 0
                 }
               }
+            },
+            "guide": {
+              "type": "string",
+              "maxLength": 8000,
+              "description": "What you know of the program: shortcuts, where things are, what goes wrong. Its model reads it before it begins; it is kept on this computer for the next task there"
             }
           },
           "required": [
@@ -718,6 +723,126 @@
         "authorizes": true
       },
       {
+        "name": "try_steps",
+        "description": "For a desktop_task with hands: true, to get to know a program, above all one whose buttons have no names. PKM tries things in one go: does it, waits until it is still, says what is different, goes back and proves that it is as before; it stops where it cannot. survey: all buttons: what they are called (by their tip) and do; those without any name come numbered in one picture (sheet), and you say with names what they are called. tries: what you want to know, e.g. what a drag with a tool does. Nothing that saves, prints, sends, deletes, opens or closes is pressed. What was learned is kept on the user's computer and comes back as guide; the next task in this program begins with it.",
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "taskId"
+          ],
+          "properties": {
+            "taskId": {
+              "type": "string",
+              "description": "From desktop_task with hands: true"
+            },
+            "window": {
+              "type": "integer",
+              "description": "Its number from look_around"
+            },
+            "find": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Instead of the number: the open window of this program",
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "description": "Everyday name or exe name"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Words of its title"
+                },
+                "screen": {
+                  "type": "integer",
+                  "description": "The screen as the user counts them"
+                }
+              }
+            },
+            "survey": {
+              "type": "boolean"
+            },
+            "click": {
+              "type": "boolean",
+              "description": "false: only find out names, press nothing"
+            },
+            "names": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "After a survey: number to name, read from the sheet"
+            },
+            "tries": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "required": [
+                  "do"
+                ],
+                "properties": {
+                  "do": {
+                    "enum": [
+                      "hover",
+                      "click",
+                      "drag",
+                      "wheel",
+                      "keys"
+                    ]
+                  },
+                  "at": {
+                    "description": "[x, y] in pixels of the window, or the name of a button"
+                  },
+                  "by": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "drag: [dx, dy]; wheel: [pixels], positive is down"
+                  },
+                  "button": {
+                    "enum": [
+                      "left",
+                      "right",
+                      "middle"
+                    ]
+                  },
+                  "hold": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "CTRL, SHIFT, ALT"
+                  },
+                  "keys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "first": {
+                    "description": "A tool to click before, as at"
+                  },
+                  "back": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Keys that undo it, e.g. [\"H\"]"
+                  }
+                }
+              }
+            },
+            "guide": {
+              "type": "string",
+              "maxLength": 8000,
+              "description": "What you know of this program, to keep with it"
+            }
+          }
+        },
+        "authorizes": true
+      },
+      {
         "name": "desktop_task_status",
         "description": "State of a Desktop Control task: waiting for the user's permission, working (step), paused (the user took over, a question waits, or it asks whether to keep going), waiting for a review, waiting until the user did a step themselves (handoff), done (summary) or failed; of a job its progress and the state of every item (check: it may have worked, the user should look; never start such an item again); and what it used (steps, pictures, tokens). waitSeconds (0-100) waits until the task ends or needs somebody, not for each step; ask again when it returns while the task still works.",
         "inputSchema": {
@@ -730,6 +855,27 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 100
+            }
+          },
+          "required": [
+            "taskId"
+          ]
+        },
+        "readOnly": true
+      },
+      {
+        "name": "desktop_task_seen",
+        "description": "What the model saw in a desktop_task that you started, when the user allowed it on the task's card: first the list, as text (step, what was read there); with n one picture of it. Read the list first; most questions are answered there. Pictures of the whole screen only the user can look at.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "taskId": {
+              "type": "string"
+            },
+            "n": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "one picture of the list"
             }
           },
           "required": [
@@ -898,12 +1044,34 @@
       },
       {
         "key": "keepSeen",
-        "title": "Keep what the model saw for 3 days, so that you can look at it when a task went wrong. Only on this computer",
+        "title": "Keep the pictures and texts that the model saw, so that you can look at them later. Only on this computer",
         "titles": {
-          "zh-hans": "把模型看到的内容保留 3 天，任务出问题时你可以查看。只保存在这台电脑上"
+          "zh-hans": "保留模型看到的截图和文字，方便以后查看。只保存在这台电脑上"
         },
         "type": "boolean",
         "default": true
+      },
+      {
+        "key": "seenDays",
+        "title": "Keep them for this many days",
+        "titles": {
+          "zh-hans": "保留多少天"
+        },
+        "type": "integer",
+        "default": 3,
+        "minimum": 1,
+        "maximum": 90
+      },
+      {
+        "key": "seenMegabytes",
+        "title": "Keep at most this many MB of them; the oldest go first",
+        "titles": {
+          "zh-hans": "最多占用多少 MB，超过后先删最早的"
+        },
+        "type": "integer",
+        "default": 200,
+        "minimum": 10,
+        "maximum": 10000
       },
       {
         "key": "idleMinutes",
@@ -1241,15 +1409,16 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "9f1fc144982d49254146230c56bc770597fbf524a79fe013c7cf16e9f5b1a893",
-    "dist/index.js": "21a859e723cdd2e191b69d1aaad4f0e33a9ae1d913d81a9355416e4ac76586e4",
-    "ui/app.js": "b019fc689ebff124da62483b0d86e149b76f1dca84aef269c1142b3faa3e5e67",
-    "ui/index.html": "a7dbad48493329af8d949502590edbc233df22b88b4c880639afb97d08c354bd",
-    "ui/locales/en.js": "fc3ffab343a020ea5ff62a1804aefe11c80885d0f330a010bd8729fb45772b0d",
-    "ui/locales/zh-hans.js": "1aecdcab4950e90bef39e9afa2faaa6deef0843e6e167d915d47f39ef4dfb31d",
+    "bin/win32-x64/pkm-desktop-helper.exe": "fcaf2ef22ca61cc28564375d3daceaadd6d6e345b6639f67952971485f9de46a",
+    "dist/index.js": "88cca19534fa5e2e7e32910624f257dfda87720af0d165cc72562f0170548f41",
+    "ui/app.js": "9cc0dc7883d16454d1a3795ce290b064dc52fae96e6d860e4f47878625212491",
+    "ui/index.html": "b11f92a6d1ff7c62ee28a2692cfd65427fab1a59627be820772c6af75386a336",
+    "ui/locales/en.js": "120e1d2ee719f0d23fca7f9b35310f959a0739edf57414842e96eb3a0b273488",
+    "ui/locales/zh-hans.js": "b366bbad274f2334ab6b99e88bd4c1139735e6ca2ea56004493b8996a922d007",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
-    "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc"
+    "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
+    "ui/seen.js": "474f4458fdd48730f596968fe6598f827c55f7e86a5687408b09ac55d6542de5"
   }
 }

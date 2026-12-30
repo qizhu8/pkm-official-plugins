@@ -32,7 +32,8 @@ import { forRow, rowKey } from "./routine.js";
 import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
-import { looks, onePage, picture, tidySeen } from "./seen.js";
+import { forgetGuide, guides } from "./guide.js";
+import { checksOf, emptyBin, keepRun, looks, onePage, pathOf, picture, putBack, remove, runs, stillThere, tidySeen } from "./seen.js";
 import { OwnHands, Refusal, tidy, type StretchArgs, type Stretched } from "./own.js";
 import { planWeb, Web, type TabState, type WebPlan } from "./web.js";
 import { total, used } from "./usage.js";
@@ -92,6 +93,17 @@ export function createPlugin(options: Options = {}) {
       return { ...DEFAULTS };
     }
   }
+
+  /** What the models saw: not older and not more than the settings say. Without them nothing is deleted. */
+  const tidied = async () => {
+    try {
+      const { values } = await ctx.call<{ values: Partial<Settings> }>("pkm.settings", "values", { plugin: ctx.id }, { deadlineMs: 5000 }), n = (v: unknown, or: number) => typeof v === "number" && v > 0 ? v : or;
+      await tidySeen(ctx, { days: n(values?.seenDays, DEFAULTS.seenDays), bytes: n(values?.seenMegabytes, DEFAULTS.seenMegabytes) * 1e6 }, task => { const t = tasks.get(task); return !!t && !t.final; });
+    } catch (error) { ctx.log.warn(`what models saw is not tidied: ${(error as Error).message}`); }
+  };
+  const recordOf = async (id: string) => tasks.get(id)?.record ?? (await ctx.store.get<TaskRecord>(`task:${id}`).catch(() => null))?.value ?? undefined;
+  /** Whole tasks that were just deleted, for the seconds in which it can be undone. */
+  const deleted = new Map<string, TaskRecord[]>();
 
   function persist(task: DesktopTask, durable: boolean) {
     const write = () => {
@@ -233,6 +245,7 @@ export function createPlugin(options: Options = {}) {
         ? { state: "failed", error: { message: task.record.reason ?? "failed" } } : { state: "succeeded", result: { state: task.state } }).catch(() => undefined);
       if (current === task) current = null;
       if (ended === task) ended = null;
+      void tidied();
       // Keep the last 20 tasks in memory; the store keeps their text record.
       if (tasks.size > 20) for (const id of [...tasks.keys()].slice(0, tasks.size - 20)) tasks.delete(id);
     })();
@@ -260,7 +273,7 @@ export function createPlugin(options: Options = {}) {
     return planWeb(ctx, { url }, [], files, true).catch(() => undefined);
   }
 
-  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan; most?: TaskRecord["most"] }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
+  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan; most?: TaskRecord["most"]; given?: string }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
     const minutes = refused.minutes(who);
     if (minutes) throw new Error(`REFUSED_RECENTLY: the user did not allow a task of ${who!.name} just now; they are not asked again for ${minutes} min. Do not repeat the call; ask them first if it is still needed.`);
     const s = await settings();
@@ -452,6 +465,12 @@ export function createPlugin(options: Options = {}) {
     return find(taskId);
   };
 
+  /** The user's own pages. An agent may call this capability, too; what a model saw and what PKM learned is not for it. */
+  const pageOnly = (info: CallInfo) => {
+    const who = info.caller ? isChat(info) ? info.origin : null : info.actor;
+    if (!/^user:/.test(who ?? "")) throw new Error("only the user looks at this, in PKM › Tools › Desktop Control");
+  };
+
   /** A click by the user: a view call, a local user's client, or pkm.chat relaying its view's click. */
   const byUser = (info: CallInfo, args: any): string | null => {
     if (info.userAction) return "user:click";
@@ -541,7 +560,7 @@ export function createPlugin(options: Options = {}) {
       // Tasks do not survive a restart of PKM, so neither do their requests.
       void ctx.call("pkm.attention", "clear", { prefix: NEEDS_PREFIX }, { deadlineMs: 5000 }).catch(() => undefined);
       void tidy(context).catch(() => undefined);
-      void tidySeen(context).catch(() => undefined);
+      void emptyBin(context).then(tidied);
       void cutRuns().catch(error => ctx.log.warn(`runs that ended with PKM: ${(error as Error).message}`));
       void cutOff().catch(error => ctx.log.warn(`tasks that ended with PKM: ${(error as Error).message}`));
     },
@@ -595,7 +614,7 @@ export function createPlugin(options: Options = {}) {
         if (job?.save && !web) throw new Error("a job that saves files works in Real Browser: give web.url, the page it starts at");
         if (job?.save && !web!.features?.includes("download")) throw new Error("this Real Browser cannot save files for a job yet; the user has to update it (0.10 or later)");
         const chat = isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? "");
-        const start = (job: Job | undefined, by: Who): Promise<DesktopTask> => startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}), ...(most ? { most } : {}) }, chat, by, table ? again : undefined);
+        const start = (job: Job | undefined, by: Who): Promise<DesktopTask> => startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}), ...(most ? { most } : {}), ...(typeof args?.guide === "string" && args.guide.trim() ? { given: args.guide.trim().slice(0, 8000) } : {}) }, chat, by, table ? again : undefined);
         // The user's click on the end of the job: the same for the rows that were left out. It is asked on their screen again.
         const again = async (names: string[]) => {
           const rows = readTable(args.job, await rowsOf(String(args.job.title ?? "").trim()));
@@ -631,6 +650,22 @@ export function createPlugin(options: Options = {}) {
         }
         return summary(task);
       },
+      desktop_task_seen: async (args: any, _c, info) => {
+        const id = String(args?.taskId ?? ""), run = (await runs(ctx)).find(r => r.task === id), who = await whoAsks(ctx, info ?? {} as CallInfo, lang);
+        // Another agent does not even learn that there is such a task.
+        if (!run || !run.asker || run.asker !== who.key) throw new Error(`no pictures of a task ${clean(id, 64)} that you started`);
+        if (!run.shared) throw new Error("the user did not allow you to see the pictures of this task (a choice on the task's card). They can look at them in PKM › Tools › Desktop Control and give you what you need");
+        const there = await stillThere(ctx, id), all = await looks(ctx, id);
+        if (args?.n === undefined) {
+          const r = await recordOf(id);
+          return { taskId: id, goal: run.goal, ...(r?.result ? { result: r.result } : {}), looks: all.map(l => ({ n: l.n, ...(l.step ? { after: l.step } : {}), ...(l.check ? { check: l.check } : {}), ...(l.read ? { read: l.read } : {}), ...(l.outcome ? { then: clean(l.outcome, 160) } : {}),
+            picture: !l.picture ? "none" : l.whole ? "of the whole screen: only for the user" : !there(l) ? "deleted" : l.same ? `the same as ${l.same}` : l.like ? "nearly the same as the one before" : "yes" })) };
+        }
+        const l = all.find(x => x.n === Number(args.n));
+        if (!l?.picture || !there(l)) throw new Error(`there is no picture ${args.n}`);
+        if (l.whole) throw new Error("this picture shows the whole screen: only the user can look at it");
+        return { content: [{ type: "text", text: JSON.stringify({ n: l.n, after: l.step, read: l.read, window: l.window, width: l.picture.width, height: l.picture.height }) }, { type: "image", data: (await picture(ctx, id, l.n)).toString("base64"), mimeType: "image/jpeg" }] };
+      },
       look_around: async (args: any) => {
         const mine = ownOf(args?.taskId);
         if (typeof args?.open === "string" && args.open.trim()) await mine.open(args.open.trim(), typeof args.target === "string" ? args.target : undefined);
@@ -643,6 +678,10 @@ export function createPlugin(options: Options = {}) {
         const { taskId, find: _find, waitSeconds: _w, ...rest } = args;
         const r = await mine.run({ ...rest, ...(rest.go ? {} : { window: await windowOf(mine, args) }) }, wait);
         return { taskId, ...r, ...(r.status === "running" ? { next: "It works on. Wait with desktop_task_status {taskId, waitSeconds}; it needs nothing from you" } : {}) };
+      },
+      try_steps: async (args: any) => {
+        const mine = ownOf(args?.taskId);
+        return mine.tryOut({ window: await windowOf(mine, args), survey: args?.survey === true, click: args?.click !== false, names: args?.names, tries: args?.tries, guide: typeof args?.guide === "string" ? args.guide : undefined });
       },
       read_back: async (args: any) => { const mine = ownOf(args?.taskId); return mine.readBack({ window: await windowOf(mine, args), region: args?.region, points: args?.points, controls: args?.controls === true, file: args?.file === true }); },
       desktop_task_steer: async (args: any) => {
@@ -681,13 +720,55 @@ export function createPlugin(options: Options = {}) {
           return { task: other(info) ? stateFor(task.record) : task.view() };
         },
         // What its model was shown: for the user on this computer only.
-        "seen.list": async (args: any, _c, info) => { if (other(info)) throw new Error("only the user looks at this"); return { looks: await looks(ctx, String(args?.taskId)) }; },
-        "seen.picture": async (args: any, _c, info) => { if (other(info)) throw new Error("only the user looks at this"); return { data: (await picture(ctx, String(args?.taskId), args?.n)).toString("base64") }; },
+        "seen.runs": async (_args: any, _c, info) => {
+          pageOnly(info);
+          const live = (id: string) => { const t = tasks.get(id); return !!t && !t.final; }, all = await runs(ctx, recordOf);
+          return { runs: all.map(({ asker: _, goal: _goal, ...r }) => ({ ...r, running: live(r.task) })), bytes: all.reduce((sum, r) => sum + r.bytes, 0) };
+        },
+        "seen.list": async (args: any, _c, info) => {
+          pageOnly(info);
+          const id = String(args?.taskId), r = await recordOf(id), there = await stillThere(ctx, id);
+          return { looks: (await looks(ctx, id)).map(({ text: _, ...l }) => { if (!there(l as never)) delete l.picture; return l; }), checks: checksOf(r?.goal ?? ""), state: r?.state, summary: r?.result?.summary ?? r?.reason ?? "" };
+        },
+        "seen.picture": async (args: any, _c, info) => { pageOnly(info); return { data: (await picture(ctx, String(args?.taskId), args?.n)).toString("base64") }; },
         "seen.page": async (args: any, _c, info) => {
-          if (other(info)) throw new Error("only the user looks at this");
-          const id = String(args?.taskId), r = tasks.get(id)?.record ?? (await ctx.store.get<TaskRecord>(`task:${id}`).catch(() => null))?.value;
+          pageOnly(info);
+          const id = String(args?.taskId), r = await recordOf(id), only = Array.isArray(args?.n) ? args.n.map(Number) as number[] : undefined;
           if (!r) throw new Error("no such task");
-          return { name: `PKM ${new Date(r.createdAt).toISOString().slice(0, 16).replace(/[T:]/g, "-")}.html`, html: await onePage(ctx, id, r.goal, { plugin: ctx.manifest.version, state: r.state, reason: r.reason, result: r.result, model: r.answered ?? r.model, source: r.source, usage: r.usage, time: r.time, looks: r.looks, limits: r.limits, most: r.most, apps: r.apps, steps: r.steps.map(s => ({ n: s.n, at: s.at, intent: s.intent, actions: s.actions, status: s.status, error: s.error, app: s.app })) }) };
+          return { name: `PKM ${new Date(r.createdAt).toISOString().slice(0, 16).replace(/[T:]/g, "-")}.html`, html: await onePage(ctx, id, r.goal, r.result?.summary ?? "", { plugin: ctx.manifest.version, state: r.state, reason: r.reason, result: r.result, model: r.answered ?? r.model, source: r.source, usage: r.usage, time: r.time, looks: r.looks, limits: r.limits, most: r.most, apps: r.apps, steps: r.steps.map(s => ({ n: s.n, at: s.at, intent: s.intent, actions: s.actions, status: s.status, error: s.error, app: s.app })) }, only) };
+        },
+        /** Into the clipboard of this computer, one below the other: a page in a frame cannot put a picture there. */
+        "seen.copy": async (args: any, _c, info) => {
+          pageOnly(info);
+          const paths = await Promise.all((Array.isArray(args?.n) ? args.n : []).slice(0, 12).map((n: unknown) => pathOf(ctx, String(args?.taskId), Number(n))));
+          if (!paths.length) throw new Error("no picture is chosen");
+          const link = await startLink();
+          try { return await link.request("pictures.copy", { paths }, 20_000); } finally { await link.close().catch(() => undefined); }
+        },
+        "seen.keep": async (args: any, _c, info) => { pageOnly(info); const id = String(args?.taskId); await keepRun(ctx, id, args?.keep === true, await recordOf(id)); return {}; },
+        /** `n`: these pictures of one task; else all that was kept of these tasks, and with `what: "run"` the tasks themselves, too. */
+        "seen.delete": async (args: any, _c, info) => {
+          pageOnly(info);
+          const ids = args?.all === true ? (await runs(ctx)).filter(r => !r.keep).map(r => r.task) : (Array.isArray(args?.tasks) ? args.tasks : [args?.taskId]).map(String) as string[];
+          const over = ids.filter(id => { const t = tasks.get(id); return !t || t.final; });
+          if (!over.length) throw new Error("the task still works; it can be deleted when it is over");
+          const whole = args?.what === "run", n = Array.isArray(args?.n) ? args.n.map(Number) as number[] : undefined;
+          const r = await remove(ctx, over.map(task => ({ task, ...(whole || !n ? {} : { pictures: n }) })));
+          if (whole) {
+            const records = (await Promise.all(over.map(recordOf))).filter(x => x !== undefined);
+            await ctx.store.commit({ changes: over.map(id => ({ key: `task:${id}`, value: null })) });
+            for (const id of over) tasks.delete(id);
+            deleted.set(r.undo, records);
+            setTimeout(() => deleted.delete(r.undo), r.ms + 2000).unref?.();
+          }
+          return { ...r, tasks: over.length };
+        },
+        "seen.undo": async (args: any, _c, info) => {
+          pageOnly(info);
+          const undo = String(args?.undo), records = deleted.get(undo), back = await putBack(ctx, undo);
+          if (records?.length) await ctx.store.commit({ changes: records.map(r => ({ key: `task:${r.id}`, value: r })) });
+          deleted.delete(undo);
+          return { tasks: back.length };
         },
         "tasks.get": (args: any, _c, info) => { const task = findFor(args?.taskId, info); return { task: other(info) ? stateFor(task.record) : task.view() }; },
         "tasks.list": async (_args: any, _c, info) => {
@@ -742,6 +823,9 @@ export function createPlugin(options: Options = {}) {
           return { decided: true };
         },
         /** How jobs are done, as PKM keeps it: the names of their steps; all of it can be deleted. */
+        /** What is known of programs (guide.ts): for PKM's own pages only, it says which programs he uses. */
+        "guides.list": async (_args: any, _c, info) => { pageOnly(info); return { guides: (await guides(ctx)).map(g => ({ app: g.app, title: g.title, at: g.at, lines: g.lines, given: g.given, buttons: g.buttons.map(({ look: _, ...b }) => b) })) }; },
+        "guides.forget": async (args: any, _c, info) => { pageOnly(info); await forgetGuide(ctx, String(args?.app ?? "")); return {}; },
         "ways.list": async (_args: any, _c, info) => {
           if (other(info)) throw new Error("only PKM's own pages show this");
           const { entries } = await ctx.store.list<Concept>({ prefix: TREE, limit: 200 });

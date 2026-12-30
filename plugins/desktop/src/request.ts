@@ -45,6 +45,8 @@ export interface MoreSpec {
   n: number;
   /** The caller's own limit: nobody is asked, it ends. */
   hard?: boolean;
+  /** What a last call said about what was found. */
+  said?: string;
   /** What was done, in the agent's words. */
   done: string[];
   left?: string;

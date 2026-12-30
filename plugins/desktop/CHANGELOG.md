@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.0-beta.6
+
+- **PKM gets to know a new program in one go.** Instead of a picture and a question to the model for each button, it rests on all of them, presses the
+  harmless ones, sees what each does, goes back and checks that all is as before. What would save, print, send, delete or close is only named. What
+  it finds out is kept for the next task, on this computer only: *Programs PKM knows*, where you can read it and delete it.
+- For agents the same as `try_steps`: what does a drag, the wheel, a key or a click do here, and how is it undone. `guide` passes on what they know.
+- **A task that reaches its limit tells you what it found**, not only what it clicked. It is warned before, and does not repeat a round of steps that
+  brought nothing new.
+- **What it saw** is easy to read now: the results first, then small pictures with the step and what was read; those with nothing new are folded. Click
+  for a large one; copy, save or delete some. Every task shows its size, a pin keeps one, and you can undo a deletion for 10 seconds. By itself PKM
+  keeps 3 days and 200 MB at most (*Settings*).
+- **The agent that asked for a task can look at its pictures**, only when you tick that on the card: `desktop_task_seen`. Never the whole screen.
+- Only PKM's own page can ask the plugin for what a model saw. Before, a program or agent on this computer was not refused.
+- Fixed: a window that needs long to say that it has no names was asked at every look (1.8 of 2.1 seconds in one program). It is asked once now.
+- After you answer a question in another window, PKM brings the program back to the front by itself. It asks for the whole screen only when a second look
+  at the window did not help.
+
 ## 0.7.0-beta.5
 
 - **PKM sees the whole program again.** Many programs are several windows: bars that float over a drawing, flyouts, dialogs. After a click on such a

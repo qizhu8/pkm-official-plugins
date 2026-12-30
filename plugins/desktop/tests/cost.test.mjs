@@ -12,7 +12,9 @@ const BEFORE_BETA4 = { calls: 18, total: 47665 };
 const BEFORE = {
   "text in Notepad": { calls: 6, pictures: 6, total: 21144, repeated: 7251, most: 0.67 },
   "a form with an account question and a password": { calls: 9, pictures: 9, total: 33236, repeated: 11157, most: 0.67 },
-  "a remote desktop (no elements)": { calls: 9, pictures: 9, total: 28281, repeated: 11162, most: 0.8 },
+  // Until 0.7.0-beta.5 0.8: now about 110 tokens more a call: what is read in a picture is written down at once and not lost at a
+  // limit, and the survey is offered all the time (a list of tools that changes costs more: no cache takes it).
+  "a remote desktop (no elements)": { calls: 9, pictures: 9, total: 28281, repeated: 11162, most: 0.84 },
 };
 
 for (const [name, most] of [["an upload in a web tool", { calls: 11, share: 0.85 }], ["the same, planned in one", { calls: 4, share: 0.35 }]]) test(`calls and tokens: ${name}`, async () => {

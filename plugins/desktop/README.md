@@ -306,8 +306,14 @@ Slack, browsers) notice that. VS Code may then show *Screen Reader Optimized* an
 ## Privacy
 
 - **What the model saw** (`src/seen.ts`): each picture, the list of elements sent with it, the answer without what it types, and what came of it are
-  kept in the plugin's own folder on this computer (`seen/<task>`) for three days. The page shows it under the task and saves all of it as one HTML
-  file that needs nothing else. *Settings* turns it off. For PKM and the model themselves frames are **memory-only kernel blobs**, deleted after the
+  kept in the plugin's own folder on this computer (`seen/<task>`), readable by you only: three days and 200 MB at most, the oldest go first
+  (*Settings*; a pin keeps one). *What it saw* on the page begins with the results as text; beneath them the pictures, small, with the step before
+  each and what was read in it, sorted by the numbered checks of the goal; those with nothing new are folded, and the same picture is stored once.
+  Copy (one picture, through the helper: a page cannot), save or delete some of them, all of a task, or the task; ten seconds to undo.
+  Methods for this answer PKM's own pages only.
+- **The agent that asked** gets none of these pictures, unless you tick that on the card of its task: then `desktop_task_seen` lists them as text and
+  gives single ones, to the same agent session, Chat or machine only, and never one of the whole screen.
+- For PKM and the model themselves frames are **memory-only kernel blobs**, deleted after the
   call (60 s at most), and only the model you chose gets them. Nothing else leaves the machine.
 - **Most steps send no picture.** The model gets one at the first look, when a window tells nothing about its elements (games, remote
   desktops, some web pages), when it asks for one, after something went wrong, after you did a step, and before every review
@@ -429,6 +435,29 @@ Pen and touch of Windows' own making are tried in the test window; whether anoth
   same words or the same clicks from the same screen are refused, three times end the task. Typing, scrolling and dragging go on and are not counted.
 - **The head of the list** (`usage.ts`, `head`) is no row of the list: credits, model, pictures and time are never scrolled away.
 
+- **At a limit nothing that was found is lost.** In a program without names the model writes down what it reads with every picture (`seen`), stored at
+  once (`found`). At 75 % and at the last picture it is told so; at the caller's limit one last call without a picture says from these lines
+  what is answered and what is open. The call before leaves enough credits for it.
+- **A window that says nothing** (no names, and more than 300 ms to say so) is not asked again in this task (`core/reads.rs`).
+
+## A program PKM does not know
+
+`src/tries.ts`, `src/guide.ts`, helper `tries.rs` and `core/survey.rs`. In a program that tells no names the model can call `survey` once instead of
+trying one button after another. Without a model PKM finds the icons in the picture, rests the pointer on each (the tip is its name), presses those
+that are harmless by their name, waits until the window stands still, keeps what is different (a panel at the right, a menu, a dialog and its title,
+the view), goes back (Esc, the same again, *Reset*) and proves by comparing that it is as before. What cannot be undone ends it there. Buttons without
+a tip come in one picture with numbers; the model names them, then the rest is tried.
+
+- **Never pressed here**: what by its name saves, opens, prints, sends, deletes, buys, signs in, closes or writes, and what nobody can name.
+- **What was found is kept** as a guide for this program (`guides/<program>.json`, on this computer only, *Programs PKM knows* on the page): the next
+  task finds these buttons by what they look like and clicks them by name, wherever they are. Before such a click PKM reads the tip again: another name,
+  no click. Two buttons that look the same are neither. `guide` of `desktop_task` adds what the caller knows; each line says where it is from
+  (help, tried, failed).
+- **Agents** with `hands: true` have the same as `try_steps`: hover, click, drag, wheel or keys, each answered with what changed (moved by so many
+  pixels, so many times as large, turned, a panel) and how it was undone.
+
+On the pretended program of the tests (4 menus, 14 icons, 7 without a tip): 3 calls and 8,200 tokens for all 18, one by one at least 27 calls.
+
 ## Many steps from data
 
 For a caller that does the work itself: `desktop_task {goal, apps?, hands: true}` asks the user like every task and then waits for its caller. It
@@ -490,6 +519,7 @@ overlay ended; it cannot use this desktop). Error lines name places in the code,
 |---|---|
 | `desktop_task {goal, context?, apps?, web?, job?}` | Start a task; returns at once with `taskId` (state `needs-grant`). One task at a time. `web {url, browser?}`: a page in Real Browser. `job {title, items, item?}`: the same for a list; `job {title, rows, right?, way?}`: a table; the model does the first row, the rest goes without it (`steps`: exact steps instead). |
 | `desktop_task_status {taskId, waitSeconds?}` | State, step, what it waits for, last step, `job` (progress and the state of each item), result, `usage` (`text` in one line, `details`, steps, pictures, tokens, `copilotCredits`, `answeredBy`); waits up to 100 s for a change. |
+| `desktop_task_seen {taskId, n?}` | What the model saw in a task of the same caller, when the user allowed it on the card: a list as text; with `n` one picture. |
 | `desktop_task_steer {taskId, message}` | Pass on what the user said; it also answers a question the task asked, when the status says `youMayAnswer`. |
 | `desktop_task_stop {taskId}` · `desktop_status` | Stop; whether it can run here (starts the helper and looks for a model), and what is missing. |
 
@@ -544,7 +574,7 @@ it is a task),
 ## Settings
 
 Before PKM asks whether to keep going: working time (30 min), credits (20), pictures (40), tokens (200,000), steps (60). Time for an agent without a task
-(30 min), continue by itself (on), pause after idle (10 min), end when a request waits for you (30 min), cursor speed (slow · normal · fast · instant), where a job works when its page is not open yet (window · tab), remember how a job was done (on),
+(30 min), continue by itself (on), pause after idle (10 min), end when a request waits for you (30 min), cursor speed (slow · normal · fast · instant), where a job works when its page is not open yet (window · tab), remember how a job was done (on), keep what the model saw (on; 3 days, 200 MB),
 blocked apps (terminals, Registry Editor, Task Manager, Windows Security, Settings, VS Code, password managers,
 banking words; Windows security and sign-in windows are always blocked), allowed apps (exceptions you choose), model.
 
