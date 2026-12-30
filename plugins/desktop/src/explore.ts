@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import type { PluginContext } from "@pkm/sdk";
 import type { ChatMessage, ChatResult } from "@pkm/sdk/contracts/model";
 import type { DesktopTask } from "./desktop.js";
-import { askAgain, goOn, question, read } from "./expect.js";
+import { goOn, question, read } from "./expect.js";
 import { knownOf, named, planned, queue, remap, stepsOf, stored, type Try, untouched } from "./goon.js";
 import { clean } from "./request.js";
 import { mask, masked } from "./mask.js";
@@ -76,13 +76,13 @@ export class Explorer {
       const had = await manual(this.ctx, s.app), v = await this.version(), looked = had?.data.looked as { version?: string } | undefined;
       await this.stage.survey(n => { s.things = n; this.changed(); }, looked && looked.version === v.version ? stored(had) : []);
       if (this.stage.again) s.known = true;
-      const paper = !!(await this.stage.paper()).paper;
+      const sheet = await this.stage.paper(), paper = !!sheet.paper;
       s.things = this.stage.things.length;
-      this.note("looked", { app: this.stage.app, paper, things: this.stage.things.map(({ at: _a, rect: _r, size: _s, ...t }) => t) });
+      this.note("looked", { app: this.stage.app, paper, sheet: { at: sheet.paper, window: sheet.window, scale: sheet.scale, canvas: this.stage.canvases(sheet.paper) }, things: this.stage.things.map(({ at: _a, rect: _r, size: _s, ...t }) => t) });
       // Where everything is, is known now, whatever becomes of the trials.
       await learn(this.ctx, s.app, { name: s.title, match: [...new Set([s.app, this.stage.app])], ...v });
       await setData(this.ctx, s.app, { elements: masked(this.stage.things).map(({ at: _a, rect: _r, size: _s, value: _v, ...t }) => t), looked: { at: Date.now(), ...v, lang: Intl.DateTimeFormat().resolvedOptions().locale } });
-      if (s.mode === "with" && other) await other.begin(s, this.stage, this.frame()); else if (!s.look) await this.own(paper);
+      if (s.mode === "with" && other) await other.begin(s, this.stage, this.frame()); else if (!s.look) { await this.own(paper); if (!this.task.final) await this.stage.normal().catch(() => undefined); }
       await this.sum();
       const proven = s.items.filter(i => i.state === "proven").length;
       s.endedAt = Date.now();
@@ -122,9 +122,10 @@ export class Explorer {
     for (const f of lost) { this.item({ name: f.name, zh: f.labels[0], area: f.area, expect: f.sentence }); if (f.state === "proven") await this.notNow(f, "one of its controls is not there in this version"); }
     if (ready.length) { this.is("tries"); await this.tries(ready, failed); }
     const open = [...q.open.filter(f => !only || this.o.want!.includes(f.id)), ...lost];
-    await this.better(paper, failed);
     let left = only ? 0 : planned(s.limit / NANO);
-    for (let n = 0; this.left(); n++) {
+    // One question for each 100 credits he gives: what did not come out is asked for in the next run, with what was seen.
+    const asks = Math.max(1, Math.floor(s.limit / NANO / 100));
+    for (let n = 0; n < asks && this.left(); n++) {
       const now = await manual(this.ctx, s.app), some = n === 0 ? open.slice(0, 10) : [], fresh = Math.max(0, Math.min(left, 10 - some.length));
       if (!some.length && !fresh) break;
       this.is("thinks");
@@ -142,25 +143,12 @@ export class Explorer {
       await this.keep(plans, bare);
       const got = [...plans, ...bare].filter(p => !of(p)).length;
       left -= got;
+      for (const b of bare.filter(b => b.absent && of(b))) { const i = this.item(b); i.state = "partly"; i.why = `no way found yet: ${b.absent}`; await learn(this.ctx, s.app, { functions: [{ name: i.name, area: i.area, state: "partly", why: b.absent }] }); }
       const before = s.fresh, miss: Failed[] = [];
       this.is("tries");
       await this.tries(plans, miss);
-      await this.better(paper, miss);
       // It does not pay any more, or it named fewer than it was asked for, as it knows no more: said, and he decides.
       if (s.fresh === before || got < fresh) break;
-    }
-  }
-  /** Another plan for what did not come out, at most twice, each time with what was seen. */
-  private async better(paper: boolean, failed: Failed[]) {
-    const s = this.session;
-    for (let round = 0; round < 2 && failed.length && this.left(); round++) {
-      this.is("thinks");
-      const more = read(await this.think(askAgain(s.title, this.stage.things, paper, failed), 6000)), known = new Map(failed.map(f => [f.plan.name.toLowerCase(), f.plan]));
-      for (const b of more.bare) if (b.absent && known.has(b.name.toLowerCase())) { const i = this.item(b); if (i.state !== "proven") { i.state = "partly"; i.why = `no way found yet: ${b.absent}`; await learn(this.ctx, s.app, { functions: [{ name: i.name, area: i.area, state: "partly", why: b.absent }] }); } }
-      const plans = more.plans.filter(p => known.has(p.name.toLowerCase())).map(p => { const was = known.get(p.name.toLowerCase())!; return { ...p, name: was.name, area: was.area, expect: p.expect || was.expect, ...(was.role ? { role: was.role } : {}), ...(was.cautions && !p.cautions ? { cautions: was.cautions } : {}) }; });
-      failed = [];
-      this.is("tries");
-      await this.tries(plans, failed);
     }
   }
   private stuck = "";

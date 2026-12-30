@@ -55,9 +55,11 @@ pub fn figures(now: &Bgra, before: Option<&Bgra>, paper: Rgb) -> Vec<Value> {
         }
         let id = out.len() as u32 + 1;
         part[start] = id;
+        let mut lines = 0usize;
         let (mut todo, mut n, mut sum, mut bx, mut by) = (vec![start], 0usize, (0usize, 0usize), (w, 0), (h, 0));
         while let Some(k) = todo.pop() {
             let (x, y) = (k % w, k / w);
+            lines += ink[k] as usize;
             (n, sum, bx, by) = (n + 1, (sum.0 + x, sum.1 + y), (bx.0.min(x), bx.1.max(x)), (by.0.min(y), by.1.max(y)));
             for (dx, dy) in (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (dx, dy))) {
                 let (x, y) = (x as i32 + dx, y as i32 + dy);
@@ -99,7 +101,7 @@ pub fn figures(now: &Bgra, before: Option<&Bgra>, paper: Rgb) -> Vec<Value> {
         let filling = most(&is).filter(|m| m.1 * 10 >= is.len() * 8).map(|m| m.0);
         let same = before.is_some_and(|b| middle.iter().filter(|k| apart(at(now, **k), at(b, **k)) < 60).count() * 10 >= middle.len() * 8);
         let two = |v: f64| (v * 100.0).round() / 100.0;
-        out.push((n, json!({ "width": wide, "height": high, "ratio": two(wide as f64 / high as f64), "round": two(low / far), "full": two(full), "closed": full >= 0.35, "outline": most(&edge).map(|m| m.0), "inside": filling, "empty": same || filling.is_some_and(|f| apart(f, paper) < 60),
+        out.push((n, json!({ "box": [bx.0, by.0, wide, high], "ink": lines, "width": wide, "height": high, "ratio": two(wide as f64 / high as f64), "round": two(low / far), "full": two(full), "closed": full >= 0.35, "outline": most(&edge).map(|m| m.0), "inside": filling, "empty": same || filling.is_some_and(|f| apart(f, paper) < 60),
             "at": [((bx.0 + wide / 2) as f64 / w as f64 * 100.0).round(), ((by.0 + high / 2) as f64 / h as f64 * 100.0).round()], "high": (high as f64 / h as f64 * 100.0).round() })));
     }
     out.sort_by_key(|o| std::cmp::Reverse(o.0));

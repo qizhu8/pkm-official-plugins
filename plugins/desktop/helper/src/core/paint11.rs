@@ -14,6 +14,11 @@ pub struct Real {
     pub zoom: i32,
     /// The text tool leaves a box with its own bar and a sheet over the window; only Esc or a click takes it away.
     pub boxes: bool,
+    /// A shape just drawn is still chosen: a dashed frame and handles around it, until a click beside it.
+    pub picked: Option<Rect>,
+    /// The pencil has a size of its own.
+    pub fine: i32,
+    brush: &'static str,
     open: &'static str,
 }
 const TOOLS: [(&str, &str); 6] = [("Pencil", "PencilTool"), ("Eraser", "EraserTool"), ("Fill", "FillTool"), ("Text", "TextTool"), ("Color picker", "ColorPickerTool"), ("Magnifier", "MagnifierTool")];
@@ -21,7 +26,8 @@ const SIZE: Rect = Rect { x: 30, y: 170, width: 24, height: 160 };
 const OPACITY: Rect = Rect { x: 30, y: 370, width: 24, height: 160 };
 
 impl Real {
-    pub fn new() -> Self { Real { size: 5, opacity: 100, zoom: 100, boxes: false, open: "" } }
+    pub fn new() -> Self { Real { size: 5, opacity: 100, zoom: 100, boxes: false, picked: None, fine: 1, brush: "Brush", open: "" } }
+    pub fn width(&self, tool: &str) -> i32 { if tool == "Pencil" { self.fine } else { self.size } }
     pub fn is_open(&self) -> bool { !self.open.is_empty() }
     pub fn close(&mut self) { self.open = "" }
     pub fn text_box(&mut self) { if self.boxes { self.open = "Text" } }
@@ -38,7 +44,7 @@ pub fn elements(b: &Basics, r: &Real, at: Rect, cursor: Point) -> Vec<Element> {
     put("menu item", "File", "", place(20, 32, 40, 22), None, true);
     put("button", "Undo", "", place(100, 32, 24, 22), None, false);
     put("pane", "", "scrollViewer", place(0, 150, 1000, 450), None, false);
-    put("group", &format!("Using {} tool on Canvas", b.tool), "image", PAPER, None, false);
+    put("group", &format!("Using {} tool on Canvas", if b.tool == "Brushes" { r.brush } else { &b.tool }), "image", PAPER, None, false);
     for (i, (n, id)) in TOOLS.iter().enumerate() {
         let at = place(20 + i as i32 * 40, 60, 34, 34);
         put("button", n, id, at, Some(if b.tool == *n { "on" } else { "off" }), false);
@@ -49,10 +55,11 @@ pub fn elements(b: &Basics, r: &Real, at: Rect, cursor: Point) -> Vec<Element> {
     put("image", "", "", place(326, 58, 32, 32), None, false);
     put("button", "Stickers", "", place(376, 54, 50, 60), Some(if r.open == "Stickers" { "expanded" } else { "collapsed" }), true);
     for (i, n) in ["Line", "Oval", "Rectangle"].iter().enumerate() { let at = place(450 + i as i32 * 40, 60, 34, 30); put("list item", n, "", at, None, false); put("button", n, "", at, Some(if b.tool == *n { "on" } else { "off" }), false); put("image", "", "", place(at.x + 5, at.y + 5, 20, 20), None, false) }
+    put("radio button", &format!("Color 1: {}", match b.colour { [237, ..] => "Red", [63, ..] => "Indigo", _ => "Black" }), "", place(660, 60, 30, 26), Some("selected"), false);
     for (i, n) in ["Black", "Red", "Indigo"].iter().enumerate() { put("list item", n, "", place(700 + i as i32 * 30, 60, 26, 26), None, false) }
     if b.tool == "Eraser" { put("button", "Generative erase", "", place(600, 60, 60, 30), None, false) }
     if draws {
-        for (n, at, part) in [("Size", SIZE, (r.size - 1) * 100 / 39), ("Opacity", OPACITY, r.opacity)] {
+        for (n, at, part) in [("Size", SIZE, (r.width(&b.tool) - 1) * 100 / 39), ("Opacity", OPACITY, r.opacity)] {
             put("slider", n, "", at, None, false);
             put("thumb", "", "", place(at.x, at.y + (at.height - 10) * (100 - part) / 100, 24, 10), None, false);
         }
@@ -61,6 +68,7 @@ pub fn elements(b: &Basics, r: &Real, at: Rect, cursor: Point) -> Vec<Element> {
     if q.x >= 0 && q.y >= 0 && q.x < PAPER.width && q.y < PAPER.height { put("text", &format!("{}, {}px", q.x, q.y), "", place(20, 610, 90, 20), None, false) }
     put("text", "640 × 340px", "", place(200, 610, 120, 20), None, false);
     put("combo box", "Zoom", "ZoomValuesComboBox", place(700, 610, 70, 20), Some("collapsed"), false);
+    put("slider", "Zoom", "ZoomSliderControl", place(790, 610, 100, 20), None, false);
     put("button", "Zoom in", "", place(900, 610, 24, 20), None, false);
     if r.is_open() {
         put("button", "Close", "Light Dismiss", place(0, 0, 1000, 640), None, false);
@@ -74,20 +82,21 @@ pub fn elements(b: &Basics, r: &Real, at: Rect, cursor: Point) -> Vec<Element> {
         for (i, (role, n)) in names.iter().enumerate() { put(role, n, "", place(left, 118 + i as i32 * 34, 180, 30), None, false) }
     }
     for e in &mut all {
-        match e.name.as_str() { "Size" if e.role == "slider" => e.value = Some(format!("{} pixels", r.size)), "Opacity" => e.value = Some(format!("{}%", r.opacity)), "Zoom" => e.value = Some(format!("{}%", r.zoom)), "Undo" => e.enabled = b.drawn(), _ => {} }
+        match e.name.as_str() { "Size" if e.role == "slider" => e.value = Some(match r.width(&b.tool) { 1 => "1 pixel".into(), n => format!("{n} pixels") }), "Zoom" if e.role == "slider" => e.value = Some(format!("{} percent", r.zoom)), "Opacity" => e.value = Some(format!("{}%", r.opacity)), "Zoom" => e.value = Some("100%".into()), "Undo" => e.enabled = b.drawn(), _ => {} }
     }
     all
 }
 
 /// What a click does here. True: its window goes, or it did what no test may do.
 pub fn click(b: &mut Basics, r: &mut Real, name: &str, at: Point) -> bool {
+    if !name.is_empty() && !name.starts_with("Using ") { r.picked = None }
     let part = |s: Rect| ((s.y + s.height - 5 - at.y) * 100 / (s.height - 10)).clamp(0, 100);
     match name {
         // The box is there as long as he writes in it.
         _ if r.open == "Text" && name.starts_with("Using ") => {}
         _ if r.is_open() => {
             let gone = matches!(name, "New" | "Open" | "Save" | "Exit" | "Generate stickers");
-            if matches!(name, "Brush" | "Marker" | "Crayon") { b.tool = "Brushes".into() }
+            if let Some(n) = ["Brush", "Marker", "Crayon"].into_iter().find(|n| *n == name) { (b.tool, r.brush) = ("Brushes".into(), n) }
             r.close();
             return gone;
         }
@@ -98,7 +107,7 @@ pub fn click(b: &mut Basics, r: &mut Real, name: &str, at: Point) -> bool {
         "Stickers" => r.open = "Stickers",
         "File" => r.open = "File",
         "System" => r.open = "System",
-        "Size" => r.size = 1 + part(SIZE) * 39 / 100,
+        "Size" => { let n = 1 + part(SIZE) * 39 / 100; if b.tool == "Pencil" { r.fine = n } else { r.size = n } }
         "Opacity" => r.opacity = part(OPACITY),
         "Undo" => b.undo(),
         "Zoom in" => r.zoom += 100,

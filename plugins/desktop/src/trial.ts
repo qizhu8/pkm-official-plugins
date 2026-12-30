@@ -5,6 +5,7 @@
  * What may change, open, save, send or delete something is never pressed here, whatever the plan says.
  */
 import type { DesktopTask } from "./desktop.js";
+import { type Fresh, judge, type Judged } from "./judge.js";
 import { title } from "./mask.js";
 import { clean } from "./request.js";
 import { kindOf } from "./safety.js";
@@ -21,7 +22,7 @@ export type Verdict = "proven" | "partly" | "not-seen" | "not-tried" | "blocked"
 /** The reason for a person, as a word the page has a sentence for (tree.ts); `why` is the technical one, for Copy result. */
 export interface Say { is: "covered" | "notSure" | "gone" | "nothing" | "before" | "mayHarm" | "limit" | "taken" | "other"; name?: string }
 export interface Tried { verdict: Verdict; say?: Say; saw: string; why?: string; before: string; ms: number; /** Not needed, but true. */ note?: string; /** Whether it was brought back, and how. */ back: string; measured?: Record<string, unknown>; seen?: Record<string, unknown> }
-interface Paper { window: number[]; app: string; scale: number; paper: number[] | null; colour: number[] | null; at: Array<number[] | null> }
+interface Paper { window: number[]; app: string; scale: number; paper: number[] | null; colour: number[] | null; at: Array<number[] | null>; figures?: Fresh[] | null }
 export class Halt extends Error {}
 
 /** On paper of its own much may be done that would be too much elsewhere (cut, format, clear). Never what goes out of the program, saves, opens, deletes, costs something, or changes settings. */
@@ -35,6 +36,7 @@ const stale = (e: unknown) => /^stale-target/.test((e as Error).message ?? "");
 export const reasonOf = (why: string) => /^stale-target/.test(why) ? "stale-target" : why.replace(/“[^”]*”/g, "…");
 export const chord = (k: string) => k.toUpperCase().replace(/\s+/g, "").replace(/CONTROL/, "CTRL").replace(/ESCAPE/, "ESC").split("+").filter(Boolean);
 export const mayKey = (k: string) => { const c = chord(k); return c.length > 0 && c.length < 5 && !FORBIDDEN_KEYS.test(c.join("+")) && c.every(x => /^([A-Z0-9]|CTRL|ALT|SHIFT|ESC|ENTER|TAB|SPACE|BACKSPACE|DELETE|HOME|END|UP|DOWN|LEFT|RIGHT|PAGEUP|PAGEDOWN|PLUS|MINUS|EQUALS)$/.test(x)); };
+const PRESSED_ONLY = /^(button|menu item|list item|image|group|pane|window)$/;
 const PRESSABLE = /button|menu item|list item|tab item|check box|radio button|combo box|tree item|hyperlink|app bar/;
 
 export const HUES: Record<string, (r: number, g: number, b: number) => boolean> = {
@@ -65,6 +67,8 @@ export function wanted(shape: Shape, way: Spot[], filled = false): { ink: Spot[]
   return { ink: [...edge, ...(filled ? inner : [])], bare: [...(filled ? [] : inner), ...(shape === "ellipse" ? corners : [])] };
 }
 
+interface Start { size?: number[]; width?: number; number?: number; numbers?: Map<string, number>; /** Pixels that were drawn before they had to go. */ ink?: number; texts: string[] }
+
 export class Stage {
   things: Thing[] = [];
   /** The window made for this: nothing is done in another one. */
@@ -85,7 +89,7 @@ export class Stage {
   /** Where the paper was before anything was on it: a line over all of it, or a fill, makes two of it to the eye. It goes along with its window. */
   private kept: { window: number[]; paper: number[]; colour: number[] | null } | null = null;
   async keepPaper() { this.kept = null; const p = await this.paper(); this.kept = p.paper ? { window: p.window, paper: p.paper, colour: p.colour } : null; }
-  async paper(points: number[][] = []): Promise<Paper> { const none: Paper = { window: [], app: "", scale: 1, paper: null, colour: null, at: [] }; if (this.flat) return none; const p = await this.ask<Paper>("paper", { points }).catch(() => none), k = this.kept; return k && p.window.length && p.window[2] === k.window[2] && p.window[3] === k.window[3] ? { ...p, paper: [k.paper[0] + p.window[0] - k.window[0], k.paper[1] + p.window[1] - k.window[1], k.paper[2], k.paper[3]], colour: k.colour } : p; }
+  async paper(points: number[][] = [], more: { keep?: true; figures?: "new" } = {}): Promise<Paper> { const none: Paper = { window: [], app: "", scale: 1, paper: null, colour: null, at: [] }; if (this.flat) return none; const p = await this.ask<Paper>("paper", { points, ...more }).catch(() => none), k = this.kept; return k && p.window.length && p.window[2] === k.window[2] && p.window[3] === k.window[3] ? { ...p, paper: [k.paper[0] + p.window[0] - k.window[0], k.paper[1] + p.window[1] - k.window[1], k.paper[2], k.paper[3]], colour: k.colour } : p; }
   /** A calm part of a window looks like paper; with buttons on it, it is none. */
   private flat = false;
   private async isPaper() {
@@ -129,6 +133,7 @@ export class Stage {
   async ready(plan: Plan): Promise<boolean> {
     await this.home();
     if (!(await this.reach())) return false;
+    await this.normal();
     if (this.flat) return true;
     const p = await this.paper();
     if (!p.paper) return true;
@@ -182,6 +187,7 @@ export class Stage {
       } catch (error) { if (error instanceof Halt || error instanceof Interrupted) throw error; }
       await this.home();
     }
+    this.begin = await this.look();
     return all;
   }
   /** Where on it the list opens: many a button does something in its middle and has its list only at the edge. */
@@ -246,6 +252,8 @@ export class Stage {
   say: (what: string, more: Record<string, unknown>) => void = () => undefined;
   private under(x: Thing) { return this.ask<{ app: string; title: string; chain: Array<{ role: string; name: string; id?: string; at: number[] }> }>("under", { x: x.at[0], y: x.at[1] }, 8000).then(r => ({ ...r, title: title(r.title) })).catch(e => ({ app: "", title: "", chain: [], error: (e as Error).message })); }
   private async refused(t: Thing, error: Error) { this.say("refused", { of: t.name, role: t.role, id: t.id, point: t.at, why: error.message, there: await this.under(t), windows: await this.mine() }); }
+  /** What says of itself that it is about there: when the picture and the program differ, Copy result shows it. */
+  canvases(at: number[] | null) { return at ? this.things.filter(t => !t.via && t.rect.length && /^(group|pane|image|document|custom)$/.test(t.role) && Math.abs(t.at[0] - at[0] - at[2] / 2) < at[2] * .1 && Math.abs(t.at[1] - at[1] - at[3] / 2) < at[3] * .2).map(t => ({ role: t.role, name: t.name, id: t.id, middle: t.at })).slice(0, 4) : []; }
   /** The program's own windows now: a list or a tip has one of its own. */
   private async mine() { return (await this.windows()).filter(w => w.app === this.app).map(w => `${title(w.title ?? "")}${w.front ? " (front)" : ""}`); }
   private reachable: Thing[] | null = null;
@@ -259,8 +267,8 @@ export class Stage {
       return true;
     }
     for (let n = 0; n < 3; n++) {
-      const off: Thing[] = [];
-      for (const t of this.reachable) { const x = (await this.look()).find(y => this.like(y, t)); if (!x || !await has(x)) off.push(x ?? t); }
+      const off: Thing[] = [], now = await this.look();
+      for (const t of this.reachable) { const x = now.find(y => this.like(y, t)); if (!x || !await has(x)) off.push(x ?? t); }
       if (!off.length) return true;
       this.say("covered", { of: off.map(t => t.name), there: await this.under(off[0]), windows: await this.mine() });
       await this.send({ type: "keypress", keys: ["ESC"] });
@@ -279,43 +287,38 @@ export class Stage {
   }
   private async press(k: string) { await this.click(await this.find(k)); }
 
-  /** How sliders stood before they were moved. */
-  private slid = new Map<string, { part?: number; value?: string }>();
   /** A slider, to a part of its way: 0 the least, 1 the most. */
   private async slide(k: string, to: number) {
     const t = await this.find(k), [w, h] = t.size ?? [0, 0];
     if (t.role !== "slider" || !w) throw new Error(`“${t.name}” is no slider`);
-    const tall = h > w, left = t.at[0] - w / 2, top = t.at[1] - h / 2;
-    if (!this.slid.has(k)) {
-      const thumb = (await this.task.elements()).find(n => n.role === "thumb" && n.at && n.at.x > left && n.at.x < left + w && n.at.y > top && n.at.y < top + h);
-      this.slid.set(k, { value: t.value, ...(thumb?.at ? { part: tall ? 1 - (thumb.at.y - top) / h : (thumb.at.x - left) / w } : {}) });
-    }
-    const v = Math.min(.97, Math.max(.03, to)), x = Math.round(tall ? t.at[0] : left + w * v), y = Math.round(tall ? top + h * (1 - v) : t.at[1]);
+    const tall = h > w, left = t.at[0] - w / 2, top = t.at[1] - h / 2, v = Math.min(.97, Math.max(.03, to)), x = Math.round(tall ? t.at[0] : left + w * v), y = Math.round(tall ? top + h * (1 - v) : t.at[1]);
     await this.send({ type: "path", space: "screen", path: [[x, y], [x + (tall ? 0 : 1), y + (tall ? 1 : 0)], [x, y]], gapUs: 20_000 });
     await new Promise(r => setTimeout(r, 200));
   }
-  /** Sliders back to how they stood; said when one is not. */
-  private async unslide(): Promise<string[]> {
-    const left: string[] = [];
-    for (const [k, was] of [...this.slid]) {
-      const value = async () => (await this.look()).find(x => this.like(x, this.thing(k)))?.value, num = (v?: string) => v === undefined ? NaN : parseFloat(v.replace(",", "."));
-      try {
-        let [low, high] = [0, 1], part = was.part ?? .5;
-        await this.slide(k, part);
-        for (let n = 0; n < 8 && was.value !== undefined; n++) {
-          const is = await value();
-          if (is === was.value || !Number.isFinite(num(is))) break;
-          if (num(is) > num(was.value)) high = part; else low = part;
-          await this.slide(k, part = (low + high) / 2);
-        }
-        if (was.value !== undefined && await value() !== was.value) left.push(this.thing(k).name);
-      } catch (error) { if (error instanceof Halt || error instanceof Interrupted) throw error; left.push(this.thing(k).name); }
-      this.slid.delete(k);
-    }
-    return left;
+  /** A slider to the number it showed before: near it with the mouse, the rest with the arrow keys. */
+  private async slideTo(k: string, want: number): Promise<boolean> {
+    let [low, high] = [0, 1], is = await this.numberOf(k);
+    for (let n = 0; n < 6 && is !== undefined && is !== want; n++) { const part = n ? (low + high) / 2 : want <= is ? .05 : .5; await this.slide(k, part); is = await this.numberOf(k); if (is !== undefined && is > want) high = part; else low = part; }
+    for (let n = 0; n < 30 && is !== undefined && is !== want; n++) { const was: number = is; await this.send({ type: "keypress", keys: [is > want ? "LEFT" : "RIGHT"] }); is = await this.numberOf(k); if (is === was || is !== undefined && (is > want) !== (was > want) && is !== want) break; }
+    return is === want;
+  }
+  /** What each slider showed before this trial moved it: a tool has sizes of its own, so it goes back while that tool is still chosen. */
+  private readonly slid = new Map<string, number>();
+  private begin: Thing[] | null = null;
+  /** Tool, colour and sizes as they were at the start: what one trial chose must not draw in the next one. Said when it did not work. */
+  async normal(): Promise<void> {
+    if (this.flat || !this.begin) return;
+    const held = (t: Thing) => /^(on|selected)$/.test(t.state ?? ""), near = (a: Thing, b: Thing) => Math.abs(a.at[0] - b.at[0]) + Math.abs(a.at[1] - b.at[1]) < 6, key = (x: Thing) => this.things.find(t => !t.via && this.same(t, x)) ?? this.things.find(t => !t.via && this.like(t, x));
+    const press = async (t: Thing | undefined) => { if (t && mayPress(t.name)) await this.press(t.k).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; }); };
+    let now = await this.look();
+    // "Color 1: Red" where "Color 1: Black" stood: the word that went is what has to be chosen.
+    for (const b of this.begin.filter(x => /button|text/.test(x.role))) if (!now.some(x => this.same(x, b))) { const x = now.find(y => y.role === b.role && near(y, b)); if (!x) continue; let i = 0; while (i < b.name.length && b.name[i] === x.name[i]) i++; const word = b.name.slice(b.name.lastIndexOf(" ", i) + 1).trim(); if (word && word !== b.name && i > 2) await press(this.things.find(t => !t.via && t.name === word)); }
+    for (const b of this.begin.filter(held)) { const x = now.find(y => this.same(y, b)) ?? now.find(y => this.like(y, b)); if (x && !held(x)) await press(key(b)); }
+    if (this.begin.some(b => b.role === "slider")) now = await this.look();
+    for (const b of this.begin.filter(x => x.role === "slider" && x.value !== undefined)) { const x = now.find(y => this.same(y, b)), n = parseFloat(b.value!.replace(",", ".")), t = key(b); if (x && t && Number.isFinite(n) && x.value !== b.value && !(await this.slideTo(t.k, n).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; return false; }))) this.say("not as at the start", { of: b.name, was: b.value }); }
   }
 
-  spot(p: Paper, s: Spot): number[] { const [x, y, w, h] = p.paper!, c = (v: number) => Math.min(.97, Math.max(.03, Number(v) || 0)); return [Math.round(x + w * c(s[0])), Math.round(y + h * c(s[1]))]; }
+    spot(p: Paper, s: Spot): number[] { const [x, y, w, h] = p.paper!, c = (v: number) => Math.min(.97, Math.max(.03, Number(v) || 0)); return [Math.round(x + w * c(s[0])), Math.round(y + h * c(s[1]))]; }
   private async needPaper() { const p = await this.paper(); if (!p.paper) throw new Error("no paper to draw on was found in this window"); return p; }
   /** Why this plan is not carried out, before anything is done; null: it may. */
   refuses(plan: Plan): string | null {
@@ -329,12 +332,15 @@ export class Stage {
   }
   async step(s: Step) {
     if ("press" in s) await this.press(s.press);
-    else if ("set" in s) await this.slide(s.set, s.to);
+    else if ("set" in s) { if (!this.slid.has(s.set)) { const n = await this.numberOf(s.set); if (n !== undefined) this.slid.set(s.set, n); } await this.slide(s.set, s.to); }
     else if ("key" in s) await this.send({ type: "keypress", keys: chord(s.key) });
     else if ("type" in s) await this.send({ type: "type", text: s.type });
     else if ("wait" in s) await new Promise(r => setTimeout(r, Math.min(3000, Math.max(0, Number(s.wait) || 0))));
     else if ("point" in s) { const p = await this.needPaper(), [x, y] = this.spot(p, s.point); this.over = true; await this.send({ type: "click", x, y, space: "screen" }); }
-    else { this.over = true; const p = await this.needPaper(), way = s.drag.map(q => this.spot(p, q)), path = way.slice(1).flatMap((b, i) => Array.from({ length: 24 }, (_, n) => [Math.round(way[i][0] + (b[0] - way[i][0]) * n / 24), Math.round(way[i][1] + (b[1] - way[i][1]) * n / 24)])); await this.send({ type: "path", space: "screen", path: [...path, way.at(-1)!], gapUs: 6000 }); }
+    else { this.over = true; const p = await this.needPaper(), way = s.drag.map(q => this.spot(p, q)), path = way.slice(1).flatMap((b, i) => Array.from({ length: 24 }, (_, n) => [Math.round(way[i][0] + (b[0] - way[i][0]) * n / 24), Math.round(way[i][1] + (b[1] - way[i][1]) * n / 24)]));
+      // Straight, and held at both ends: a shape begins where the button went down and stays where the hand stood still.
+      const all = [path[0], ...path, way.at(-1)!, way.at(-1)!];
+      await this.send({ type: "path", space: "screen", path: all, gapUs: all.map((_, i) => i === 1 ? 80_000 : i === all.length - 1 ? 120_000 : 6000) }); }
     await new Promise(r => setTimeout(r, 120));
   }
 
@@ -343,7 +349,7 @@ export class Stage {
   /** The colours at the places a check will look at, to be taken before the steps. */
   async was(plan: Plan): Promise<Array<number[] | null>> { const c = plan.check, way = this.way(plan.steps), p = await this.paper(); if (!p.paper || !way.length || !("ink" in c)) return []; const w = wanted(c.ink, way, c.filled === true); return (await this.paper([...w.ink, ...w.bare].map(s => this.spot(p, s)))).at; }
   /** Whether it is so now, and in words what was read. */
-  async is(plan: Plan, start: { size?: number[]; /** How wide the same line is without what is new. */ width?: number; number?: number; texts: string[]; /** What `was(plan)` said before the steps: in a task there is other ink already, and only what changed counts. */ was?: Array<number[] | null> }): Promise<{ yes: boolean; saw: string; measured?: Record<string, unknown> }> {
+  async is(plan: Plan, start: { size?: number[]; /** How wide the same line is without what is new. */ width?: number; number?: number; numbers?: Map<string, number>; texts: string[]; /** What `was(plan)` said before the steps: in a task there is other ink already, and only what changed counts. */ was?: Array<number[] | null> }): Promise<{ yes: boolean; saw: string; measured?: Record<string, unknown> }> {
     const c = plan.check;
     if ("ink" in c || "gone" in c || "width" in c || "size" in c) await this.aside();
     if ("ink" in c || "gone" in c) {
@@ -372,8 +378,9 @@ export class Stage {
       return { yes: !!was && width > 0 && (c.width === "more" ? width >= was * 1.4 && width - was >= 2 : width <= was * .7 && was - width >= 2), saw: `the line is ${width} px wide${was === undefined ? "" : `, ${was} px without this`}`, measured: { width, ...(was === undefined ? {} : { was }) } };
     }
     if ("value" in c) {
-      const now = await this.numberOf(c.value), was = start.number, name = this.thing(c.value).name;
-      return { yes: now !== undefined && was !== undefined && (c.is === "more" ? now > was : now < was), saw: now === undefined ? `“${name}” shows no number` : `“${name}” is ${now}${was === undefined ? "" : `, it was ${was}`}`, measured: { now, was } };
+      // One that shows it may be slow or stay as it was: any of the same name counts, when none says the opposite.
+      const now = await this.numbers(c.value), was = start.numbers ?? new Map(), moved = [...now].filter(([k, n]) => was.has(k) && was.get(k) !== n), up = moved.filter(([k, n]) => n > was.get(k)!), name = this.thing(c.value).name, [k, n] = moved[0] ?? [...now][0] ?? ["", undefined];
+      return { yes: moved.length > 0 && (c.is === "more" ? up.length === moved.length : up.length === 0), saw: n === undefined ? `“${name}” shows no number` : `“${name}” is ${n}${was.has(k) ? `, it was ${was.get(k)}` : ""}`, measured: { now: n, was: was.get(k) } };
     }
     const now = await this.look();
     if ("selected" in c) { const t = this.thing(c.selected), x = now.find(y => this.same(y, t)); return { yes: /^(on|selected|expanded)$/.test(x?.state ?? ""), saw: x ? `“${t.name}” is ${x.state ?? "without a state"}` : `“${t.name}” is not in sight` }; }
@@ -392,6 +399,12 @@ export class Stage {
     return undefined;
   }
 
+  private async numbers(k: string): Promise<Map<string, number>> {
+    const t = this.thing(k), out = new Map<string, number>(), via = t.via ? this.thing(t.via) : undefined;
+    for (const x of await this.look()) if (x.name === t.name && !PRESSED_ONLY.test(x.role) || this.like(x, t) || via && this.like(x, via)) { const m = `${x.value ?? ""} ${x.value === undefined ? x.name : ""}`.replace(/(\d)[,\u00a0](?=\d{3})/g, "$1").match(/-?\d+(?:[.,]\d+)?/); if (m) out.set(`${x.role}|${x.name}|${x.id ?? ""}`, Number(m[0].replace(",", "."))); }
+    return out;
+  }
+
   /** What is different now; what was not there before gets a number, and stands behind what was pressed last. */
   private learnt(plan: Plan, now: Thing[]) {
     const via = plan.steps.findLast(s => "press" in s) as { press: string } | undefined, out: Array<Record<string, unknown>> = [];
@@ -408,14 +421,14 @@ export class Stage {
   private async back(plan: Plan, start: { texts: string[]; size?: number[]; number?: number }): Promise<string> {
     await this.home();
     const drew = this.way(plan.steps).length > 0;
+    for (const [k, n] of [...this.slid]) { this.slid.delete(k); if (!(await this.slideTo(k, n).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; return false; }))) this.say("not as before", { of: this.thing(k).name, was: n }); }
     if (plan.undo?.length) for (const s of plan.undo) await this.step(s);
     // Its own way back is only one when the number is what it was.
     if (plan.undo?.length && !drew && "value" in plan.check && start.number !== undefined && await this.numberOf(plan.check.value) !== start.number) return "its own way did not bring it back";
-    const stuck = await this.unslide(), said = stuck.length ? `; ${stuck.join(", ")} not` : "";
-    if (!drew) return plan.undo?.length ? `by its own way${said}` : `nothing to undo${said}`;
+    if (!drew) return plan.undo?.length ? `by its own way` : `nothing to undo`;
     const drawn = this.places(plan), bare = () => this.bare(drawn);
-    if (await bare()) return `nothing to undo${said}`;
-    for (let n = 1; n <= drawn.length && n <= 12; n++) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await new Promise(r => setTimeout(r, 180)); if (await bare()) return `Ctrl+Z, ${n} time${n > 1 ? "s" : ""}${said}`; }
+    if (await bare()) return `nothing to undo`;
+    for (let n = 1; n <= drawn.length && n <= 12; n++) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await new Promise(r => setTimeout(r, 180)); if (await bare()) return `Ctrl+Z, ${n} time${n > 1 ? "s" : ""}`; }
     return "not";
   }
 
@@ -435,62 +448,108 @@ export class Stage {
     const t = this.thing(k), n = (x: Thing) => Number(x.k.slice(1)), kind = (x: Thing) => /^(on|off)$/.test(x.state ?? "") ? "switch" : "other", used = new Set(plan.steps.flatMap(s => "press" in s ? [this.thing(s.press).name] : []));
     return this.things.filter(x => x.role === t.role && x.via === t.via && x.name && kind(x) === kind(t) && !x.opens && !used.has(x.name) && mayPress(x.name)).sort((a, b) => Math.abs(n(a) - n(t)) - Math.abs(n(b) - n(t))).slice(0, 3);
   }
+  /** What is new on the paper since it was kept, judged by its form. */
+  private async came(plan: Plan): Promise<Judged> {
+    await this.aside();
+    const way = this.way(plan.steps), p = await this.paper();
+    if (!p.paper || !way.length || !("ink" in plan.check)) return { yes: false, saw: "no paper to look at" };
+    const on = way.length > 1 ? wanted("drag", way).ink : way, r = await this.paper(on.map(s => this.spot(p, s)), { figures: "new" });
+    return judge(plan.check, way, [p.paper[2], p.paper[3]], r.figures ?? [], r.at.map(c => far(c, r.colour) > INK ? c : null));
+  }
+  private async inks(): Promise<number> { await this.aside(); return ((await this.paper([], { figures: "new" })).figures ?? []).reduce((n, f) => n + f.ink, 0); }
+  private async result(plan: Plan, start: Start): Promise<Judged> {
+    if ("ink" in plan.check) return this.came(plan);
+    // Of what was drawn hardly anything is left.
+    if ("gone" in plan.check) { const n = await this.inks(), was = start.ink ?? 0; return { yes: was > 0 && n <= was * .1, saw: `${n} of ${was} pixels of it are left`, measured: { left: n, was } }; }
+    return this.is(plan, start);
+  }
+  /** A press that nothing in the program confirms: neither is it chosen now, nor does anything say its name, nor could the result come from what was chosen before. */
+  private unsure(plan: Plan, before: Thing[], now: Thing[]): Thing | null {
+    const c = plan.check;
+    if (!("ink" in c) || /^(rectangle|ellipse|area)$/.test(c.ink)) return null;
+    for (const s of plan.steps) {
+      if (!("press" in s) || this.known.has(this.sign(s))) continue;
+      const t = this.thing(s.press), says = (x: Thing) => x.name !== t.name && x.name.toLowerCase().includes(t.name.toLowerCase()) && !before.some(b => this.same(b, x));
+      if (!now.some(x => this.like(x, t) && /^(on|selected)$/.test(x.state ?? "") || says(x))) return t;
+    }
+    return null;
+  }
+  /** Only then: the same without it, and once with another of its kind. */
+  private async instead(plan: Plan, start: Start): Promise<{ ok: boolean; before: string; why?: string; note?: string }> {
+    const less = this.without(plan), i = plan.steps.findIndex(s => "press" in s && !this.known.has(this.sign(s))), go = async (steps: Step[]) => {
+      try { await this.normal(); await this.paper([], { keep: true }); for (const s of plan.before ?? []) await this.step(s); for (const s of steps) await this.step(s); return await this.result(plan, start); } catch (e) { if (e instanceof Halt || e instanceof Interrupted || this.task.final) throw e; return null; } finally { if (!this.task.final) await this.back(plan, start).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; }); }
+    };
+    if (!less) return { ok: true, before: "" };
+    const r = await go(less.steps);
+    if (!r?.yes) return { ok: true, before: `without it: ${r?.saw ?? "nothing"}` };
+    const other = i < 0 ? undefined : this.others(plan, (plan.steps[i] as { press: string }).press)[0], o = other ? await go(plan.steps.map((s, n) => n === i ? { press: other.k } : s)) : null;
+    if (other && o && !o.yes) return { ok: true, before: `with “${other.name}” instead it does not come out` };
+    return other && o || less.steps.some(s => this.sign(s)) ? { ok: false, before: `without it: ${r.saw}`, why: `it comes out all the same without this: ${less.left}` } : { ok: true, before: "", note: `It also comes out without this: ${less.left}.` };
+  }
+
+  /** One try: a picture before, the steps, a picture after; what is new is the result. */
   async run(plan: Plan): Promise<Tried> {
-    const at = Date.now(), no = this.refuses(plan), done = (t: Omit<Tried, "ms">): Tried => ({ ...t, ms: Date.now() - at });
+    const at = Date.now(), no = this.refuses(plan), done = (t: Omit<Tried, "ms">): Tried => ({ ...t, ms: Date.now() - at }), c = plan.check, draws = "ink" in c || "gone" in c || "width" in c;
     if (no) return done({ verdict: "not-tried", say: { is: "mayHarm", ...nameIn(no) }, why: no, saw: "", before: "", back: "" });
     this.byName.clear();
     // Wider by the slider says nothing of a brush that is new as well: one new thing at a time.
-    if ("width" in plan.check && plan.steps.some(s => "set" in s)) {
-      const more = plan.steps.filter(s => "press" in s && !this.known.has(this.sign(s)));
+    if ("width" in c && plan.steps.some(s => "set" in s)) {
+      const more = plan.steps.filter(s => "press" in s && !this.known.has(this.sign(s)) && !/^(on|selected)$/.test(this.begin?.find(b => this.like(b, this.thing(s.press)))?.state ?? ""));
       if (more.length) return done({ verdict: "partly", say: { is: "notSure", ...this.newIn(plan) }, why: `two new things at once: ${this.words(more).join(", ")} and the slider. Prove what the new control does without moving a slider, or use only controls that are proven`, saw: "", before: "", back: "" });
     }
     await this.home();
-    const p = await this.paper(), start: { size?: number[]; width?: number; number?: number; texts: string[] } = { size: p.paper ?? undefined, texts: [] };
-    let before = "", saw = "", note: string | undefined;
+    const p = await this.paper(), start: Start = { size: p.paper ?? undefined, texts: [] };
+    let before = "", saw = "", note = "";
     try {
       for (const s of plan.before ?? []) await this.step(s);
-      if ("value" in plan.check) start.number = await this.numberOf(plan.check.value);
-      const undoes = "gone" in plan.check, steps = [...plan.steps], last = undoes ? steps.pop()! : null;
-      if (!undoes) { const b = await this.is(plan, start); before = b.saw; if (b.yes) return done({ verdict: "partly", say: { is: "before" }, why: "it was so before anything was done, so nothing is proven", saw: b.saw, before, back: await this.back(plan, start) }); }
-      const less = this.without(plan);
-      if (less) {
-        let came = false, said = "";
-        try { for (const s of less.steps) await this.step(s); const r = await this.is(plan, start); [came, said] = [r.yes, r.saw]; if ("width" in plan.check) start.width = Number(r.measured?.width) || undefined; } catch (error) { if (error instanceof Halt || error instanceof Interrupted || this.task.final) throw error; }
-        const back = await this.back(plan, start);
-        before = `without the new part: ${said || "nothing"}`;
-        // Only a drag or a click did it: what was chosen before does it too, and that is no lie. With something that is proven for another function it is.
-        if (came && !less.steps.some(s => this.sign(s))) {
-          const i = plan.steps.findIndex(s => "press" in s && !this.known.has(this.sign(s))), others = i < 0 ? [] : this.others(plan, (plan.steps[i] as { press: string }).press);
-          let other: Thing | undefined, did = 0;
-          for (const o of others) {
-            const with_ = plan.steps.map((s, n) => n === i ? { press: o.k } : s);
-            let same = true;
-            try { for (const s of with_) await this.step(s); same = (await this.is(plan, start)).yes; did++; } catch (error) { if (error instanceof Halt || error instanceof Interrupted || this.task.final) throw error; }
-            await this.back(plan, start);
-            if (did && !same) { other = o; break; }
-          }
-          if (other) before = `with “${other.name}” instead it does not come out`;
-          else if (did) return done({ verdict: "partly", say: { is: "notSure", ...this.newIn(plan) }, why: `it comes out all the same with “${others.map(o => o.name).join("”, “")}”: this is not what makes it`, saw: said, before, back });
-          else note = `It also comes out without this: ${less.left}.`;
-        }
-        else if (came) return done({ verdict: "partly", say: { is: "notSure", ...this.newIn(plan) }, why: `it comes out all the same without this: ${less.left}. Choose something else first (before), so that this is what makes the difference`, saw: said, before, back });
-        for (const s of plan.before ?? []) await this.step(s);
+      if ("value" in c) { start.number = await this.numberOf(c.value); start.numbers = await this.numbers(c.value); }
+      if (!draws) { const b = await this.is(plan, start); before = b.saw; if (b.yes) return done({ verdict: "partly", say: { is: "before" }, why: "it was so before anything was done, so nothing is proven", saw: b.saw, before, back: await this.back(plan, start) }); }
+      if ("width" in c) {
+        // The same line without what is new, once: wider than what?
+        const less = this.without(plan);
+        if (less) { for (const s of less.steps) await this.step(s); const r = await this.is(plan, start); start.width = Number(r.measured?.width) || undefined; before = r.saw; await this.back(plan, start); }
       }
+      if (draws) await this.paper([], { keep: true });
+      const was = "ink" in c && plan.steps.some(s => "press" in s && !this.known.has(this.sign(s))) ? await this.look() : [], steps = [...plan.steps], last = "gone" in c ? steps.pop()! : null;
       for (const s of steps) await this.step(s);
-      // What is to go must have been there.
-      if (last) { const b = await this.is({ ...plan, check: { ink: "drag" } }, start); before = b.saw; if (!b.yes) return done({ verdict: "not-seen", say: { is: "nothing" }, why: "nothing was drawn that could go", saw: b.saw, before, back: await this.back(plan, start) }); await this.step(last); }
-      let r = await this.is(plan, start);
-      for (const end = Date.now() + 1500; !r.yes && Date.now() < end; r = await this.is(plan, start)) await new Promise(x => setTimeout(x, 250));
+      if (last) {
+        // First that it is there, then that it is gone.
+        for (const end = Date.now() + 1200; !(start.ink = await this.inks()) && Date.now() < end;) await new Promise(x => setTimeout(x, 200));
+        before = `${start.ink} pixels were drawn`;
+        if (!start.ink) return done({ verdict: "not-seen", say: { is: "nothing" }, why: "nothing was drawn that could go", saw: "nothing new on the paper", before, back: await this.back(plan, start) });
+        await this.step(last);
+      }
+      let r = await this.result(plan, start);
+      for (const end = Date.now() + 1500; !r.yes && Date.now() < end; r = await this.result(plan, start)) await new Promise(x => setTimeout(x, 200));
+      // A shape may still be chosen, with a frame and handles around it: a click beside it lets it go.
+      if (!r.yes && "ink" in c && /^(rectangle|ellipse|line)$/.test(c.ink) && await this.letGo(plan)) { r = await this.result(plan, start); if (r.yes) note = "It is finished by a click beside it."; }
       saw = r.saw;
-      const seen = r.yes ? undefined : { new: this.learnt(plan, await this.look()) };
+      const now = await this.look(), who = r.yes ? this.unsure(plan, was, now) : null, seen = r.yes ? undefined : { new: this.learnt(plan, now), paper: (await this.paper()).paper };
+      const back = await this.back(plan, start);
+      if (who) {
+        const o = await this.instead(plan, start);
+        [before, note] = [o.before, [note, o.note].filter(Boolean).join(" ")];
+        if (!o.ok) return done({ verdict: "partly", say: { is: "notSure", name: who.name }, why: o.why, saw, before, back, ...(r.measured ? { measured: r.measured } : {}) });
+      }
       if (r.yes) this.knows(plan);
-      return done({ verdict: r.yes ? "proven" : "not-seen", ...(r.yes ? {} : { say: { is: "nothing" as const } }), saw, before, back: await this.back(plan, start), ...(note || this.byName.size ? { note: [note, this.byName.size ? `Pressed by the program's own interface, not by the mouse: ${[...this.byName].join(", ")}.` : ""].filter(Boolean).join(" ") } : {}), ...(r.measured ? { measured: r.measured } : {}), ...(seen ? { seen } : {}) });
+      if (this.byName.size) note = `${note} Pressed by the program's own interface, not by the mouse: ${[...this.byName].join(", ")}.`.trim();
+      return done({ verdict: r.yes ? "proven" : "not-seen", ...(r.yes ? {} : { say: { is: "nothing" as const } }), saw, before, back, ...(note ? { note } : {}), ...(r.measured ? { measured: r.measured } : {}), ...(seen ? { seen } : {}) });
     } catch (error) {
       if (error instanceof Halt || error instanceof Interrupted) throw error;
       if (this.task.final) throw new Halt("the task is over");
       const why = clean((error as Error).message, 200), back = await this.back(plan, start).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; return "not"; });
       return done({ verdict: "blocked", say: { is: stale(error) ? "covered" : /is not there now/.test(why) ? "gone" : "other", ...nameIn(why) }, why, saw, before, back });
     }
+  }
+  /** A click on an empty corner of the paper, away from what was drawn. */
+  private async letGo(plan: Plan): Promise<boolean> {
+    const way = this.way(plan.steps), p = await this.paper(), free = ([[.94, .94], [.06, .94], [.94, .06]] as Spot[]).find(s => way.every(w => Math.hypot(w[0] - s[0], w[1] - s[1]) > .12));
+    if (!p.paper || !free) return false;
+    const [x, y] = this.spot(p, free);
+    this.over = true;
+    await this.send({ type: "click", x, y, space: "screen" });
+    await new Promise(r => setTimeout(r, 200));
+    return true;
   }
 
   /** The steps as a person reads them. */

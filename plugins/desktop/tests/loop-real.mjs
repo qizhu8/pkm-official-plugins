@@ -16,7 +16,11 @@ const model = { manifest: { schema: "pkm.plugin/v3", id: "test.model", name: "Re
       if (nano + dearest > Number(most) * 1e9) throw new Error("the credits of this test are used up");
       const messages = await Promise.all(p.messages.map(async m => ({ ...m, content: Array.isArray(m.content) ? await Promise.all(m.content.map(async c => c.type === "image" ? { ...c, image: await there(context, c.image) } : c)) : m.content })));
       const r = await rpc("capabilities.call", { capability: "pkm.model", provider: "pkm.model-copilot", method: "chat", params: { ...p, messages, model: MODEL } }), v = r.value ?? r.result ?? r, n = v.usage?.copilotNanoAiu ?? 0; nano += n; dearest = Math.max(dearest, n); calls++; return v; } } } } };
-const host = await createTestHost([{ manifest, definition: createPlugin({ lang: "en", timing: { grantTimeoutMs: 5000, noticeMs: 0 }, link: async () => { const l = stdioLink(bin); links.push(l); await l.ready; return l; } }) }, model], { "pkm.settings": { values: () => ({ values: { model: `test.model/${MODEL}` } }) } });
+// A stand-in for Automation with three of his: one that fits some tasks, two that never do. It answers per part, as the real one (his.e2e.test.mjs).
+const ran = [], OWN = [["backup_folder", "Back up a folder", "A folder has to be backed up before something is changed.", { folder: "string" }, /back ?up/i], ["rename_photos", "Rename photos by date", "Photos of a camera get their date as name.", { folder: "string" }, /rename|photos?/i], ["weekly_report", "Weekly report", "The report of the week is wanted.", { week: "string" }, /report/i]];
+const automation = { "automations.find": ({ task }) => ({ found: task.length > 70 ? [] : OWN.filter(o => o[4].test(task)).map(([name, , when, p]) => ({ name, when, state: "ready", inputs: { type: "object", required: Object.keys(p), properties: Object.fromEntries(Object.entries(p).map(([k, type]) => [k, { type }])) } })) }),
+  "automations.cards": ({ names }) => ({ cards: names.map(name => ({ name, kind: "action", card: { title: { en: OWN.find(o => o[0] === name)[1] } } })) }), "automations.call": p => { ran.push(p); return { status: "done", run: `run_${ran.length}`, summary: "Done." }; } };
+const host = await createTestHost([{ manifest, definition: createPlugin({ lang: "en", timing: { grantTimeoutMs: 5000, noticeMs: 0 }, link: async () => { const l = stdioLink(bin); links.push(l); await l.ready; return l; } }) }, model], { "pkm.workflows": automation, "pkm.settings": { values: () => ({ values: { model: `test.model/${MODEL}` } }) } });
 const call = (m, a = {}) => host.call("pkm.desktop", m, a, undefined, USER), wait = ms => new Promise(r => setTimeout(r, ms)), link = () => links.at(-1);
 const begin = async scene => { await link().request("sim.scene", { show: "basics", ...(process.env.REAL ? { real: true } : {}), ...scene }); };
 const allow = () => link().request("sim.physical", { kind: "card", card: "grant", button: "allow" });
@@ -35,6 +39,10 @@ const COLOURS = { black: [0, 0, 0], red: [237, 28, 36], indigo: [63, 72, 204] },
 /** Numbers from a seed. */
 const dice = seed => { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
 function make(seed) {
+  if (process.env.HIS) { const t = paint(seed), folder = ["Pictures", "Invoices", "Holiday"][seed % 3]; return { ...t, fault: "none", his: folder, goal: `Back up the folder “${folder}”, then ${t.goal[0].toLowerCase()}${t.goal.slice(1)}` }; }
+  return paint(seed);
+}
+function paint(seed) {
   const r = dice(seed), pick = l => l[Math.floor(r() * l.length)], pc = v => `${Math.round(v * 100)} %`, fault = pick(["none", "none", "renamed", "tip", "wrong", "hand"]);
   if (r() < .25) { const lines = WORDS.slice().sort(() => r() - .5).slice(0, 1 + Math.floor(r() * 2)); return { app: "Notepad", fault: ["renamed", "tip", "wrong"].includes(fault) ? "none" : fault, goal: `Write ${lines.length > 1 ? "two lines, one below the other" : "this line"}: ${lines.map(l => `“${l}”`).join(" and then ")}`, text: lines.join("\n") }; }
   const n = 1 + Math.floor(r() * 3), rows = [.12, .42, .72].sort(() => r() - .5).slice(0, n);
@@ -73,7 +81,7 @@ async function run(way, t, seed) {
     if (x.trail?.asks) { asked++; await call("trail.answer", { taskId: id, ask: x.trail.asks.id, button: "stop" }); } else if (x.request || x.confirm) { asked++; await call("user.control", { taskId: id, op: "stop" }).catch(() => undefined); }
   }
   if (!["done", "failed", "stopped", "denied"].includes(x.state)) { console.log("HANGS", JSON.stringify({ state: x.state, banner: x.banner, reason: x.reason, waiting: x.waiting, asks: x.trail?.asks, steps: x.trail?.steps?.map(s => [s.words, s.state]) })); await call("user.control", { taskId: id, op: "stop" }).catch(() => undefined); await wait(500); }
-  const wrong = await judge(t), row = { way, seed, app: t.app, fault: t.fault, parts: t.things?.length ?? 1, says: x.state, done: !wrong, wrong, asked, credits: (nano - n) / 1e9, calls: calls - c, seconds: (Date.now() - from) / 1000, how: x.how, why: x.state === "done" ? undefined : x.result?.summary ?? x.reason };
+  const own = ran.splice(0), wrong = [await judge(t), t.his ? own.length === 1 && own[0].name === "backup_folder" && own[0].inputs.folder === t.his ? "" : `his Action: ${JSON.stringify(own)}` : own.length ? `an Action nobody asked for: ${JSON.stringify(own)}` : ""].filter(Boolean).join("; "), row = { way, seed, app: t.app, fault: t.fault, parts: t.things?.length ?? 1, says: x.state, done: !wrong, wrong, asked, credits: (nano - n) / 1e9, calls: calls - c, seconds: (Date.now() - from) / 1000, how: x.how, why: x.state === "done" ? undefined : x.result?.summary ?? x.reason };
   if (way === "manual" && process.env.COPY && (wrong || x.state !== "done")) fs.writeFileSync(`${process.env.COPY}-${seed}.json`, JSON.stringify({ t, row, log: JSON.parse((await call("loop.copy")).text) }, null, 1));
   // Each task meets the manual as it was learned.
   // KEEP: as in real use, what a task learned stays (not what was only put in here as a fault).
