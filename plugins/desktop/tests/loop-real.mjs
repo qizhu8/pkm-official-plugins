@@ -76,7 +76,8 @@ async function run(way, t, seed) {
   const wrong = await judge(t), row = { way, seed, app: t.app, fault: t.fault, parts: t.things?.length ?? 1, says: x.state, done: !wrong, wrong, asked, credits: (nano - n) / 1e9, calls: calls - c, seconds: (Date.now() - from) / 1000, how: x.how, why: x.state === "done" ? undefined : x.result?.summary ?? x.reason };
   if (way === "manual" && process.env.COPY && (wrong || x.state !== "done")) fs.writeFileSync(`${process.env.COPY}-${seed}.json`, JSON.stringify({ t, row, log: JSON.parse((await call("loop.copy")).text) }, null, 1));
   // Each task meets the manual as it was learned.
-  fs.writeFileSync(file, kept);
+  // KEEP: as in real use, what a task learned stays (not what was only put in here as a fault).
+  if (!process.env.KEEP || way !== "manual" || ["wrong", "renamed"].includes(t.fault)) fs.writeFileSync(file, kept);
   console.log(`${way} #${seed} ${t.app}, ${row.parts} part(s), fault ${t.fault}: ${wrong ? `NOT done (${wrong})` : "done"}${(x.state === "done") !== !wrong ? ` BUT SAYS ${x.state}` : ""} · ${row.credits.toFixed(3)} credits, ${row.calls} calls · ${row.seconds.toFixed(0)} s${row.why ? ` | ${row.why.slice(0, 200)}` : ""}`);
   return row;
 }
