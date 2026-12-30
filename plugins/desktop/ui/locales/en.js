@@ -1,9 +1,9 @@
 PKM.i18n.register("en", {
   "dc.answer": "Answer in Needs You",
   "dc.ask.placeholder": "What shall I do on this computer?",
-  "dc.ask.start": "Start",
   "dc.ask.note": "PKM asks for your permission first.",
-  "dc.bad.screens": "A click or a point did not arrive exactly where it should.",
+  "dc.ask.start": "Start",
+    "dc.bad.screens": "A click or a point did not arrive exactly where it should.",
   "dc.bad.across": "Something was lost on the way.",
   "dc.bad.text": "Characters were lost.",
   "dc.bad.clicks": "Some buttons or keys did not arrive as they should.",
@@ -234,7 +234,7 @@ PKM.i18n.register("en", {
   "dc.show.called": "What is this?",
   "dc.show.cancel": "Cancel",
   "dc.show.careful": "Careful here?",
-  "dc.show.closed": "“{app}” is not open. Open it, then press “I'll show it” again.",
+  "dc.show.closed": "“{app}” did not open. Open it yourself, then press “I'll show it” again.",
   "dc.show.copied": "Copied",
   "dc.show.copy": "Copy result",
   "dc.show.cut": "Something new begins here",
@@ -380,6 +380,8 @@ PKM.i18n.register("en", {
   "dc.ask.without": "Without the User manual of {name}",
   "dc.tree.link": "Copy link",
   "dc.tree.openIt": "Open",
+  "dc.loop.note": "It shows the parts first and checks each one. Nothing is saved, sent or deleted.",
+  "dc.tree.untold": "nothing known yet",
   "dc.tree.programs": "Programs",
   "dc.tree.attempts": "Attempts",
   "dc.tree.find": "Find a program or function",
@@ -467,7 +469,7 @@ PKM.i18n.register("en", {
   "dc.tree.say.noPlan": "PKM found nothing that it could try.",
   "dc.tree.say.other": "It did not work.",
   "dc.tree.twice": "Twice in a row.",
-  "dc.learn.title": "Learn a program", "dc.learn.text": "PKM tries a program, or you show it.", "dc.learn.own": "Agent explores", "dc.learn.with": "I'll show it", "dc.learn.which": "Which program? For example Paint", "dc.learn.most": "At most", "dc.learn.limit": "At most {n} credits", "dc.learn.stop": "Stop", "dc.learn.copy": "Copy result", "dc.learn.asks": "{app}: waiting for your permission.", "dc.learn.opens": "Opening a new window of {app}.", "dc.learn.looks": "Looking at what {app} has.", "dc.learn.thinks": "Planning what to try in {app}.", "dc.learn.tries": "Trying {app}. Move the mouse to take over.", "dc.learn.done": "{app}: done.", "dc.learn.stopped": "{app}: stopped. {why}", "dc.learn.failed": "{app}: it did not work. {why}", "dc.learn.atLimit": "The limit is reached.", "dc.learn.count": "{tried} of {of} functions tried, {proven} proven.", "dc.learn.spent": "{n} of {of} credits.", "dc.learn.manual": "Manual: {name}", "dc.learn.proven": "{n} of {of} proven", "dc.learn.forget": "Delete the manual of “{name}”?", "dc.learn.s.expected": "to try", "dc.learn.s.trying": "trying", "dc.learn.s.proven": "proven", "dc.learn.s.partly": "not seen", "dc.learn.s.absent": "not there", "dc.learn.seen": "{n} controls found", "dc.learn.places": "Where things are: {n} controls in {of} groups", "dc.learn.behind": "Behind “{name}”:", "dc.learn.inWindow": "In the window:", "dc.learn.s.blocked": "could not be done", "dc.learn.s.not-tried": "not tried",
+  "dc.learn.title": "Learn a program", "dc.learn.text": "PKM tries it by itself; you watch.", "dc.learn.with.text": "You do it once; PKM learns.", "dc.learn.own": "Agent explores", "dc.learn.with": "I'll show it", "dc.learn.which": "Which program? For example Paint", "dc.learn.most": "At most", "dc.learn.limit": "At most {n} credits", "dc.learn.stop": "Stop", "dc.learn.copy": "Copy result", "dc.learn.asks": "{app}: waiting for your permission.", "dc.learn.opens": "Opening a new window of {app}.", "dc.learn.looks": "Looking at what {app} has.", "dc.learn.thinks": "Planning what to try in {app}.", "dc.learn.tries": "Trying {app}. Move the mouse to take over.", "dc.learn.done": "{app}: done.", "dc.learn.stopped": "{app}: stopped. {why}", "dc.learn.failed": "{app}: it did not work. {why}", "dc.learn.atLimit": "The limit is reached.", "dc.learn.count": "{tried} of {of} functions tried, {proven} proven.", "dc.learn.spent": "{n} of {of} credits.", "dc.learn.manual": "Manual: {name}", "dc.learn.proven": "{n} of {of} proven", "dc.learn.forget": "Delete the manual of “{name}”?", "dc.learn.s.expected": "to try", "dc.learn.s.trying": "trying", "dc.learn.s.proven": "proven", "dc.learn.s.partly": "not seen", "dc.learn.s.absent": "not there", "dc.learn.seen": "{n} controls found", "dc.learn.places": "Where things are: {n} controls in {of} groups", "dc.learn.behind": "Behind “{name}”:", "dc.learn.inWindow": "In the window:", "dc.learn.s.blocked": "could not be done", "dc.learn.s.not-tried": "not tried",
   "dc.tab.tasks": "Tasks",
   "dc.tab.room": "Showroom",
   "dc.tab.apps": "User manuals",
@@ -500,5 +502,5 @@ PKM.i18n.register("en", {
   "dc.what.own": "Take a picture of anything on your screen. PKM draws it beside the original: as dots, as outlines that are filled, or as a pencil sketch. It is gone when you close the window, unless you click Keep.",
   "dc.what.pops": "Figures pop up, shorter each time, until PKM misses more than half of them.",
   "dc.what.packet": "Messages come in. PKM opens the red packet at once and touches nothing else.",
-  "dc.loop.title": "With a User manual", "dc.loop.what": "What shall PKM do in this program?", "dc.loop.app": "Program", "dc.loop.note": "PKM shows the steps first in the bar on your screen, checks each one and corrects the manual when it is wrong. Nothing is saved, sent or deleted."
+  "dc.loop.none": "Without a manual", "dc.loop.with": "Manual: {name}", "dc.loop.app": "User manual", "dc.loop.credits": "{n} credits"
 });

@@ -1,19 +1,26 @@
-// How each step of any task was done: the same list as in the bar on his screen. The words come from the plugin.
+// How each step of a task was done: one line for each, the rest when it is opened. The words come from the plugin, the same as in the bar on his screen.
 const Loop = (() => {
   const $ = id => document.getElementById(id), t = (key, vars) => PKM.t(key, vars), call = (method, args = {}) => PKM.capability("pkm.desktop", method, args);
   const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
-  const ICON = { done: "pass", failed: "error", now: "loading codicon-modifier-spin", next: "circle-outline", waits: "question" };
+  const ICON = { done: "pass", failed: "error", now: "loading codicon-modifier-spin", next: "circle-outline", waits: "question" }, opened = new Set();
   /** To the function in its manual. */
   function open({ app, function: fn }) {
     Known.open(app, fn);
   }
-  const how = s => { const b = el(s.ref?.function ? "button" : "span", { className: `dc-how ${s.how.kind}`, textContent: s.how.text, dir: "auto" }); if (s.ref?.function) { b.type = "button"; b.onclick = () => open(s.ref); } return b; };
+  function line(task, s, i) {
+    const id = `${task.id}:${i}`, [time, cost] = (s.right ?? "").split(" · "), more = [];
+    if (s.ref?.function) { const b = el("button", { type: "button", className: "dc-how", textContent: s.how.text, dir: "auto" }); b.onclick = () => open(s.ref); more.push(b); } else if (s.how) more.push(el("span", { textContent: s.how.text, dir: "auto" }));
+    more.push(...(s.under ?? []).map(u => el("span", { className: u.is === "note" ? "pkm-muted" : `dc-wrote ${u.is}`, textContent: u.text, dir: "auto" })));
+    if (cost) more.push(el("span", { className: "pkm-muted", textContent: t("dc.loop.credits", { n: cost }) }));
+    const wrote = s.under?.some(u => u.is === "wrote"), d = el("details", { open: opened.has(id) }, el("summary", {}, el("span", { className: `codicon codicon-${ICON[s.state]}${s.state === "done" ? " dc-ok" : s.state === "failed" ? " dc-bad" : ""}`, ariaHidden: "true" }), el("strong", { textContent: s.text, dir: "auto" }),
+      wrote ? el("span", { className: "codicon codicon-book pkm-muted", ariaHidden: "true" }) : el("span"), el("span", { className: "pkm-muted", textContent: s.state === "next" ? "" : [s.word, time].filter(Boolean).join(" · ") })), el("div", {}, ...more));
+    d.ontoggle = () => { if (d.open) opened.add(id); else opened.delete(id); };
+    return el("li", { className: `${s.state}${s.inner ? " inner" : ""}` }, d);
+  }
   /** Null: this task has no such list (a job with rows has its own). */
   function steps(task) {
     const list = task?.shown?.[/^zh/i.test(document.documentElement.lang) ? "zh-hans" : "en"];
-    if (!list?.length) return null;
-    return el("ol", { className: "dc-trail" }, ...list.map(s => el("li", { className: `${s.state}${s.inner ? " inner" : ""}` }, el("span", { className: `codicon codicon-${ICON[s.state]}${s.state === "done" ? " dc-ok" : s.state === "failed" ? " dc-bad" : ""}`, ariaHidden: "true" }),
-      el("div", {}, el("strong", { textContent: s.text, dir: "auto" }), ...(s.how ? [how(s)] : []), ...(s.under ?? []).map(u => el("span", { className: u.is === "note" ? "pkm-muted" : `dc-wrote ${u.is}`, textContent: u.text, dir: "auto" }))), el("span", { className: "pkm-muted", textContent: s.right ?? "" }))));
+    return list?.length ? el("ol", { className: "dc-trail" }, ...list.map((s, i) => line(task, s, i))) : null;
   }
   /** The one question it has, with its buttons: the same as in the bar. */
   function question(task) {

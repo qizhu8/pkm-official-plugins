@@ -1,9 +1,9 @@
 PKM.i18n.register("ja", {
   "dc.answer": "「あなたの確認待ち」で答える",
   "dc.ask.placeholder": "このパソコンで何をしましょうか？",
-  "dc.ask.start": "開始",
   "dc.ask.note": "PKM は先に許可を求めます。",
-  "dc.bad.screens": "クリックか点が正確な位置に届きませんでした。",
+  "dc.ask.start": "開始",
+    "dc.bad.screens": "クリックか点が正確な位置に届きませんでした。",
   "dc.bad.across": "途中で何かが失われました。",
   "dc.bad.text": "文字が失われました。",
   "dc.bad.clicks": "一部のボタンやキーが正しく届きませんでした。",
@@ -273,5 +273,5 @@ PKM.i18n.register("ja", {
   "dc.what.own": "画面の好きなところを撮ってください。PKM が元の絵の隣に、点、塗った輪郭、鉛筆のいずれかで描きます。残すことを選ばなければ、ウィンドウを閉じると消えます。",
   "dc.what.pops": "図形が現れる時間がだんだん短くなり、PKM が半分以上外すまで続きます。",
   "dc.what.packet": "メッセージが届きます。PKM は紅包をすぐに開き、ほかには触れません。",
-  "dc.loop.title": "説明書を使って", "dc.loop.what": "このプログラムで何をしましょうか？", "dc.loop.app": "プログラム", "dc.loop.note": "手順は画面のバーに表示され、一つずつプログラムが確認します。説明書が間違っていれば直します。保存、送信、削除はしません。"
+  "dc.loop.none": "説明書なし", "dc.loop.with": "説明書：{name}", "dc.loop.app": "説明書", "dc.loop.credits": "{n} クレジット"
 });

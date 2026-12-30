@@ -44,7 +44,7 @@ function partOf(r: Derived, first: unknown): Part {
 
 const UNDO = { en: "how to undo it", zh: "怎么撤销" };
 /** For programs: a plan that a task can carry out, which recording shows it, and how far each stage is known. */
-const machineOf = (r: Derived, p: Part, lang: Tongue, area: string) => { const plan = planOf(r, p, area); return { recording: r.id, first: p.first, stages: stages(r, p, lang), ...(plan ? { plan } : {}) }; };
+const machineOf = (r: Derived, p: Part, lang: Tongue, area: string) => { return { recording: r.id, first: p.first, stages: stages(r, p, lang), ...planOf(r, p, area) }; };
 const unknown = (was: string[], r: Derived, p: Part, lang: Tongue) => [...was.filter(t => t !== UNDO.en && t !== UNDO.zh), ...(stages(r, p, lang).some(s => s.stage === "undo" && s.state === "open") ? [UNDO[lang]] : [])];
 
 /** `replace`: the digest of what he saw there. `area`: where in the manual, when he said. `over`: also what PKM found by itself gives way, he showed it because that did not work. */

@@ -1,9 +1,9 @@
 PKM.i18n.register("de", {
   "dc.answer": "In „Braucht Sie“ antworten",
   "dc.ask.placeholder": "Was soll ich auf diesem Computer tun?",
-  "dc.ask.start": "Starten",
   "dc.ask.note": "PKM fragt Sie vorher um Erlaubnis.",
-  "dc.bad.screens": "Ein Klick oder ein Punkt kam nicht genau dort an, wo er sollte.",
+  "dc.ask.start": "Starten",
+    "dc.bad.screens": "Ein Klick oder ein Punkt kam nicht genau dort an, wo er sollte.",
   "dc.bad.across": "Unterwegs ging etwas verloren.",
   "dc.bad.text": "Zeichen gingen verloren.",
   "dc.bad.clicks": "Einige Tasten kamen nicht richtig an.",
@@ -273,5 +273,5 @@ PKM.i18n.register("de", {
   "dc.what.own": "Nehmen Sie ein Bild von irgendetwas auf Ihrem Bildschirm auf. PKM zeichnet es neben dem Original: als Punkte, als gefüllte Umrisse oder als Bleistiftskizze. Es ist weg, wenn Sie das Fenster schließen, außer Sie klicken auf „In PKM behalten“.",
   "dc.what.pops": "Figuren tauchen auf, jedes Mal kürzer, bis PKM mehr als die Hälfte verfehlt.",
   "dc.what.packet": "Nachrichten treffen ein. PKM öffnet den roten Umschlag sofort und berührt nichts anderes.",
-  "dc.loop.title": "Mit einer Anleitung", "dc.loop.what": "Was soll PKM in diesem Programm tun?", "dc.loop.app": "Programm", "dc.loop.note": "PKM zeigt die Schritte in der Leiste auf dem Bildschirm, prüft jeden und berichtigt die Anleitung, wenn sie falsch ist. Nichts wird gespeichert, gesendet oder gelöscht."
+  "dc.loop.none": "Ohne Anleitung", "dc.loop.with": "Anleitung: {name}", "dc.loop.app": "Anleitung", "dc.loop.credits": "{n} Credits"
 });

@@ -19,11 +19,11 @@ const LATE_MS = 60_000, BESIDE_MS = 10_000, MOST_STEPS = 500, WAITS_MS = 120_000
 const line = (t: unknown, most: number) => String(t ?? "").replace(/\s+/g, " ").trim().slice(0, most);
 
 const WORDS = {
-  en: { recording: "Recording", asked: (t: string) => `Show me: ${t}`, skip: ["Skip", "Not this one"], nobody: ["I don't know either", "PKM looks for it elsewhere and does not ask you again"], finished: ["Done", "That was it"], none: "Waiting for you: do it as you always do", heard: (t: string) => `Heard: “${t}”`, quiet: (d: string) => d ? `No sound from ${d}. Right one?` : "I hear nothing. Is it the right microphone?", step: (n: number, t: string) => `Step ${n}: ${t}`, weak: (n: number) => `Step ${n}: PKM may not find this again`, unread: (n: number) => `Step ${n}: PKM could not read what you typed`, you: "Paused", locked: "Paused: the screen was locked", away: "Not recorded: another window",
+  en: { recording: "Recording", asked: (t: string) => `Show me: ${t}`, skip: ["Skip", "Not this one"], nobody: ["I don't know either", "PKM looks for it elsewhere and does not ask you again"], finished: ["Done", "That was it"], none: "Do it as usual. PKM watches and writes it down.", heard: (t: string) => `Heard: “${t}”`, quiet: (d: string) => d ? `No sound from ${d}. Right one?` : "I hear nothing. Is it the right microphone?", step: (n: number, t: string) => `Step ${n}: ${t}`, weak: (n: number) => `Step ${n}: PKM may not find this again`, unread: (n: number) => `Step ${n}: PKM could not read what you typed`, you: "Paused", locked: "Paused: the screen was locked", away: "Not recorded: another window",
     pause: ["Pause F8", "Record nothing until you go on (F8)"], resume: ["Go on F8", "Record again (F8)"], undo: ["Undo", "Take the last step out of the recording. The program stays as it is."], stop: ["Stop", "End the recording"],
     micOff: ["Mic off", "Turn the microphone on and talk while you work. Your words are written down beside the step, on your own computers. The sound is not kept."], micOn: ["Mic on", "Turn the microphone off"], starting: "Getting ready to listen…",
     deaf: { none: "To talk here, install Voice: Plugins › Voice", setup: "Voice cannot listen yet: Settings › Voice", old: "To talk here, update Voice: Plugins", denied: "Windows does not let PKM use the microphone: Settings › Privacy › Microphone", "no-microphone": "No microphone was found", window: "This computer cannot listen", failed: "Listening stopped. Click the microphone to try again" } },
-  zh: { recording: "正在记录", asked: (t: string) => `请演示：${t}`, skip: ["跳过", "这个先不演示"], nobody: ["我也不会", "PKM 会从别处找，不再问你"], finished: ["做完了", "就是这样"], none: "等你操作：像平时一样做就行", heard: (t: string) => `听到：“${t}”`, quiet: (d: string) => d ? `没有声音，选对了吗？${d}` : "没有听到声音。麦克风选对了吗？", step: (n: number, t: string) => `第 ${n} 步：${t}`, weak: (n: number) => `第 ${n} 步：PKM 下次可能找不到它`, unread: (n: number) => `第 ${n} 步：PKM 读不到你输入了什么`, you: "已暂停", locked: "已暂停：屏幕锁定过", away: "不记录：这是别的窗口",
+  zh: { recording: "正在记录", asked: (t: string) => `请演示：${t}`, skip: ["跳过", "这个先不演示"], nobody: ["我也不会", "PKM 会从别处找，不再问你"], finished: ["做完了", "就是这样"], none: "像平时一样做就行，PKM 会看着并记下来。", heard: (t: string) => `听到：“${t}”`, quiet: (d: string) => d ? `没有声音，选对了吗？${d}` : "没有听到声音。麦克风选对了吗？", step: (n: number, t: string) => `第 ${n} 步：${t}`, weak: (n: number) => `第 ${n} 步：PKM 下次可能找不到它`, unread: (n: number) => `第 ${n} 步：PKM 读不到你输入了什么`, you: "已暂停", locked: "已暂停：屏幕锁定过", away: "不记录：这是别的窗口",
     pause: ["暂停 F8", "暂停期间什么都不记录（F8）"], resume: ["继续 F8", "继续记录（F8）"], undo: ["撤销", "从记录里去掉最后一步，程序保持不变"], stop: ["结束", "结束记录"],
     micOff: ["麦克风已关", "打开麦克风，边做边说。你的话会写在对应步骤旁边，只在你自己的电脑上处理，声音不保存。"], micOn: ["麦克风已开", "关闭麦克风"], starting: "正在准备听你说话…",
     deaf: { none: "要在这里说话，请先安装 Voice：插件 › Voice", setup: "Voice 还不能听：设置 › Voice", old: "要在这里说话，请更新 Voice：插件", denied: "Windows 不允许 PKM 使用麦克风：设置 › 隐私 › 麦克风", "no-microphone": "没有找到麦克风", window: "这台电脑不能听", failed: "已停止听你说话。点麦克风可以重试" } },
@@ -79,6 +79,20 @@ export class Showing {
     timer.unref?.();
     this.ready = { link, timer };
     return link.request<{ windows: Array<{ id: number; app: string; title: string; elevated: boolean }> }>("show.windows", {}, 10_000);
+  }
+  /** He wants to show something in a program that is not open: it is started, and he gets its windows. `entry`: what Windows starts it by. */
+  async open(p: { entry: string; exe: string; name: string; blocked: string[]; allowed: string[] }, ms = 20_000) {
+    const same = (w: { app: string }) => w.app.toLowerCase() === p.exe.toLowerCase(), first = (await this.windows()).windows, before = new Set(first.map(w => w.id));
+    if (first.some(same)) return { windows: first.filter(same) };
+    const { link } = this.ready!;
+    await link.request("programs.open", { entry: p.entry, blocked: p.blocked, allowed: p.allowed }, 10_000).catch((e: Error) => { throw fail(/^(\w+):/.exec(e.message)?.[1].toUpperCase() ?? "FAILED", e.message.replace(/^\w+: /, "")); });
+    for (const end = Date.now() + ms; ; await new Promise(r => setTimeout(r, 250))) {
+      const all = (await this.windows()).windows, its = all.filter(same);
+      // A first picture while it loads is a window too: the one that is still there a moment later counts.
+      if (its.length) { await new Promise(r => setTimeout(r, 600)); const now = (await this.windows()).windows.filter(same); if (now.length) return { windows: now }; }
+      // Its window belongs to a program of another name: he says whether that is it.
+      if (Date.now() > end) { const others = all.filter(w => !before.has(w.id)); if (others.length) return { windows: others, unsure: true }; throw fail("NO_WINDOW", `${p.name} opened no window`); }
+    }
   }
   private free() {
     if (this.live || this.starting) throw fail("RECORDING", "one recording at a time: end the other one first");

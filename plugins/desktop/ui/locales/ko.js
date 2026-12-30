@@ -1,9 +1,9 @@
 PKM.i18n.register("ko", {
   "dc.answer": "‘확인 필요’에서 답하기",
   "dc.ask.placeholder": "이 컴퓨터에서 무엇을 할까요?",
-  "dc.ask.start": "시작",
   "dc.ask.note": "PKM이 먼저 허락을 구합니다.",
-  "dc.bad.screens": "클릭이나 점이 정확한 위치에 닿지 않았습니다.",
+  "dc.ask.start": "시작",
+    "dc.bad.screens": "클릭이나 점이 정확한 위치에 닿지 않았습니다.",
   "dc.bad.across": "가는 길에 무언가 빠졌습니다.",
   "dc.bad.text": "글자가 빠졌습니다.",
   "dc.bad.clicks": "일부 버튼이나 키가 제대로 전달되지 않았습니다.",
@@ -273,5 +273,5 @@ PKM.i18n.register("ko", {
   "dc.what.own": "화면에서 아무것이나 찍으세요. PKM이 원본 옆에 점, 채운 윤곽 또는 연필로 그립니다. 보관을 선택하지 않으면 창을 닫을 때 사라집니다.",
   "dc.what.pops": "도형이 점점 짧게 나타나고, PKM이 절반 넘게 놓칠 때까지 계속됩니다.",
   "dc.what.packet": "메시지가 들어옵니다. PKM은 훙바오를 바로 열고 다른 것은 건드리지 않습니다.",
-  "dc.loop.title": "사용 설명서대로 하기", "dc.loop.what": "이 프로그램에서 무엇을 할까요?", "dc.loop.app": "프로그램", "dc.loop.note": "단계는 화면의 막대에 표시되고 하나씩 프로그램이 확인합니다. 설명서가 틀리면 고칩니다. 저장, 전송, 삭제는 하지 않습니다."
+  "dc.loop.none": "설명서 없이", "dc.loop.with": "설명서: {name}", "dc.loop.app": "사용 설명서", "dc.loop.credits": "{n} 크레딧"
 });

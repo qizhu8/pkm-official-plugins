@@ -1281,7 +1281,8 @@ impl View {
             if !t.asks.is_empty() {
                 out.extend(wrap(&t.asks, width - 56, 5).into_iter().map(|t| row(t, true, AMBER_TEXT)));
             } else if !self.floats() {
-                out.extend(p.into_iter().flat_map(|p| [&p.usage, &p.sees]).flat_map(|s| parted(s, width - 56, 1)).map(|s| row(s, false, NOTE)));
+                // What it can see is said when it is more than its own window.
+                out.extend(p.into_iter().flat_map(|p| parted(&p.sees, width - 56, 1)).map(|s| row(s, false, NOTE)));
             }
             return out;
         }

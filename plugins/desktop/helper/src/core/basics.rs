@@ -250,7 +250,7 @@ impl SimDesktop {
             (NOTE, "CTRL+W" | "CTRL+VK87") => {
                 if b.tabs[b.tab].1.is_empty() { b.tabs.remove(b.tab); b.tab = b.tab.saturating_sub(1) } else { b.asks = true }
             }
-            (PAINT, "CTRL+Z" | "CTRL+VK90") => if let Some(p) = b.history.pop() { b.future.push(std::mem::replace(&mut b.paper, p)) },
+            (PAINT, "CTRL+Z" | "CTRL+VK90") => b.undo(),
             (PAINT, "CTRL+Y" | "CTRL+VK89") => if let Some(p) = b.future.pop() { b.history.push(std::mem::replace(&mut b.paper, p)) },
             (NOTE, "CTRL+Z" | "CTRL+VK90") => if let Some(t) = b.notes.0.pop() { b.notes.1.push(std::mem::replace(&mut b.tabs[b.tab].1, t)) },
             (NOTE, "CTRL+Y" | "CTRL+VK89") => if let Some(t) = b.notes.1.pop() { b.notes.0.push(std::mem::replace(&mut b.tabs[b.tab].1, t)) },
@@ -368,7 +368,7 @@ impl SimDesktop {
 
 impl Basics {
     pub(super) fn drawn(&self) -> bool { !self.history.is_empty() }
-    pub(super) fn undo(&mut self) { if let Some(p) = self.history.pop() { self.future.push(std::mem::replace(&mut self.paper, p)) } }
+    pub(super) fn undo(&mut self) { self.real.iter_mut().for_each(|r| r.picked = None); if let Some(p) = self.history.pop() { self.future.push(std::mem::replace(&mut self.paper, p)) } }
     fn dot(&mut self, q: Point) {
         let wide = match &self.real { Some(r) if self.tool != "Eraser" => r.width(&self.tool) / 2, Some(r) => r.size.max(12) / 2, None if self.tool == "Pencil" => 0, _ => 2 };
         let colour = if self.tool == "Eraser" { [255; 3] } else { self.colour };

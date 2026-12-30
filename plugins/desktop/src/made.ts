@@ -7,7 +7,7 @@ import { clean } from "./request.js";
 import type { Fn, Way } from "./store.js";
 import type { Check, Plan, Spot, Step } from "./trial.js";
 
-export interface Values { /** For each drag or click on the paper, in their order. */ at?: Spot[][]; text?: string[]; /** Control → control. */ swap?: Record<string, string>; colour?: string }
+export interface Values { /** For each drag or click on the paper, in their order. */ at?: Spot[][]; text?: string[]; /** Control → control. */ swap?: Record<string, string>; /** What comes out, when a swap changes it. */ colour?: string; shape?: string }
 interface Machine { plan?: Plan; ways?: Record<string, Plan> }
 const machine = (f: Fn) => (f.machine ?? {}) as Machine;
 const goes = (s: Step) => "drag" in s || "point" in s;
@@ -34,7 +34,7 @@ export function ran(ways: Way[], name: string, ok: boolean, ms: number): Way[] {
 /** In one line for a model: `id: what it does {at: …, text: …, swap: …}`. */
 export function offered(f: Fn, named: (k: string) => string): string {
   const p = planFor(f, f.does?.[0]?.name)!, at = p.steps.filter(goes).map(s => "drag" in s ? s.drag : "point" in s ? [s.point] : []), text = p.steps.flatMap(s => "type" in s ? [s.type] : []), presses = [...new Set(p.steps.flatMap(s => "press" in s ? [s.press] : []))];
-  return `${f.id}: ${f.sentence} ${JSON.stringify({ ...(at.length ? { at } : {}), ...(text.length ? { text } : {}) })} presses ${presses.map(k => `${k} ${named(k)}`).join(", ") || "nothing"}; ${"ink" in p.check ? `gives ${p.check.ink}${p.check.colour ? `, ${p.check.colour}` : ""}` : "text" in p.check ? "gives text" : ""}${f.cautions.length ? `; careful: ${f.cautions.slice(0, 3).map(c => clean(c.text, 100)).join("; ")}` : ""}`;
+  return `${f.id}: ${f.sentence} ${JSON.stringify({ ...(at.length ? { at } : {}), ...(text.length ? { text } : {}) })} presses ${presses.map(k => `${k} ${named(k)}`).join(", ") || "nothing"}; ${"ink" in p.check ? `gives ${p.check.ink}, ${p.check.colour ?? "in the colour chosen before"}` : "text" in p.check ? "gives text" : ""}${f.cautions.length ? `; careful: ${f.cautions.slice(0, 3).map(c => clean(c.text, 100)).join("; ")}` : ""}`;
 }
 
 /** Its steps with these values; null: they do not fit it. */
@@ -53,7 +53,7 @@ export function fit(p: Plan, v: Values): Plan | null {
   if (bad) return null;
   let check: Check = p.check;
   // Another control may give another colour: only what is said now is claimed.
-  if ("ink" in check) { const { colour, ...rest } = check, other = v.colour ?? (Object.keys(v.swap ?? {}).length ? undefined : colour); check = { ...rest, ...(other ? { colour: other } : {}) }; }
+  if ("ink" in check) { const { colour, ...rest } = check, other = v.colour ?? (Object.keys(v.swap ?? {}).length ? undefined : colour); check = { ...rest, ...(/^(line|rectangle|ellipse|drag|area|point)$/.test(v.shape ?? "") ? { ink: v.shape as typeof check.ink } : {}), ...(other ? { colour: other } : {}) }; }
   if ("text" in check && v.text?.length) check = { ...check, text: v.text.at(-1)! };
   const { before: _, ...plan } = p;
   return { ...plan, steps, check };

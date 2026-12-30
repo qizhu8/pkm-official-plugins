@@ -1207,7 +1207,7 @@ export function createPlugin(options: Options = {}) {
           return { cleared: done.length };
         },
       },
-      [RECORD]: showMethods(showing, showHost, { user: (info, args) => needUser(info, args), page: pageOnly, possible: possibleHere, again: a => showAgain(a), lesson: lessonNow, show: a => showLeft(a), now: l => showNow(l), later: async (app, ids) => { await answered(ctx, app, "later", ids); changedLesson(); }, over: async () => { lesson = null; changedLesson(); } }),
+      [RECORD]: showMethods(showing, showHost, { user: (info, args) => needUser(info, args), page: pageOnly, possible: possibleHere, again: a => showAgain(a), lesson: lessonNow, program: c => programs.one((c ?? {}) as { id?: unknown }), limits: () => programs.limits(), show: a => showLeft(a), now: l => showNow(l), later: async (app, ids) => { await answered(ctx, app, "later", ids); changedLesson(); }, over: async () => { lesson = null; changedLesson(); } }),
       // The user's answer in Needs You.
       [DOER]: {
         allow: (args: any, _c, info) => doer().allow(args, info),
@@ -1285,8 +1285,10 @@ export default createPlugin();
 
 export { panel, result, PanelSender } from "./panel.js";
 export { meant as meantProgram, search as findPrograms } from "./programs.js";
+export { forgotten, promised } from "./split.js";
+export { clauses, fitting, runHis } from "./his.js";
 export { counts, Trail } from "./trail.js";
-export { stepsOf as trailSteps, summary } from "./bar.js";
+export { stepsOf as trailSteps, summary, withHow } from "./bar.js";
 export { Doer, rowIn, stepsOf, treeOfSteps } from "./doer.js";
 export { listedIn } from "./list.js";
 export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";

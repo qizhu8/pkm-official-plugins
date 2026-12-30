@@ -1,9 +1,9 @@
 PKM.i18n.register("zh-hans", {
   "dc.answer": "去“需要你”里回答",
   "dc.ask.placeholder": "要在这台电脑上做什么？",
-  "dc.ask.start": "开始",
   "dc.ask.note": "开始前 PKM 会先请你允许。",
-  "dc.bad.screens": "有点击或线条没有准确到位。",
+  "dc.ask.start": "开始",
+    "dc.bad.screens": "有点击或线条没有准确到位。",
   "dc.bad.across": "拖动的路上丢了点。",
   "dc.bad.text": "丢了字符。",
   "dc.bad.clicks": "有些鼠标键或按键没有正确送到。",
@@ -234,7 +234,7 @@ PKM.i18n.register("zh-hans", {
   "dc.show.called": "这是什么？",
   "dc.show.cancel": "取消",
   "dc.show.careful": "这里要小心吗？",
-  "dc.show.closed": "“{app}”没有打开。先打开它，再点“我来示范”。",
+  "dc.show.closed": "“{app}”没能打开。请自己打开它，再点“我来示范”。",
   "dc.show.copied": "已复制",
   "dc.show.copy": "复制结果",
   "dc.show.cut": "从这里开始是另一件事",
@@ -380,6 +380,8 @@ PKM.i18n.register("zh-hans", {
   "dc.ask.without": "不用 {name} 的使用说明书",
   "dc.tree.link": "复制链接",
   "dc.tree.openIt": "打开",
+  "dc.loop.note": "会先列出步骤，每步都检查。不保存、不发送、不删除。",
+  "dc.tree.untold": "还不了解",
   "dc.tree.programs": "程序",
   "dc.tree.attempts": "尝试记录",
   "dc.tree.find": "查找程序或功能",
@@ -467,7 +469,7 @@ PKM.i18n.register("zh-hans", {
   "dc.tree.say.noPlan": "PKM 没找到可以试的功能。",
   "dc.tree.say.other": "没有成功。",
   "dc.tree.twice": "连续两次。",
-  "dc.learn.title": "学习一个程序", "dc.learn.text": "PKM 自己试一个程序，或者你来教。", "dc.learn.own": "Agent 探索", "dc.learn.with": "我来示范", "dc.learn.which": "哪个程序？例如 画图", "dc.learn.most": "最多", "dc.learn.limit": "最多 {n} credits", "dc.learn.stop": "停止", "dc.learn.copy": "复制结果", "dc.learn.asks": "{app}：等你允许。", "dc.learn.opens": "正在打开 {app} 的新窗口。", "dc.learn.looks": "正在看 {app} 里有什么。", "dc.learn.thinks": "正在计划怎么试 {app}。", "dc.learn.tries": "正在试 {app}。动一下鼠标就由你接手。", "dc.learn.done": "{app}：完成。", "dc.learn.stopped": "{app}：已停止。{why}", "dc.learn.failed": "{app}：没有成功。{why}", "dc.learn.atLimit": "已到上限。", "dc.learn.count": "{of} 个功能里试了 {tried} 个，验证了 {proven} 个。", "dc.learn.spent": "用了 {n} / {of} credits。", "dc.learn.manual": "使用说明书：{name}", "dc.learn.proven": "{of} 个里验证了 {n} 个", "dc.learn.forget": "删除“{name}”的使用说明书？", "dc.learn.s.expected": "待试", "dc.learn.s.trying": "正在试", "dc.learn.s.proven": "已验证", "dc.learn.s.partly": "没看到效果", "dc.learn.s.absent": "没有这个功能", "dc.learn.seen": "找到 {n} 个控件", "dc.learn.places": "东西在哪：{n} 个控件，{of} 组", "dc.learn.behind": "“{name}”里面：", "dc.learn.inWindow": "窗口里：", "dc.learn.s.blocked": "没能操作", "dc.learn.s.not-tried": "没有试",
+  "dc.learn.title": "学习一个程序", "dc.learn.text": "PKM 自己试，你看着。", "dc.learn.with.text": "你做一次，PKM 学会。", "dc.learn.own": "Agent 探索", "dc.learn.with": "我来示范", "dc.learn.which": "哪个程序？例如 画图", "dc.learn.most": "最多", "dc.learn.limit": "最多 {n} credits", "dc.learn.stop": "停止", "dc.learn.copy": "复制结果", "dc.learn.asks": "{app}：等你允许。", "dc.learn.opens": "正在打开 {app} 的新窗口。", "dc.learn.looks": "正在看 {app} 里有什么。", "dc.learn.thinks": "正在计划怎么试 {app}。", "dc.learn.tries": "正在试 {app}。动一下鼠标就由你接手。", "dc.learn.done": "{app}：完成。", "dc.learn.stopped": "{app}：已停止。{why}", "dc.learn.failed": "{app}：没有成功。{why}", "dc.learn.atLimit": "已到上限。", "dc.learn.count": "{of} 个功能里试了 {tried} 个，验证了 {proven} 个。", "dc.learn.spent": "用了 {n} / {of} credits。", "dc.learn.manual": "使用说明书：{name}", "dc.learn.proven": "{of} 个里验证了 {n} 个", "dc.learn.forget": "删除“{name}”的使用说明书？", "dc.learn.s.expected": "待试", "dc.learn.s.trying": "正在试", "dc.learn.s.proven": "已验证", "dc.learn.s.partly": "没看到效果", "dc.learn.s.absent": "没有这个功能", "dc.learn.seen": "找到 {n} 个控件", "dc.learn.places": "东西在哪：{n} 个控件，{of} 组", "dc.learn.behind": "“{name}”里面：", "dc.learn.inWindow": "窗口里：", "dc.learn.s.blocked": "没能操作", "dc.learn.s.not-tried": "没有试",
   "dc.tab.tasks": "任务",
   "dc.tab.room": "展示厅",
   "dc.tab.apps": "使用说明书",
@@ -500,5 +502,5 @@ PKM.i18n.register("zh-hans", {
   "dc.what.own": "在屏幕上随便截一张图，PKM 在原图旁边把它画出来：打点、先描边再填色，或者铅笔素描。关掉窗口图就没了，除非你点“存到 PKM”。",
   "dc.what.pops": "图形一闪而过，越来越短，一直到 PKM 有一半以上打不中为止。",
   "dc.what.packet": "消息不断进来。红包一出现，PKM 马上点开，别的都不碰。",
-  "dc.loop.title": "照说明书来做", "dc.loop.what": "要在这个程序里做什么？", "dc.loop.app": "程序", "dc.loop.note": "步骤会显示在屏幕上的提示栏里，每一步都由程序检查；说明书写错了会顺便改正。不保存、不发送、不删除任何内容。"
+  "dc.loop.none": "不用说明书", "dc.loop.with": "说明书：{name}", "dc.loop.app": "使用说明书", "dc.loop.credits": "{n} 额度"
 });
