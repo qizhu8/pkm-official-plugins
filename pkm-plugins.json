@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 69,
+  "sequence": 70,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -634,6 +634,23 @@
       "description": "Model-based retrieval (research profile l1_weighted, dense route): a local multilingual-e5 model embeds every document and its L2 Markdown sections; versioned index generations with rollback; the router fuses it with Exact + BM25 by RRF. Installs, verifies and removes local model packages; never downloads without an explicit install.",
       "optional": true,
       "versions": [
+        {
+          "version": "1.4.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.92.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "e72dfd6908f42f59a645d9d9bfc734d77c411e5b84d318a6df83ddfa98b647e6",
+            "size": 190254,
+            "path": "artifacts/pkm.retrieval-dense-1.4.0.tgz"
+          },
+          "manifestSha256": "74ad0d7947b7775a13792daa8beaae6394116132e3718e440cd5cbd9794df236",
+          "changelog": "- `alike` of `pkm.retrieval.backend` (read only): sections of different documents that mean about the same, from the index as it\n  is, without the model. PKM's clean-up of Skills uses it (PKM 5.1.59).",
+          "publishedAt": "2026-12-30T03:38:37.502Z"
+        },
         {
           "version": "1.3.4",
           "minKernel": "0.1.0",
@@ -1687,6 +1704,14 @@
       "description": "Search by meaning with a local embedding model (dense and hybrid search), and a ranking that learns from what you open, read and cite. Without this suite PKM searches by keywords (Exact + BM25, grep).",
       "versions": [
         {
+          "version": "1.3.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.4.0",
+            "pkm.retrieval-adaptive": "1.1.5"
+          },
+          "changelog": "pkm.retrieval-dense 1.4.0, pkm.retrieval-adaptive 1.1.5"
+        },
+        {
           "version": "1.2.0",
           "plugins": {
             "pkm.retrieval-dense": "1.3.4",
@@ -1982,5 +2007,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T03:18:20.071Z"
+  "generatedAt": "2026-12-30T03:38:37.502Z"
 }
