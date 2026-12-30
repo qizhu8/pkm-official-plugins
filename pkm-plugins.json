@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 82,
+  "sequence": 83,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -800,6 +800,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.12",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "0db6c1acde4aab3adbcaf84a1a53549cccae07caf00b81c6705702e3bb76ea0c",
+            "size": 1849188,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.12.tgz"
+          },
+          "manifestSha256": "bee1badcfe9d3c8d29d4d0eefb1c0e82e097fcdd96b3bd9042951d11302d90b9",
+          "changelog": "- **Draw a picture I take**, on the plugin's page. Click *Take it*, drag a frame around anything on your screen, choose how and how long (30 seconds, 1 or 2\n  minutes), and PKM draws it with your mouse beside the original, both of the same size: as dots like a printer, as outlines that it fills, as a pencil\n  sketch with contours and hatching, or all three to compare. It chooses colours, pens and the bucket by clicking them, as in any drawing program.\n- Then lay both over each other with a slider, mark the differences, or see the original in grey; draw the same picture in another way, or take another one.\n  *Take one for me* takes a part of the screen by chance, and says so before.\n- How alike they are is measured on the screen, half by the colours and half by the contours, and strictly: a face without eyes does not get 90 %.\n- The picture stays in the memory of this computer until you close the window. No model sees it, nothing of it is stored. PKM's own windows are not in it,\n  and a window that forbids pictures is black; PKM says so.",
+          "publishedAt": "2026-12-30T13:47:14.250Z"
+        },
         {
           "version": "0.7.0-beta.11",
           "channel": "prerelease",
@@ -1999,6 +2017,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.12",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.12"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.12"
+        },
+        {
           "version": "1.1.0-beta.11",
           "channel": "prerelease",
           "plugins": {
@@ -2319,5 +2345,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T12:24:37.982Z"
+  "generatedAt": "2026-12-30T13:47:14.250Z"
 }
