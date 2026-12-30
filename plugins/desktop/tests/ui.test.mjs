@@ -27,7 +27,8 @@ const SHELL = (lang, width) => `<!doctype html><body style="margin:0"><iframe id
     if (m?.type !== "pkm.call") return;
     const text = JSON.stringify(m), args = m.args?.params ?? m.args?.args ?? m.args; let value = {}, error = null;
     const is = name => text.includes('"' + name + '"');
-    if (m.op === "copy" || m.kind === "copy" || m.action === "copy" || typeof (args?.text ?? m.text) === "string") { copied.push(args?.text ?? m.text); value = { copied: true }; } else if (is("hands.get")) value = hands; else if (is("page")) value = page; else if (is("tasks.list")) value = { tasks }; else if (is("seen.list")) value = { looks: window.looks }; else if (is("seen.picture")) value = { data: window.jpeg }; else if (is("seen.page")) { calls.push(m); value = { name: "run.html", html: "<p>all of it</p>" }; } else if (is("ways.list")) value = { jobs };
+    if (m.op === "copy" || m.kind === "copy" || m.action === "copy" || typeof (args?.text ?? m.text) === "string") { copied.push(args?.text ?? m.text); value = { copied: true }; } else if (is("hands.get")) value = hands; else if (is("page")) value = page; else if (is("tasks.list")) value = { tasks }; else if (is("seen.runs")) value = { runs: window.runs ?? [], bytes: (window.runs ?? []).reduce((n, r) => n + r.bytes, 0) }; else if (is("guides.list")) value = { guides: window.guides ?? [] };
+    else if (is("seen.list")) value = window.looks; else if (is("seen.delete")) { calls.push(m); const ids = /"tasks":(\\[[^\\]]*\\])/.exec(text); window.was = window.runs; if (ids) window.runs = window.runs.filter(r => !JSON.parse(ids[1]).includes(r.task)); value = { undo: "u1", ms: 10000 }; } else if (is("seen.undo")) { calls.push(m); window.runs = window.was; value = {}; } else if (is("seen.picture")) value = { data: window.jpeg }; else if (is("seen.page")) { calls.push(m); value = { name: "run.html", html: "<p>all of it</p>" }; } else if (is("ways.list")) value = { jobs };
     else { calls.push(m); if (is("ways.forget")) { const n = /"name":"(lists|rooms)"/.exec(text)?.[1]; jobs = n ? jobs.filter(j => j.name !== n) : []; } if (refuse) error = refuse; }
     e.source.postMessage({ type: "pkm.reply", id: m.id, ok: !error, value, result: value, error: error ?? undefined }, "*"); });
   window.event = topic => v.contentWindow.postMessage({ type: "pkm.event", topic, event: { topic }, payload: {} }, "*");
@@ -118,30 +119,81 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 300]]) t
   assert.deepEqual(e.errors, []);
 });
 
-for (const [lang, width] of [["en", 760], ["zh-hans", 300]]) test(`what the model saw can be looked at under the task and saved as one file (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
-  const e = await shown(t, { lang, width }), { view, page } = e, en = lang === "en";
-  await page.evaluate(() => {
-    const c = document.createElement("canvas"); [c.width, c.height] = [900, 500]; const g = c.getContext("2d"); g.fillStyle = "#89a"; g.fillRect(0, 0, 900, 500); g.fillStyle = "#444"; g.fillRect(0, 450, 900, 50);
+for (const [lang, width] of [["en", 860], ["zh-hans", 860], ["zh-hans", 380]]) test(`what the model saw: results first, small pictures beneath, some taken along, some deleted (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
+  const e = await shown(t, { lang, width }), { view, page } = e, en = lang === "en", b = name => view.getByRole("button", { name, exact: true });
+  const say = en ? { goal: "Look at the part", c: ["How wide is it?", "Does it come apart?"], s: ["Press Measure", "Press Explode", "Press Parts"], r: ["40 mm wide", "it comes apart into 12 parts <b>all</b>"] } : { goal: "看看这个零件", c: ["有多宽？", "能拆开吗？"], s: ["点“测量”", "点“爆炸”", "点“部件”"], r: ["宽 40 毫米", "能拆成 12 个部件 <b>全部</b>"] };
+  await page.evaluate(say => {
+    const c = document.createElement("canvas"); [c.width, c.height] = [900, 560]; const g = c.getContext("2d"); g.fillStyle = "#89a"; g.fillRect(0, 0, 900, 560); g.fillStyle = "#cdd"; g.fillRect(300, 120, 280, 260); g.fillStyle = "#444"; g.fillRect(0, 500, 900, 60);
     window.jpeg = c.toDataURL("image/jpeg").split(",")[1];
-    window.looks = [{ n: 1, at: 1, window: "viewer.exe — Part - Viewer <b>1</b>", text: "", picture: { width: 900, height: 500, bytes: 9 } }, { n: 2, at: 2, window: "viewer.exe — Part - Viewer", text: "e1 button" }];
-    tasks = [{ id: "s1", goal: "Look at the part", state: "failed", createdAt: Date.now(), steps: [], reason: "x", usage: { calls: 2 } }];
+    const picture = { width: 900, height: 560, bytes: 130000 }, look = (n, more) => ({ n, at: n, window: "viewer.exe — Part", picture, ...more });
+    window.looks = { state: "stopped", summary: `1. ${say.r[0]}\n2. ${say.r[1]}`, checks: say.c.map((text, i) => ({ n: i + 1, text })), looks: [look(1), look(2, { step: say.s[0], read: say.r[0], check: 1 }), look(3, { step: say.s[0], like: true }), look(4, { step: say.s[0], same: 3 }), { n: 5, at: 5, window: "x" }, look(6, { step: say.s[1], read: say.r[1], check: 2 }), look(7, { step: say.s[2] }), look(8, { sheet: true, step: say.s[2] })] };
+    window.runs = ["r1", "r2", "r3"].map((task, i) => ({ task, title: i ? `${say.goal} ${i + 1}` : say.goal, at: 1798600000000 - i * 9e6, pictures: i ? 16 : 7, bytes: i ? 2.1e6 : 9e5, keep: i === 2, running: false }));
+    tasks = [{ id: "r1", goal: say.goal, state: "stopped", createdAt: Date.now(), steps: [], reason: "x", usage: { calls: 2 } }];
     event("desktop.task.ended");
-  });
-  const row = view.locator("#past .dc-item");
-  await row.locator("summary").first().click();
-  await row.locator(".dc-seen > summary").click();
-  await row.locator(".dc-saw img[src]").waitFor();
-  assert.match(await row.innerText(), en ? /stay on this computer for 3 days/ : /保留 3 天/);
-  assert.match(await row.innerText(), /<b>1<\/b>/, "text, never markup");
-  await page.waitForTimeout(100);
+  }, say);
+  const saw = view.locator("#saw"), tile = view.locator(".dc-tile");
+  await saw.waitFor();
+  assert.match(await saw.innerText(), en ? /3 tasks · 5\.1 MB/ : /3 个任务 · 5\.1 MB/);
+  // From the task itself it is one click.
+  await view.locator("#past .dc-item summary").first().click();
+  await view.locator("#past").getByRole("button", { name: en ? "What it saw" : "它看到了什么" }).click();
+  await tile.first().locator("img[src]").waitFor();
+  assert.equal(await view.locator(".dc-run-body").count(), 1, "the newest is open, the others are one line");
+  const said = await view.locator(".dc-run-body").innerText();
+  assert.ok(said.indexOf(say.r[0]) < said.indexOf(say.s[0]), "results first");
+  assert.ok(said.includes(say.r[1]), "text, never markup");
+  assert.equal(await tile.count(), 5, "two with nothing new are folded, one had no picture");
+  assert.match(await tile.nth(1).innerText(), en ? /Press Measure\s+40 mm wide\s+2 more like it/ : /点“测量”\s+宽 40 毫米\s+还有 2 张差不多的/);
+  const wide = (await tile.first().boundingBox()).width;
+  assert.ok(width < 500 ? wide > 120 : wide > 170 && wide < 230, `${wide} px`);
   await e.picture("saw");
   await e.fits();
-  await set(e, () => event("desktop.task.ended"));
-  await page.waitForTimeout(600);
-  assert.equal(await row.locator(".dc-saw img[src]").count(), 1, "it stays open while the list is drawn again");
-  const [file] = await Promise.all([page.waitForEvent("download"), row.getByRole("button", { name: en ? "Save as one file" : "保存成一个文件" }).click()]);
-  assert.equal(file.suggestedFilename(), "run.html");
+  // Large, and on with the arrows.
+  await tile.nth(1).locator(".dc-thumb").click();
+  const large = view.locator("#large");
+  await large.locator("img[src]").waitFor();
+  assert.match(await large.innerText(), /^2 \/ 5/);
+  await e.picture("saw-large");
+  await page.keyboard.press("ArrowRight");
+  assert.match(await large.innerText(), /^3 \/ 5/);
+  await page.keyboard.press("Escape");
+  await large.waitFor({ state: "hidden" });
+  // Some of them: copied, deleted, and back.
+  await tile.nth(1).locator("input").check();
+  await tile.nth(2).locator("input").check();
+  await e.picture("saw-chosen");
+  await b(en ? "Copy" : "复制").click();
+  assert.match((await e.calls("seen\\.copy", 1))[0], /"n":\[2,6\]/);
+  await b(en ? "Delete" : "删除").first().click();
+  assert.match((await e.calls("seen\\.delete", 1))[0], /"n":\[2,3,4,6\]/, "those folded into it go, too");
+  await b(en ? "Undo" : "撤销").click();
+  await e.calls("seen\\.undo", 1);
+  // Whole tasks: two plain choices.
+  await view.locator(".dc-run").nth(1).locator(".dc-run-head input").check();
+  await e.picture("saw-tasks");
+  await b(en ? "Delete tasks" : "删除任务").click();
+  assert.match((await e.calls("seen\\.delete", 2))[1], /"what":"run","tasks":\["r2"\]/);
+  await page.waitForTimeout(500);
+  assert.equal(await view.locator(".dc-run").count(), 2);
+  await b(en ? "Undo" : "撤销").click();
+  await e.calls("seen\\.undo", 2);
+  // All of them, but not what he keeps.
+  await b(en ? "Delete all pictures" : "删除全部截图").click();
+  assert.match((await e.calls("seen\\.delete", 3))[2], /"what":"pictures","tasks":\["r1","r2"\]/);
   assert.deepEqual(e.errors, []);
+});
+
+test("programs PKM knows: what it found out, and it can be forgotten", { timeout: 60_000 }, async t => {
+  const e = await shown(t, { width: 760 }), { view, page } = e;
+  await page.evaluate(() => { window.guides = [{ app: "viewer", at: 1, lines: [{ text: "drag 100, 0: the view moved", from: "tried" }], buttons: [{ name: "Measure", from: "tip", does: { what: "panel", side: "right", back: "the same again" } }, { name: "Save", from: "tip", not: "x" }] }]; event("desktop.task.ended"); });
+  await view.locator("#programs > summary").click();
+  await view.locator("#guides summary").click();
+  assert.match(await view.locator("#guides").innerText(), /drag 100, 0: the view moved[\s\S]*Measure: [\s\S]*right[\s\S]*Save/);
+  await e.picture("programs");
+  await e.fits();
+  await view.locator("#guides button").click();
+  await view.locator(".pkm-dialog, dialog").getByRole("button", { name: "Delete" }).click();
+  assert.match((await e.calls("guides\\.forget", 1))[0], /"app":"viewer"/);
 });
 for (const lang of ["en", "zh-hans"]) test(`the test of mouse and keyboard, and what PKM knows how to do (${lang})`, { timeout: 60_000 }, async t => {
   const e = await shown(t, { lang }), { view, page } = e, en = lang === "en", rows = view.locator(".dc-job");

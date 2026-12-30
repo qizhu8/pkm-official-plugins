@@ -96,6 +96,35 @@ impl Picture {
         }
         Ok(Picture { width: width as i32, height: height as i32, rgb })
     }
+    /// One below the other, with a grey line between.
+    pub fn below(all: &[Picture]) -> Picture {
+        const LINE: i32 = 4;
+        let width = all.iter().map(|p| p.width).max().unwrap_or(1);
+        let mut rgb = Vec::new();
+        for (i, p) in all.iter().enumerate() {
+            if i > 0 {
+                rgb.extend(std::iter::repeat_n(150, (width * LINE * 3) as usize));
+            }
+            for row in p.rgb.chunks_exact(p.width as usize * 3).take(p.height as usize) {
+                rgb.extend(row);
+                rgb.extend(std::iter::repeat_n(255, ((width - p.width) * 3) as usize));
+            }
+        }
+        Picture { width, height: (rgb.len() / (width as usize * 3)) as i32, rgb }
+    }
+    /// As the clipboard of Windows takes a picture (CF_DIB): the rows from below, blue first, each filled up to four bytes.
+    pub fn dib(&self) -> Vec<u8> {
+        let (row, pad) = (self.width as usize * 3, (4 - self.width as usize * 3 % 4) % 4);
+        let mut out = Vec::with_capacity(40 + (row + pad) * self.height as usize);
+        for n in [40, self.width, self.height, 1 | 24 << 16, 0, ((row + pad) * self.height as usize) as i32, 0, 0, 0, 0] {
+            out.extend(n.to_le_bytes());
+        }
+        for line in self.rgb.chunks_exact(row).take(self.height as usize).rev() {
+            out.extend(line.chunks_exact(3).flat_map(|c| [c[2], c[1], c[0]]));
+            out.extend(std::iter::repeat_n(0, pad));
+        }
+        out
+    }
     /// With `steps` on it. `scale`: how much larger than usual, as it is made smaller for the list.
     pub fn with(mut self, steps: &[Ink], scale: f64, letters: &mut dyn Type) -> Picture {
         let Ok(over) = compose(self.width, self.height, scale, steps, letters) else { return self };
@@ -541,6 +570,16 @@ pub mod tests {
             }
         }
         assert_eq!(fit(pieces("abcdef", false), 24, wide)[0].1, "abc…");
+    }
+
+    #[test]
+    fn pictures_go_into_the_clipboard_one_below_the_other() {
+        let of = |width: i32, height: i32, c: u8| Picture { width, height, rgb: vec![c; (width * height * 3) as usize] };
+        let both = Picture::below(&[of(3, 2, 10), of(5, 1, 20)]);
+        assert_eq!((both.width, both.height, both.rgb.len()), (5, 7, 105));
+        let dib = both.dib();
+        // The last row comes first, and 15 bytes are filled up to 16.
+        assert_eq!((dib.len(), &dib[40..56]), (40 + 7 * 16, &[&[20u8; 15][..], &[0]].concat()[..]));
     }
 
     #[test]

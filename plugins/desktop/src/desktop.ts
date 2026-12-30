@@ -21,6 +21,7 @@ import path from "node:path";
 import { shownName, type Asker } from "./asker.js";
 import type { HelperEvent, HelperLink } from "./link.js";
 import { Seen } from "./seen.js";
+import { saysSame } from "./guide.js";
 import { panel, result, PanelSender, type PanelPhase } from "./panel.js";
 import { canSay, chatAsks, clean, clearNeed, lineOf, moreWords, type MoreSpec, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
 import { review, type Opening, type Probe, type Review } from "./safety.js";
@@ -114,10 +115,14 @@ export interface TaskRecord {
   /** The same in words, for PKM's views; made when they ask. */
   used?: { en: Used; "zh-hans": Used };
   limits?: { tokens: number; minutes: number; steps: number; credits?: number; pictures?: number };
+  /** What the caller knows of the program: a guide. It is kept for the next task in it. */
+  given?: string;
   /** What the caller allows at most; the settings do not raise it. */
   most?: { credits?: number; pictures?: number };
   /** What its last look could show: this program's window, or the whole screen. */
   sees?: { app: string; whole?: boolean };
+  /** What was read on the way, written down at once: it is there however the task ends. */
+  found?: Array<{ step: number; text: string }>;
   /** Whether the user lets this task look at the whole screen. */
   whole?: boolean;
   /** The global approval of the grant (Activity › Approvals, the VS Code notice, PKM.approvalBanner) while it is asked. */
@@ -140,11 +145,11 @@ export interface TaskRecord {
 }
 
 export interface Settings {
-  grantMinutes: number; workMinutes: number; maxTokens: number; idleMinutes: number; continueByItself: boolean; showPage: "window" | "tab"; keepWays: boolean; keepSeen: boolean; speed: string; blockedApps: string[]; allowedApps: string[];
+  grantMinutes: number; workMinutes: number; maxTokens: number; idleMinutes: number; continueByItself: boolean; showPage: "window" | "tab"; keepWays: boolean; keepSeen: boolean; speed: string; seenDays: number; seenMegabytes: number; blockedApps: string[]; allowedApps: string[];
   model: string; maxSteps: number; maxCredits: number; maxPictures: number; waitMinutes: number;
 }
 export const DEFAULTS: Settings = {
-  grantMinutes: 30, workMinutes: 30, maxTokens: 200_000, idleMinutes: 10, speed: "normal", allowedApps: [], model: "", maxSteps: 60, maxCredits: 20, maxPictures: 40, waitMinutes: 30, continueByItself: true, showPage: "window", keepWays: true, keepSeen: true,
+  grantMinutes: 30, workMinutes: 30, maxTokens: 200_000, idleMinutes: 10, speed: "normal", allowedApps: [], model: "", maxSteps: 60, maxCredits: 20, maxPictures: 40, waitMinutes: 30, continueByItself: true, showPage: "window", keepWays: true, keepSeen: true, seenDays: 3, seenMegabytes: 200,
   blockedApps: ["powershell.exe", "pwsh.exe", "cmd.exe", "WindowsTerminal.exe", "wt.exe", "conhost.exe", "regedit.exe", "Taskmgr.exe", "mmc.exe",
     "SecHealthUI.exe", "SystemSettings.exe", "Code.exe", "1Password", "Bitwarden", "KeePass", "LastPass", "Dashlane", "Credential Manager", "bank",
     "银行", "PayPal", "支付宝"],
@@ -264,6 +269,8 @@ export interface GrantAsk {
   displays?: Display[];
   /** Offer to allow the next tasks of the same one too. */
   next?: { short: string; until: number };
+  /** Offer that the same one may look at the pictures of this task: how it is called. */
+  shows?: string;
   now?: number;
   minuteMs?: number;
 }
@@ -309,7 +316,7 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
   return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [
     { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...web, apps, ...reads, ...screens, ...(ask.hands ? [note(w.ownCard), note(w.ownEnds)] : [note(fill(w.grantModel, { model: ask.model })), ...(ask.direct ? [note(w.grantDirect)] : []),
     note(fill(ask.job && ask.job.only === undefined ? w.job.ends : w.grantEnds, { minutes: settings.workMinutes, credits: settings.maxCredits ?? DEFAULTS.maxCredits, pictures: settings.maxPictures ?? DEFAULTS.maxPictures, tokens: number(settings.maxTokens, lang) })), ...mostLine(ask.most, lang).map(note)]),
-    ...(ask.next ? [{ style: "check", id: "next", value: false, text: fill(w.grantNext, { who: ask.next.short, time: clock(ask.next.until, lang) }) }] : []), note(stopLine(ask.settings, w)), ...(ask.web ? [note(w.web.stopMixed)] : [])] };
+    ...(ask.next ? [{ style: "check", id: "next", value: false, text: fill(w.grantNext, { who: ask.next.short, time: clock(ask.next.until, lang) }) }] : []), ...(ask.shows && !ask.hands ? [{ style: "check", id: "shows", value: false, text: fill(w.grantShows, { who: ask.shows }) }] : []), note(stopLine(ask.settings, w)), ...(ask.web ? [note(w.web.stopMixed)] : [])] };
 }
 
 /** What the caller allows at most, for the card. */
@@ -318,7 +325,7 @@ function mostLine(most: TaskRecord["most"], lang: Lang): string[] {
   return what.length ? [fill(w.grantMost, { what: what.join(w.used.comma) })] : [];
 }
 
-interface Decision { allow: boolean; by: string; minutes?: number; screen?: number; next?: boolean; page?: "open" | "window" }
+interface Decision { allow: boolean; by: string; minutes?: number; screen?: number; next?: boolean; shows?: boolean; page?: "open" | "window" }
 
 /** Where it works in Real Browser, and with which files. */
 function webLines(web: NonNullable<TaskRecord["web"]>, w: ReturnType<typeof words>): string[] {
@@ -409,7 +416,7 @@ export class DesktopTask {
   constructor(
     private readonly ctx: PluginContext,
     readonly link: HelperLink,
-    goal: { goal: string; context?: string; apps?: string[]; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: TaskRecord["web"]; hands?: boolean; most?: TaskRecord["most"] },
+    goal: { goal: string; context?: string; apps?: string[]; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: TaskRecord["web"]; hands?: boolean; most?: TaskRecord["most"]; given?: string },
     private readonly settings: Settings,
     private readonly lang: Lang,
     readonly timing: Timing,
@@ -419,10 +426,10 @@ export class DesktopTask {
     private readonly around: Around = {},
   ) {
     this.minute = timing.minuteMs ?? 60_000;
-    this.record = { id: randomUUID(), kind: goal.kind ?? "task", ...(around.who ? { who: { name: around.who.name, kind: around.who.kind } } : {}), continues: settings.continueByItself, usage: { ...NOTHING }, ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, ...(goal.hands ? { hands: true } : {}), ...(goal.most ? { most: goal.most } : {}), ...(goal.job ? { job: goal.job } : {}), ...(goal.web ? { web: goal.web } : {}), context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
+    this.record = { id: randomUUID(), kind: goal.kind ?? "task", ...(around.who ? { who: { name: around.who.name, kind: around.who.kind } } : {}), continues: settings.continueByItself, usage: { ...NOTHING }, ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, ...(goal.hands ? { hands: true } : {}), ...(goal.most ? { most: goal.most } : {}), ...(goal.given ? { given: goal.given } : {}), ...(goal.job ? { job: goal.job } : {}), ...(goal.web ? { web: goal.web } : {}), context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
       steps: [], confirm: null, banner: null, steering: [], speed: settings.speed };
     if (timing.wholeScreen !== undefined) this.record.whole = timing.wholeScreen;
-    this.seen = new Seen(ctx, this.record.id, settings.keepSeen !== false);
+    this.seen = new Seen(ctx, settings.keepSeen !== false, { task: this.record.id, title: clean(goal.job?.title ?? goal.goal, 200), goal: goal.goal, at: this.record.createdAt, ...(around.who?.key ? { asker: around.who.key } : {}) });
     this.blind = new Blind(ctx, link);
     this.panelSender = new PanelSender(({ op: _, ...content }) => link.request("panel", content, 1000));
     this.offEvents = link.onEvent(e => this.onHelperEvent(e));
@@ -483,13 +490,14 @@ export class DesktopTask {
     if (task) this.record.limits = { tokens: this.settings.maxTokens, minutes: this.settings.workMinutes, steps: this.settings.maxSteps, ...this.shownLimits() };
     const nextUntil = Date.now() + this.settings.grantMinutes * this.minute;
     const next = task && this.around.who?.key && this.around.allowNext ? { short: this.around.who.short, until: nextUntil } : undefined;
-    const d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, hands: this.record.hands, most: this.record.most, direct, job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, minuteMs: this.minute });
+    const d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, hands: this.record.hands, most: this.record.most, direct, job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, ...(task && this.around.who?.key && this.settings.keepSeen !== false ? { shows: this.around.who.short } : {}), minuteMs: this.minute });
     if (!d.allow) {
       if (/^(user|approval):/.test(d.by)) this.around.refused?.();
       if (!this.final) await this.end("denied", d.by === "timeout" ? "you did not allow it within 5 minutes" : "you did not allow it");
       return false;
     }
     if (next && d.next) this.around.allowNext!(next.until);
+    if (d.shows && this.around.who?.key) await this.seen.share();
     const begun = await this.link.request<{ only?: number }>("session.begin", { blocked: this.settings.blockedApps, allowed: this.settings.allowedApps, only: limit,
       speed: this.settings.speed, title: this.record.goal.slice(0, 2000), continues: this.settings.continueByItself, labels: overlayLabels(this.lang), places: this.around.places ?? {}, ...(this.around.pace ? { pace: this.around.pace } : {}), ...(d.screen ? { screen: d.screen } : {}) });
     if ((begun?.only ?? 0) !== limit.length) {
@@ -612,10 +620,10 @@ export class DesktopTask {
   }
 
   /** The user's decision (a click in PKM's UI). `minutes`: only a session has them. */
-  decideGrant(allow: boolean, by: string, more: { minutes?: number; screen?: number; next?: boolean } = {}): boolean {
+  decideGrant(allow: boolean, by: string, more: { minutes?: number; screen?: number; next?: boolean; shows?: boolean } = {}): boolean {
     if (!this.grantDecision) return false;
     const { minutes, screen } = more;
-    this.grantDecision({ allow, by, ...(minutes && minutes >= 5 && minutes <= 480 ? { minutes } : {}), ...(screen && this.around.displays?.some(d => d.number === screen) ? { screen } : {}), ...(more.next === true ? { next: true } : {}) });
+    this.grantDecision({ allow, by, ...(minutes && minutes >= 5 && minutes <= 480 ? { minutes } : {}), ...(screen && this.around.displays?.some(d => d.number === screen) ? { screen } : {}), ...(more.next === true ? { next: true } : {}), ...(more.shows === true ? { shows: true } : {}) });
     return true;
   }
 
@@ -695,9 +703,9 @@ export class DesktopTask {
       case "card": {
         const card = String(e.card ?? ""), button = String(e.button ?? "");
         if (card === "grant") {
-          const o = (e.options ?? {}) as { screen?: string; minutes?: string; next?: boolean; page?: string };
+          const o = (e.options ?? {}) as { screen?: string; minutes?: string; next?: boolean; shows?: boolean; page?: string };
           if (button === "deny") this.decideGrant(false, "user:screen");
-          else if (button === "allow") this.decideGrant(true, "user:screen", { minutes: Number(o.minutes) || undefined, screen: Number(o.screen) || undefined, next: o.next === true, ...(o.page === "open" || o.page === "window" ? { page: o.page } : {}) });
+          else if (button === "allow") this.decideGrant(true, "user:screen", { minutes: Number(o.minutes) || undefined, screen: Number(o.screen) || undefined, next: o.next === true, shows: o.shows === true, ...(o.page === "open" || o.page === "window" ? { page: o.page } : {}) });
         } else if (card === "soon") {
           if (button === "more") void this.extend("user:screen");
           else void this.link.request("card.hide", { card }).catch(() => undefined);
@@ -973,6 +981,22 @@ export class DesktopTask {
     const { most } = this.record;
     return { credits: Math.min(most?.credits ?? Infinity, Math.round(this.limits.nano / 1e7) / 100), pictures: Math.min(most?.pictures ?? Infinity, this.limits.pictures) };
   }
+  get found() { return this.record.found ?? []; }
+  finds(text: string) {
+    if (this.found.at(-1)?.text === text) return;
+    this.record.found = [...this.found, { step: this.record.step, text }].slice(-60);
+    this.changed(true);
+  }
+  private told75 = false;
+  /** What the model has to know about its limits now. `picture`: this message has one. */
+  warnings(picture: boolean): string[] {
+    const u = this.record.usage, most = this.shownLimits(), left = most.pictures - u.pictures - (picture ? 1 : 0), out: string[] = [];
+    const part = Math.max((u.pictures + (picture ? 1 : 0)) / Math.max(1, most.pictures), (u.copilotNanoAiu ?? 0) / 1e9 / Math.max(0.001, most.credits));
+    if (picture && left <= 0 && this.record.most?.pictures !== undefined) out.push("This is the last picture you get. Write down in seen, or in the summary of done, everything in it that the goal asks for.");
+    else if (part >= 0.75 && !this.told75) { this.told75 = true; out.push("Three quarters of what this task may use is used. Answer what you can now; leave out what is not needed for the goal."); }
+    if (this.nearLimit()) out.push("You have used 80 % of the tokens this task may use. Finish what matters most.");
+    return out;
+  }
   /** One more picture for the model: null, or the limit it would break. */
   noPicture(): MoreSpec | null {
     const { pictures } = this.record.usage, most = this.record.most?.pictures ?? Infinity;
@@ -1009,8 +1033,8 @@ export class DesktopTask {
   reached(): MoreSpec | null {
     const tokens = total(this.record.usage), ms = this.workedMs, { step } = this.record;
     const nano = this.record.usage.copilotNanoAiu ?? 0, most = (this.record.most?.credits ?? Infinity) * 1e9, credits = Math.round(nano / 1e7) / 100;
-    // The next call may cost as much as the dearest one: the caller's limit is not passed by it.
-    if (nano > 0 && nano + this.dearest > most) return this.asksFor("credits", credits, true);
+    // The next call may cost as much as the dearest one, and one without a picture comes after it: the caller's limit is not passed by them.
+    if (nano > 0 && nano + this.dearest * 1.5 > most) return this.asksFor("credits", credits, true);
     const why = tokens >= this.limits.tokens ? "tokens" : ms >= this.limits.ms ? "time" : step >= this.limits.steps ? "steps" : nano >= this.limits.nano ? "credits" : null;
     return why && this.asksFor(why, why === "tokens" ? tokens : why === "time" ? Math.round(ms / this.minute) : why === "credits" ? credits : step, false);
   }
@@ -1019,7 +1043,7 @@ export class DesktopTask {
   async askMore(spec: MoreSpec): Promise<boolean> {
     if (spec.hard) {
       const m = moreWords(spec, this.lang), w = words(this.lang).more;
-      await this.end("stopped", `the caller's limit is reached: ${spec.why}`, [m.why, w.hard, m.done, m.left].join(this.lang === "en" ? " " : ""));
+      await this.end("stopped", `the caller's limit is reached: ${spec.why}`, [m.why, w.hard, ...(spec.said ? [`\n${spec.said}`] : [...(this.found.length ? [fill(w.found, { found: this.found.map(f => f.text).join("; ") })] : []), m.done, m.left])].join(this.lang === "en" ? " " : ""));
       return false;
     }
     const a = await this.ask(spec, 1);
@@ -1061,6 +1085,8 @@ export class DesktopTask {
     }
   }
 
+  /** The picture the model gets now is not of the screen: no place in it is one to click. */
+  noPlaces() { this.pictured = false; }
   readonly seen: Seen;
   /** The picture of the last look, until the model has it. */
   jpeg: Buffer | undefined;
@@ -1171,9 +1197,11 @@ export class DesktopTask {
       if (!el) { out.push({ ...a }); continue; }
       const node = nodes.get(el);
       if (!node) return { actions: out, error: `stale-target: ${el} is not in the latest screen; look again` };
+      // A learned button has no name of its own that could be checked under the pointer.
+      const mark = (node as { mark?: boolean }).mark === true;
       const { element: _, ...rest } = a as unknown as Record<string, unknown>;
       const at = (node as { at?: { x: number; y: number } }).at;
-      out.push({ ...rest, ...(at ? { ...at, space: "screen" } : { x: node.rect.x + node.rect.width / 2, y: node.rect.y + node.rect.height / 2 }), verify: { name: node.name, role: node.role } });
+      out.push({ ...rest, ...(at ? { ...at, space: "screen" } : { x: node.rect.x + node.rect.width / 2, y: node.rect.y + node.rect.height / 2 }), ...(mark ? {} : { verify: { name: node.name, role: node.role } }) });
     }
     return { actions: out };
   }
@@ -1226,6 +1254,14 @@ export class DesktopTask {
       const first = part[0], last = i === all.length - 1;
       if (first.type === "wait_for" || first.type === "wait") {
         if (step) step.actions.push(describe(first)); else step = this.newStep(intent, [describe(first)]);
+        // No name will ever come in a window that tells none: until it stands still is what can be waited for.
+        if (first.type === "wait_for" && !view.readable && first.name !== undefined) {
+          await this.look({ settleMs: 150, image: { what: "none" } });
+          if (this.tree) view.update(this.tree, this.frame?.foreground.app);
+          if (!holds(first, this.tree?.nodes ?? [], this.frame?.foreground.title ?? "") && !last) return stop({ status: "failed", results: [], reason: `“${String(first.name)}” cannot be waited for: this window tells no names. It stands still now: look at it` });
+          done++;
+          continue;
+        }
         const before = this.print(), ok = await this.until(view, first.type === "wait" ? Math.min(3, Number(first.ms) / 1000 || 1) : patience(first),
           () => first.type === "wait" ? this.print() !== before : holds(first, this.tree?.nodes ?? [], this.frame?.foreground.title ?? ""));
         if (this.record.state !== "running") return stop({ status: "paused", results: [], reason: `the task is ${this.record.state}` });
@@ -1242,7 +1278,7 @@ export class DesktopTask {
           // After what was just done everything may be new.
           let found: ReturnType<typeof byName> = null;
           const look = () => { found = named ? byName(this.tree?.nodes ?? [], first.name, first.role, n => known.has(view.idOf(n) ?? "")) : { id: "" } as UiTree["nodes"][number]; return !!found && typeof found !== "string"; };
-          const ok = !i && look() || await this.until(view, named ? patience(first) : 1, look, first.seconds ? Infinity : 2);
+          const ok = !i && look() || await this.until(view, named ? patience(first) : 1, look, 0.4);
           if (this.record.state !== "running") return stop({ status: "paused", results: [], reason: `the task is ${this.record.state}` });
           if (!ok) {
             const off = (this.tree?.nodes ?? []).some(n => n.enabled === false && n.name.toLowerCase().includes(String(first.name).toLowerCase()));
@@ -1385,6 +1421,16 @@ export class DesktopTask {
       }
       if (this.record.state !== "running") return finish({ status: "paused", results: [], reason: `the task is ${this.record.state}` });
       if (verdict.open) for (const a of resolved.actions) if (a.type === "open") a.reviewed = true;
+    }
+
+    // A learned button is known by its look only. Its tip, when it has one, says whether it is that button.
+    for (const [i, a] of resolved.actions.entries()) {
+      const node = this.tree?.nodes.find(n => n.id === (actions[i] as { element?: string } | undefined)?.element) as { mark?: boolean; name: string } | undefined;
+      if (!node?.mark || !/click/.test(String(a.type))) continue;
+      await this.link.request("act", { actions: [{ type: "move", x: a.x, y: a.y, space: "screen" }], speed: this.record.speed }, 20_000).catch(() => undefined);
+      await new Promise(r => setTimeout(r, 650));
+      const { tip } = await this.link.request<{ tip?: string | null }>("tries.tip", {}, 5000).catch(() => ({ tip: null }));
+      if (tip && !saysSame(tip, node.name)) return finish({ status: "failed", results: [], reason: `the button there is “${clean(tip, 80)}”, not “${node.name}”: nothing was pressed. The program looks different now; use what the tip says` });
     }
 
     const policy = await this.authorize(intent, actions, frame.foreground.app);
@@ -1997,7 +2043,7 @@ export class DesktopTask {
     this.changed(true);
   }
   /** For own.ts: its words on the screen, a review as for every step, and that something changed. */
-  said_(key: "ownLook" | "ownWork" | "ownWaits", values: Record<string, string | number> = {}) { return fill(words(this.lang)[key], values); }
+  said_(key: "ownLook" | "ownWork" | "ownWaits" | "trying", values: Record<string, string | number> = {}) { return fill(words(this.lang)[key], values); }
   async mayI(v: Review): Promise<boolean> { return (await this.confirm(v, [], [])).decision === "proceed"; }
   judged() { return words(this.lang).judged; }
   touch() { this.changed(); }

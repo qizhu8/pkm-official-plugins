@@ -757,6 +757,17 @@ impl Desktop for WinDesktop {
         pids
     }
 
+    fn copy_picture(&mut self, dib: &[u8]) -> Result<(), String> {
+        // 8: CF_DIB.
+        to_clipboard(None, 8, dib)
+    }
+
+    fn text_of(&self, window: isize) -> String {
+        let mut buf = [0u16; 512];
+        let n = unsafe { GetWindowTextW(HWND(window as _), &mut buf) };
+        String::from_utf16_lossy(&buf[..n.max(0) as usize])
+    }
+
     fn pieces(&self) -> Vec<pieces::Piece> {
         visible(|_| true).into_iter().map(|h| unsafe {
             let (style, more) = (GetWindowLongPtrW(h, GWL_STYLE) as u32, GetWindowLongPtrW(h, GWL_EXSTYLE) as u32);
@@ -766,7 +777,7 @@ impl Desktop for WinDesktop {
             let mut how = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
             let clear = more & WS_EX_LAYERED.0 != 0 && GetLayeredWindowAttributes(h, None, Some(&mut alpha), Some(&mut how)).is_ok() && how.contains(LWA_ALPHA) && alpha == 0;
             pieces::Piece { id: h.0 as isize, rect: bounds_of(h), pid: process_of(h), root: root.0 as isize, titled,
-                usable: IsWindowEnabled(h).as_bool(), alone: titled && root == h && style & WS_MINIMIZEBOX.0 != 0 || matches!(class_of(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "NotifyIconOverflowWindow"),
+                usable: IsWindowEnabled(h).as_bool(), tip: class_of(h).to_lowercase().contains("tooltip"), alone: titled && root == h && style & WS_MINIMIZEBOX.0 != 0 || matches!(class_of(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "NotifyIconOverflowWindow"),
                 through: more & WS_EX_TRANSPARENT.0 != 0 || clear }
         }).filter(|p| p.rect.width > 0 && p.rect.height > 0).collect()
     }
@@ -951,7 +962,16 @@ impl Desktop for WinDesktop {
             }
             // Its other windows are asked only when they are the task's, too.
             let mine = |id: &isize| *id == front.0 as isize || self.0.may(&window_info(HWND(*id as _)), || web(HWND(*id as _)));
-            pieces::joined(ids.into_iter().filter(mine).map(|id| tree(HWND(id as _), max_nodes, depth)).collect(), max_nodes)
+            pieces::joined(ids.into_iter().filter(mine).map(|id| {
+                let w = window_info(HWND(id as _));
+                if self.0.is_mute(&w) {
+                    return Vec::new();
+                }
+                let from = std::time::Instant::now();
+                let nodes = tree(HWND(id as _), max_nodes, depth);
+                self.0.took(&w, from.elapsed().as_millis() as u64, &nodes);
+                nodes
+            }).collect(), max_nodes)
         })
     }
 
@@ -1980,20 +2000,23 @@ fn clicked(hwnd: HWND, at: Point) {
 
 /// Into the clipboard, after the user clicked *Copy*. PKM uses the clipboard for nothing else.
 fn copy(hwnd: HWND, text: &str) -> Result<(), String> {
-    let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    // 13: CF_UNICODETEXT.
+    to_clipboard(Some(hwnd), 13, &text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>())
+}
+fn to_clipboard(hwnd: Option<HWND>, format: u32, bytes: &[u8]) -> Result<(), String> {
     unsafe {
-        OpenClipboard(Some(hwnd)).map_err(|e| e.to_string())?;
+        OpenClipboard(hwnd).map_err(|e| e.to_string())?;
         let done = (|| {
             EmptyClipboard()?;
-            let memory = GlobalAlloc(GMEM_MOVEABLE, units.len() * 2)?;
-            let to = GlobalLock(memory) as *mut u16;
+            let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
+            let to = GlobalLock(memory) as *mut u8;
             if to.is_null() {
                 return Err(windows::core::Error::from_thread());
             }
-            std::ptr::copy_nonoverlapping(units.as_ptr(), to, units.len());
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len());
             let _ = GlobalUnlock(memory);
-            // 13: CF_UNICODETEXT. The memory is the clipboard's now.
-            SetClipboardData(13, Some(HANDLE(memory.0))).map(|_| ())
+            // The memory is the clipboard's now.
+            SetClipboardData(format, Some(HANDLE(memory.0))).map(|_| ())
         })();
         let _ = CloseClipboard();
         done.map_err(|e: windows::core::Error| e.to_string())

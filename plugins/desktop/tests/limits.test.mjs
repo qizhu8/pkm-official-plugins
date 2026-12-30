@@ -21,6 +21,27 @@ test("the caller's limit of pictures is never passed: it ends there and says so"
   assert.match(end.result.summary, /sent 2 pictures to the model\. It stops here: the limit was given with the task/);
 });
 
+test("at the limit it says what it found: from what was written down at each look, in one last call without a picture", { skip }, async t => {
+  const saw = (seen, i) => call("act", { seen, intent: `Wait ${i}`, look: "window", actions: [{ type: "wait", ms: 1 }] });
+  const env = await begin(t, [look, saw("The part is 40 mm wide", 1), saw("It has 12 parts", 2), look, () => ({ text: "It is 40 mm wide and has 12 parts. Its weight was not looked at." })], { start: { limits: { pictures: 3 } } }), end = await env.over();
+  assert.deepEqual([end.state, end.usage.pictures], ["stopped", 3], JSON.stringify(end.steps));
+  assert.match(end.result.summary, /It is 40 mm wide and has 12 parts/);
+  const { seen, sent } = env.model.state, last = sent.at(-1);
+  assert.equal(seen.filter(s => /This is the last picture you get/.test(s)).length, 1);
+  assert.deepEqual([last.tools, /The part is 40 mm wide[\s\S]*It has 12 parts/.test(JSON.stringify(last.messages))], [[], true]);
+  assert.ok(!JSON.stringify(last.messages).includes('"image"'));
+});
+
+test("in a program without names a round of three steps is not begun a second time", { skip }, async t => {
+  const click = (name, x) => () => act(`Press ${name}`, [{ type: "click", x, y: 634 }]), round = [click("Measure", 291), click("Explode", 222), click("Parts", 774)];
+  const env = await setup(t, [...round, ...round, ...round, finish]), { taskId } = await env.start("What is it", {});
+  await env.helper().request("sim.scene", { show: "survey" });
+  await env.click("grant", "allow");
+  const end = await env.until(taskId, x => x.endedAt, 60_000), { viewer } = await env.helper().request("sim.state");
+  assert.ok(viewer.pressed.length <= 5, viewer.pressed.join());
+  assert.equal(end.state, "failed", end.reason);
+});
+
 test("the caller's limit of credits: no call that would probably pass it", { skip }, async t => {
   const env = await begin(t, Array.from({ length: 12 }, (_, i) => call("act", { intent: `Wait ${i}`, actions: [{ type: "wait", ms: 1 }] })), { start: { limits: { credits: 1 } }, usage: () => ({ inputTokens: 100, outputTokens: 5, copilotNanoAiu: 3e8 }) });
   const end = await env.over();
@@ -38,7 +59,7 @@ test("the user's own limit asks before it goes on", { skip }, async t => {
 test("the whole screen is shown only for a reason and with the user's yes; the head says what it sees", { skip }, async t => {
   const all = call("look", { what: "screen", why: "two programs side by side" });
   for (const [button, whole] of [["choice-0", false], ["choice-1", true]]) {
-    const env = await begin(t, [call("look", { what: "screen" }), all, all, finish], { timing: { wholeScreen: undefined } });
+    const env = await begin(t, [all, all, all, finish], { timing: { wholeScreen: undefined } });
     const asks = await env.until(env.taskId, x => x.request);
     assert.match(asks.request.question, /whole screen/);
     assert.match(asks.request.lines.join(" "), /two programs side by side/);
@@ -56,7 +77,7 @@ test("the same step from the same screen is not done a second time, and three ti
   const again = intent => call("act", { intent, actions: [{ type: "move", x: 300, y: 300 }] });
   const env = await begin(t, [again("Open the menu"), again("Open the menu!"), again("Try the menu once more"), again("Open the menu"), finish]), end = await env.over();
   assert.deepEqual([end.state, end.steps.length], ["failed", 1], JSON.stringify(end.steps.map(s => s.intent)));
-  assert.match(env.model.state.seen.join(" "), /you did this before from exactly this screen/);
+  assert.match(env.model.state.seen.join(" "), /you did this before, and it led to nothing new/);
   // Typing goes on, although a letter is hardly seen.
   const typed = await begin(t, [() => act("Write", [{ type: "focus_app", app: "notepad" }, { type: "type", text: "a" }]), () => act("Write more", [{ type: "type", text: "b" }]), () => act("Write more", [{ type: "type", text: "b" }]), finish]);
   const wrote = await typed.over();

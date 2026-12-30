@@ -12,7 +12,7 @@ const EN = {
   panelPaused: "Paused. Click Resume to go on",
   panelYourTurn: "Your turn",
   /** Between a step and what came of it. */
-  seesOnly: "Sees only: {app}", onlyLooks: "I stopped: I looked again and again and found nothing I could do.", circles: "I stopped because the same step led to the same place again and again: {what}", seesAll: "Sees the whole screen, as you allowed", panelBefore: "{n} earlier steps", wholeAsk: "May PKM look at your whole screen for this task?", wholeWhy: "Until now it only sees the window it works in. On the whole screen the model also sees your other windows.", wholeYes: "Yes, for this task", wholeNo: "No, only the window",
+  seesOnly: "Sees only: {app}", trying: "Trying the buttons of this program: {n} of {of}", tried: "Tried the buttons of this program: {n} of {of} are known now", onlyLooks: "I stopped: I looked again and again and found nothing I could do.", circles: "I stopped because the same step led to the same place again and again: {what}", seesAll: "Sees the whole screen, as you allowed", panelBefore: "{n} earlier steps", wholeAsk: "May PKM look at your whole screen for this task?", wholeWhy: "Until now it only sees the window it works in. On the whole screen the model also sees your other windows.", wholeYes: "Yes, for this task", wholeNo: "No, only the window",
   panelResult: ": ", panelCheck: "please check", panelNotDone: "not done",
   working: "PKM is working",
   paused: "PKM is paused",
@@ -48,6 +48,7 @@ const EN = {
   grantModel: "The model {model} gets pictures and texts from the screen. What it saw stays on this computer for 3 days, for you to look at, and is then deleted.",
   grantEnds: "It ends when the task is done. After {minutes} minutes of work, {credits} credits, {pictures} pictures or {tokens} tokens, PKM asks you before it goes on.", grantMost: "At most {what}; then it stops.", mostPictures: "{n} pictures",
   grantNext: "Also allow the next tasks of {who} until {time}",
+  grantShows: "Let {who} see the pictures of this task, too",
   grantStop: "Move the mouse and PKM waits; leave it alone and PKM goes on. Esc twice stops.",
   /** With "Continue by itself" off. */
   grantStopOnly: "Esc twice stops. If you move the mouse, PKM pauses until you click Resume.",
@@ -151,7 +152,7 @@ const EN = {
   /** The limit of work or tokens is reached. */
   more: {
     title: "Not finished yet. Keep going?", why: { time: "PKM has worked for {n} minutes.", tokens: "PKM has used what one task may use ({n} tokens).", steps: "PKM has done {n} steps.", credits: "PKM has used {n} credits.", pictures: "PKM has sent {n} pictures to the model." } as Record<string, string>,
-    done: "Done: {done}", nothing: "Done: nothing yet", left: "Still to do: {left}", rest: "the rest of the task", again: "“Keep going” gives the same amount again.", hard: "It stops here: the limit was given with the task.", keep: "Keep going", short: "say whether PKM should keep going",
+    done: "Done: {done}", nothing: "Done: nothing yet", left: "Still to do: {left}", rest: "the rest of the task", again: "“Keep going” gives the same amount again.", hard: "It stops here: the limit was given with the task.", found: "Found so far: {found}.", keep: "Keep going", short: "say whether PKM should keep going",
   },
   /** What only the user can do or answer (request.ts). */
   ask: {
@@ -193,7 +194,7 @@ const ZH: typeof EN = {
   panelDecision: "等待你决定",
   panelPaused: "已暂停，点“继续”接着做",
   panelYourTurn: "该你了",
-  seesOnly: "只看：{app}", onlyLooks: "我看了好几次，还是没找到能做的事，所以停下了。", circles: "同一步反复回到同一个画面，所以我停下了：{what}", seesAll: "看整个屏幕（你已允许）", panelBefore: "前面 {n} 步", wholeAsk: "这个任务可以看你的整个屏幕吗？", wholeWhy: "到现在为止，它只看正在操作的窗口。看整个屏幕时，模型也会看到你的其他窗口。", wholeYes: "可以，仅限这个任务", wholeNo: "不行，只看窗口",
+  seesOnly: "只看：{app}", trying: "正在试这个程序的按钮：{n} / {of}", tried: "试过了这个程序的按钮：{of} 个里认识了 {n} 个", onlyLooks: "我看了好几次，还是没找到能做的事，所以停下了。", circles: "同一步反复回到同一个画面，所以我停下了：{what}", seesAll: "看整个屏幕（你已允许）", panelBefore: "前面 {n} 步", wholeAsk: "这个任务可以看你的整个屏幕吗？", wholeWhy: "到现在为止，它只看正在操作的窗口。看整个屏幕时，模型也会看到你的其他窗口。", wholeYes: "可以，仅限这个任务", wholeNo: "不行，只看窗口",
   panelResult: "：", panelCheck: "请检查", panelNotDone: "没有完成",
   working: "PKM 正在操作",
   paused: "PKM 已暂停",
@@ -226,6 +227,7 @@ const ZH: typeof EN = {
   grantModel: "模型 {model} 会收到屏幕上的画面和文字。它看到的内容在这台电脑上保留 3 天供你查看，然后删除。",
   grantEnds: "任务完成就结束。操作满 {minutes} 分钟、用满 {credits} credits、{pictures} 张画面或 {tokens} 个 token 时，PKM 会先问你再继续。", grantMost: "最多 {what}，到了就停。", mostPictures: "{n} 张画面",
   grantNext: "{time} 之前，{who}的后续任务也允许",
+  grantShows: "也让{who}看这次任务的截图",
   grantStop: "你动鼠标，PKM 就等着；你不动了，PKM 就继续。连按两次 Esc 停止。",
   grantStopOnly: "连按两次 Esc 停止。你一动鼠标，PKM 就暂停，点“继续”才接着做。",
   sessionTitle: "让{who}使用这台电脑到 {time}？",
@@ -319,7 +321,7 @@ const ZH: typeof EN = {
   endDone: "已完成：{text}", endFailed: "没有完成：{text}", endStopped: "已停止：{text}",
   more: {
     title: "还没做完，继续吗？", why: { time: "PKM 已操作了 {n} 分钟。", tokens: "PKM 已用满一个任务可用的量（{n} 个 token）。", steps: "PKM 已做了 {n} 步。", credits: "PKM 已用了 {n} credits。", pictures: "PKM 已把 {n} 张画面发给模型。" },
-    done: "已完成：{done}", nothing: "已完成：还没有", left: "还要做：{left}", rest: "任务的其余部分", again: "点“继续”，再给同样多。", hard: "到此为止：这是任务里给定的上限。", keep: "继续", short: "请决定 PKM 是否继续",
+    done: "已完成：{done}", nothing: "已完成：还没有", left: "还要做：{left}", rest: "任务的其余部分", again: "点“继续”，再给同样多。", hard: "到此为止：这是任务里给定的上限。", found: "目前看到的：{found}。", keep: "继续", short: "请决定 PKM 是否继续",
   },
   ask: {
     feature: "桌面操控", task: "任务", fromAgent: "PKM 有一个问题", agentWrote: "智能体写道：", whatToDo: "要做什么",

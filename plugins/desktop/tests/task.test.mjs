@@ -326,6 +326,7 @@ test("after an answer in VS Code the window the task works in comes back", { ski
   const end = await env.ended();
   assert.deepEqual([end.state, end.steps[0].status], ["done", "completed"]);
   assert.ok((await state(env)).log.includes("key in OUTLOOK.EXE"));
+  assert.match(env.model.state.seen[1], /the user answered: “May”\nChanges:\n\(no element changed\)/, "it does not look at the window he answered in");
 });
 
 // ---- several screens ------------------------------------------------------------------------------------------------------

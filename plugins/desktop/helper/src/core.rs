@@ -29,12 +29,14 @@ pub mod report;
 pub mod screens;
 pub mod sim;
 pub mod stretch;
+pub mod survey;
 pub mod teams;
 pub mod teams_sim;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod tree;
 pub mod unseen;
 pub mod user;
+pub mod viewer;
 
 use serde::Serialize;
 
@@ -182,6 +184,10 @@ pub trait Desktop: Send + open::Shell {
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)>;
     /// Everything on the screens that is a window, also without a title, front first.
     fn pieces(&self) -> Vec<pieces::Piece>;
+    /// The title of one of them, or the text of a tip.
+    fn text_of(&self, window: isize) -> String;
+    /// Into the clipboard, after the user clicked *Copy*: a picture as a DIB.
+    fn copy_picture(&mut self, dib: &[u8]) -> Result<(), String>;
     /// How a window is on the screen now.
     fn placed(&self, window: isize) -> Option<placement::Placed>;
     /// Puts a window that is not maximized at `to` and says where it is then. Nothing is activated; `size`: it can take another one.

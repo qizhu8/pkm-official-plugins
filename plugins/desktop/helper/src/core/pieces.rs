@@ -16,6 +16,8 @@ pub struct Piece {
     /// It could be a program's only window: no owner, a title, and a button to minimize it. The taskbar and the desktop count as such, too:
     /// they are the same process as File Explorer.
     pub alone: bool,
+    /// A tip that names what the pointer rests on.
+    pub tip: bool,
     /// It takes clicks: no dialog of its program is open that has to be answered first.
     pub usable: bool,
     /// Clicks go through it: what lies under it is seen and used as if it were not there (the overlays of graphics drivers).
@@ -115,7 +117,7 @@ mod tests {
         Rect { x, y, width, height }
     }
     fn piece(id: isize, rect: Rect, pid: u32, root: isize, titled: bool) -> Piece {
-        Piece { id, rect, pid, root, titled, alone: titled && root == id, usable: true, through: false }
+        Piece { id, rect, pid, root, titled, alone: titled && root == id, usable: true, tip: false, through: false }
     }
     fn ids(g: &[Piece]) -> Vec<isize> {
         g.iter().map(|p| p.id).collect()

@@ -23,10 +23,12 @@ import type { ActV2Result, Expectation } from "@pkm/sdk/contracts/computer-v2";
 import { shownName } from "./asker.js";
 import { NEEDS_PICTURE, type Action, type DesktopTask, type Frame, type Glance } from "./desktop.js";
 import type { Raw } from "./plan.js";
-import { ABOUT, canSay, clean, DO_KINDS, readHandoff, readQuestion, shortOf } from "./request.js";
+import { type MoreSpec, ABOUT, canSay, clean, DO_KINDS, readHandoff, readQuestion, shortOf } from "./request.js";
 import { kindOf } from "./safety.js";
 import { Talk } from "./talk.js";
 import { answerWithout } from "./seen.js";
+import { addTo, asText, type Guide, guideOf } from "./guide.js";
+import { surveyText, Tries } from "./tries.js";
 import { fill, words as textOf } from "./text.js";
 import { tidyActions } from "./tidy.js";
 import { TreeView, type Line } from "./tree.js";
@@ -152,6 +154,7 @@ const ACTION_SCHEMA = {
   required: ["type"],
 };
 
+const programName = (app: string) => app.replace(/\.exe$/i, "");
 export const TOOLS: ToolDefinition[] = [
   { name: "act", description: "Do 1-15 actions.", parameters: { type: "object", properties: {
     intent: { type: "string", description: "What this does, one sentence for the user" }, next: { type: "string", description: "The step after this; no typed text" },
@@ -192,9 +195,15 @@ const WINDOW: Glance = { what: "window", maxEdge: 1024 };
 /** The model asked for it: larger. An overview comes first, and an area shows a part of it sharper. */
 const LARGER: Glance = { what: "window", maxEdge: 1366 };
 
+/** Offered only in a program that tells no names and that nobody knows yet: elsewhere they would cost each call a little. */
+const SURVEY_TOOL: ToolDefinition = { name: "survey", description: "PKM tries all buttons of this window itself and tells what each is and does. Far cheaper than one by one.", parameters: { type: "object", properties: {} } };
+const NAME_TOOL: ToolDefinition = { name: "name_buttons", description: "What the numbered buttons in the picture are called: the word at it, else what its icon means. PKM then presses the harmless ones and tells what they do.", parameters: { type: "object", properties: { names: { type: "object", additionalProperties: S, description: '{"5": "Measure"}' } }, required: ["names"] } };
+/** In a program without names each message has a picture, which is gone after it: what was read in it is written down at once. */
+const SEEN = { type: "string", description: "what here answers the goal (point 2 of it: \"2: …\")" };
+const withSeen = (tools: ToolDefinition[]) => tools.map(t => t.name === "act" || t.name === "look" ? { ...t, parameters: { ...t.parameters as object, properties: { seen: SEEN, ...(t.parameters as { properties: object }).properties } } } as ToolDefinition : t);
 const textOfMessage = (m: { content: string | ContentPart[] }) => typeof m.content === "string" ? m.content : m.content.map(p => p.type === "text" ? p.text : "").join("\n");
 const argsOf = (text: string | undefined): unknown => { try { return JSON.parse(text || "{}"); } catch { return {}; } };
-const ONLY_WINDOW = "the next message has the window you work in, not the whole screen: you see only that window. focus_app brings another window of the task to the front. Only if the task cannot be done without the whole screen: look again with what screen and why; the user is asked then";
+const ONLY_WINDOW = "the next message has the program you work in with all its windows, panels and dialogs, not the whole screen. focus_app brings another window of the task to the front. Only if the task cannot be done without the whole screen: look again with what screen and why; the user is asked then";
 const NOT_ALLOWED = "the user said no to the whole screen; the next message has the window you work in";
 
 /** Whether this look needs a picture, from what the elements say. `last`: the window of the look before. */
@@ -254,7 +263,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   };
   const begin = (item: { goal: string; note: string } | null) => {
     [tree, said, told] = [new TreeView(), [], []];
-    [done, circles] = [new Map(), 0];
+    [done, circles] = [[], 0];
+    read = "";
     sent = { before: null, row: null, refused: 0 };
     return new Talk(task.web ? SYSTEM + WEB_HELP(task.web.plan.browser, task.web.plan.url) : SYSTEM, goalOf(item), () => soFar(task, said));
   };
@@ -275,20 +285,77 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   let talk!: Talk;
   let want: Want | null = { why: "first", glance: WINDOW };
   let noTool = 0, looks = 0, wasThere = "";
+  /** What is known of the program in front, and whether the model has read it. */
+  let program = "", guide = null as Guide | null, read = "", tries = null as Tries | null;
+  /** How often the survey was offered in a program: whoever does not want it need not read about it in every call. */
+  const offers = new Set<string>();
+  /** The buttons by number: the picture that comes instead of the window's, and what is said to it. */
+  let sheet = null as { jpeg: Buffer; width: number; height: number; text: string } | null;
+  const knows = async (app: string): Promise<boolean> => {
+    if (app !== program) tries = null;
+    [program, guide] = [app, await guideOf(ctx, app)];
+    if (guide && task.record.given && !guide.given) guide = await addTo(ctx, app, { given: task.record.given });
+    const marks = guide?.buttons.flatMap(b => b.look ? [{ name: b.name, look: b.look }] : []) ?? [];
+    await task.link.request("marks.learn", { marks }, 10_000).catch(() => undefined);
+    return marks.length > 0;
+  };
+  const trying = async (work: (t: Tries, said: (n: number, of: number) => void) => Promise<Awaited<ReturnType<Tries["survey"]>>>): Promise<string> => {
+    const step = task.begins(fill(textOf(lang).trying, { n: 0, of: "…" }), "survey", false);
+    try {
+      const s = await task.timed("act", work(tries!, (n, of) => { step.intent = fill(textOf(lang).trying, { n, of }); task.touch(); }));
+      step.intent = fill(textOf(lang).tried, { n: s.tried.filter(t => t.does || t.name).length, of: s.found });
+      task.stepEnds(step);
+      const show = s.nameless.length ? { only: s.nameless, icons: true } : { only: s.tried.filter(t => t.does && t.does.what !== "nothing" && t.does.what !== "small").map(t => t.n) };
+      const p = show.only.length && !task.noPicture() ? await tries!.sheet(show) : null;
+      if (p?.image) sheet = { jpeg: Buffer.from(p.image, "base64"), width: p.width!, height: p.height!, text: s.nameless.length ? `The buttons ${s.nameless.join(", ")} have no name: call name_buttons with what they are called` : "What came when they were pressed, by number" };
+      await knows(program);
+      read = "";
+      return surveyText(s);
+    } catch (error) { task.stepEnds(step, (error as Error).message); return `not done: ${(error as Error).message}`; }
+  };
   /** What was done from which looks, by its words and by its actions: the same from the same place a second time goes round in circles. */
-  let done = new Map<string, Array<{ seq: number; tree: string }>>(), circles = 0;
+  let done: Array<{ says: string; does: Raw[]; seq: number; tree: string }> = [], circles = 0;
   const place = (f: Frame) => JSON.stringify([f.foreground.app, f.foreground.title, tree.lines.map(l => [l.node.role, l.node.name, l.node.value, l.node.state])]);
   // Said twice these go on (the next letter, the next page), even where nobody sees a difference.
   const onward = (a: Raw) => ["type", "scroll", "drag", "key_down", "key_up"].includes(String(a.type)) || a.type === "keypress" && !(a.keys as string[] | undefined)?.some(k => /^(CTRL|ALT|WIN)$/i.test(k));
-  const deeds = (intent: string, actions: Raw[]): string[] => actions.every(a => a.type === "wait" || a.type === "wait_for") || actions.some(onward) ? [] : [`says ${intent.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`,
-    `does ${JSON.stringify(actions.map(({ element, ...a }) => { const n = typeof element === "string" ? tree.find(element.split("@")[0]) : undefined; return n ? { ...a, on: [n.role, n.name] } : { ...a, ...(element ? { element } : {}) }; }))}`];
-  const wholeScreen = async (why: unknown) => task.record.whole ?? (typeof why === "string" && why.trim() ? await task.wholeScreen(clean(why, 200)) : false);
+  const deed = (intent: string, actions: Raw[]) => ({ says: intent.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(),
+    does: actions.map(({ element, ...a }) => { const n = typeof element === "string" ? tree.find(element.split("@")[0]) : undefined; return n ? { ...a, on: `${n.role} ${n.name}` } : { ...a, ...(element ? { element } : {}) }; }) as Raw[] });
+  const near = (a: unknown, b: unknown) => typeof a === "number" && typeof b === "number" ? Math.abs(a - b) <= 18 : JSON.stringify(a) === JSON.stringify(b);
+  const alike = (a: { says: string; does: Raw[] }, b: { says: string; does: Raw[] }) => a.says === b.says || a.does.length === b.does.length && a.does.every((x, i) => Object.keys({ ...x, ...b.does[i] }).every(k => near(x[k], b.does[i][k])));
+  /** Whether this was done before, and nothing came of it that is new. From exactly this screen once is enough. A program without names says too
+   *  little for that: there the third time counts, and the second of a whole round (Measure, Explode, Measure, Explode). */
+  const again = (d: ReturnType<typeof deed>, f: Frame, from: string): boolean => {
+    if (d.does.every(a => a.type === "wait" || a.type === "wait_for") || d.does.some(onward)) return false;
+    const before = done.flatMap((x, i) => alike(x, d) ? [i] : []);
+    if (before.some(i => done[i].tree === from && (done[i].seq === f.seq || f.like?.includes(done[i].seq)))) return true;
+    if (tree.readable && !f.uiTree?.nodes.some(n => (n as { mark?: boolean }).mark)) return false;
+    const last = done.at(-1);
+    return before.length >= 2 || !!last && before.some(i => i > 0 && i < done.length - 1 && alike(done[i - 1], last));
+  };
+  let wanted = 0;
+  const note = (seen: unknown) => { const text = clean(seen, 400); if (text) task.finds(text); };
+  const wholeScreen = async (why: unknown) => task.record.whole !== undefined ? task.record.whole : ++wanted < 2 ? false : (typeof why === "string" && why.trim() ? await task.wholeScreen(clean(why, 200)) : false);
+  /** The caller's limit is reached: one more call without a picture, to say what was found. The call before left enough for it. */
+  const lastWord = async (spec: MoreSpec): Promise<void> => {
+    const found = task.found.map(f => f.text);
+    let summary = "";
+    try {
+      const messages: ChatMessage[] = [{ role: "system", content: "A task on a computer has to end now because its limit is reached. Say in the user's language what of its goal is answered, only from what is written here, and what is still open. No greeting." },
+        { role: "user", content: `${goalOf(null)}\n\n${soFar(task, said)}\n\nSeen on the way:\n${found.map(f => `- ${f}`).join("\n") || "(nothing was written down)"}` }];
+      const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools: [], maxOutputTokens: 700 }, { provider: choice.provider, deadlineMs: 60_000 });
+      const result = await task.timed("model", (async () => { for await (const _ of readChatChunks(stream)) { /* text is not shown */ } return stream.result; })());
+      task.spend(callUsage(result, estimateInput(messages, []), false), answeredBy(choice, result.model));
+      summary = clean(result.text, 3000);
+    } catch (error) { ctx.log.warn(`the last word of a desktop task: ${(error as Error).message}`); }
+    await task.askMore({ ...spec, ...(summary ? { said: summary } : {}) });
+  };
   /** Whether a picture may be taken for `w`; null: the task is over. */
   const may = async (w: Want): Promise<boolean | null> => {
     const no = task.noPicture();
     if (!no) return true;
     // The elements do as well.
     if (w.why === "habit" || w.why === "went-wrong" || w.why === "user" || w.why === "first") return false;
+    if (no.hard) { await lastWord(no); return null; }
     return await task.askMore(no) ? true : null;
   };
   /** Windows whose elements said too little lately, or whose picture the model asked for: a picture comes with the next
@@ -385,7 +452,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       while (!task.final && task.state !== "running") { want ??= { why: task.waitsForUser ? "went-wrong" : "user", glance: WINDOW }; await task.waitChange(1000); }
       if (task.final) return;
       const more = task.reached();
-      if (more) { if (await task.askMore(more)) continue; return; }
+      if (more) { if (!more.hard) { if (await task.askMore(more)) continue; return; } await lastWord(more); return; }
       const steering = task.takeSteering();
       for (const s of steering) said.push(`“${clean(s, 2000)}”`);
       let frame: Frame, lines: Line[];
@@ -439,6 +506,10 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         if (want && want.why !== "went-wrong") { const ok = await may(want); if (ok === null) return; if (!ok) want = null; }
         frame = await task.timed("look", task.observe({ uiTree: true, settleMs, image: want && want.why !== "went-wrong" ? { ...want.glance, ...(want.why === "asked" ? {} : { own: true }) } : { what: "none" }, screen: want?.screen }));
         lines = tree.update(frame.uiTree, frame.foreground.app);
+        // A program it has not been in: what is known of it, and its learned buttons are in the list from now on.
+        if (frame.foreground.app && frame.foreground.app !== program && !frame.foreground.refused && !frame.unread && !frame.elsewhere) {
+          if (await knows(frame.foreground.app)) { frame = await task.timed("look", task.observe({ uiTree: "same", image: { what: "none" } })); lines = tree.update(frame.uiTree, frame.foreground.app); }
+        }
         // Nothing moved: the model saw this already.
         if (want?.why === "went-wrong" && frame.changed < 0.002) want = null;
         const app = frame.foreground.app;
@@ -475,33 +546,44 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       const tab = opened && tree.lines.find(l => l.node.role === "tab item" && l.node.state === "selected")?.node.name;
       if (tab) { PAGES.delete(opened); PAGES.set(opened, tab); if (PAGES.size > 50) PAGES.delete(PAGES.keys().next().value!); }
       opened = "";
-      const w = frame.foreground, picture: ContentPart | undefined = frame.ref ? { type: "image", image: frame.ref, mime: "image/jpeg" } : undefined;
+      const w = frame.foreground, ids = sheet, led = task.record.steps.at(-1)?.intent, whole = !!task.record.sees?.whole;
+      sheet = null;
+      const extra = ids ? await ctx.blobs.create(ids.jpeg, { memory: true, ttlMs: 60_000 }) : null;
+      const picture: ContentPart | undefined = extra ? { type: "image", image: { ...extra, mime: "image/jpeg" } as never, mime: "image/jpeg" } : frame.ref ? { type: "image", image: frame.ref, mime: "image/jpeg" } : undefined;
+      if (extra) task.noPlaces();
+      if (guide && read !== program) { read = program; told.push(`What is known of ${programName(w.app)}, from earlier tasks and its help (it may have changed since):\n${asText(guide)}`); }
+      const strange = !guide?.buttons.length && !tree.readable && !!w.app && !w.refused && !frame.unread && !frame.elsewhere && !tries && !lesson;
+      const newly = strange && !offers.has(w.app);
+      if (newly) { offers.add(w.app); told.push("This program tells no names and is new to PKM: call survey first, unless one click is all you need."); }
+      const own = tree.readable && !strange && !guide?.buttons.some(b => b.look) ? tools : withSeen(tools);
+      const offered = strange ? [...own, SURVEY_TOOL] : ids && /name_buttons/.test(ids.text) ? [...own, NAME_TOOL] : own;
       const messages = talk.look({
         window: `${w.app || "unknown"} — “${clean(w.title, 160)}”${w.refused ? `. ${w.refused}: PKM does nothing in this window and does not read it. Open or focus the app you need` : frame.elsewhere ? `, on screen ${frame.elsewhere}, where you do not work: you do not see it; if you need it, focus_app brings it to your screen` : frame.unread ? ". PKM did not read what is in it: it is not yet a window of this task. If it is the one you need, focus_app it (or ask for a picture); else open or focus the right one" : ""}`,
         app: w.app, screens: screensText(frame), full: () => tree.full(), since: before => tree.since(before), lines: [...lines],
-        notes: [...told, ...(steering.length ? [`The user says: ${steering.map(s => `“${s}”`).join(" ")}`] : []), ...(task.nearLimit() ? ["You have used 80 % of the tokens this task may use. Finish what matters most."] : [])],
-        ...(picture ? { picture, shows: `Picture ${frame.width}×${frame.height}: ${want?.glance.what === "area" ? "the part you asked for" : want?.glance.what === "screen" ? "the screen" : "the active window"}` } : {}),
+        notes: [...told, ...(steering.length ? [`The user says: ${steering.map(s => `“${s}”`).join(" ")}`] : []), ...task.warnings(!!picture)],
+        ...(extra ? { picture, shows: `Picture ${ids!.width}×${ids!.height}, not of the window: ${ids!.text}. Its pixels are no places to click` } : picture ? { picture, shows: `Picture ${frame.width}×${frame.height}: ${want?.glance.what === "area" ? "the part you asked for" : want?.glance.what === "screen" ? "the screen" : "the active window"}` } : {}),
       });
       want = null;
       told = [];
       task.setPanelPhase("choosing");
       let result: ChatResult;
-      const jpeg = picture ? task.jpeg : undefined;
+      const jpeg = ids ? ids.jpeg : picture ? task.jpeg : undefined;
       // Between the look and now the user may have hidden what is in the picture.
       if (picture && !(await task.mayBeSeen())) { talk.unsaid(); want = { why: "user", glance: WINDOW }; continue; }
       try {
         // Not `toolChoice: "required"`: VS Code refuses it with more than one tool. A turn without a tool is asked again below.
-        const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools, maxOutputTokens: 1200 },
+        const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools: offered, maxOutputTokens: extra ? 2500 : 1200 },
           { provider: choice.provider, deadlineMs: 120_000 });
         result = await task.timed("model", (async () => { for await (const _ of readChatChunks(stream)) { /* text is not shown */ } return stream.result; })());
       } finally {
         await task.releaseFrame();
+        if (extra) await ctx.blobs.release(extra).catch(() => undefined);
       }
-      task.spend(callUsage(result, estimateInput(messages, tools, picture ? frame : undefined), !!picture), answeredBy(choice, result.model));
+      task.spend(callUsage(result, estimateInput(messages, offered, ids ?? (picture ? frame : undefined)), !!picture), answeredBy(choice, result.model));
       if (task.final) return;
       const call = result.toolCalls?.[0];
-      const kept = await task.seen.keep({ window: `${w.app} — ${clean(w.title, 160)}`, text: textOfMessage(messages.at(-1)!), model: result.model, ...(picture ? { shows: `${frame.width}×${frame.height}`, picture: { width: frame.width, height: frame.height, bytes: jpeg?.length ?? 0 } } : {}),
-        answer: call ? answerWithout(call.name, argsOf(call.arguments)) : clean(result.text, 2000) }, jpeg);
+      const kept = await task.seen.keep({ window: `${w.app} — ${clean(w.title, 160)}`, text: textOfMessage(messages.at(-1)!), model: result.model, ...(led ? { step: clean(led, 300) } : {}), ...(!picture ? {} : ids ? { sheet: true, shows: clean(ids.text, 300), picture: { width: ids.width, height: ids.height, bytes: ids.jpeg.length } } : { ...(whole ? { whole } : {}), shows: `${frame.width}×${frame.height}`, picture: { width: frame.width, height: frame.height, bytes: jpeg?.length ?? 0 } }),
+        ...(call && /^(act|look)$/.test(call.name) ? { read: clean((argsOf(call.arguments) as { seen?: unknown }).seen, 400) } : {}), answer: call ? answerWithout(call.name, argsOf(call.arguments)) : clean(result.text, 2000) }, jpeg, ids ? undefined : { seq: frame.seq, like: frame.like });
       if (!call) {
         if (++noTool >= 2) { await task.end("failed", "the model did not choose an action", result.text || "The model did not choose an action."); return; }
         talk.said(result.text || "(nothing)", "Call exactly one tool: act, look, done, ask_user or handoff.");
@@ -520,6 +602,15 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           outcome = over;
           break;
         }
+        case "survey":
+          if (!strange) { outcome = "not needed here: the elements have names, or this program is known"; break; }
+          tries = new Tries(ctx, task);
+          outcome = await trying((t, said) => t.survey(true, said));
+          break;
+        case "name_buttons":
+          if (!tries) { outcome = "there is no picture with numbered buttons"; break; }
+          outcome = await trying((t, said) => t.named(args.names && typeof args.names === "object" ? args.names : {}, true, said));
+          break;
         case "web":
           if (!task.web) { outcome = "there is no page for this task; use act"; break; }
           inPage = true;
@@ -528,6 +619,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           if (turned) { const went = turned as Went; turned = null; const t = await nextFor(went); if (!t) return; talk = t; continue; }
           break;
         case "look": {
+          note(args.seen);
           const n = (v: unknown) => Number.isFinite(Number(v)) ? Number(v) : undefined;
           if (looks >= 8) { await task.end("failed", "it only looked", textOf(lang).onlyLooks); return; }
           // Another screen is all of that screen.
@@ -542,6 +634,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           break;
         }
         case "act": {
+          note(args.seen);
           const actions = (tidyActions(args.actions) as unknown as Raw[]).map(a => a.type === "open" && PAGES.has(String(a.target)) ? { ...a, title: PAGES.get(String(a.target)) } : a), intent = String(args.intent || `Do: ${actions.map(a => a?.type).join(", ")}`).slice(0, 300);
           if (lesson && actions.length) {
             if (typeof args.next === "string") task.record.next = clean(args.next, 200);
@@ -550,16 +643,19 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             if (went && !(typeof went === "object" && "text" in went)) { const t = await nextFor(went); if (!t) return; talk = t; tree = new TreeView(); continue; }
             if (went) { acted = true; wasThere = ""; outcome = (went as { text: string }).text; break; }
           }
-          const text = tree.full(), was = task.submitted, from = place(frame), keys = deeds(intent, actions);
-          if (keys.some(k => done.get(k)?.some(d => d.tree === from && (d.seq === frame.seq || frame.like?.includes(d.seq))))) {
-            if (++circles >= 3) { await task.end("failed", "went round in circles", fill(textOf(lang).circles, { what: intent })); return; }
-            outcome = `not done: you did this before from exactly this screen, and it is as it was. Another way: a keyboard shortcut, or open, read and click in ONE act with names (what is open may close before the next look). If there is none, call done with status failed and say why`;
+          const text = tree.full(), was = task.submitted, from = place(frame), what = deed(intent, actions);
+          if (again(what, frame, from)) {
+            if (guide?.buttons.length || tries) void addTo(ctx, program, { lines: [{ text: `“${clean(intent, 120)}” led back to the same screen`, from: "failed" }] }).catch(() => undefined);
+            if (++circles >= 3) { await task.end("failed", "went round in circles", [fill(textOf(lang).circles, { what: intent }), ...(task.found.length ? [fill(textOf(lang).more.found, { found: task.found.map(f => f.text).join("; ") })] : [])].join(lang === "en" ? " " : "")); return; }
+            // Part of the round all the same: the step after it is known, too.
+            done = [...done, { ...what, seq: frame.seq, tree: from }].slice(-40);
+            outcome = `not done: you did this before, and it led to nothing new. What you saw then: ${task.found.slice(-6).map(f => f.text).join("; ") || "nothing you wrote down"}. Another way: a keyboard shortcut, or open, read and click in ONE act with names (what is open may close before the next look). If there is none, call done with status failed and say why`;
             break;
           }
           const r = !actions.length ? { status: "failed", results: [], reason: "act needs actions" } as ActV2Result
             : await task.timed("act", task.plan(actions, intent, tree, Array.isArray(args.expect) ? args.expect as Expectation[] : undefined, typeof args.next === "string" ? args.next : undefined));
           acted = r.status === "completed";
-          if (acted) for (const k of keys) done.set(k, [...done.get(k) ?? [], { seq: frame.seq, tree: from }].slice(-12));
+          if (acted) done = [...done, { ...what, seq: frame.seq, tree: from }].slice(-40);
           if (!was && task.submitted) {
             sent.before = text;
             if (task.current) task.current.pressed = true;
