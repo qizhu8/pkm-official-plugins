@@ -259,7 +259,7 @@ export function createPlugin(options: Options = {}) {
     return planWeb(ctx, { url }, [], files, true).catch(() => undefined);
   }
 
-  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
+  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan; most?: TaskRecord["most"] }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
     const minutes = refused.minutes(who);
     if (minutes) throw new Error(`REFUSED_RECENTLY: the user did not allow a task of ${who!.name} just now; they are not asked again for ${minutes} min. Do not repeat the call; ask them first if it is still needed.`);
     const s = await settings();
@@ -325,25 +325,42 @@ export function createPlugin(options: Options = {}) {
 
   /** `run_stretch` as an Action: with the run it belongs to, it says how far it is, stops at a safe point and goes on there. */
   const KEPT = "stretch:";
+  /** How a run ended, once Workflows wants to know it. False: it is over for PKM, nobody answered, or it was begun again meanwhile. */
+  async function finished(run: string, output: Record<string, unknown>, begun = () => false): Promise<boolean> {
+    for (let i = 0; i < 60 && !begun(); i++) {
+      const said = await ctx.call<{ later?: boolean; gone?: boolean } | null>("pkm.workflows", "automations.finished", { run, output }, { deadlineMs: 30_000 }).catch(() => ({ gone: true, later: false }));
+      if (!said?.later) return !said?.gone;
+      await new Promise(r => { setTimeout(r, 2000).unref?.(); });
+    }
+    return false;
+  }
   /** PKM ended while such a run was at work: said at once, or it would count as working for minutes. */
   async function cutRuns() {
-    const { entries } = await ctx.store.list<{ run?: string; at?: number }>({ prefix: KEPT, limit: 50 });
-    for (const { key, value } of entries) {
-      if (!value.run || Date.now() - (value.at ?? 0) > 7 * 86_400_000) { await ctx.store.commit({ changes: [{ key, value: null }] }); continue; }
-      for (let i = 0; i < 12 && !works.has(key.slice(KEPT.length)); i++) {
-        const told = await ctx.call("pkm.workflows", "automations.finished", { run: value.run, output: { $failed: { code: "interrupted", message: "PKM ended while the steps were being done" } } }, { deadlineMs: 10_000 }).then(r => !(r as { gone?: boolean } | null)?.gone, () => false);
-        if (told) break;
-        // It is `gone` also while Workflows itself is still beginning.
+    const { entries } = await ctx.store.list<{ run?: string; at?: number; said?: boolean }>({ prefix: KEPT, limit: 50 });
+    await Promise.all(entries.map(async ({ key, value }) => {
+      // PKM may begin it again itself, and that may be what woke this plugin: then it is not over.
+      const begun = () => begunHere.has(key.slice(KEPT.length));
+      if (!value.run || Date.now() - (value.at ?? 0) > 7 * 86_400_000) { await ctx.store.commit({ changes: [{ key, value: null }] }); return; }
+      // Its call comes some seconds after the start of this plugin (6 measured).
+      if (!value.said) await new Promise(r => { setTimeout(r, 20_000).unref?.(); });
+      for (let i = 0; i < 12 && !value.said && !begun(); i++) {
+        // A PKM that does not say `later` says `gone` also while Workflows itself is still beginning.
+        if (await finished(value.run, { $failed: { code: "interrupted", message: "PKM ended while the steps were being done" } }, begun)) {
+          if (!begun()) await ctx.store.commit({ changes: [{ key, value: { ...value, said: true } }] });
+          break;
+        }
         await new Promise(r => { setTimeout(r, i < 5 ? 1000 : 8000).unref?.(); });
       }
-    }
+    }));
   }
+  const begunHere = new Set<string>();
   const works = new Map<string, { task: string; started: boolean }>();
   async function stretchRun(args: any, info: CallInfo): Promise<Record<string, unknown>> {
     const { $run: run, task: given, goal, apps, ...rest } = args as StretchArgs & { find?: { app?: string; title?: string; screen?: number }; $run?: { id: string; work: string; goesOn: boolean; doubt?: "done" | "again" }; task?: string; goal?: string; apps?: string[] };
+    if (run) begunHere.add(run.work);
     const flow = async (): Promise<Record<string, unknown>> => {
       const failed = (code: string, message: string, more: Record<string, unknown> = {}) => ({ $failed: { code, message }, ...more });
-      const numbers = (r: Stretched) => ({ done: r.done, of: r.of, left: r.left, again: r.again, kept: r.kept, unproven: r.unproven, seconds: Math.round(r.seconds) });
+      const numbers = (r: Stretched) => ({ summary: r.summary, done: r.done, of: r.of, left: r.left, again: r.again, kept: r.kept, unproven: r.unproven, seconds: Math.round(r.seconds) });
       let task: DesktopTask | undefined, started = false;
       try {
         const before = run && works.get(run.work), alive = before && tasks.get(before.task);
@@ -366,6 +383,7 @@ export function createPlugin(options: Options = {}) {
           const v = mine.progress;
           await ctx.store.commit({ changes: [{ key: `${KEPT}${run.work}`, value: { run: run.id, at: Date.now(), parts: v.parts, once: v.once } }] }).catch(() => undefined);
           const said = await ctx.call<{ stop?: boolean; gone?: boolean }>("pkm.workflows", "automations.progress", { run: run.id, done, of, now: now.slice(0, 200) }, { deadlineMs: 10_000 });
+          // `later`: PKM was begun anew and comes back to this run in a moment.
           return { stop: !!said?.stop || !!said?.gone };
         });
         const { find: _f, ...plain } = rest;
@@ -381,7 +399,7 @@ export function createPlugin(options: Options = {}) {
     };
     if (!run) return flow();
     // It may take longer than one call may.
-    void flow().then(output => ctx.call("pkm.workflows", "automations.finished", { run: run.id, output }, { deadlineMs: 30_000 })).catch(error => ctx.log.warn(`run_stretch: ${(error as Error).message}`));
+    void flow().then(output => finished(run.id, output)).catch(error => ctx.log.warn(`run_stretch: ${(error as Error).message}`));
     return { $goesOn: true };
   }
 
@@ -568,12 +586,14 @@ export function createPlugin(options: Options = {}) {
         if (args?.job?.steps !== undefined && !args.web?.url) throw new Error("a job with rows and steps works in Real Browser: give web.url, the page it starts at");
         const job = table ? readTable(args.job, await rowsOf(String(args.job.title ?? "").trim())) : readJob(args?.job, jobs.get(key));
         if (table && !job!.items.some(i => i.state === "open")) throw new Error("every row of this job was done or submitted before; look at them, or give the job another title to do them again");
+        const at = (v: unknown, least: number) => typeof v === "number" && Number.isFinite(v) ? Math.max(least, v) : undefined, credits = at(args?.limits?.credits, 0.01), pictures = at(args?.limits?.pictures, 0);
+        const most = credits !== undefined || pictures !== undefined ? { ...(credits !== undefined ? { credits } : {}), ...(pictures !== undefined ? { pictures: Math.floor(pictures) } : {}) } : undefined;
         const each = (what: "url" | "file") => (job?.steps ?? []).flatMap(x => x[what] ? job!.items.map(i => forRow(x, i.values!)[what]!) : []);
         const web = table && args.web?.url ? await planWeb(ctx, { url: String(args.web.url), browser: args.web.browser === undefined ? undefined : String(args.web.browser) }, each("url"), [...each("file"), ...(job!.learn ? filesIn(job!) : [])]) : await pageFor(args, goal);
         if (job?.save && !web) throw new Error("a job that saves files works in Real Browser: give web.url, the page it starts at");
         if (job?.save && !web!.features?.includes("download")) throw new Error("this Real Browser cannot save files for a job yet; the user has to update it (0.10 or later)");
         const chat = isChat(info) || !isPortal(info) && /^agent:/.test(info?.actor ?? "");
-        const start = (job: Job | undefined, by: Who): Promise<DesktopTask> => startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}) }, chat, by, table ? again : undefined);
+        const start = (job: Job | undefined, by: Who): Promise<DesktopTask> => startTask({ goal, context: args?.context ? String(args.context) : undefined, apps: args?.apps, ...(job ? { job } : {}), ...(web ? { web } : {}), ...(most ? { most } : {}) }, chat, by, table ? again : undefined);
         // The user's click on the end of the job: the same for the rows that were left out. It is asked on their screen again.
         const again = async (names: string[]) => {
           const rows = readTable(args.job, await rowsOf(String(args.job.title ?? "").trim()));
@@ -841,7 +861,7 @@ export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped 
 export { TreeView } from "./tree.js";
 export { Talk } from "./talk.js";
 export { answeredBy, bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";
-export { add, callUsage, estimateInput, pictureTokens, used } from "./usage.js";
+export { add, callUsage, estimateInput, pictureTokens, head, used } from "./usage.js";
 export { grantCard } from "./desktop.js";
 export { overlayLabels } from "./text.js";
 export { NextTasks, Refused } from "./who.js";

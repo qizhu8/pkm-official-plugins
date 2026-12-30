@@ -18,7 +18,7 @@ const skip = needsPkm || !follows && "needs a PKM whose plugins' functions follo
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const until = async (what, check, ms = 30_000) => { let last; for (const end = Date.now() + ms; ; await wait(50)) { const v = await check().catch(e => { last = e.message; }); if (v) return v; if (Date.now() > end) throw new Error(`${what}: ${last ?? "not so"}`); } };
 
-test("an Action that does many steps: progress, stop, going on, a no, and PKM killed in the middle", { skip, timeout: 180_000 }, async t => {
+test("an Action that does many steps: progress, stop, going on, a no, and PKM killed in the middle", { skip, timeout: 420_000 }, async t => {
   const h = await kernelHelpers(), dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "own-e2e-"))), root = path.join(dir, "root");
   let k;
   atEnd(t, () => removeScratch(dir));
@@ -37,12 +37,12 @@ test("an Action that does many steps: progress, stop, going on, a no, and PKM ki
     const install = await h.firstParty(k, dir);
     for (const p of ["settings", "workflows"]) await install(path.join(pkmRepo, "plugins", p)).catch(error => { if (!/already|installed/.test(error.message)) throw error; });
     await k.call("plugins.install", { path: desktop, bundled: true });
-    await until("the Action is known", async () => (await au("library"))?.automations.some(a => a.name === "run_stretch"));
+    await until("the Action is known", async () => (await au("cards", { names: ["run_stretch"] }))?.cards?.some(c => c?.card?.name === "run_stretch"));
   };
   const cap = (capability, method, params = {}) => k.call("capabilities.call", { capability, method, params, userAction: true, deadlineMs: 60_000 });
   const au = (method, params) => cap("pkm.workflows", `automations.${method}`, params), now = async () => (await cap("pkm.desktop", "tasks.list")).tasks[0];
   const allow = async (decision = "allow") => { const x = await until("the card", async () => { const x = await now(); return x?.state === "needs-grant" && x; }); await cap("pkm.desktop", "user.grant", { taskId: x.id, decision }); };
-  const parts = ["a", "b", "c"].map(id => ({ id, steps: [{ set: "Text editor", to: `piece ${id}` }, ...Array.from({ length: 8 }, () => ({ wait: 400 }))] }));
+  const parts = ["a", "b", "c"].map(id => ({ id, steps: [{ set: "Text editor", to: `piece ${id}` }, ...Array.from({ length: 8 }, () => ({ wait: 200 }))] }));
   const inputs = { find: { app: "notepad" }, title: "Write three pieces", parts };
   const call = (more = {}) => au("call", { name: "run_stretch", inputs: { ...inputs, ...more }, wait: 0 });
   await start();
@@ -68,19 +68,49 @@ test("an Action that does many steps: progress, stop, going on, a no, and PKM ki
   const refused = await au("wait", { run: no, seconds: 20 });
   assert.deepEqual([refused.status, refused.failed.code], ["failed", "needs-ok"], JSON.stringify(refused));
 
-  // PKM is killed after the first piece: only the others are done then.
-  const cut = (await call()).run;
-  await allow();
-  await until("the first piece is done", async () => (await au("get", { run: cut })).progress?.done > 11);
-  await k.kill?.("SIGKILL");
-  await wait(500);
-  await start();
-  // It says itself that it was cut off, and begins again; or he clicks Go on.
-  const state = await until("the run is known", async () => { const v = await au("get", { run: cut }); return (v.resumed > 0 || !["running", "waiting"].includes(v.status)) && v; });
-  if (!state.resumed) await au("resume", { run: cut });
-  await allow().catch(async error => { throw new Error(`${error.message}: was ${state.status}, ${JSON.stringify([await au("get", { run: cut }), await now()])}`); });
-  const after = await au("wait", { run: cut, seconds: 40 });
-  assert.deepEqual([after.status, after.output?.left], ["done", 0], JSON.stringify(after));
-  const steps = (await now()).steps.map(s => s.intent).join(" ");
-  assert.match(steps, /27\/27/);
+  // Whoever begins it, a click on Send is his: an agent, and a schedule.
+  const send = { find: { app: "OUTLOOK" }, title: "Answer", parts: [{ id: "mail", steps: [{ click: "Message body" }, { type: "Thank you" }, { wait: 1 }, { click: "Send" }] }] };
+  const asked = async () => { await allow(); return until("he is asked about Send", async () => { const x = await now(); return x.state === "confirm" && x; }); };
+  const byAgent = k.call("tools.call", { name: "pkm.workflows/automation_run", actor: "mcp:external/copilot:s1", arguments: { name: "run_stretch", inputs: send }, deadlineMs: 60_000 });
+  // PKM itself may ask first whether this agent may run it.
+  const letsIt = () => setInterval(() => void k.call("approvals.list", {}).then(async r => { for (const a of r.approvals ?? []) if (a.state === "pending" && a.owner !== "pkm.desktop") await k.call("approvals.decide", { id: a.id, decision: "approve" }); }).catch(() => undefined), 200);
+  let letIt = letsIt();
+  atEnd(t, () => clearInterval(letIt));
+  const mail = await asked();
+  assert.match(JSON.stringify(mail.confirm), /Send/);
+  await cap("pkm.desktop", "user.confirm", { taskId: mail.id, confirmId: mail.confirm.confirmId, decision: "stop" });
+  assert.equal((await au("wait", { run: JSON.parse((await byAgent).content[0].text).run, seconds: 20 })).failed.code, "needs-ok");
+  await cap("pkm.desktop", "tasks.stop", { taskId: mail.id }).catch(() => undefined);
+  clearInterval(letIt);
+
+  // PKM is killed after the first piece: only the others are done then. Woken by anything, the plugin says at once that the run was cut off, and
+  // he clicks Go on. Left alone, PKM begins it again itself after 90 seconds; that wakes the plugin, which must not call that run cut off (PKM_LONG_TESTS=1).
+  for (const woken of process.env.PKM_LONG_TESTS ? [true, false] : [true]) {
+    const cut = (await call()).run;
+    await allow();
+    await until("the first piece is done", async () => (await au("get", { run: cut })).progress?.done > 11);
+    await k.kill?.("SIGKILL");
+    await wait(500);
+    await start();
+    if (woken) await cap("pkm.desktop", "tasks.list");
+    const how = await until("it goes on or is known as cut off", async () => {
+      const o = await au("get", { run: cut });
+      if (o.status === "failed") { assert.ok(o.seconds < 80, `it was begun again and called cut off: ${JSON.stringify(o)}`); return "cut off"; }
+      return o.seconds > 90 && (await now())?.state === "needs-grant" && "again";
+    }, 130_000);
+    t.diagnostic(`woken ${woken}: ${how}`);
+    if (how === "cut off") await au("resume", { run: cut });
+    await allow();
+    const after = await au("wait", { run: cut, seconds: 40 });
+    assert.deepEqual([after.status, after.output?.left], ["done", 0], JSON.stringify(after));
+    assert.match((await now()).steps.map(s => s.intent).join(" "), /27\/27/);
+  }
+
+  // Begun by a schedule, it asks about Send as well. Last, because it moves the clock of this PKM.
+  letIt = letsIt();
+  await au("schedules.save", { name: "run_stretch", every: { kind: "interval", minutes: 5 }, inputs: send, enabled: true });
+  await k.call("kernel.test.advance", { ms: 6 * 60_000 });
+  const later = await asked().catch(async error => { throw new Error(`${error.message}: ${JSON.stringify([await au("list", {}), await k.call("approvals.list", {})], null, 1).slice(0, 2500)}`); });
+  await cap("pkm.desktop", "user.confirm", { taskId: later.id, confirmId: later.confirm.confirmId, decision: "stop" });
+  await cap("pkm.desktop", "tasks.stop", { taskId: later.id }).catch(() => undefined);
 });

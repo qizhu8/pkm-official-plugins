@@ -62,7 +62,7 @@ describe("with its own hands", { concurrency: true, skip }, () => {
     assert.deepEqual([again.file.path, /nothing changed/.test(again.unchanged)], [shot.file.path, true]);
 
     const r = await e.tool("run_stretch", { window: draw.window, title: "Draw the plan", size: [900, 600], undo: ["CTRL", "Z"], parts: [...PARTS, { id: "form", steps: [{ set: "Name", to: "Anna 安娜" }, { click: "Add row", once: true, seen: { text: "Row 1 was added" } }] }] });
-    assert.deepEqual([r.status, r.done, r.of, r.left, r.unproven, r.parts, r.user], ["done", 11, 11, 0, 0, ["Red", "Blue", "Green", "form"], []], JSON.stringify(r));
+    assert.deepEqual([r.status, r.done, r.of, r.left, r.unproven, r.parts, r.user, r.summary], ["done", 11, 11, 0, 0, ["Red", "Blue", "Green", "form"], [], "11 of 11 steps are done, all of them seen."], JSON.stringify(r));
     const back = await e.tool("read_back", { window: draw.window, points: [[40, 100], [40, 200], [54, 324], [620, 500], [5000, 1]], controls: true });
     assert.deepEqual(back.colours, [RED, BLUE, GREEN, "#ffffff", null]);
     assert.ok(back.controls.some(c => /^edit “Name” .* = “Anna 安娜”/.test(c)) && back.controls.some(c => /Row 1 was added/.test(c)));
@@ -103,6 +103,38 @@ describe("with its own hands", { concurrency: true, skip }, () => {
     const no = await second;
     assert.deepEqual([no.status, no.code, no.left], ["halted", "needs-ok", 1]);
     assert.equal((await e.helper().request("sim.state")).log.filter(l => l === "sent").length, 1);
+  });
+
+  test("a button that comes up in the middle of the area is looked at before it is pressed, also when it runs as an Action", { timeout: 60_000 }, async t => {
+    const dots = { undo: ["CTRL", "Z"], steps: Array.from({ length: 60 }, (_, i) => ({ path: [[60 + (i % 20) * 20, 100 + Math.floor(i / 20) * 40]], colour: "#000000", width: 3 })) };
+    for (const [name, words] of [["Buy now", /Buy now|buy/i], ["", /no name/]]) for (const by of ["tool", "action"]) {
+      const e = await own(t, { goal: "Fill the area", scenes: [{ show: "canvas", x: 200, y: 100 }, { show: "canvas-button", after: 70, name, x: 200, y: 160, width: 160, height: 40 }] });
+      const run = by === "tool" ? e.tool("run_stretch", { find: { app: "draw" }, within: [10, 60, 640, 500], ...dots }) : e.host.call("pkm.desktop", "stretch", { find: { app: "draw" }, within: [10, 60, 640, 500], parts: [dots], undo: dots.undo });
+      // First: this window is one picture for Windows. His yes is for all of it.
+      const surface = await e.until(e.taskId, x => x.state === "confirm");
+      assert.match(surface.confirm.why, /Windows says nothing about what is at these places/);
+      await e.host.call("pkm.desktop", "user.confirm", { taskId: e.taskId, confirmId: surface.confirm.confirmId, decision: "proceed" });
+      const c = await e.until(e.taskId, x => x.state === "confirm" && x.confirm.confirmId !== surface.confirm.confirmId);
+      assert.match(`${c.confirm.why} ${c.confirm.label}`, words);
+      assert.equal((await e.helper().request("sim.state")).log.some(l => l === `click ${name}`), false, "not pressed before he was asked");
+      await e.host.call("pkm.desktop", "user.confirm", { taskId: e.taskId, confirmId: c.confirm.confirmId, decision: "stop" });
+      const r = await run;
+      assert.equal(by === "tool" ? r.code : r.$failed.code, "needs-ok", JSON.stringify(r));
+      assert.ok(r.done > 5 && r.left > 5);
+      assert.equal((await e.helper().request("sim.state")).log.some(l => l === `click ${name}`), false);
+    }
+  });
+
+  test("nothing that sends goes into the setup of a part, and a text with a line break is looked at as Enter", { timeout: 60_000 }, async t => {
+    const e = await own(t, { scenes: [], goal: "Answer the mail" }), window = await e.window("OUTLOOK.EXE");
+    const r = await e.tool("run_stretch", { window, parts: [{ id: "a", setup: [{ click: "Send" }], steps: [{ wait: 1 }, { wait: 1 }, { wait: 1 }, { wait: 1 }] }] });
+    assert.deepEqual([r.status, r.code], ["halted", "input"]);
+    for (const undo of [["ENTER"], ["CTRL", "ENTER"]]) await assert.rejects(e.tool("run_stretch", { window, undo, steps: [{ wait: 1 }] }), /undo is the shortcut/);
+    const two = e.tool("run_stretch", { window, steps: [{ click: "Message body" }, { type: "Hello\nAnna" }, { wait: 1 }, { wait: 1 }] });
+    const c = await e.until(e.taskId, x => x.state === "confirm");
+    await e.host.call("pkm.desktop", "user.confirm", { taskId: e.taskId, confirmId: c.confirm.confirmId, decision: "stop" });
+    assert.equal((await two).code, "needs-ok");
+    assert.equal((await e.helper().request("sim.state")).log.includes("sent"), false);
   });
 
   test("a step, a picture, a step, a picture is refused by the code", { timeout: 60_000 }, async t => {

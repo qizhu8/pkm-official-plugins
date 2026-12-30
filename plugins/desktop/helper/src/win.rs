@@ -437,6 +437,31 @@ fn button_event(b: Button, down: bool) -> INPUT {
     mouse(flags, 0, 0, 0)
 }
 
+const IMC_GETCONVERSIONMODE: usize = 1;
+const IMC_SETCONVERSIONMODE: usize = 2;
+const IMC_GETOPENSTATUS: usize = 5;
+
+/// A question to the input method of another program; it may hang as every program may.
+fn ask_ime(ime: HWND, what: usize, value: isize) -> Option<isize> {
+    let mut said = 0usize;
+    let ok = unsafe { SendMessageTimeoutW(ime, WM_IME_CONTROL, WPARAM(what), LPARAM(value), SMTO_ABORTIFHUNG, 150, Some(&mut said)) };
+    (ok.0 != 0).then_some(said as isize)
+}
+
+/// The input method of what has the keyboard now, whether it is on, and its mode.
+fn input_method() -> Option<(HWND, bool, isize)> {
+    unsafe {
+        let front = GetForegroundWindow();
+        let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        let focus = GetGUIThreadInfo(GetWindowThreadProcessId(front, None), &mut info).ok().map(|()| info.hwndFocus).filter(|h| !h.0.is_null()).unwrap_or(front);
+        let ime = windows::Win32::UI::Input::Ime::ImmGetDefaultIMEWnd(focus);
+        if ime.0.is_null() {
+            return None;
+        }
+        Some((ime, ask_ime(ime, IMC_GETOPENSTATUS, 0)? != 0, ask_ime(ime, IMC_GETCONVERSIONMODE, 0)?))
+    }
+}
+
 fn key_event(k: Key, down: bool) {
     let up = if down { KEYBD_EVENT_FLAGS(0) } else { KEYEVENTF_KEYUP };
     match k {
@@ -514,7 +539,8 @@ fn contact(kind: POINTER_INPUT_TYPE, points: &[Point]) -> Result<(), String> {
 }
 
 #[derive(Default)]
-pub struct WinDesktop(crate::core::reads::Reads);
+/// With the input method that is off for a moment, and the mode it had.
+pub struct WinDesktop(crate::core::reads::Reads, Option<(isize, isize)>);
 
 /// Whether a web engine shows something in this window.
 fn web(hwnd: HWND) -> bool {
@@ -890,6 +916,45 @@ impl Desktop for WinDesktop {
                 hwnd = ChildWindowFromPointEx(GetDesktopWindow(), at, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT);
             }
             GetAncestor(hwnd, GA_ROOT).0 as isize
+        }
+    }
+
+    fn letters(&mut self, k: Key) {
+        let letter = match k { Key::Vk(v) => (0x30..=0x5A).contains(&v), Key::Char(c) => c.is_ascii_alphanumeric() };
+        if letter && self.composes() {
+            if let Some((ime, _, mode)) = input_method() {
+                self.1 = Some((ime.0 as isize, mode));
+                ask_ime(ime, IMC_SETCONVERSIONMODE, 0);
+            }
+        }
+    }
+    fn letters_end(&mut self) {
+        if let Some((ime, mode)) = self.1.take() {
+            ask_ime(HWND(ime as _), IMC_SETCONVERSIONMODE, mode);
+        }
+    }
+    fn composes(&self) -> bool {
+        // On, and set to its own language (IME_CMODE_NATIVE).
+        input_method().is_some_and(|(_, on, mode)| on && mode & 1 != 0)
+    }
+    fn taken(&self, keys: &[Key]) -> bool {
+        let (mut with, mut key) = (HOT_KEY_MODIFIERS(0), 0u32);
+        for k in keys {
+            match k {
+                Key::Vk(keys::VK_CONTROL) => with |= MOD_CONTROL,
+                Key::Vk(keys::VK_SHIFT) => with |= MOD_SHIFT,
+                Key::Vk(keys::VK_MENU) => with |= MOD_ALT,
+                Key::Vk(v) => key = *v as u32,
+                Key::Char(_) => return false,
+            }
+        }
+        unsafe {
+            // Asked by trying to own it for a moment.
+            let owned = RegisterHotKey(None, 0x504B, with, key);
+            if owned.is_ok() {
+                let _ = UnregisterHotKey(None, 0x504B);
+            }
+            owned.is_err_and(|e| e.code() == ERROR_HOTKEY_ALREADY_REGISTERED.to_hresult())
         }
     }
 
@@ -1849,6 +1914,7 @@ fn clicked(hwnd: HWND, at: Point) {
             tell(apply(Cmd::Veil));
             list_used(true);
         }
+        "goal" => tell(apply(Cmd::Goal)),
         "list:up" | "list:down" => {
             tell(apply(Cmd::Wheel(Win::Panel, if id == "list:up" { -3 } else { 3 })));
             list_used(false);

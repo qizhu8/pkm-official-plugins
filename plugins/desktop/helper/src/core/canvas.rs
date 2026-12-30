@@ -42,6 +42,8 @@ pub struct Canvas {
     /// The row shows only after so many looks.
     pub slow: usize,
     pub pending: usize,
+    /// A button that comes up on the canvas after so many inputs: its name and place.
+    pub trap: Option<(usize, String, Rect)>,
 }
 
 impl Canvas {
@@ -63,7 +65,7 @@ impl SimDesktop {
         let w = win(APP, "Drawing - Draw", Rect { x, y, width: SIZE.0, height: SIZE.1 }, [235, 235, 240], elements);
         let window = w.id;
         self.windows.insert(0, w);
-        self.canvas = Some(Canvas { window, dots: Dots::new(), history: Vec::new(), colour: [0, 0, 0], scrolled: 0, menu: false, modern: false, rows: 0, last: None, slow: 0, pending: 0 });
+        self.canvas = Some(Canvas { window, dots: Dots::new(), history: Vec::new(), colour: [0, 0, 0], scrolled: 0, menu: false, modern: false, rows: 0, last: None, slow: 0, pending: 0, trap: None });
         window
     }
 
@@ -168,6 +170,14 @@ impl SimDesktop {
 
     /// After an input of ours: his hand may come now.
     pub(super) fn hand_comes(&mut self) {
+        if let Some((n, name, at)) = self.canvas.as_mut().and_then(|c| c.trap.take()) {
+            if n > 0 {
+                self.canvas.iter_mut().for_each(|c| c.trap = Some((n - 1, name.clone(), at)));
+            } else if let Some(home) = self.canvas_home() {
+                let id = self.canvas.as_ref().map(|c| c.window);
+                self.windows.iter_mut().filter(|w| Some(w.id) == id).for_each(|w| w.elements.push(el("button", &name, home.x + at.x, home.y + at.y, at.width, at.height)));
+            }
+        }
         let Some(h) = self.hand.as_mut() else { return };
         if h.after > 0 {
             h.after -= 1;

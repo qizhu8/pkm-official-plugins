@@ -41,8 +41,10 @@ export interface AnswerSpec {
 /** The working time, the tokens or the steps the task may use are used up. */
 export interface MoreSpec {
   type: "more";
-  why: "time" | "tokens" | "steps";
+  why: "time" | "tokens" | "steps" | "credits" | "pictures";
   n: number;
+  /** The caller's own limit: nobody is asked, it ends. */
+  hard?: boolean;
   /** What was done, in the agent's words. */
   done: string[];
   left?: string;

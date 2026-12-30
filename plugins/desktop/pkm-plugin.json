@@ -362,6 +362,20 @@
             "hands": {
               "type": "boolean",
               "description": "You do the work yourself with look_around, capture, run_stretch and read_back, and with a program of your own; no model of PKM looks or decides. For work that can be planned as a whole: many steps whose places, texts or paths your program works out. Returns a taskId; the user allows it once"
+            },
+            "limits": {
+              "type": "object",
+              "description": "What the task may use at most, e.g. {\"pictures\": 6}. It is never passed: the task ends there and says what is left. Without it the user's own settings count, and the user is asked before it goes on",
+              "properties": {
+                "credits": {
+                  "type": "number",
+                  "minimum": 0.01
+                },
+                "pictures": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
             }
           },
           "required": [
@@ -484,7 +498,7 @@
       },
       {
         "name": "run_stretch",
-        "description": "For a desktop_task with hands: true. Does many steps in one window from data, without anybody looking in between: lines along points, clicks, text, keys, fields and buttons by name, waiting for conditions, checks. Plan the whole work first and give it in one stretch, or in a file that your program writes; order the steps for the machine (everything with one tool or colour together). PKM looks itself, about every second, whether each step is there, and does what is missing again, slower. The user may take the mouse at any time: PKM waits, checks the last steps and goes on; what they changed is never undone and comes back in user. status: done, stopped, halted (code and why: different, covered, unclear, needs-ok, needs-user, not-proven) or running (then wait with desktop_task_status). After halted: repair the cause and call it with go: true, and with decide when it is unclear whether a step was done. Sending, paying and deleting ask the user.",
+        "description": "For a desktop_task with hands: true. Does many steps in one window from data, without anybody looking in between: lines along points, clicks, text, keys, fields and buttons by name, waiting for conditions, checks. Plan the whole work first and give it in one stretch, or in a file that your program writes; order the steps for the machine (everything with one tool or colour together). PKM looks itself, about every second, whether each step is there, and does what is missing again, slower. The user may take the mouse at any time: PKM waits, checks the last steps and goes on; what they changed is never undone and comes back in user. status: done, stopped, halted (code and why: different, covered, unclear, needs-ok, needs-user, not-proven) or running (then wait with desktop_task_status). After halted: repair the cause and call it with go: true, and with decide when it is unclear whether a step was done. Sending, paying and deleting ask the user, and so does a click where it cannot be known what is there. summary says how many steps could not be seen; tell the user when there are any.",
         "inputSchema": {
           "type": "object",
           "required": [
@@ -529,7 +543,7 @@
                 "type": "object"
               },
               "maxItems": 5000,
-              "description": "One of these per step, places in pixels of the window as capture gives it: {path: [[x, y], …], button?, hold?, colour?, width?} a drag along exactly these points; with colour (\"#rrggbb\" or \"any\") it is a line that must be seen afterwards. {click: [x, y] or \"name\", button?, count?, hold?} · {move: [x, y]} · {wheel: [dx, dy], at?} · {type: \"text\"} · {keys: [\"CTRL\", \"S\"]} · {set: \"name of a field\", to: \"text\"} all of the field · {wait: ms} · {until: condition, seconds?}. A condition: {text}, {name, value?}, {gone}, {window: words of the title in front} or {pixel: [x, y], colour}. Any step may have seen: condition (what must be there after it), once: true (it may happen only once: send, submit, add) and again: true (doing it twice is no harm)"
+              "description": "One of these per step, places in pixels of the window as capture gives it: {path: [[x, y], …], button?, hold?, colour?, width?} a drag along exactly these points; with colour (\"#rrggbb\" or \"any\") it is a line that must be seen afterwards. {click: [x, y] or \"name\", button?, count?, hold?} · {move: [x, y]} · {wheel: [dx, dy], at?} · {type: \"text\"} · {keys: [\"CTRL\", \"S\"]} · {key: \"RIGHT\", ms, repeat?} one key held · {set: \"name of a field\", to: \"text\"} all of the field · {wait: ms} · {until: condition, seconds?}. A condition: {text}, {name, value?}, {gone}, {window: words of the title in front} or {pixel: [x, y], colour}. Any step may have seen: condition (what must be there after it), once: true (it may happen only once: send, submit, add) and again: true (doing it twice is no harm)"
             },
             "parts": {
               "type": "array",
@@ -808,6 +822,28 @@
         "maximum": 480
       },
       {
+        "key": "maxCredits",
+        "title": "A task may use this many Copilot credits before PKM asks you whether to keep going",
+        "titles": {
+          "zh-hans": "任务用满多少 Copilot credits 后，PKM 先问你再继续"
+        },
+        "type": "integer",
+        "default": 20,
+        "minimum": 1,
+        "maximum": 1000
+      },
+      {
+        "key": "maxPictures",
+        "title": "A task may send this many pictures of its window to the model before PKM asks you whether to keep going",
+        "titles": {
+          "zh-hans": "任务把多少张窗口画面发给模型后，PKM 先问你再继续"
+        },
+        "type": "integer",
+        "default": 40,
+        "minimum": 1,
+        "maximum": 1000
+      },
+      {
         "key": "maxTokens",
         "title": "A task may use this many tokens before PKM asks you whether to keep going",
         "titles": {
@@ -980,8 +1016,8 @@
             "zh-hans": "在一个窗口里连续做很多步"
           },
           "about": {
-            "en": "Clicks, lines, texts and fields from a file, checked while it works.",
-            "zh-hans": "按文件里的内容点击、画线、输入，边做边检查。"
+            "en": "Clicks, lines, texts and fields from a file, checked while it works. It asks you before it sends, pays or deletes.",
+            "zh-hans": "按文件里的内容点击、画线、输入，边做边检查。发送、付款或删除前会先问你。"
           },
           "version": "1.0",
           "when": "Use this when many steps in one Windows program are known as data: lines, clicks, texts, fields. It checks each one and does what is missing again.",
@@ -1097,6 +1133,9 @@
               "unproven"
             ],
             "properties": {
+              "summary": {
+                "type": "string"
+              },
               "done": {
                 "type": "integer"
               },
@@ -1193,12 +1232,12 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "78f18d3b00feaff4976fcd4c5fec200ff5d61ddd159033c10f90d83dc9bf96b2",
-    "dist/index.js": "717fe802aade40691b75695b1a46c05883ac6a662e18ca1d51bf1e1d3a98813a",
-    "ui/app.js": "2bdcd49667703c4eb85c9ba854df4fb4b3c4f523802375368b79579856a18d47",
+    "bin/win32-x64/pkm-desktop-helper.exe": "7dda50b56e843d0cb686261b296007d7a00227f33ab70894d3c4bd7f6e45747d",
+    "dist/index.js": "61d9e07426c95529519bf73ab21fdea7b670e01ca571144f961f7696d2a762be",
+    "ui/app.js": "dcddc9a3ce3965d5b913c72bfb01b1ac5d88c83326020b19a0fb1fc5bcb2268d",
     "ui/index.html": "839435c7a308964273201e82e5b1fb8df3870b6166f38a3cc1f933519b2c70f5",
-    "ui/locales/en.js": "2a9f0193374b4f2872b3644700424c454948ffe74ce12676bfc261fb36dc2ff3",
-    "ui/locales/zh-hans.js": "a9468772f01b770cf63c54f5d3c73bdec5d5c53999216852cb16ddb22a9aec13",
+    "ui/locales/en.js": "c36cea854e3159d0954acebac7a7f9c1cc546744a60e375b8f042c86305bd5ac",
+    "ui/locales/zh-hans.js": "2ab950e76481adf940825856fefdd19393adb27ec1d71106c3bd4630f7c9ab3a",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

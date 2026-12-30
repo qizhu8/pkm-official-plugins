@@ -208,6 +208,16 @@ pub trait Desktop: Send + open::Shell {
     fn pressed(&self) -> Vec<String> {
         Vec::new()
     }
+    /// Before a key that stands for itself: an input method that would make a word of it (Chinese, Japanese) is off until `letters_end`.
+    fn letters(&mut self, _k: keys::Key) {}
+    fn letters_end(&mut self) {}
+    /// Whether an input method would take a letter now; and whether another program owns this shortcut.
+    fn composes(&self) -> bool {
+        false
+    }
+    fn taken(&self, _keys: &[keys::Key]) -> bool {
+        false
+    }
     fn move_to(&mut self, p: Point);
     fn button(&mut self, b: Button, down: bool);
     fn wheel(&mut self, dx: i32, dy: i32);

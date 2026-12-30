@@ -11,7 +11,7 @@ import path from "node:path";
 import type { PluginContext } from "@pkm/sdk";
 import type { DesktopTask, StepRecord } from "./desktop.js";
 import type { HelperEvent } from "./link.js";
-import { review, type Probe } from "./safety.js";
+import { review, type Probe, type Review } from "./safety.js";
 
 /** Pictures of the screen or a window: so many at the beginning, and one more for so many steps that were done. */
 const LOOKS = 4, STEPS_PER_LOOK = 20;
@@ -30,10 +30,12 @@ export interface Stretched {
   /** What the user did meanwhile. */
   user: Array<Record<string, unknown>>;
   code?: string; why?: string; part?: string; step?: number;
+  /** All of it in one sentence. */
+  summary: string;
 }
 interface View { status?: string; done: number; of: number; doubtful: number; again: number; kept: number; unproven: number; seconds: number; parts: string[]; once?: boolean; user: Array<Record<string, unknown>>;
   halted?: { code: string; why: string; part: string; step: number | null };
-  asks?: { key: string; action: Record<string, unknown>; label: string; role: string; window: Probe["window"]; focused: Probe["element"] } }
+  asks?: { key: string; kind: "point" | "keys"; setup: boolean; action: Record<string, unknown>; label: string; role: string; window: Probe["window"]; focused: Probe["element"] } }
 
 export interface StretchArgs {
   window?: number; file?: string; digest?: string; plan?: Record<string, unknown>; parts?: unknown[]; steps?: unknown[]; undo?: string[]; within?: number[]; setup?: Record<string, unknown>; only?: string[]; size?: number[];
@@ -41,6 +43,30 @@ export interface StretchArgs {
 }
 /** After each piece; the answer may say that it is to stop. */
 export type Tell = (done: number, of: number, now: string) => void | Promise<{ stop?: boolean } | void>;
+
+/** What has a name of its own and does something when it is clicked; and what only holds other things or a picture. */
+const PRESSED = /^(split )?button$|^(hyperlink|menu item|list item|tree item|tab item|check box|radio button|data item|header item|table|spinner|app bar|element)$/, HARMLESS = /^(edit|combo box|text|scroll bar|slider|thumb|title bar|separator|list|tree|tab|menu|menu bar|tool bar|status bar|header|calendar|progress bar)$/;
+type Asks = NonNullable<View["asks"]>;
+/**
+ * Whether what is about to be pressed may be. `ok`; or a question to the user, `each` time or once for this thing in this task. What
+ * cannot be known counts as a risk: a button without a name, Enter where nobody knows what has the keyboard, a place in a window that is
+ * one picture for Windows.
+ */
+export function judge(a: Asks, goal: string, words: { surface: string; nameless: string; unknownKeys: string }): { need: Review | null; each: boolean } {
+  const known = review([{ ...a.action, type: String(a.action.type) } as never], goal, [{ window: a.window, element: { role: a.role, name: a.label } }], a.focused, a.window, [], true);
+  if (known.level !== "ok") return { need: known, each: true };
+  const ask = (why: string, label: string, each: boolean) => ({ need: { level: "approve", kind: "unknown", label, why } as Review, each });
+  const title = a.window?.title || a.window?.app || "?";
+  if (a.kind === "keys") {
+    const keys = (a.action.keys as string[] ?? []).map(k => k.toUpperCase());
+    // Shortcuts and letters are what the caller says they are; these press whatever is there.
+    const presses = keys.some(k => ["ENTER", "RETURN", "SPACE", "DELETE", "DEL"].includes(k)) || keys.includes("ALT");
+    return presses && !(a.label && (HARMLESS.test(a.role) || a.role === "document" || PRESSED.test(a.role))) ? ask(words.unknownKeys, `${keys.join("+")} · ${title}`, true) : { need: null, each: false };
+  }
+  if (HARMLESS.test(a.role) || PRESSED.test(a.role) && a.label && a.role !== "element") return { need: null, each: false };
+  if (PRESSED.test(a.role)) return ask(words.nameless, title, true);
+  return ask(words.surface, title, false);
+}
 
 /** Its text begins with one of the codes agents know: `different`, `covered`, `unclear`, `needs-ok`, `needs-user`, `not-proven`, `stopped`, `budget`. */
 export class Refusal extends Error {
@@ -169,7 +195,7 @@ export class OwnHands {
   /** Until it is over, at most so long. */
   async wait(ms: number): Promise<Stretched> {
     const work = this.running;
-    if (!work) return this.last ?? { status: "done", done: 0, of: 0, left: 0, again: 0, kept: 0, unproven: 0, seconds: 0, parts: [], user: [] };
+    if (!work) return this.last ?? { summary: "Nothing was done.", status: "done", done: 0, of: 0, left: 0, again: 0, kept: 0, unproven: 0, seconds: 0, parts: [], user: [] };
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<null>(r => { timer = setTimeout(() => r(null), ms); timer.unref?.(); });
     try { return await Promise.race([work, late]) ?? this.shape({ ...this.view ?? { done: 0, of: 0, doubtful: 0, again: 0, kept: 0, unproven: 0, seconds: 0, parts: [], user: [] } }, "running"); } finally { clearTimeout(timer); }
@@ -197,7 +223,8 @@ export class OwnHands {
 
   private shape(v: View, status: Stretched["status"]): Stretched {
     const h = v.halted;
-    return { status, done: v.done, of: v.of, left: v.of - v.done, again: v.again, kept: v.kept, unproven: v.unproven, seconds: v.seconds, parts: v.parts, user: v.user,
+    const seen = v.done - v.unproven, sum = `${v.unproven ? `${seen} of ${v.of} steps were seen to be done; for ${v.unproven} more nothing could be seen, so whether they worked is not known` : `${v.done} of ${v.of} steps are done, all of them seen`}${v.user.length ? "; the user changed something meanwhile" : ""}.`;
+    return { summary: status === "halted" && h ? `Stopped at step ${h.step ?? "?"} of part ${h.part}: ${h.why}. ${sum}` : sum, status, done: v.done, of: v.of, left: v.of - v.done, again: v.again, kept: v.kept, unproven: v.unproven, seconds: v.seconds, parts: v.parts, user: v.user,
       ...(h ? { code: h.code, why: h.why, part: h.part, ...(h.step ? { step: h.step } : {}) } : status === "stopped" ? { code: "stopped", why: "it was stopped" } : {}) };
   }
 
@@ -232,16 +259,21 @@ export class OwnHands {
           task.stepEnds(step, r.why);
           return this.last;
         }
-        const a = v.asks!, action = { ...a.action, type: String(a.action.type) } as never;
-        const need = review([action], task.record.goal, [{ window: a.window, element: { role: a.role, name: a.label } }], a.focused, a.window, [], true);
-        if (need.level === "ok") { more = { clear: a.key }; continue; }
+        const a = v.asks!, { need, each } = judge(a, task.record.goal, task.judged());
+        if (!need) { more = { clear: a.key }; continue; }
+        // What prepares a part is done again whenever PKM comes back to it: nothing that sends belongs there.
+        if (a.setup && each) {
+          this.last = { ...this.shape(v, "halted"), code: "input", why: `“${a.label || need.label}” in the setup of a part would send, pay or delete, or it cannot be known what it does; it belongs into the steps, with once: true` };
+          task.stepEnds(step, this.last.why);
+          return this.last;
+        }
         if (this.stopping || !(await task.mayI(need))) {
           this.last = { ...this.shape(v, "halted"), code: "needs-ok", why: `“${a.label}” was not allowed by the user, or nobody answered; do not work around it` };
           task.stepEnds(step, this.last.why);
           return this.last;
         }
         if (task.waitsForUser) await task.myTurn();
-        more = { clear: a.key, once: true, look: true };
+        more = { clear: a.key, once: each, look: true };
       }
     } catch (error) {
       task.stepEnds(step, (error as Error).message);

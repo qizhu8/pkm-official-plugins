@@ -374,10 +374,8 @@ fn goes(shared: &Shared, p: &Value) -> Result<Value, String> {
         End::Done => v["status"] = json!("done"),
         End::Asks(a) => {
             v["status"] = json!("asks");
-            v["asks"] = json!({ "key": a.key, "action": a.action, "label": a.label, "role": a.role });
+            v["asks"] = json!({ "key": a.key, "kind": a.kind, "action": a.action, "label": a.label, "role": a.role, "setup": a.setup, "window": { "app": a.window.app, "title": a.window.title } });
             let desktop = lock(&shared.desktop);
-            let front = desktop.foreground();
-            v["asks"]["window"] = json!({ "app": front.app, "title": front.title });
             v["asks"]["focused"] = json!(desktop.focused().map(|e| json!({ "role": e.role, "name": e.name, "password": e.password })));
         }
         End::Halted(h) => {

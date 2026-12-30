@@ -1,7 +1,7 @@
 // L0: the review rules, the line protocol and the tree text — no helper, no kernel.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { add, answeredBy, bestModel, callUsage, chooseModel, exitWords, Lines, review, startWords, tidyActions, TreeView, used, Wire } from "../dist/index.js";
+import { add, answeredBy, bestModel, callUsage, chooseModel, exitWords, head, Lines, review, startWords, tidyActions, TreeView, used, Wire } from "../dist/index.js";
 
 const click = name => ({ action: { type: "click", x: 10, y: 10 }, probe: { window: { app: "OUTLOOK.EXE" }, element: { role: "button", name } } });
 const run = (items, intent, focused = null, foreground = { app: "OUTLOOK.EXE", title: "Inbox" }) =>
@@ -211,6 +211,25 @@ test("what a task used, in the user's unit: credits as Copilot reports them, tok
   assert.equal(line({ usage: paid }, "zh-hans").line, "1.24 credits · GitHub Copilot，Auto");
   const call = nano => callUsage({ usage: { inputTokens: 10, outputTokens: 1, ...(nano === undefined ? {} : { copilotNanoAiu: nano }) } }, 0, false);
   assert.deepEqual([add(call(5), call(0)).creditCalls, add(call(5), call()).creditCalls, call().creditCalls], [2, 1, undefined]);
+});
+
+test("the head of the list: what it cost of how much, the real model, the pictures and the time", () => {
+  const usage = { calls: 24, pictures: 19, input: 90_000, cached: 0, output: 900, about: false, copilotNanoAiu: 8_900_000_000, creditCalls: 24 }, limits = { tokens: 200_000, credits: 20, pictures: 40 };
+  const auto = { copilot: true, name: "GitHub Copilot", model: "Auto", routed: true };
+  assert.equal(head({ usage, limits, source: auto, answered: ["Some Model 5"] }, 161_400, "en"), "8.9 of 20 credits · Some Model 5 · 19 of 40 pictures · 2:41");
+  assert.equal(head({ usage, limits, source: auto, answered: ["Some Model 5"] }, 161_400, "zh-hans"), "8.9 / 20 credits · Some Model 5 · 画面 19 / 40 · 2:41");
+  assert.match(head({ usage, limits, source: auto }, 0, "en"), / · model not told \(Auto\) · /, "Auto is no name of a model");
+  assert.match(head({ usage: { ...usage, creditCalls: 20 }, limits, source: auto }, 0, "en"), /^At least 8\.9 of 20 credits/);
+  assert.match(head({ usage: { ...usage, creditCalls: 0, copilotNanoAiu: undefined }, limits, source: auto }, 0, "en"), /^Credits not reported/);
+  assert.match(head({ usage: { ...usage, creditCalls: 0, copilotNanoAiu: undefined }, limits, source: { copilot: false, name: "Azure", model: "GPT-5", routed: false } }, 0, "en"), /^90,900 of 200,000 tokens · GPT-5/);
+});
+
+test("by default a model with a name is used, not one that picks another for each call; without a price nobody guesses", () => {
+  const m = (id, more = {}) => ({ id, label: id, capabilities: { vision: true, tools: true }, ...more }), auto = m("auto", { routed: true });
+  assert.equal(bestModel([auto, m("good", { pricing: { tier: "metered", inputPerMillion: 2 } })]).id, "good");
+  assert.equal(bestModel([auto, m("dear-perhaps")]).id, "auto");
+  assert.equal(bestModel([auto, m("dear-perhaps"), m("some-mini")]).id, "some-mini", "VS Code tells no prices");
+  assert.equal(bestModel([auto]).id, "auto");
 });
 
 test("the model that answered is named only when the source says it", () => {

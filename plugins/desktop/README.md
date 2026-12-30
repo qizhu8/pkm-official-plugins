@@ -36,7 +36,7 @@ the mouse, one of them had taken almost 2 minutes.
 |---|---|---|
 | The card asks | *Let PKM do this on your computer?* No time to choose | *Let … use this computer until 07:00?* with the time |
 | It ends | when the task is done, failed or stopped | at that time; two minutes before, a card offers more time with one click |
-| Limits | 30 minutes of work (waiting for you does not count), 200,000 tokens, 60 steps; all in Settings | the time |
+| Limits | 30 minutes of work (waiting for you does not count), 20 credits, 40 pictures, 200,000 tokens, 60 steps; all in Settings | the time |
 
 At a limit PKM stops acting and asks: *Not finished yet. Done: …. Still to do: ….* with *Keep going* (the same amount again)
 and *Stop*. Without an answer it ends with that summary. It never goes on without your click.
@@ -265,7 +265,7 @@ that gets it, right before each button press, wheel turn, drop, key and characte
   program's content inside the app's window (a web view) counts as the app, unless it is blocked.
 - Windows-key shortcuts, Alt+Tab, Alt+Esc, Ctrl+Esc and Print Screen are refused, and no key stays down between steps.
 
-Not limited (the card says so): the agent may still **see** the whole screen it works on, and an allowed app may itself open another one
+Not limited: the agent reads the titles of the other windows, sees the whole screen when you say yes to that, and an allowed app may itself open another one
 (a link, a file) – the agent then cannot use that one. Also not covered: a program that has the name of an allowed one; a
 global shortcut another program registered; the pointer passes over other windows on its way (without a button down);
 `focus_app` taps Alt once in the active window, which Windows needs to let another come to the front; the microseconds
@@ -321,7 +321,7 @@ Each step is one call of the model. The task list, the last card and PKM Chat's 
 GitHub Copilot reported for the calls, and the model (*1.24 credits · GitHub Copilot, Auto*). Calls, pictures, tokens and the share of
 the task's limit are in the details of PKM Chat's card and in `desktop_task_status`. Nothing is guessed: if Copilot reports credits for only
 some calls it says *at least*, for none *Credits not reported*. Models that are not billed through Copilot show their tokens. With *Auto*
-the model is named only if Copilot says which one answered; through VS Code it does not. The limit is 200,000 tokens per task; the
+the model is named only if Copilot says which one answered; through VS Code it does not, so a model with a name is taken where its price is known or it is a small one. The limit is 200,000 tokens per task; the
 model is told at 80 %. Tasks replayed with a scripted model and counted one way (4 bytes of text = 1 token, a picture =
 width × height / 750; `tests/cost.test.mjs`; the windows are modelled after real ones):
 
@@ -410,6 +410,17 @@ ended with one down. Then two things for you: move the mouse, and press Esc twic
 What needs your pointer: anything that is drawn or dragged, and what has no name for Windows. Buttons and fields with a name work without it.
 Pen and touch of Windows' own making are tried in the test window; whether another program takes them is only known by trying it there.
 
+## What a task sees and may use
+
+- **Pictures** are of the window in front, cut to its edge; titled windows of other programs that lie over it are black. No window of the task in
+  front: no picture. The whole screen (`look {what: "screen", why}`) is shown only after the user said yes to that reason, once for the task.
+- **Limits**: `maxCredits` (20), `maxPictures` (40), `maxTokens`, `workMinutes` and `maxSteps` ask the user before it goes on. `limits: {credits,
+  pictures}` of `desktop_task` is the caller's: nobody is asked, the task ends as `stopped`. Credits are known after a call, so no call begins that
+  would pass the limit if it cost as much as the dearest one so far; a model whose provider reports no credits is held by the others.
+- **Going round in circles**: the helper says which of the last 24 looks showed the same screen (`like`, less than 0.4 % of the tiles different). The
+  same words or the same clicks from the same screen are refused, three times end the task. Typing, scrolling and dragging go on and are not counted.
+- **The head of the list** (`usage.ts`, `head`) is no row of the list: credits, model, pictures and time are never scrolled away.
+
 ## Many steps from data
 
 For a caller that does the work itself: `desktop_task {goal, apps?, hands: true}` asks the user like every task and then waits for its caller. It
@@ -443,8 +454,13 @@ gives it. A stretch has `steps`, or `parts: [{id, setup, steps, seen}]`:
   than 150 ms before the hand came. Such steps are counted in `unproven`.
 - `within: [x, y, width, height]` is for a file nobody read: only lines and points inside of it, no key, text or name; `digest` is its SHA-256.
 - **Limits, in code:** 4 pictures and one more for every 20 steps done, 2 small copies, 6 stretches of fewer than 4 steps.
-- Before the first click on each name, and before Enter and Delete, the same review as for every task decides whether it sends, pays or deletes. A
-  yes is for this one time, and such a step is never done twice.
+- **What sends, pays or deletes asks the user, whoever began the run** (a person, an agent, a schedule, a run that goes on). Right before each
+  press Windows is asked what is under the point, also for points inside `within`, so a button that appears there in the middle is seen. The same
+  review as for every task judges its name. A button without a name, and Enter (a line break in a text too), Space, Delete or Alt where nothing is
+  known about the place, asks each time. A window that is one picture for Windows (games, drawing surfaces) is asked about once per task. A yes is
+  for this one time, and such a step is never done twice. In `setup`, which may be done again, such things are refused.
+- A line is a drag and is not judged point by point, only when it begins and ends on the same button; a dot counts as a click.
+- `{ "key": "W", "ms": 800 }` holds a key: one down, one up. `repeat: true` sends the repeats a text field expects.
 - As an Action (`run_stretch` in the manifest) it reports to PKM's Workflows and keeps, for the run, which parts are certain. A part in which
   something may be done only once and that was cut off by the end of PKM is `unclear`.
 
@@ -519,7 +535,7 @@ it is a task),
 
 ## Settings
 
-Before PKM asks whether to keep going: working time (30 min), tokens (200,000), steps (60). Time for an agent without a task
+Before PKM asks whether to keep going: working time (30 min), credits (20), pictures (40), tokens (200,000), steps (60). Time for an agent without a task
 (30 min), continue by itself (on), pause after idle (10 min), end when a request waits for you (30 min), cursor speed (slow · normal · fast · instant), where a job works when its page is not open yet (window · tab), remember how a job was done (on),
 blocked apps (terminals, Registry Editor, Task Manager, Windows Security, Settings, VS Code, password managers,
 banking words; Windows security and sign-in windows are always blocked), allowed apps (exceptions you choose), model.

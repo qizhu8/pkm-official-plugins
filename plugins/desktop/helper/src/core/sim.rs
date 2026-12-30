@@ -54,6 +54,8 @@ pub struct SimDesktop {
     chord_logged: bool,
     /// A window that appears in front after so many more input events (another app steals the focus).
     popup: Option<(usize, SimWindow)>,
+    /// A small window of another program that stays on top without being in front.
+    pub over: Option<SimWindow>,
     /// Windows shows its secure screen (UAC, sign-in): nothing can be captured.
     pub secure: bool,
     /// Outlook says in a line that a mail went out, and with which number.
@@ -73,6 +75,10 @@ pub struct SimDesktop {
     pub clock: std::sync::Arc<std::sync::atomic::AtomicU64>,
     last_move: u64,
     clicked: Option<(Point, u64)>,
+    /// A Chinese input method is on: it takes letters. And shortcuts that another program owns.
+    pub ime: bool,
+    pub ime_off: bool,
+    pub owned: Vec<Vec<Key>>,
     /// Windows that are made small.
     pub small: Vec<SimWindow>,
     /// The window in front is a question of its program: no other comes before it.
@@ -115,7 +121,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, small: Vec::new(), stuck: false, canvas: None, hand: None }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, over: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -138,6 +144,11 @@ impl SimDesktop {
     /// As `steal_focus_after`, a small window over Notepad's top left corner only.
     pub fn cover_corner_after(&mut self, events: usize) {
         self.popup = Some((events, win("chrome.exe", "Chat", Rect { x: 700, y: 400, width: 200, height: 150 }, [255, 250, 240], vec![])));
+    }
+
+    pub fn show_over(&mut self) {
+        let at = self.windows.first().map(|w| w.rect).unwrap_or_default();
+        self.over = Some(win("chat.exe", "Chat", Rect { x: at.x - 40, y: at.y - 40, width: 160, height: 120 }, [255, 250, 240], vec![]));
     }
 
     /// Notepad's own Save As dialog, a file dialog that a Windows program shows for Notepad, and one it shows for Mail.
@@ -372,7 +383,7 @@ impl Desktop for SimDesktop {
     }
 
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> {
-        self.windows.iter().map(|w| (w.id, Self::info(w), w.rect)).collect()
+        self.over.iter().chain(&self.windows).map(|w| (w.id, Self::info(w), w.rect)).collect()
     }
 
     fn placed(&self, window: isize) -> Option<Placed> {
@@ -455,6 +466,9 @@ impl Desktop for SimDesktop {
                 }
             }
         }
+        if let Some(w) = &self.over {
+            paint(w.rect, w.color);
+        }
         Ok(Bgra { width: w, height: h, data })
     }
 
@@ -518,6 +532,19 @@ impl Desktop for SimDesktop {
 
     fn root_at(&self, p: Point) -> isize {
         self.top_at(p).map_or(0, |i| self.windows[i].id)
+    }
+
+    fn letters(&mut self, _k: Key) {
+        self.ime_off = true;
+    }
+    fn letters_end(&mut self) {
+        self.ime_off = false;
+    }
+    fn composes(&self) -> bool {
+        self.ime && !self.ime_off
+    }
+    fn taken(&self, keys: &[Key]) -> bool {
+        self.owned.iter().any(|o| o == keys)
     }
 
     fn in_menu(&self) -> bool {
@@ -592,8 +619,8 @@ impl Desktop for SimDesktop {
             if !self.held_keys.contains(&k) {
                 self.held_keys.push(k);
             }
-            if let Key::Vk(v) = k {
-                self.reach(&format!("key:{v}"), 0, 0);
+            if let (Key::Vk(v), false) = (k, self.owned.contains(&self.held_keys)) {
+                self.reach(&format!("key:{}", if self.composes() && (0x30..=0x5A).contains(&v) { 229 } else { v }), 0, 0);
             }
             self.chord_logged = false;
             return Ok(());

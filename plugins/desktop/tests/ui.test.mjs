@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const { chromium } = await import(process.env.PKM_PLAYWRIGHT ?? createRequire(import.meta.url).resolve("playwright"));
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), ui = path.join(root, "ui");
 const TABLE = { at: 1798600000000, seconds: 96.4, done: true, pace: { pointUs: 500, characterUs: 0 }, long: { points: 10000, lost: 0, whole: true, seconds: 5.2 }, slow: { perSecond: 240 },
-  text: { characters: 10000, wrong: 0, perSecond: 4200 }, kinds: { of: 14, wrong: ["wheel sideways"] }, across: { of: 400, lost: 0, whole: true }, dies: { wasDown: true, isDown: false },
+  text: { characters: 10000, wrong: 0, perSecond: 4200 }, kinds: { of: 14, wrong: ["wheel sideways", "a key that repeats", "a shortcut with Ctrl and Shift"], taken: ["CTRL+SHIFT+F9"] }, across: { of: 400, lost: 0, whole: true }, dies: { wasDown: true, isDown: false },
   stop: { mouse: { tried: true, noticed: 9, ms: 12, doubtful: 6, down: [] }, esc: { tried: false } }, screens: [{ number: 1, scale: 1.5, hits: { of: 40, within1: 40 }, lost: 0, of: 1000 }, { number: 2, scale: 1, hits: { of: 40, within1: 38 }, lost: 3, of: 1000 }],
   quiet: [{ way: "pen", works: true, movesPointer: false, takesFocus: true }, { way: "touch", works: true, movesPointer: true, takesFocus: false }, { way: "messages", works: true, movesPointer: false }, { way: "element", works: true, movesPointer: false }, { way: "field", works: false }] };
 const JOBS = [{ name: "lists", title: "Parcel <b>lists</b>", steps: [{ purpose: "Open the list of the depot", ways: 1 }, { purpose: "Give it the file", holds: "Lines read: 250", ways: 2 }] }, { name: "rooms", title: "Rooms", steps: [{ purpose: "Fill in the request", ways: 1 }] }];
@@ -123,8 +123,9 @@ for (const lang of ["en", "zh-hans"]) test(`the test of mouse and keyboard, and 
   assert.match(await view.locator("#tested").innerText(), en ? /^Tested .*2026/ : /2026.*测过/);
   await view.locator("#hands > summary").click();
   const table = (await view.locator("#measured").innerText()).replace(/\s+/g, " ");
-  for (const said of en ? [/Clicks on screen 1 \(150 %\) 40 of 40 within 1 pixel\./, /3 of 1,000 points were lost/, /10,000 points in one go, none lost, 1,923 a second/, /Not right: wheel sideways/, /Noticed after 9 ms, still after 12 ms\. The last 6 points are doubtful/, /Not tried/, /Every key is let go/, /Works\. Your pointer stays where it is\. The window comes to the front/, /Does not work here/]
-    : [/屏幕 1 上的点击（150%） 40 次里有 40 次误差不超过 1 像素/, /10,000 个点一笔画完/, /9 毫秒后发现，12 毫秒后完全停下。最后 6 个点不能算数/, /不正确：滚轮横向/, /所有按键都会松开/]) assert.match(table, said);
+  for (const said of en ? [/Clicks on screen 1 \(150 %\) 40 of 40 within 1 pixel\./, /3 of 1,000 points were lost/, /10,000 points in one go, none lost, 1,923 a second/, /Not right: wheel sideways, a key that repeats, a shortcut with Ctrl and Shift\./, /Shortcut CTRL\+SHIFT\+F9: taken by another program/, /Noticed after 9 ms, still after 12 ms\. The last 6 points are doubtful/, /Not tried/, /Every key is let go/, /Works\. Your pointer stays where it is\. The window comes to the front/, /Does not work here/]
+    : [/屏幕 1 上的点击（150%） 40 次里有 40 次误差不超过 1 像素/, /10,000 个点一笔画完/, /9 毫秒后发现，12 毫秒后完全停下。最后 6 个点不能算数/, /不正确：滚轮横向/, /被别的程序占用/, /所有按键都会松开/]) assert.match(table, said);
+  assert.doesNotMatch(table, /dc\.hands/);
   await e.picture("hands");
   // One that came to nothing: what he can do is on the page, what is known goes with Copy; the table before it stays.
   await set(e, () => { hands = { ...hands, failed: "PKM could not test. Try again.", last: { at: 1798600900000, done: false, code: "window", why: "window: it ended", apart: { exitCode: 5 } } }; hands.table.apart = { exitCode: 5 }; event("desktop.hands.changed"); });

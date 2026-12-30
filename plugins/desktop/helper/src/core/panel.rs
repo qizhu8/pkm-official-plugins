@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 
 /// The list, before the user made it larger or smaller; and how small and large it may be.
 const LIST: (i32, i32) = (380, 520);
-const LEAST: (i32, i32) = (300, 220);
+const LEAST: (i32, i32) = (300, 260);
 /// The corner where its size is changed.
 pub const GRIP: i32 = 20;
 pub const SIDE_WIDTH: i32 = 320;
@@ -89,8 +89,10 @@ pub struct Content {
     pub title: String,
     /// For the bar: "12 of 45 · the row".
     pub short: String,
-    /// What it cost so far.
+    /// What it cost so far, of how much, by which model: never scrolled away.
     pub usage: String,
+    /// What it can see.
+    pub sees: String,
     /// How much of a job is done, 0 to 1.
     pub part: Option<f64>,
     pub steps: Vec<Entry>,
@@ -114,7 +116,7 @@ impl Content {
             Some(Entry { mark, text: one_line(&s["text"], 600), inner: s["inner"] == true }).filter(|e| !e.text.is_empty())
         }).take(400).collect();
         let tools = v["tools"].as_array().into_iter().flatten().filter_map(|t| Some((if t["id"] == "copy" { "copy".into() } else { format!("tool:{}", one_line(&t["id"], 20)) }, one_line(&t["label"], 24)))).filter(|(id, label)| !matches!(id.as_str(), "" | "tool:") && !label.is_empty()).take(3).collect();
-        Content { tools, part: v["part"].as_f64().filter(|p| (0.0..=1.0).contains(p)), copy: v["copy"].as_str().unwrap_or("").chars().take(200_000).collect(), short: one_line(&v["short"], 200), stop: one_line(&v["stop"], 80), title: one_line(&v["title"], 2000), usage: one_line(&v["usage"], 200), steps }
+        Content { tools, part: v["part"].as_f64().filter(|p| (0.0..=1.0).contains(p)), copy: v["copy"].as_str().unwrap_or("").chars().take(200_000).collect(), short: one_line(&v["short"], 200), stop: one_line(&v["stop"], 80), title: one_line(&v["title"], 2000), usage: one_line(&v["usage"], 200), sees: one_line(&v["sees"], 120), steps }
     }
     pub fn now(&self) -> Option<&str> {
         self.steps.iter().rev().find(|e| matches!(e.mark, Mark::Now | Mark::Waits)).map(|e| e.text.as_str())

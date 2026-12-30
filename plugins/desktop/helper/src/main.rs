@@ -288,6 +288,15 @@ struct Session {
     title: String,
 }
 
+/// The last looks of a task.
+#[derive(Default)]
+struct Looked {
+    /// Their number and what they showed, in tiles.
+    frames: std::collections::VecDeque<(u64, Vec<u64>)>,
+    /// The last picture was one of the whole screen.
+    whole: bool,
+}
+
 pub struct Shared {
     out: Mutex<std::io::Stdout>,
     pub interrupt: Arc<Interrupt>,
@@ -298,6 +307,7 @@ pub struct Shared {
     shown: AtomicBool,
     busy: AtomicBool,
     hashes: Mutex<Option<Vec<u64>>>,
+    looked: Mutex<Looked>,
     seq: AtomicU64,
     snapshot: AtomicU64,
     last_physical: AtomicU64,
@@ -889,6 +899,15 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
         }
     }
     let changed = frame::changed(lock(&shared.hashes).as_deref(), &hashes);
+    let seq = shared.seq.fetch_add(1, Ordering::SeqCst) + 1;
+    // Which of the last looks were the same: whoever does the same from the same place goes round in circles.
+    let like: Vec<u64> = {
+        let mut looked = lock(&shared.looked);
+        let like = looked.frames.iter().filter(|(_, h)| frame::changed(Some(h), &hashes) < 0.004).map(|(n, _)| *n).collect();
+        looked.frames.push_back((seq, hashes.clone()));
+        if looked.frames.len() > 24 { looked.frames.pop_front(); }
+        like
+    };
     *lock(&shared.hashes) = Some(hashes);
     let foreground = shown(desktop.foreground());
     let front = desktop.front();
@@ -903,13 +922,27 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     let before = *lock(&shared.mapping);
     let number = |k: &str| image[k].as_f64().unwrap_or(0.0);
     let region = match what {
-        "window" => front.filter(|_| here).map(|f| Rect { x: f.area.x - 8, y: f.area.y - 8, width: f.area.width + 16, height: f.area.height + 16 }),
+        // Nothing beside it: what is around the window is not the task's.
+        "window" => front.filter(|_| here).map(|f| f.area),
         "area" => {
             let (a, b) = (before.to_screen(number("x"), number("y")), before.to_screen(number("x") + number("width"), number("y") + number("height")));
             Some(Rect { x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y })
         }
-        _ => None,
-    }.and_then(|r| screen.bounds.intersect(r)).filter(|r| r.width >= 16 && r.height >= 16).unwrap_or(screen.bounds);
+        _ => Some(screen.bounds),
+    }.and_then(|r| screen.bounds.intersect(r)).filter(|r| r.width >= 16 && r.height >= 16);
+    // No window to show is no reason to show the whole screen.
+    let what = if region.is_none() { "none" } else { what };
+    let region = region.unwrap_or(screen.bounds);
+    if what == "window" || what == "area" && !lock(&shared.looked).whole {
+        // Windows of other programs that lie over it.
+        let pid = foreground.pid;
+        let all = desktop.windows();
+        let above = all.iter().position(|(_, w, _)| w.pid == pid).unwrap_or(0);
+        all[..above].iter().filter(|(_, w, _)| !w.own).filter_map(|(.., r)| region.intersect(*r)).for_each(|r| shot.black(Rect { x: r.x - screen.bounds.x, y: r.y - screen.bounds.y, ..r }));
+    }
+    if matches!(what, "window" | "screen") {
+        lock(&shared.looked).whole = what == "screen";
+    }
     let mut map = before;
     let mut picture = None;
     // `own`: only of a window of the task.
@@ -938,7 +971,7 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     drop(shot);
     let cursor = map.to_frame(desktop.cursor());
     let mut out = json!({
-        "seq": shared.seq.fetch_add(1, Ordering::SeqCst) + 1, "width": map.width, "height": map.height, "scale": map.scale(),
+        "seq": seq, "like": like, "width": map.width, "height": map.height, "scale": map.scale(),
         "screen": { "number": screen.number, "width": screen.bounds.width, "height": screen.bounds.height }, "cursor": { "x": cursor.x, "y": cursor.y },
         "foreground": foreground, "changed": changed, "mime": "image/jpeg",
         "tookMs": began.elapsed().as_millis() as u64, "idleMs": now_ms().saturating_sub(shared.last_physical.load(Ordering::SeqCst)),
@@ -1298,6 +1331,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             shared.interrupt.clear();
             *lock(&shared.working) = None;
             *lock(&shared.hashes) = None;
+            *lock(&shared.looked) = Looked::default();
             shared.last_physical.store(now_ms(), Ordering::SeqCst);
             shared.status_text("working");
             shared.begins(true);
@@ -1318,7 +1352,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         // After `off` a late one must not bring the panel back.
         "panel" if !shared.shown.load(Ordering::SeqCst) => Err("the panel belongs to a session, and none is shown now".into()),
-        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "steps": p["steps"], "tools": p["tools"], "part": p["part"], "short": p["short"], "copy": p["copy"] })).map(|()| json!({ "shown": true })),
+        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "sees": p["sees"], "steps": p["steps"], "tools": p["tools"], "part": p["part"], "short": p["short"], "copy": p["copy"] })).map(|()| json!({ "shown": true })),
         // What the page looks like now, for the list on this screen; it is kept nowhere.
         "panel.picture" if !shared.shown.load(Ordering::SeqCst) => Err("the list belongs to a session, and none is shown now".into()),
         "panel.picture" => match p["data"].as_str() {
@@ -1611,6 +1645,10 @@ impl Desktop for SimBox {
     fn small_windows(&self, pid: u32) -> Vec<isize> { self.0.small_windows(pid) }
     fn minimized(&self) -> Vec<(isize, WindowInfo)> { self.0.minimized() }
     fn in_menu(&self) -> bool { self.0.in_menu() }
+    fn composes(&self) -> bool { self.0.composes() }
+    fn taken(&self, keys: &[crate::core::keys::Key]) -> bool { self.0.taken(keys) }
+    fn letters(&mut self, k: crate::core::keys::Key) { self.0.letters(k) }
+    fn letters_end(&mut self) { self.0.letters_end() }
     fn put_above(&mut self, window: isize) { self.0.put_above(window) }
     fn put_behind(&mut self, window: isize) { self.0.put_behind(window) }
     fn find_windows(&self, app: &str) -> Vec<(isize, crate::core::WindowInfo)> { self.0.find_windows(app) }
@@ -1648,6 +1686,8 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
                 sim.marked.push(p["app"].as_str().unwrap_or("chrome.exe").into());
             }
         }
+        "over" => sim.show_over(),
+        "nothing" => sim.windows.clear(),
         "cover-corner" => sim.cover_corner_after(p["after"].as_u64().unwrap_or(0) as usize),
         "steal-focus" => sim.steal_focus_after(p["after"].as_u64().unwrap_or(0) as usize),
         "file-dialogs" => sim.show_file_dialogs(),
@@ -1655,6 +1695,11 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         // A program to draw and fill in (core/canvas.rs); a window made small; the user scrolls it, or picks another tool.
         "canvas" => {
             sim.show_canvas(p["x"].as_i64().unwrap_or(200) as i32, p["y"].as_i64().unwrap_or(100) as i32);
+        }
+        "canvas-button" => {
+            let n = |k: &str| p[k].as_i64().unwrap_or(0) as i32;
+            let trap = (p["after"].as_u64().unwrap_or(0) as usize, p["name"].as_str().unwrap_or("").to_string(), Rect { x: n("x"), y: n("y"), width: n("width"), height: n("height") });
+            sim.canvas.iter_mut().for_each(|c| c.trap = Some(trap.clone()));
         }
         "small" => sim.make_small(p["app"].as_str().unwrap_or("")),
         "scrolled" => sim.canvas.iter_mut().for_each(|c| c.scrolled = p["by"].as_i64().unwrap_or(0) as i32),
@@ -1824,7 +1869,7 @@ fn main() {
 fn build(backend: &'static str) -> Result<Shared, String> {
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
         out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
-        desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), seq: AtomicU64::new(0),
+        desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false),
         mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), unwatched: None,
     };
