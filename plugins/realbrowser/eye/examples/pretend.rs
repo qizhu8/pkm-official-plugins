@@ -58,6 +58,7 @@ mod win {
         let make = |class, title: &str, style, r: (i32, i32, i32, i32), parent| CreateWindowExW(WINDOW_EX_STYLE(0), class, &HSTRING::from(title), style, r.0, r.1, r.2, r.3, parent, None, Some(instance), None).unwrap();
         make(w!("Chrome_MessageWindow"), &std::env::args().nth(1).unwrap(), WINDOW_STYLE(0), (0, 0, 0, 0), Some(HWND_MESSAGE));
         let b = make(w!("Chrome_WidgetWin_1"), "A page", WS_OVERLAPPEDWINDOW, (100, 80, 1000, 560), None);
+        let _ = SetWindowPos(b, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
         let _ = ShowWindow(b, SW_SHOW);
         let cover = make(w!("Other"), "Something else", WS_OVERLAPPEDWINDOW, (760, 60, 420, 220), None);
         let (tx, rx) = std::sync::mpsc::channel::<String>();
