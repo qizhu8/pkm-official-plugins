@@ -54,7 +54,7 @@ export function fakeVoice({ put = () => null } = {}) {
 }
 
 export async function show(t, { front = "labels.exe", plugins = [], manuals = fakeManuals(), wrap = l => l, ...more } = {}) {
-  const told = [], e = await setup(t, [], { plugins: [...(manuals ? [manuals.plugin] : []), ...plugins], wrap: l => { l.onEvent(x => told.push(x)); const w = wrap(l); return new Proxy(w, { get: (o, k) => k === "request" ? async (op, p, ms) => { if (op === "show.windows" && !w.scene) { w.scene = true; await o.request("sim.scene", { show: "littles", front }); } return o.request(op, p, ms); } : typeof o[k] === "function" ? o[k].bind(o) : o[k] }); }, ...more });
+  const told = [], e = await setup(t, [], { plugins: [...(manuals ? [manuals.plugin] : []), ...plugins], wrap: l => { l.onEvent(x => told.push(x)); const w = wrap(l); return new Proxy(w, { get: (o, k) => k === "request" ? async (op, p, ms) => { if (op === "show.windows" && !w.scene) { w.scene = true; await o.request("sim.scene", front === "mspaint.exe" ? { show: "basics", starts: front } : { show: "littles", front }); } return o.request(op, p, ms); } : typeof o[k] === "function" ? o[k].bind(o) : o[k] }); }, ...more });
   const rec = (method, args = {}) => e.host.call("pkm.desktop.record", method, args);
   const h = (what, o = {}) => e.helper().request("sim.hand", { do: what, ...o }), wait = ms => h("wait", { ms });
   const begin = async (more = {}) => { const { windows } = await rec("windows"); await rec("start", { window: windows.find(w => w.app === front).id, ...more }); await wait(450); };

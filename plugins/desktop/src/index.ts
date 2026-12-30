@@ -34,8 +34,10 @@ import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
 import { Loop } from "./loop.js";
 import { copyOf, Explorer, modes, type Mode } from "./explore.js";
-import { forget as forgetLearned, functionText, manuals as learnedManuals, tidy as tidyLearned } from "./store.js";
-import { RECORD, Showing, showMethods } from "./show/index.js";
+import { forget as forgetLearned, functionText, groups, manuals as learnedManuals, tidy as tidyLearned } from "./store.js";
+import { again, programName, proved, RECORD, Showing, showMethods, type Hands } from "./show/index.js";
+import { filled, type Node, type Tried } from "./show/steps.js";
+import { sentence, type Tongue } from "./show/words.js";
 import * as manuals from "./manual.js";
 import { checksOf, emptyBin, keepRun, looks, onePage, pathOf, picture, putBack, remove, runs, shareRun, stillThere, tidySeen } from "./seen.js";
 import { checksFor, type Check } from "./checks.js";
@@ -380,6 +382,41 @@ export function createPlugin(options: Options = {}) {
       void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
     })();
     return { taskId: task.id };
+  }
+  /** What he showed, done once more by PKM (show/again.ts): an ordinary task for this one program, without a model. */
+  async function showAgain(a: { id: string; first: string; only?: string; values: Record<string, string>; lang: Tongue }): Promise<void> {
+    const r = showing.get(a.id), p = r.parts.find(x => x.first === a.first)!, exe = r.program.exe, w = words(lang), began = Date.now();
+    const says = (s: Parameters<Hands["begins"]>[0]) => sentence(s, a.lang, t => filled(t, r.params, a.values)), is = (t: Omit<Tried, "at" | "values">) => showing.triedIs(a.id, a.only ? `only:${a.only}` : a.first, { ...t, at: began, values: a.values });
+    const task = await open({ goal: fill(w.againGoal, { name: a.only ? says(r.steps.find(s => s.id === a.only)!) : p.name || "…", app: programName(r) }), apps: [exe], hands: true }, await settings(), "", undefined, false);
+    const own = async () => (await task.link.request<{ windows: Array<{ window?: number; app: string; title?: string; front?: boolean; minimized?: boolean; at?: number[] }> }>("own.windows", {}, 15_000)).windows.filter(x => x.window !== undefined);
+    const hands: Hands = {
+      nodes: async () => ((await task.link.request<{ uiTree?: { nodes: Array<Node & { on: Node["rect"] }> } }>("observe", { quick: true, uiTree: { maxNodes: 900, depth: 25, places: true } }, 20_000)).uiTree?.nodes ?? []).map(({ on, ...n }) => ({ ...n, rect: on })),
+      windows: async () => (await own()).filter(x => x.at && !x.minimized).map(x => ({ id: x.window!, title: x.title ?? "", rect: { x: x.at![0], y: x.at![1], width: x.at![2], height: x.at![3] }, ...(x.front ? { front: true } : {}) })),
+      do: async actions => {
+        if (!await task.myTurn()) throw new Error(w.againTaken);
+        const d = await task.link.request<{ status: string; reason?: string; results?: Array<{ error?: string }> }>("act", { actions, speed: "normal" }, 60_000);
+        if (d.status === "interrupted" || d.status === "paused") throw new Error(w.againTaken);
+        if (d.status !== "completed") throw new Error(d.results?.map(x => x.error).find(Boolean) ?? d.reason ?? d.status);
+      },
+      colours: async points => (await task.link.request<{ at: Array<number[] | null> }>("paper", { points }, 15_000)).at,
+      mayI: s => task.mayI({ level: "approve", kind: s.risk === "purchase" ? "payment" : s.risk === "overwrite" ? "unknown" : s.risk, label: says(s) }),
+      begins: s => { const step = task.begins(says(s), "shown", false); return error => task.stepEnds(step, error); },
+    };
+    is({ state: "running" });
+    void (async () => {
+      try {
+        if (!await task.requestGrant("")) { is({ state: "stopped", why: JSON.stringify({ is: "no" }) }); return; }
+        const open1 = await own();
+        if (!open1.length) { is({ state: "differs", why: JSON.stringify({ is: "window" }) }); await task.end("failed", w.againClosed); return; }
+        await hands.do([{ type: "focus_app", app: exe }]);
+        const came = await again(hands, r, p, a.values, a.only), about = await task.link.request<{ version?: string } | null>("about", { window: open1[0].window }, 5000).catch(() => null), ms = Date.now() - began;
+        const good = came.state === "proven" || came.state === "done";
+        if (came.state === "proven" && !a.only) await proved(ctx, showing.get(a.id), p, came.pattern!, { ms, ...(about?.version ? { version: about.version } : {}) });
+        const { pattern: _, ...said } = came;
+        is({ ...said, ms });
+        if (!task.final) await task.end(good ? "done" : "failed", came.why?.replace(/^\{.*\}$/, w.againDiffers) ?? came.saw ?? "", good ? fill(w.againDone, { saw: came.saw ?? "–" }) : undefined);
+      } catch (error) { is({ state: "stopped", why: (error as Error).message }); if (!task.final) await task.end("failed", (error as Error).message); }
+    })();
   }
   const ownOf = (taskId: unknown): OwnHands => {
     const task = find(taskId), mine = own.get(task.id);
@@ -966,7 +1003,7 @@ export function createPlugin(options: Options = {}) {
           pageOnly(info);
           const s = learning?.session;
           return { possible: possibleHere(), modes: modes(), session: s ? { ...s, log: undefined, limit: s.limit / 1e9, spent: s.spent / 1e9 } : null,
-            manuals: (await (cleared ??= tidyLearned(ctx).catch(() => undefined)), await learnedManuals(ctx)).map(m => ({ app: m.app, name: m.name, version: m.version, about: m.about, at: m.at, cautions: m.cautions, functions: m.functions.map(({ machine: _m, tasks: _t, ...f }) => ({ ...f, text: functionText(m, { ...f } as never) })) })) };
+            manuals: (await (cleared ??= tidyLearned(ctx).catch(() => undefined)), await learnedManuals(ctx)).map(m => ({ app: m.app, name: m.name, version: m.version, about: m.about, at: m.at, cautions: m.cautions, places: groups(m), functions: m.functions.map(({ machine: _m, tasks: _t, ...f }) => ({ ...f, text: functionText(m, { ...f } as never) })) })) };
         },
         "learn.copy": (_args: any, _c, info) => { pageOnly(info); if (!learning) throw new Error("nothing was learned yet"); return { text: copyOf(learning.session, ctx.manifest.version) }; },
         "learn.stop": async (args: any, _c, info) => { needUser(info, args); const t = learning && tasks.get(learning.session.taskId); if (t && !t.final) await t.end("stopped", "stopped by the user"); return {}; },
@@ -991,7 +1028,7 @@ export function createPlugin(options: Options = {}) {
           return { cleared: done.length };
         },
       },
-      [RECORD]: showMethods(showing, showHost, { user: (info, args) => needUser(info, args), page: pageOnly, possible: possibleHere }),
+      [RECORD]: showMethods(showing, showHost, { user: (info, args) => needUser(info, args), page: pageOnly, possible: possibleHere, again: a => showAgain(a) }),
       // The user's answer in Needs You.
       [DOER]: {
         allow: (args: any, _c, info) => doer().allow(args, info),
@@ -1075,7 +1112,7 @@ export { listedIn } from "./list.js";
 export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";
 export { Steps, derive, cutsOf } from "./show/steps.js";
 export { programName } from "./show/index.js";
-export { sentence, markdown, outcome, then as shownThen, asks as shownAsks } from "./show/words.js";
+export { how as shownHow, sentence, markdown, outcome, then as shownThen, asks as shownAsks } from "./show/words.js";
 export { TreeView } from "./tree.js";
 export { Talk } from "./talk.js";
 export { answeredBy, bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";

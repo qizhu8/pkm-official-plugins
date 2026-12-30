@@ -1,0 +1,142 @@
+PKM, shown by the user · {"plugin":"0.7.0-beta.17","node":"v24.22.3","lang":"en"}
+program {"exe":"mspaint.exe","version":"11.2611.71.0","window":"Untitled - Paint"}
+23 steps, 0 sentences, 80.284s, pauses 0
+
+## Eraser
+- s1 32.2s Click “Pencil” → “Pencil” is on, “Brushes” is closed
+- s2 32.9s Drag this place (middle, 40 % from the left and 45 % from the top) to the right and down → “Undo” is ready, “544, 992px” appears [drag]
+- s3 35.1s Drag this place (bottom left, 30 % from the left and 76 % from the top) to the right and up [drag]
+- s4 37.4s Click “Eraser” → “Eraser” is on, “Pencil” is off
+- s5 38.1s Drag this place (middle, 41 % from the left and 45 % from the top) to the left [drag]
+- s6 40.9s Click “Stickers” → “Stickers” is open, “Collection” appears
+- s7 41.7s Click “Stickers” → “Stickers” is closed
+- s8 43.5s Click “Eraser”
+- s9 46.7s Drag this place (middle, 42 % from the left and 37 % from the top) to the right and down [drag]
+- s10 52.2s Click “Brushes” → “PopupHost” opens, “Brushes” is open
+- s11 52.9s Click “Brushes” → “PopupHost” closes, “Brushes” is closed
+- s12 53.6s Click “Brushes” → “Brushes” is selected, “Eraser” is off
+- s13 55.0s Click “Eraser” → “Eraser” is on, “Brushes” is closed
+- s14 56.5s Set “Size” to  → “1085, 599px” appears [drag]
+- s15 58.2s Drag this place (middle, 48 % from the left and 53 % from the top) to the left and down [drag]
+- s16 62.1s Click “Pencil” → “Pencil” is on, “Eraser” is off
+- s17 63.8s Drag this place (left, 15 % from the left and 59 % from the top) to the right [drag]
+- s18 65.0s Set “Size” to  → “PopupHost” opens, “1084, 328px” appears [drag]
+- s19 65.8s Drag this place (middle, 47 % from the left and 41 % from the top) to the right and down → “PopupHost” closes [drag]
+- s20 67.4s Drag this place (left, 21 % from the left and 36 % from the top) to the right and down [drag]
+- s21 69.3s Set “Opacity” to  → “1144, 807px” appears [drag]
+- s22 70.3s Drag this place (middle, 50 % from the left and 65 % from the top) to the left and down → “253, 671px” appears [drag]
+- s23 72.5s Drag this place (left, 32 % from the left and 48 % from the top) to the right and up [drag]
+
+questions:
+[]
+steps:
+{"id":"s1","from":32175,"to":32295,"do":{"what":"click"},"target":{"role":"button","name":"Pencil","id":"PencilTool"},"after":{"marks":[{"kind":"state","role":"button","name":"Pencil","value":"on"},{"kind":"state","role":"radio button","name":"Brushes","value":"collapsed"},{"kind":"new","role":"text","name":"822, 538px"}]}}
+{"id":"s2","from":32864,"to":34605,"do":{"what":"drag","by":{"x":0.241,"y":0.183}},"target":{"role":"","name":"","place":{"x":0.402,"y":0.447,"w":0,"h":0}},"weak":"drag","after":{"marks":[{"kind":"state","role":"button","name":"Undo","value":"enabled"},{"kind":"new","role":"text","name":"544, 992px"},{"kind":"gone","role":"text","name":"822, 538px"}]}}
+{"id":"s3","from":35123,"to":36060,"do":{"what":"drag","by":{"x":0.383,"y":-0.044}},"target":{"role":"","name":"","place":{"x":0.301,"y":0.761,"w":0,"h":0}},"weak":"drag","after":{"marks":[{"kind":"gone","role":"text","name":"544, 992px"}]}}
+{"id":"s4","from":37395,"to":37470,"do":{"what":"click"},"target":{"role":"button","name":"Eraser","id":"EraserTool"},"after":{"marks":[{"kind":"state","role":"button","name":"Eraser","value":"on"},{"kind":"state","role":"button","name":"Pencil","value":"off"},{"kind":"new","role":"text","name":"837, 445px"},{"kind":"new","role":"button","name":"Generative erase"}]}}
+{"id":"s5","from":38100,"to":39076,"do":{"what":"drag","by":{"x":-0.031,"y":0.01}},"target":{"role":"","name":"","place":{"x":0.412,"y":0.448,"w":0,"h":0}},"weak":"drag","after":{"marks":[{"kind":"gone","role":"text","name":"837, 445px"}]}}
+{"id":"s6","from":40892,"to":40981,"do":{"what":"click"},"target":{"role":"button","name":"Stickers"},"after":{"marks":[{"kind":"state","role":"button","name":"Stickers","value":"expanded"},{"kind":"new","role":"text","name":"Collection"},{"kind":"new","role":"list item","name":"Collection sticker"},{"kind":"new","role":"button","name":"Generate stickers"},{"kind":"new","role":"button","name":"Close"}]}}
+{"id":"s7","from":41686,"to":41753,"do":{"what":"click"},"target":{"role":"button","name":"Stickers"},"after":{"marks":[{"kind":"state","role":"button","name":"Stickers","value":"collapsed"},{"kind":"gone","role":"text","name":"Collection"},{"kind":"gone","role":"list item","name":"Collection sticker"}]}}
+{"id":"s8","from":43471,"to":43576,"do":{"what":"click"},"target":{"role":"button","name":"Eraser","id":"EraserTool"}}
+{"id":"s9","from":46696,"to":50942,"do":{"what":"drag","by":{"x":0.022,"y":0.108}},"target":{"role":"","name":"","place":{"x":0.419,"y":0.37,"w":0,"h":0}},"weak":"drag","after":{"marks":[]}}
+{"id":"s10","from":52202,"to":52299,"do":{"what":"click"},"target":{"role":"radio button","name":"Brushes","id":"BrushesSplitButton"},"after":{"marks":[{"kind":"opened","name":"PopupHost"},{"kind":"state","role":"radio button","name":"Brushes","value":"expanded"}]}}
+{"id":"s11","from":52877,"to":52967,"do":{"what":"click"},"target":{"role":"radio button","name":"Brushes","id":"BrushesSplitButton"},"after":{"marks":[{"kind":"closed","name":"PopupHost"},{"kind":"state","role":"radio button","name":"Brushes","value":"collapsed"}]}}
+{"id":"s12","from":53582,"to":53687,"do":{"what":"click"},"target":{"role":"radio button","name":"Brushes","id":"BrushesSplitButton"},"after":{"marks":[{"kind":"state","role":"radio button","name":"Brushes","value":"selected"},{"kind":"state","role":"button","name":"Eraser","value":"off"},{"kind":"gone","role":"button","name":"Generative erase"}]}}
+{"id":"s13","from":55023,"to":55104,"do":{"what":"click"},"target":{"role":"button","name":"Eraser","id":"EraserTool"},"after":{"marks":[{"kind":"state","role":"button","name":"Eraser","value":"on"},{"kind":"state","role":"radio button","name":"Brushes","value":"collapsed"},{"kind":"new","role":"button","name":"Generative erase"}]}}
+{"id":"s14","from":56522,"to":57669,"do":{"what":"set","value":""},"target":{"role":"slider","name":"Size"},"weak":"drag","after":{"marks":[{"kind":"new","role":"text","name":"1085, 599px"}]}}
+{"id":"s15","from":58247,"to":60969,"do":{"what":"drag","by":{"x":-0.026,"y":0.072}},"target":{"role":"","name":"","place":{"x":0.478,"y":0.533,"w":0,"h":0}},"weak":"drag","after":{"marks":[{"kind":"gone","role":"text","name":"1085, 599px"}]}}
+{"id":"s16","from":62102,"to":62214,"do":{"what":"click"},"target":{"role":"button","name":"Pencil","id":"PencilTool"},"after":{"marks":[{"kind":"state","role":"button","name":"Pencil","value":"on"},{"kind":"state","role":"button","name":"Eraser","value":"off"},{"kind":"gone","role":"button","name":"Generative erase"}]}}
+{"id":"s17","from":63753,"to":64195,"do":{"what":"drag","by":{"x":0.167,"y":0.009}},"target":{"role":"","name":"","place":{"x":0.153,"y":0.586,"w":0,"h":0}},"weak":"drag"}
+{"id":"s18","from":64975,"to":65403,"do":{"what":"set","value":""},"target":{"role":"slider","name":"Size"},"weak":"drag","after":{"marks":[{"kind":"opened","name":"PopupHost"},{"kind":"new","role":"text","name":"1084, 328px"}]}}
+{"id":"s19","from":65808,"to":66415,"do":{"what":"drag","by":{"x":0.135,"y":0.156}},"target":{"role":"","name":"","place":{"x":0.469,"y":0.414,"w":0,"h":0}},"weak":"drag","after":{"marks":[{"kind":"closed","name":"PopupHost"},{"kind":"gone","role":"text","name":"1084, 328px"}]}}
+{"id":"s20","from":67443,"to":68065,"do":{"what":"drag","by":{"x":0.187,"y":0.121}},"target":{"role":"","name":"","place":{"x":0.206,"y":0.357,"w":0,"h":0}},"weak":"drag"}
+{"id":"s21","from":69273,"to":69948,"do":{"what":"set","value":""},"target":{"role":"slider","name":"Opacity"},"weak":"drag","after":{"marks":[{"kind":"new","role":"text","name":"1144, 807px"}]}}
+{"id":"s22","from":70300,"to":71380,"do":{"what":"drag","by":{"x":-0.044,"y":0.071}},"target":{"role":"","name":"","place":{"x":0.495,"y":0.654,"w":0,"h":0}},"weak":"drag","after":{"marks":[{"kind":"new","role":"text","name":"253, 671px"},{"kind":"gone","role":"text","name":"1144, 807px"}]}}
+{"id":"s23","from":72528,"to":73293,"do":{"what":"drag","by":{"x":0.051,"y":-0.046}},"target":{"role":"","name":"","place":{"x":0.32,"y":0.479,"w":0,"h":0}},"weak":"drag","after":{"marks":[{"kind":"gone","role":"text","name":"253, 671px"}],"slow":2512}}
+told by the helper:
+{"t":38,"look":1,"things":169,"named":124,"windows":["Untitled - Paint"],"field":{"role":"menu item","name":"File","at":[202,224,62,48],"letters":0}}
+{"t":560,"look":2,"moving":true,"things":169,"named":124,"windows":["Untitled - Paint"],"field":{"role":"menu item","name":"File","at":[202,224,62,48],"letters":0}}
+{"t":842,"look":3,"moving":true,"things":169,"named":124,"windows":["Untitled - Paint"],"field":{"role":"menu item","name":"File","at":[202,224,62,48],"letters":0}}
+{"t":1141,"look":4,"moving":true,"things":169,"named":124,"windows":["Untitled - Paint"],"field":{"role":"menu item","name":"File","at":[202,224,62,48],"letters":0}}
+{"t":1376,"look":5,"things":169,"named":124,"windows":["Untitled - Paint"],"field":{"role":"menu item","name":"File","at":[202,224,62,48],"letters":0}}
+{"t":6431,"look":6,"moving":true,"things":169,"named":124,"windows":["Untitled - Paint"],"field":{"role":"menu item","name":"File","at":[202,224,62,48],"letters":0}}
+{"t":8659,"look":7,"moving":true,"things":169,"named":124,"windows":["Untitled - Paint"],"field":{"role":"menu item","name":"File","at":[202,224,62,48],"letters":0}}
+{"t":9674,"look":8,"moving":true,"things":168,"named":123,"windows":["Untitled - Paint"],"field":{"role":"menu item","name":"File","at":[202,224,62,48],"letters":0}}
+{"t":11691,"look":9,"moving":true,"things":171,"named":126,"windows":["PopupHost","Untitled - Paint"],"field":{"role":"menu item","name":"File","at":[202,224,62,48],"letters":0}}
+{"t":12691,"look":10,"moving":true,"things":171,"named":126,"windows":["PopupHost","Untitled - Paint"],"field":{"role":"menu item","name":"File","at":[202,224,62,48],"letters":0}}
+{"t":14725,"look":11,"moving":true,"things":171,"named":126,"windows":["PopupHost","Untitled - Paint"],"field":{"role":"menu item","name":"File","at":[202,224,62,48],"letters":0}}
+{"t":16075,"look":12,"moving":true,"things":168,"named":123,"windows":["Untitled - Paint"],"field":{"role":"menu item","name":"File","at":[202,224,62,48],"letters":0}}
+{"t":17093,"look":13,"moving":true,"things":171,"named":126,"windows":["PopupHost","Untitled - Paint"],"field":{"role":"menu item","name":"File","at":[202,224,62,48],"letters":0}}
+{"t":18109,"look":14,"moving":true,"things":171,"named":126,"windows":["PopupHost","Untitled - Paint"],"field":{"role":"menu item","name":"File","at":[202,224,62,48],"letters":0}}
+{"t":21193,"look":15,"moving":true,"things":171,"named":126,"windows":["PopupHost","Untitled - Paint"],"field":{"role":"menu item","name":"File","at":[202,224,62,48],"letters":0}}
+{"t":23256,"look":16,"moving":true,"things":168,"named":123,"windows":["Untitled - Paint"],"field":{"role":"menu item","name":"File","at":[202,224,62,48],"letters":0}}
+{"t":32175,"press":"left","p":[651,318],"over":{"role":"image","name":"","at":[636,304,24,23]},"look":16,"ms":120}
+{"t":32559,"look":17,"moving":true,"things":169,"named":124,"windows":["Untitled - Paint"],"field":{"role":"button","name":"Pencil","id":"PencilTool","at":[624,292,48,47],"letters":0}}
+{"t":32864,"press":"left","p":[1422,942],"end":[2158,1256],"over":{"role":"group","name":"Using Pencil tool on Canvas","id":"image","at":[568,489,2305,1296]},"look":17,"ms":1741}
+{"t":35076,"look":18,"moving":true,"things":169,"named":124,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":35123,"press":"left","p":[1113,1482],"end":[2282,1405],"over":{"role":"group","name":"Using Pencil tool on Canvas","id":"image","at":[568,489,2305,1296]},"look":18,"ms":937}
+{"t":36302,"look":19,"moving":true,"things":169,"named":124,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":36610,"look":20,"moving":true,"things":168,"named":123,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":36860,"look":21,"things":168,"named":123,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":37395,"press":"left","p":[633,380],"over":{"role":"button","name":"Eraser","id":"EraserTool","at":[624,352,48,48]},"look":21,"ms":75}
+{"t":37806,"look":22,"moving":true,"things":170,"named":124,"windows":["Untitled - Paint"],"field":{"role":"button","name":"Eraser","id":"EraserTool","at":[624,352,48,48],"letters":0}}
+{"t":38095,"look":23,"moving":true,"things":170,"named":124,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":38100,"press":"left","p":[1451,943],"end":[1359,960],"over":{"role":"group","name":"Using Eraser tool on Canvas","id":"image","at":[568,489,2305,1296]},"look":23,"ms":976}
+{"t":39327,"look":24,"moving":true,"things":170,"named":124,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":39353,"wheel":[1360,1005]}
+{"t":39458,"wheel":[1359,1005]}
+{"t":40310,"look":25,"moving":true,"things":169,"named":123,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":40560,"look":26,"things":169,"named":123,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":40892,"press":"left","p":[968,363],"over":{"role":"button","name":"Stickers","at":[937,311,51,70]},"look":26,"ms":89}
+{"t":41110,"look":27,"moving":true,"things":181,"named":135,"windows":["Untitled - Paint"],"field":{"role":"list item","name":"Collection sticker","at":[753,463,96,96],"letters":0}}
+{"t":41395,"look":28,"things":181,"named":135,"windows":["Untitled - Paint"],"field":{"role":"list item","name":"Collection sticker","at":[753,461,96,96],"letters":0}}
+{"t":41686,"press":"left","p":[965,361],"over":{"role":"button","name":"Close","id":"Light Dismiss","at":[196,218,3050,1671]},"look":28,"ms":67}
+{"t":42053,"look":29,"moving":true,"things":169,"named":123,"windows":["Untitled - Paint"],"field":{"role":"button","name":"Stickers","at":[937,311,51,70],"letters":0}}
+{"t":42443,"look":30,"things":169,"named":123,"windows":["Untitled - Paint"],"field":{"role":"button","name":"Stickers","at":[937,311,51,70],"letters":0}}
+{"t":43471,"press":"left","p":[656,377],"over":{"role":"image","name":"","at":[636,364,24,24]},"look":30,"ms":105}
+{"t":43711,"look":31,"moving":true,"things":169,"named":123,"windows":["Untitled - Paint"],"field":{"role":"button","name":"Eraser","id":"EraserTool","at":[624,352,48,48],"letters":0}}
+{"t":43944,"look":32,"things":169,"named":123,"windows":["Untitled - Paint"],"field":{"role":"button","name":"Eraser","id":"EraserTool","at":[624,352,48,48],"letters":0}}
+{"t":46696,"press":"left","p":[1473,809],"end":[1541,995],"over":{"role":"group","name":"Using Eraser tool on Canvas","id":"image","at":[568,489,2305,1296]},"look":32,"ms":4246}
+{"t":51074,"look":33,"moving":true,"things":170,"named":124,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":51710,"look":34,"moving":true,"things":169,"named":123,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":51995,"look":35,"things":169,"named":123,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":52202,"press":"left","p":[857,375],"over":{"role":"radio button","name":"Brushes","id":"BrushesSplitButton","at":[832,305,60,83]},"look":35,"ms":97}
+{"t":52444,"look":36,"moving":true,"things":198,"named":142,"windows":["PopupHost","Untitled - Paint"],"field":{"role":"menu item","name":"Brush","at":[837,402,357,64],"letters":0}}
+{"t":52745,"look":37,"things":198,"named":142,"windows":["PopupHost","Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":52877,"press":"left","p":[857,375],"over":{"role":"button","name":"Close","id":"Light Dismiss","at":[196,218,3050,1671]},"look":37,"ms":90}
+{"t":53161,"look":38,"moving":true,"things":169,"named":123,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":53393,"look":39,"things":169,"named":123,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":53582,"press":"left","p":[877,339],"over":{"role":"image","name":"","at":[844,315,36,36]},"look":39,"ms":105}
+{"t":53863,"look":40,"moving":true,"things":168,"named":123,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":54097,"look":41,"things":168,"named":123,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":55023,"press":"left","p":[648,376],"over":{"role":"image","name":"","at":[636,364,24,24]},"look":41,"ms":81}
+{"t":55230,"look":42,"moving":true,"things":169,"named":123,"windows":["Untitled - Paint"],"field":{"role":"button","name":"Eraser","id":"EraserTool","at":[624,352,48,48],"letters":0}}
+{"t":55728,"look":43,"things":169,"named":123,"windows":["Untitled - Paint"],"field":{"role":"button","name":"Eraser","id":"EraserTool","at":[624,352,48,48],"letters":0}}
+{"t":56522,"press":"left","p":[247,1283],"end":[267,974],"over":{"role":"slider","name":"Size","at":[220,930,48,396]},"look":43,"ms":1147}
+{"t":57867,"look":44,"moving":true,"things":170,"named":124,"windows":["Untitled - Paint"],"field":{"role":"slider","name":"Size","at":[220,930,48,396],"letters":9}}
+{"t":58244,"look":45,"moving":true,"things":170,"named":124,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":58247,"press":"left","p":[1654,1089],"end":[1574,1213],"over":{"role":"group","name":"Using Eraser tool on Canvas","id":"image","at":[568,489,2305,1296]},"look":45,"ms":2722}
+{"t":61303,"look":46,"moving":true,"things":169,"named":123,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":61595,"look":47,"things":169,"named":123,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":62102,"press":"left","p":[638,322],"over":{"role":"image","name":"","at":[636,304,24,23]},"look":47,"ms":112}
+{"t":62345,"look":48,"moving":true,"things":168,"named":123,"windows":["Untitled - Paint"],"field":{"role":"button","name":"Pencil","id":"PencilTool","at":[624,292,48,47],"letters":0}}
+{"t":62746,"look":49,"things":168,"named":123,"windows":["Untitled - Paint"],"field":{"role":"button","name":"Pencil","id":"PencilTool","at":[624,292,48,47],"letters":0}}
+{"t":63753,"press":"left","p":[662,1180],"end":[1171,1196],"over":{"role":"group","name":"Using Pencil tool on Canvas","id":"image","at":[568,489,2305,1296]},"look":49,"ms":442}
+{"t":64612,"look":50,"moving":true,"things":168,"named":123,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":64936,"look":51,"things":168,"named":123,"windows":["Untitled - Paint"],"field":{"role":"slider","name":"Size","at":[220,654,48,458],"letters":8}}
+{"t":64975,"press":"left","p":[253,1098],"end":[270,922],"over":{"role":"custom","name":"","at":[196,218,3050,1672]},"look":51,"ms":428}
+{"t":65611,"look":52,"moving":true,"things":169,"named":124,"windows":["PopupHost","Untitled - Paint"],"field":{"role":"slider","name":"Size","at":[220,654,48,458],"letters":8}}
+{"t":65808,"press":"left","p":[1625,884],"end":[2038,1153],"over":{"role":"group","name":"Using Pencil tool on Canvas","id":"image","at":[568,489,2305,1296]},"look":52,"ms":607}
+{"t":66744,"look":53,"moving":true,"things":168,"named":123,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":67443,"press":"left","p":[822,787],"end":[1395,994],"over":{"role":"group","name":"Using Pencil tool on Canvas","id":"image","at":[568,489,2305,1296]},"look":53,"ms":622}
+{"t":68877,"look":54,"moving":true,"things":168,"named":123,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":69129,"look":55,"things":168,"named":123,"windows":["Untitled - Paint"],"field":{"role":"slider","name":"Opacity","at":[220,1203,48,461],"letters":4}}
+{"t":69273,"press":"left","p":[244,1223],"end":[243,1428],"over":{"role":"slider","name":"Opacity","at":[220,1206,48,458]},"look":55,"ms":675}
+{"t":70195,"look":56,"moving":true,"things":169,"named":124,"windows":["Untitled - Paint"],"field":{"role":"slider","name":"Opacity","at":[220,1206,48,458],"letters":3}}
+{"t":70300,"press":"left","p":[1705,1298],"end":[1571,1420],"over":{"role":"group","name":"Using Pencil tool on Canvas","id":"image","at":[568,489,2305,1296]},"look":56,"ms":1080}
+{"t":71689,"look":57,"moving":true,"things":169,"named":124,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":72528,"press":"left","p":[1172,996],"end":[1326,918],"over":{"role":"group","name":"Using Pencil tool on Canvas","id":"image","at":[568,489,2305,1296]},"look":57,"ms":765}
+{"t":73480,"look":58,"moving":true,"things":169,"named":124,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":73912,"look":59,"moving":true,"things":169,"named":124,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":74162,"look":60,"things":169,"named":124,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}
+{"t":75805,"look":61,"moving":true,"things":168,"named":123,"windows":["Untitled - Paint"],"field":{"role":"pane","name":"","id":"scrollViewer","at":[196,444,3050,1388],"letters":0}}

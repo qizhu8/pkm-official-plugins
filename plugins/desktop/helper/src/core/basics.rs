@@ -61,7 +61,7 @@ impl SimDesktop {
     }
 
     /// Whether it was one of them.
-    pub(super) fn basics_start(&mut self, app: &str) -> bool {
+    pub fn basics_start(&mut self, app: &str) -> bool {
         if self.basics.is_none() {
             return false;
         }
@@ -146,6 +146,8 @@ impl SimDesktop {
                         w.elements.push(el("button", n, x + 700 + i as i32 * 30, y + 60, 26, 26));
                     }
                     w.elements.push(el("text", "640 × 340px", x + 20, y + 610, 120, 20));
+                    // As the real one: the drawing itself is one thing, and its name says which tool is on.
+                    if !b.nameless { w.elements.push(crate::core::Element { automation_id: Some("image".into()), ..el("group", &format!("Using {} tool on Canvas", b.tool), x + PAPER.x, y + PAPER.y, PAPER.width, PAPER.height) }); }
                     if let Some((was, is)) = &b.renamed {
                         w.elements.iter_mut().filter(|e| e.name == *was).for_each(|e| e.name = is.clone());
                     }
@@ -191,7 +193,7 @@ impl SimDesktop {
             (NOTE, "Cancel") => b.asks = false,
             (PAINT, "Shapes") => b.menu = !b.menu,
             (PAINT, "Black" | "Red" | "Indigo") => b.colour = match name { "Red" => [237, 28, 36], "Indigo" => [63, 72, 204], _ => [0; 3] },
-            (PAINT, _) => (b.tool, b.menu) = (name.into(), false),
+            (PAINT, t) if !t.starts_with("Using ") => (b.tool, b.menu) = (name.into(), false),
             (CALC, _) => {
                 let digit = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"].iter().position(|n| *n == name);
                 let c = digit.map(|d| (b'0' + d as u8) as char).unwrap_or(if name == "Equals" { '=' } else { '*' });
@@ -289,6 +291,7 @@ impl SimDesktop {
                 }
             }
             "Pencil" | "Brushes" => { b.last = Some(q); b.dot(q) }
+            "Text" => b.real.iter_mut().for_each(|r| r.text_box()),
             "Eraser" if b.real.is_some() => { b.last = Some(q); b.dot(q) }
             "Line" | "Oval" | "Rectangle" => { b.from = Some(q); b.last = Some(q) }
             _ => {}

@@ -219,7 +219,8 @@ impl Desktop for SimBox {
     fn foreground(&self) -> crate::core::WindowInfo { self.0.foreground() }
     fn window_at(&self, p: Point) -> crate::core::WindowInfo { self.0.window_at(p) }
     fn element_at(&self, p: Point) -> Option<crate::core::Element> { self.0.element_at(p) }
-    fn holder_at(&self, p: Point) -> Option<crate::core::Element> { self.0.holder_at(p) }
+    fn above(&self, p: Point) -> Vec<crate::core::Element> { self.0.above(p) }
+    fn press_element(&mut self, at: Point, role: &str, name: &str, id: &str) -> Result<(), String> { self.0.press_element(at, role, name, id) }
     fn focused(&self) -> Option<crate::core::Element> { self.0.focused() }
     fn field_text(&self) -> Option<String> { self.0.field_text() }
     fn reads(&self) -> &crate::core::reads::Reads { self.0.reads() }
@@ -306,7 +307,14 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         "survey" => sim.show_survey(p["turned"] == true),
         "basics" => {
             sim.show_basics(p["loses"].as_str().and_then(|s| s.chars().next()), p["nameless"] == true);
-            if let (Some(b), true) = (sim.basics.as_mut(), p["real"] == true) { b.real = Some(crate::core::paint11::Real::new()) }
+            if let (Some(b), true) = (sim.basics.as_mut(), p["real"] == true) {
+                b.real = Some(crate::core::paint11::Real::new());
+                // What else is known of such programs: nothing at a point says its name; the text tool leaves its box and a sheet open.
+                sim.dumb = p["dumb"] == true;
+                b.real.iter_mut().for_each(|r| r.boxes = p["boxes"] == true);
+            }
+            // Open already: he works in it.
+            if let Some(app) = p["starts"].as_str() { sim.basics_start(app); }
             // He left another colour in Paint.
             if let (Some(b), true) = (sim.basics.as_mut(), p["colour"] == "Red") { b.colour = [237, 28, 36] }
         }

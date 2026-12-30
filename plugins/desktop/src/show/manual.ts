@@ -4,7 +4,7 @@
  * recording. What stands there already is shown to him first and replaced only by his click.
  */
 import type { PluginContext } from "@pkm/sdk";
-import { digestOf, functionText, idOf, learn, manual as local, manuals } from "../store.js";
+import { digestOf, functionText, idOf, learn, manual as local, manuals, prove } from "../store.js";
 import type { Showing } from "./recorder.js";
 import type { Derived, Kept, Part } from "./steps.js";
 import { markdown, parts, type Tongue } from "./words.js";
@@ -93,4 +93,16 @@ async function note(ctx: PluginContext, manual: string, fn: string, recording: s
   // It cannot be read: then nothing of it is written over.
   if (data === undefined) return;
   await ctx.call("pkm.manuals", "data.set", { id: manual, data: { ...(data ?? {}), recordings: { ...(data?.recordings ?? {}), [fn]: recording } } }, { deadlineMs: 10_000 }).catch(error => ctx.log.warn(`the recording of ${fn} is not noted in the manual: ${(error as Error).message}`));
+}
+
+/** A program saw that these steps do it. Only when the manual still has the same steps. */
+export async function proved(ctx: PluginContext, r: Derived, p: Part, saw: string, more: { version?: string; ms?: number }): Promise<boolean> {
+  const k = p.kept;
+  if (!k || k.old) return false;
+  if (await possible(ctx)) return (await ctx.call<{ matched: boolean }>("pkm.manuals", "prove", { id: k.manual, function: k.function, way: "desktop", saw, digest: k.digest, ...(more.version ? { version: more.version } : {}) }, { deadlineMs: 20_000 })).matched;
+  const f = (await local(ctx, k.manual))?.functions.find(x => x.id === k.function);
+  if (!f || digestOf(f.steps, f.check) !== k.digest) return false;
+  await prove(ctx, k.manual, k.function, { saw, ...more });
+  void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
+  return true;
 }

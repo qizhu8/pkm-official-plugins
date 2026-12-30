@@ -225,11 +225,17 @@ impl Run<'_, '_> {
         self.desktop.reads().choose(&window);
         if let Some(expected) = a.get("verify") {
             let name = expected["name"].as_str().unwrap_or("").to_lowercase();
-            let is = |e: &super::Element| name.is_empty() || e.name.to_lowercase().contains(&name) || name.contains(&e.name.to_lowercase()) && !e.name.is_empty();
-            // Many buttons have a picture without a name on them.
-            let same = self.desktop.element_at(p).is_some_and(|e| is(&e) || super::is_decor(&e.role) && self.desktop.holder_at(p).is_some_and(|e| is(&e)));
-            if !same {
-                return Err(Halt::Failed(format!("stale-target: {} is no longer there", expected["name"].as_str().unwrap_or("the element"))));
+            let id = expected["id"].as_str().unwrap_or("");
+            let is = |e: &super::Element| name.is_empty() || e.name.to_lowercase().contains(&name) || name.contains(&e.name.to_lowercase()) && !e.name.is_empty() || !id.is_empty() && e.automation_id.as_deref() == Some(id);
+            // Many buttons have a picture or a text on them, and layers without a name between: outwards, until something else that has a name takes the press.
+            let on = self.desktop.element_at(p);
+            if !on.as_ref().is_some_and(is) {
+                let above = self.desktop.above(p);
+                let first = above.iter().position(|e| is(e) || !e.name.trim().is_empty() && !super::is_decor(&e.role));
+                if !first.is_some_and(|i| is(&above[i])) {
+                    let there: Vec<String> = above.iter().take(8).map(|e| format!("{} “{}”{}", e.role, e.name.chars().take(40).collect::<String>(), e.automation_id.as_ref().map_or(String::new(), |i| format!(" #{i}")))).collect();
+                    return Err(Halt::Failed(format!("stale-target: {} is no longer there (there: {})", expected["name"].as_str().unwrap_or("the element"), if there.is_empty() { on.map_or("nothing that says what it is".into(), |e| format!("{} “{}”", e.role, e.name)) } else { there.join(" < ") })));
+                }
             }
         }
         Ok(p)
@@ -536,6 +542,18 @@ impl Run<'_, '_> {
                 self.move_to(p)
             }
             // In a task that is to go by names: what has none for Windows cannot be done so.
+            // By the program's own interface, found by kind and id: for what a look at the point cannot tell.
+            "press_element" => {
+                let p = point_of(&self.ctx.map, a).ok_or(Halt::Failed("x and y are required".into()))?;
+                let there = self.desktop.window_at(p);
+                self.window_ok(&there)?;
+                self.desktop.reads().choose(&there);
+                self.check()?;
+                self.sent = true;
+                let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
+                self.desktop.press_element(p, &s("role"), &s("name"), &s("id")).map_err(Halt::Failed)?;
+                self.wait(150)
+            }
             "press_name" | "fill_name" => {
                 let p = self.target(a)?;
                 let there = self.desktop.element_at(p);

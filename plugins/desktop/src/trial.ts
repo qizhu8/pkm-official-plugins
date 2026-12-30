@@ -5,10 +5,11 @@
  * What may change, open, save, send or delete something is never pressed here, whatever the plan says.
  */
 import type { DesktopTask } from "./desktop.js";
+import { title } from "./mask.js";
 import { clean } from "./request.js";
 import { kindOf } from "./safety.js";
 
-export interface Thing { k: string; role: string; name: string; id?: string; state?: string; value?: string; /** What has to be opened first. */ via?: string; /** Something can be opened from it; `size` on the screen, where a place inside of it matters. */ opens?: true; size?: [number, number]; at: [number, number]; rect: number[] }
+export interface Thing { /** The named group of the window it stands in. */ group?: string; k: string; role: string; name: string; id?: string; state?: string; value?: string; /** What has to be opened first. */ via?: string; /** Something can be opened from it; `size` on the screen, where a place inside of it matters. */ opens?: true; size?: [number, number]; at: [number, number]; rect: number[] }
 export type Spot = [number, number];
 /** Places are parts of the paper, from 0,0 at its upper left to 1,1. */
 export type Step = { press: string } | { key: string } | { drag: Spot[] } | { point: Spot } | { type: string } | { set: string; to: number } | { wait: number };
@@ -27,6 +28,7 @@ export const mayPress = (name: string) => !!name.trim() && !NEVER.test(name) && 
 
 /** Beside the names nobody presses here: keys that save, open, print, close, send, or belong to Windows. */
 const FORBIDDEN_KEYS = /WIN|^ALT\+F4$|^F(1[0-2]|[1-9])$|^CTRL\+(SHIFT\+)?(S|O|P|N|W|T|Q|F4|ENTER|DELETE)$|^ALT\+(ENTER|SPACE|TAB)$|^SHIFT\+DELETE$|^CTRL\+(ALT|SHIFT)\+(DELETE|ESC)$|PRINT/;
+const stale = (e: unknown) => /^stale-target/.test((e as Error).message ?? "");
 export const reasonOf = (why: string) => /^stale-target/.test(why) ? "stale-target" : why.replace(/“[^”]*”/g, "…");
 export const chord = (k: string) => k.toUpperCase().replace(/\s+/g, "").replace(/CONTROL/, "CTRL").replace(/ESCAPE/, "ESC").split("+").filter(Boolean);
 export const mayKey = (k: string) => { const c = chord(k); return c.length > 0 && c.length < 5 && !FORBIDDEN_KEYS.test(c.join("+")) && c.every(x => /^([A-Z0-9]|CTRL|ALT|SHIFT|ESC|ENTER|TAB|SPACE|BACKSPACE|DELETE|HOME|END|UP|DOWN|LEFT|RIGHT|PAGEUP|PAGEDOWN|PLUS|MINUS|EQUALS)$/.test(x)); };
@@ -121,8 +123,9 @@ export class Stage {
   private firstSize: number[] | null = null;
   /** Before each trial: the paper is proven to be empty, and as large as at the start. False: it cannot be made so in this window. */
   async ready(plan: Plan): Promise<boolean> {
-    if (this.flat) return true;
     await this.home();
+    if (!(await this.reach())) return false;
+    if (this.flat) return true;
     const p = await this.paper();
     if (!p.paper) return true;
     this.firstSize ??= p.paper;
@@ -146,8 +149,9 @@ export class Stage {
 
   /** What is in the window now; names, never pictures. */
   async look(): Promise<Thing[]> {
-    const nodes = await this.task.elements();
-    return nodes.filter(n => n.at && (n.name || n.value)).map(n => ({ k: "", role: n.role, name: clean(n.name, 80), ...((n as { automationId?: string }).automationId ? { id: (n as { automationId?: string }).automationId } : {}), ...((n as { state?: string }).state ? { state: (n as { state?: string }).state } : {}), ...((n as { opens?: boolean }).opens ? { opens: true as const } : {}), ...((n as { size?: [number, number] }).size ? { size: (n as { size?: [number, number] }).size } : {}), ...(n.value !== undefined ? { value: String(n.value).slice(0, 400) } : {}), at: [n.at!.x, n.at!.y], rect: rectOf(n) }));
+    const nodes = await this.task.elements(), byId = new Map(nodes.map(n => [n.id, n]));
+    const groupOf = (n: (typeof nodes)[number]) => { for (let p = n.parent ? byId.get(n.parent) : undefined, i = 0; p && i < 12; p = p.parent ? byId.get(p.parent) : undefined, i++) if (/^(group|tool bar|menu bar|tab|list|tree)$/.test(p.role) && p.name.trim()) return { group: clean(p.name, 60) }; return {}; };
+    return nodes.filter(n => n.at && (n.name || n.value)).map(n => ({ k: "", ...groupOf(n), role: n.role, name: clean(n.name, 80), ...((n as { automationId?: string }).automationId ? { id: (n as { automationId?: string }).automationId } : {}), ...((n as { state?: string }).state ? { state: (n as { state?: string }).state } : {}), ...((n as { opens?: boolean }).opens ? { opens: true as const } : {}), ...((n as { size?: [number, number] }).size ? { size: (n as { size?: [number, number] }).size } : {}), ...(n.value !== undefined ? { value: String(n.value).slice(0, 400) } : {}), at: [n.at!.x, n.at!.y], rect: rectOf(n) }));
   }
   /** The same thing, also when its name tells its state ("Using Pencil tool on Canvas"): its id says so. */
   private like = (a: Thing, b: Thing) => this.same(a, b) || !!a.id && a.id === b.id && a.role === b.role;
@@ -206,8 +210,49 @@ export class Stage {
   private async click(t: Thing, at: Spot = [.5, .5]) {
     if (!PRESSABLE.test(t.role)) throw new Error(`“${t.name}” is no button`);
     if (!mayPress(t.name)) throw new Error(`“${t.name}” may save, open, send or delete something`);
-    const [w, h] = t.size ?? [0, 0];
-    await this.send({ type: "click", x: Math.round(t.at[0] + w * (at[0] - .5)), y: Math.round(t.at[1] + h * (at[1] - .5)), space: "screen", verify: { name: t.name, role: t.role } });
+    const hit = (x: Thing) => { const [w, h] = x.size ?? [0, 0]; return this.send({ type: "click", x: Math.round(x.at[0] + w * (at[0] - .5)), y: Math.round(x.at[1] + h * (at[1] - .5)), space: "screen", verify: { name: x.name, role: x.role, ...(x.id ? { id: x.id } : {}) } }); };
+    try { return await hit(t); } catch (error) { if (!stale(error)) throw error; await this.refused(t, error as Error); }
+    // Something may lie over it. What stands in a menu goes with the menu.
+    if (!t.via) await this.home();
+    const now = await this.look(), x = now.find(y => this.same(y, t)) ?? now.find(y => this.like(y, t));
+    if (!x) throw new Error(`“${t.name}” is not there now`);
+    try { return await hit(x); } catch (error) {
+      if (!stale(error) || at[0] !== .5 || at[1] !== .5 || now.some(y => this.covers(y, x)) && !t.via) throw error;
+      // The window says it is there, only the point does not: by the program's own interface. What is chosen already would be switched off by that.
+      if (!/^(on|selected)$/.test(x.state ?? "")) {
+        try { await this.send({ type: "press_element", x: x.at[0], y: x.at[1], space: "screen", role: x.role, name: x.name, id: x.id ?? "" }); } catch (e) { if (e instanceof Halt || e instanceof Interrupted) throw e; this.say("refused by its interface too", { of: x.name, why: (e as Error).message }); throw error; }
+      }
+      this.byName.add(x.name);
+      this.say("pressed by its interface", { of: x.name });
+    }
+  }
+  /** Pressed without the mouse, as the point did not say what is there. */
+  private readonly byName = new Set<string>();
+  /** For Copy result: what was at a point when a press was refused, and what could be reached. */
+  say: (what: string, more: Record<string, unknown>) => void = () => undefined;
+  private under(x: Thing) { return this.ask<{ app: string; title: string; chain: Array<{ role: string; name: string; id?: string; at: number[] }> }>("under", { x: x.at[0], y: x.at[1] }, 8000).then(r => ({ ...r, title: title(r.title) })).catch(e => ({ app: "", title: "", chain: [], error: (e as Error).message })); }
+  private async refused(t: Thing, error: Error) { this.say("refused", { of: t.name, role: t.role, id: t.id, point: t.at, why: error.message, there: await this.under(t), windows: await this.mine() }); }
+  /** The program's own windows now: a list or a tip has one of its own. */
+  private async mine() { return (await this.windows()).filter(w => w.app === this.app).map(w => `${title(w.title ?? "")}${w.front ? " (front)" : ""}`); }
+  private reachable: Thing[] | null = null;
+  /** Whether the buttons can still be reached. The first time says which can at all; later, what lies over them is taken away. */
+  async reach(): Promise<boolean> {
+    const has = async (t: Thing) => (await this.under(t)).chain.some(y => y.name === t.name || !!t.id && y.id === t.id);
+    if (!this.reachable) {
+      const all = this.things.filter(t => !t.via && !t.opens && /button/.test(t.role) && mayPress(t.name)), some = [...all.filter(t => t.id).slice(0, 2), ...all.filter(t => !t.id).slice(0, 2)].slice(0, 3), ok: Thing[] = [];
+      for (const t of some) { const u = await this.under(t); if (u.chain.some(y => y.name === t.name || !!t.id && y.id === t.id)) ok.push(t); this.say("reach", { of: t.name, ok: ok.includes(t), there: u }); }
+      this.reachable = ok;
+      return true;
+    }
+    for (let n = 0; n < 3; n++) {
+      const off: Thing[] = [];
+      for (const t of this.reachable) { const x = (await this.look()).find(y => this.like(y, t)); if (!x || !await has(x)) off.push(x ?? t); }
+      if (!off.length) return true;
+      this.say("covered", { of: off.map(t => t.name), there: await this.under(off[0]), windows: await this.mine() });
+      await this.send({ type: "keypress", keys: ["ESC"] });
+      await new Promise(r => setTimeout(r, 250));
+    }
+    return false;
   }
   thing(k: string) { const t = this.things.find(x => x.k === k) ?? this.things.find(x => x.name.toLowerCase() === k.toLowerCase()); if (!t) throw new Error(`nothing here is called ${k}`); return t; }
   /** Where it is now: a list may have moved, a menu has to be opened first. */
@@ -374,6 +419,7 @@ export class Stage {
   async run(plan: Plan): Promise<Tried> {
     const at = Date.now(), no = this.refuses(plan), done = (t: Omit<Tried, "ms">): Tried => ({ ...t, ms: Date.now() - at });
     if (no) return done({ verdict: "not-tried", why: no, saw: "", before: "", back: "" });
+    this.byName.clear();
     await this.home();
     const p = await this.paper(), start: { size?: number[]; width?: number; number?: number; texts: string[] } = { size: p.paper ?? undefined, texts: [] };
     let before = "", saw = "", note: string | undefined;
@@ -391,16 +437,16 @@ export class Stage {
         // Only a drag or a click did it: what was chosen before does it too, and that is no lie. With something that is proven for another function it is.
         if (came && !less.steps.some(s => this.sign(s))) {
           const i = plan.steps.findIndex(s => "press" in s && !this.known.has(this.sign(s))), others = i < 0 ? [] : this.others(plan, (plan.steps[i] as { press: string }).press);
-          let other: Thing | undefined;
+          let other: Thing | undefined, did = 0;
           for (const o of others) {
             const with_ = plan.steps.map((s, n) => n === i ? { press: o.k } : s);
             let same = true;
-            try { for (const s of with_) await this.step(s); same = (await this.is(plan, start)).yes; } catch (error) { if (error instanceof Halt || error instanceof Interrupted || this.task.final) throw error; }
+            try { for (const s of with_) await this.step(s); same = (await this.is(plan, start)).yes; did++; } catch (error) { if (error instanceof Halt || error instanceof Interrupted || this.task.final) throw error; }
             await this.back(plan, start);
-            if (!same) { other = o; break; }
+            if (did && !same) { other = o; break; }
           }
           if (other) before = `with “${other.name}” instead it does not come out`;
-          else if (others.length) return done({ verdict: "partly", why: `it comes out all the same with “${others.map(o => o.name).join("”, “")}”: this is not what makes it`, saw: said, before, back });
+          else if (did) return done({ verdict: "partly", why: `it comes out all the same with “${others.map(o => o.name).join("”, “")}”: this is not what makes it`, saw: said, before, back });
           else note = `It also comes out without this: ${less.left}.`;
         }
         else if (came) return done({ verdict: "partly", why: `it comes out all the same without this: ${less.left}. Choose something else first (before), so that this is what makes the difference`, saw: said, before, back });
@@ -414,7 +460,7 @@ export class Stage {
       saw = r.saw;
       const seen = r.yes ? undefined : { new: this.learnt(plan, await this.look()) };
       if (r.yes) for (const s of plan.steps) if (this.sign(s)) this.known.add(this.sign(s));
-      return done({ verdict: r.yes ? "proven" : "not-seen", saw, before, back: await this.back(plan, start), ...(note ? { note } : {}), ...(r.measured ? { measured: r.measured } : {}), ...(seen ? { seen } : {}) });
+      return done({ verdict: r.yes ? "proven" : "not-seen", saw, before, back: await this.back(plan, start), ...(note || this.byName.size ? { note: [note, this.byName.size ? `Pressed by the program's own interface, not by the mouse: ${[...this.byName].join(", ")}.` : ""].filter(Boolean).join(" ") } : {}), ...(r.measured ? { measured: r.measured } : {}), ...(seen ? { seen } : {}) });
     } catch (error) {
       if (error instanceof Halt || error instanceof Interrupted) throw error;
       if (this.task.final) throw new Halt("the task is over");

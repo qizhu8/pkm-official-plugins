@@ -8,12 +8,13 @@
   let state = null;
   const row = i => el("li", {}, icon(ICON[i.state]), el("div", {}, el("span", { textContent: zh() && i.zh ? i.zh : i.name, dir: "auto" }), el("div", { className: "pkm-muted", textContent: [t(`dc.learn.s.${i.state}`), i.state === "proven" ? i.saw : i.why ?? ""].filter(Boolean).join(" · "), dir: "auto" })));
   function book(m) {
-    const proven = m.functions.filter(f => f.state === "proven").length, areas = [...new Set(m.functions.map(f => f.area))];
+    const named = (m.places ?? []).reduce((sum, g) => sum + g.names.length, 0), proven = m.functions.filter(f => f.state === "proven").length, areas = [...new Set(m.functions.map(f => f.area))];
     const one = f => el("details", { className: "dc-manual", id: `manual:${m.app}:${f.id}` }, el("summary", {}, icon(ICON[f.state] ?? "question"), ` ${zh() && f.labels?.[0] ? f.labels[0] : f.name}`), el("pre", { textContent: f.text.replace(/^---[\s\S]*?---\s*/, "").replace(/^# .*\n+/, "").replace(/^## /gm, "").replace(/\*\*/g, ""), dir: "auto" }));
     const remove = el("button", { type: "button", className: "pkm-btn", textContent: t("dc.jobs.delete") });
     remove.onclick = async () => { if (await PKM.confirm({ title: t("dc.learn.forget", { name: m.name }), ok: t("dc.jobs.delete"), danger: true })) { await call("learn.forget", { app: m.app }).catch(e => PKM.toast(words(e), { icon: "error" })); await refresh(); } };
-    return el("div", { className: "dc-item dc-job" }, el("details", {}, el("summary", { textContent: `${t("dc.learn.manual", { name: m.name })} · ${t("dc.learn.proven", { n: proven, of: m.functions.length })}` }), ...(m.about ? [el("p", { textContent: m.about, dir: "auto" })] : []),
-      ...areas.flatMap(a => [el("h4", { textContent: a, dir: "auto" }), ...m.functions.filter(f => f.area === a).map(one)])), remove);
+    return el("div", { className: "dc-item dc-job" }, el("details", {}, el("summary", { textContent: `${t("dc.learn.manual", { name: m.name })} · ${m.functions.length ? t("dc.learn.proven", { n: proven, of: m.functions.length }) : t("dc.learn.seen", { n: n(named) })}` }), ...(m.about ? [el("p", { textContent: m.about, dir: "auto" })] : []),
+      ...areas.flatMap(a => [el("h4", { textContent: a, dir: "auto" }), ...m.functions.filter(f => f.area === a).map(one)]),
+      ...(named ? [el("details", { className: "dc-manual dc-places" }, el("summary", {}, icon("pass ok"), ` ${t("dc.learn.places", { n: n(named), of: n(m.places.length) })}`), el("ul", {}, ...m.places.map(g => el("li", {}, el("strong", { textContent: g.menu ? t("dc.learn.behind", { name: g.name }) : g.name || t("dc.learn.inWindow"), dir: "auto" }), ` ${g.names.join(" · ")}`))))] : [])), remove);
   }
   function render() {
     show("learn", state?.possible);
