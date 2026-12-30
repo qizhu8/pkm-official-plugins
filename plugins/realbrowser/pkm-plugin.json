@@ -806,11 +806,29 @@
         "key": "ownByHand",
         "title": "Open my browsers by hand only when I open them myself",
         "titles": {
-          "zh-hans": "我自己打开浏览器时，只用手操作"
+          "zh-hans": "我自己打开浏览器时，只用手操作",
+          "es": "Abrir mis navegadores solo para uso manual cuando los abro yo",
+          "ja": "自分で開いたブラウザーは手動操作だけにする",
+          "ko": "내가 직접 연 브라우저는 수동으로만 사용",
+          "fr": "Quand j'ouvre un navigateur moi-même, l'utiliser uniquement à la main",
+          "de": "Browser, die ich selbst öffne, nur von Hand bedienen",
+          "pt-br": "Abrir meus navegadores apenas para uso manual quando eu mesmo os abro",
+          "it": "Quando apro io un browser, usarlo solo a mano",
+          "ru": "Браузеры, которые я открываю сам, — только для ручной работы",
+          "ar": "المتصفحات التي أفتحها بنفسي للاستخدام اليدوي فقط"
         },
         "description": "Nothing is connected to the window then, so sites see a normal browser. When you let an agent in, it closes and opens again with the same pages.",
         "descriptions": {
-          "zh-hans": "这时没有任何东西连接到窗口，网站看到的是普通浏览器。您让智能体进来时，它会关闭，再带着同样的网页打开。"
+          "zh-hans": "这时没有任何东西连接到窗口，网站看到的是普通浏览器。您让智能体进来时，它会关闭，再带着同样的网页打开。",
+          "es": "Entonces nada está conectado a la ventana y los sitios ven un navegador normal. Cuando dejas entrar a un agente, se cierra y se vuelve a abrir con las mismas páginas.",
+          "ja": "ウィンドウには何も接続されないため、サイトからは普通のブラウザーに見えます。エージェントを許可すると、いったん閉じて同じページで開き直します。",
+          "ko": "창에 아무것도 연결되지 않으므로 사이트에는 일반 브라우저로 보입니다. 에이전트를 허용하면 창이 닫혔다가 같은 페이지로 다시 열립니다.",
+          "fr": "Rien n'est alors connecté à la fenêtre et les sites voient un navigateur normal. Quand vous laissez entrer un agent, elle se ferme et se rouvre avec les mêmes pages.",
+          "de": "Mit dem Fenster ist dann nichts verbunden, und Websites sehen einen normalen Browser. Wenn Sie einen Agenten hereinlassen, schließt es sich und öffnet sich mit denselben Seiten wieder.",
+          "pt-br": "Nada fica conectado à janela, e os sites veem um navegador normal. Quando você deixa um agente entrar, ela fecha e abre de novo com as mesmas páginas.",
+          "it": "Alla finestra non è collegato nulla e i siti vedono un browser normale. Quando fai entrare un agente, si chiude e si riapre con le stesse pagine.",
+          "ru": "К окну ничего не подключено, и сайты видят обычный браузер. Когда вы впускаете агента, окно закрывается и открывается снова с теми же страницами.",
+          "ar": "لا يكون أي شيء متصلاً بالنافذة، فترى المواقع متصفحًا عاديًا. عندما تسمح لوكيل بالدخول، تُغلق النافذة ثم تُفتح من جديد بالصفحات نفسها."
         },
         "type": "boolean",
         "default": true
