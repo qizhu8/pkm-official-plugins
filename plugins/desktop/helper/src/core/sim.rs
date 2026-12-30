@@ -84,6 +84,9 @@ pub struct SimDesktop {
     pub ime: bool,
     pub ime_off: bool,
     pub caps: bool,
+    /// Where boards can be, and the one that is drawn on.
+    boards: Vec<Rect>,
+    pub easel: Option<super::easel::Easel>,
     pub owned: Vec<Vec<Key>>,
     /// Windows that are made small.
     pub small: Vec<SimWindow>,
@@ -136,7 +139,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, queue: None, free_at: 0, game: None }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -351,6 +354,36 @@ impl SimDesktop {
         }
     }
 
+    /// The picture he took is a yellow disc on blue.
+    pub fn easel_ask(&mut self, what: &Value) -> Value {
+        use super::{art::Pic, easel::{Easel, Ink}, picture};
+        let home = self.windows.iter().find(|w| w.app == TEST_APP).map(|w| w.rect).unwrap_or_default();
+        let area = Rect { height: home.height - 90, ..home };
+        let screen = |r: &Rect| Rect { x: r.x + area.x, y: r.y + area.y, ..*r };
+        let numbers = |v: &Value| v.as_array().into_iter().flatten().filter_map(Value::as_i64).map(|n| n as i32).collect::<Vec<_>>();
+        match what["op"].as_str().unwrap_or("") {
+            "room" => json!({ "area": [area.width, area.height], "scale": 1.0 }),
+            "picked" => json!({ "state": "there" }),
+            "cells" => {
+                let ((w, h), cells) = picture::layout((area.width, area.height), 1.0, 1.6, what["n"].as_u64().unwrap_or(1) as usize);
+                let disc = |k: i32| { let (x, y) = (k % w - w / 2, k / w - h / 2); if x * x + y * y < h * h / 9 { [240, 200, 60] } else { [60, 90, 200] } };
+                let pic = Pic::new(w as usize, h as usize, (0..w * h).map(disc).collect());
+                self.boards = cells[1..].iter().map(screen).collect();
+                let list = |r: &[Rect]| r.iter().map(|r| json!([r.x, r.y, r.width, r.height])).collect::<Vec<_>>();
+                json!({ "size": [w, h], "picture": picture::packed(&pic), "cells": list(&cells), "boards": list(&self.boards) })
+            }
+            "easel" => {
+                let palette = what["palette"].as_array().into_iter().flatten().map(|c| { let c = numbers(c); [c[0] as u8, c[1] as u8, c[2] as u8] }).collect();
+                let strip = Rect { x: area.x, y: area.y + area.height + 10, width: area.width, height: 30 };
+                let e = Easel::new(self.boards[what["board"].as_u64().unwrap_or(0) as usize], strip, palette, numbers(&what["pens"]), Ink::from(what["ink"].as_u64().unwrap_or(0)));
+                let tools: Vec<_> = e.tools.iter().map(|(r, _)| { let c = r.center(); [c.x, c.y] }).collect();
+                self.easel = Some(e);
+                json!({ "tools": tools, "strokes": 0 })
+            }
+            "count" => json!({ "strokes": self.easel.as_ref().map_or(0, |e| e.strokes), "points": self.easel.as_ref().map_or(0, |e| e.points) }),
+            _ => json!({}),
+        }
+    }
     pub fn test_game(&mut self, ask: Option<&Value>) -> Value {
         let Some(ask) = ask else { return self.game.take().map(|(b, ..)| b.report()).unwrap_or_default() };
         if ask["over"] == true {
@@ -561,6 +594,11 @@ impl Desktop for SimDesktop {
                 paint(Rect { x: at.x + p.x, y: at.y + p.y, width: 1, height: 1 }, s.colour);
             }
         }
+        if let Some(e) = &self.easel {
+            for (k, c) in e.paper.iter().enumerate() {
+                paint(Rect { x: e.board.x + k as i32 % e.board.width, y: e.board.y + k as i32 / e.board.width, width: 1, height: 1 }, *c);
+            }
+        }
         if let Some(w) = &self.over {
             paint(w.rect, w.color);
         }
@@ -685,6 +723,9 @@ impl Desktop for SimDesktop {
         let now = self.now();
         if self.held_buttons.is_empty() || now - self.last_move >= self.loses.max(self.busy) {
             self.reach("move", 0, 0);
+            if let (Some(e), false) = (self.easel.as_mut(), self.held_buttons.is_empty()) {
+                e.moved(p);
+            }
             self.canvas_move(p);
             self.paper_move(p);
         } else {
@@ -702,6 +743,9 @@ impl Desktop for SimDesktop {
             self.canvas_down(self.cursor);
             self.paper_down(self.cursor);
             self.viewer_down(self.cursor);
+            if let Some(e) = self.easel.as_mut() {
+                e.down(self.cursor);
+            }
             self.game_turn();
             let (p, t) = (self.cursor, self.now() / 1000);
             if let Some((b, at, _)) = self.game.as_mut() {
@@ -712,6 +756,9 @@ impl Desktop for SimDesktop {
             return;
         }
         self.reach(&format!("up:{name}"), 0, 0);
+        if let Some(e) = self.easel.as_mut() {
+            e.up(self.cursor);
+        }
         self.canvas_up();
         self.paper_up();
         self.clicked = Some((self.cursor, self.now()));

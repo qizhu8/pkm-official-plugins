@@ -43,6 +43,8 @@ pub trait Target {
     fn show(&mut self, state: &Value) -> Result<(), String>;
     /// The pale original below a drawing; an empty one wipes the canvas.
     fn original(&mut self, strokes: &[Vec<Point>]) -> Result<(), String>;
+    /// What the picture he took needs (picture.rs): its screens, the board, and what he clicked.
+    fn ask(&mut self, desktop: &mut dyn Desktop, what: &Value) -> Result<Value, String>;
     /// Figures begin to pop up (games.rs): when, and how long it takes; none: it is over, and what became of each.
     fn game(&mut self, desktop: &mut dyn Desktop, ask: Option<&Value>) -> Result<Value, String>;
     /// Another small window comes to the front, as if the user worked there; or goes.
@@ -233,7 +235,7 @@ impl Test<'_> {
         (self.progress)(&text);
         self.target.show(&json!({ "line": text })).map_err(End::Broken)
     }
-    fn place(&mut self, at: Rect) -> Is<Place> {
+    pub(super) fn place(&mut self, at: Rect) -> Is<Place> {
         self.target.place(self.desktop, at).map_err(End::Broken)
     }
     fn text(&mut self) -> Is<String> {
@@ -596,11 +598,15 @@ impl Test<'_> {
         Ok(json!(out))
     }
 
-    fn window_on(m: &Monitor) -> Rect {
+    pub(super) fn window_on(m: &Monitor) -> Rect {
         let (w, h) = ((m.work.width * 4 / 5).clamp(480, 2200), (m.work.height * 17 / 20).clamp(400, 1500));
         Rect { x: m.work.x + (m.work.width - w) / 2, y: m.work.y + (m.work.height - h) / 2, width: w, height: h }
     }
 
+    /// The whole test, or the picture he takes himself (picture.rs).
+    pub fn does_all(&mut self, picture: bool) -> Value {
+        if picture { self.picture() } else { self.run() }
+    }
     pub fn run(&mut self) -> Value {
         let began = now_ms();
         let mut out = json!({ "at": began });
@@ -800,9 +806,9 @@ impl Test<'_> {
     }
 }
 
-/// The window of the test on the scripted fake desktop.
+/// The window of the test on the scripted fake desktop: what was shown there, and what he clicks there one after the other.
 #[derive(Default)]
-pub struct SimTarget(pub Vec<Value>);
+pub struct SimTarget(pub Vec<Value>, pub std::collections::VecDeque<String>);
 impl Target for SimTarget {
     fn place(&mut self, desktop: &mut dyn Desktop, at: Rect) -> Result<Place, String> {
         desktop.as_sim().map(|s| s.test_window(at)).ok_or("not the fake desktop".into())
@@ -828,6 +834,13 @@ impl Target for SimTarget {
     }
     fn original(&mut self, _strokes: &[Vec<Point>]) -> Result<(), String> {
         Ok(())
+    }
+    fn ask(&mut self, desktop: &mut dyn Desktop, what: &Value) -> Result<Value, String> {
+        if what["op"] == "chosen" {
+            return Ok(json!({ "chosen": self.1.pop_front() }));
+        }
+        self.0.push(what.clone());
+        desktop.as_sim().map(|s| s.easel_ask(what)).ok_or("not the fake desktop".into())
     }
     fn game(&mut self, desktop: &mut dyn Desktop, ask: Option<&Value>) -> Result<Value, String> {
         desktop.as_sim().map(|s| s.test_game(ask)).ok_or("not the fake desktop".into())

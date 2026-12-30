@@ -182,6 +182,7 @@
     if (h?.running || failed) $("hands").open = true;
     show("copy", (m || h?.last) && !h.running);
     show("everything", h?.possible && !h.running);
+    show("picture", h?.possible && !h.running);
     show("limits", m && !h.running);
     show("same", m?.seed !== undefined && !h.running);
     $("same").textContent = t("dc.hands.same", { n: m?.seed ?? "" });
@@ -199,6 +200,7 @@
   const starts = (id, how) => { $(id).onclick = async () => { const restore = PKM.busy($(id)); try { await call("hands.test", how()); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); await refreshHands(); } }; };
   starts("everything", () => ({ everything: true }));
   starts("limits", () => ({ limits: true }));
+  starts("picture", () => ({ picture: true }));
   starts("same", () => ({ seed: hands.table.seed, everything: hands.table.drawings?.length > 2 }));
   $("copy").onclick = async () => {
     const { table, last, failed } = hands;

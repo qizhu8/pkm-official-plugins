@@ -336,6 +336,8 @@ pub struct Shared {
     user: Mutex<User>,
     /// The plugin was told that they do.
     told_busy: AtomicBool,
+    /// He looks at a picture: PKM's list and frame are not on the screen.
+    unlisted: AtomicBool,
     /// The last picture's mapping (its px ↔ screen px).
     mapping: Mutex<Mapping>,
     /// The window the agent worked in when the user was asked something: it comes back if they answered in PKM, which is then
@@ -417,7 +419,7 @@ impl Shared {
 
     fn show_status(&self, state: &str, text: &str, title: &str, labels: &Value) {
         self.shown.store(state != "off", Ordering::SeqCst);
-        self.overlay.status(state, text, title, labels);
+        self.overlay.status(if self.unlisted.load(Ordering::SeqCst) { "off" } else { state }, text, title, labels);
     }
 
     fn status_text(&self, state: &str) {
@@ -1176,6 +1178,10 @@ type Tries<'a> = dyn FnMut(&mut dyn Target) -> Value + 'a;
 
 /// `pretend`: a program that stands for a test window that does not work.
 fn on_sim(test: &mut Tries, pretend: &Value) -> Value {
+    // What he would click there.
+    if pretend.is_array() {
+        return test(&mut SimTarget(Vec::new(), strings(pretend).into()));
+    }
     let Some(script) = pretend.as_str() else { return test(&mut SimTarget::default()) };
     let mut sh = std::process::Command::new("sh");
     sh.args(["-c", script]);
@@ -1256,14 +1262,20 @@ fn hands(shared: Arc<Shared>, id: Value, p: Value) {
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
             again();
+            // He takes his own picture and looks at it in peace: PKM's list would lie over it. Moving the mouse stops the drawing.
+            if p["picture"] == true {
+                shared.unlisted.store(true, Ordering::SeqCst);
+                shared.show_status("working", "", "", &Value::Null);
+            }
             let mut desktop = lock(&shared.desktop);
             let monitors = desktop.monitors();
             let mut test = |target: &mut dyn Target| Test { desktop: desktop.as_mut(), target, interrupt: &shared.interrupt, app: app.clone(), touched: &|| shared.touched.load(Ordering::SeqCst), again: &again, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms,
-                pause: &Shared::exactly, progress: &|text| shared.emit(json!({ "event": "hands", "text": text })), dies: &dies, words: &p["words"], asks: p["asks"].as_u64().unwrap_or(0), known: &p["known"], limits: p["limits"] == true, done: Vec::new(), seed: p["seed"].as_u64().unwrap_or_else(now_ms) % 100_000, everything: p["everything"] == true, only: strings(&p["only"]), pictures: Vec::new() }.run();
+                pause: &Shared::exactly, progress: &|text| shared.emit(json!({ "event": "hands", "text": text })), dies: &dies, words: &p["words"], asks: p["asks"].as_u64().unwrap_or(0), known: &p["known"], limits: p["limits"] == true, done: Vec::new(), seed: p["seed"].as_u64().unwrap_or_else(now_ms) % 100_000, everything: p["everything"] == true, only: strings(&p["only"]), pictures: Vec::new() }.does_all(p["picture"] == true);
             // Why the window of its own did not work, if it did not: then the test runs in one of the helper.
             let (mut result, window) = if sim { (on_sim(&mut test, &p["pretend"]), None) } else { in_a_window(&mut test) };
             drop(desktop);
-            *lock(&stays) = window;
+            // The easel is closed when he has seen enough; the result of the test stays.
+            *lock(&stays) = window.filter(|_| p["picture"] != true);
             #[cfg(windows)]
             let about = if sim { json!({}) } else { win::about() };
             #[cfg(not(windows))]
@@ -1272,6 +1284,7 @@ fn hands(shared: Arc<Shared>, id: Value, p: Value) {
             result["about"]["screens"] = screens::list(&monitors, None).into_iter().zip(&monitors).map(|(mut s, m)| { s["x"] = json!(m.bounds.x); s["y"] = json!(m.bounds.y); s["scale"] = json!(m.scale); s }).collect();
             Ok(result)
         });
+        shared.unlisted.store(false, Ordering::SeqCst);
         shared.release_held();
         shared.busy.store(false, Ordering::SeqCst);
         shared.emit(match reply {
@@ -2037,7 +2050,7 @@ fn build(backend: &'static str) -> Result<Shared, String> {
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
         out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
         desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
-        snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false),
+        snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false), unlisted: AtomicBool::new(false),
         mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,
     };
     #[cfg(windows)]

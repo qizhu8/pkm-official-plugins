@@ -3,9 +3,11 @@
 //! fake desktop (`sim`) implement `Desktop`.
 
 pub mod apart;
+pub mod art;
 pub mod basics;
 pub mod canvas;
 pub mod drawings;
+pub mod easel;
 pub mod engine;
 pub mod figures;
 pub mod frame;
@@ -27,6 +29,7 @@ pub mod overlay;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod panel;
 pub mod paper;
+pub mod picture;
 pub mod pieces;
 pub mod placement;
 pub mod policy;
@@ -260,6 +263,15 @@ pub trait Desktop: Send + open::Shell {
         false
     }
     fn move_to(&mut self, p: Point);
+    /// A dot, or a line from one point to the other, with the left button: at once, where that loses nothing.
+    fn dash(&mut self, from: Point, to: Option<Point>) {
+        self.move_to(from);
+        self.button(Button::Left, true);
+        if let Some(to) = to {
+            self.move_to(to);
+        }
+        self.button(Button::Left, false);
+    }
     fn button(&mut self, b: Button, down: bool);
     fn wheel(&mut self, dx: i32, dy: i32);
     fn key(&mut self, k: keys::Key, down: bool) -> Result<(), String>;
