@@ -151,13 +151,14 @@ test("a check for people in a controlled window: agents wait, he is told in one 
 test("it is his: it stays when this plugin is updated, and is known again", options, async t => {
   const p = await setup(t);
   if (!p) return;
-  await p.rb("open", { identity: p.id, url: `${p.url}/a` });
+  await Promise.all([1, 2, 3].map(() => p.rb("open", { identity: p.id, url: `${p.url}/a` }))); // a double click opens it once
   const pid = p.pid();
   await p.k.call("plugins.disable", { id: "pkm.realbrowser" }); await p.k.call("plugins.enable", { id: "pkm.realbrowser" });
   await until(async () => await p.mine(), "known again");
   assert.equal(p.pid(), pid);
   process.kill(pid, 0);
   await p.rb("close", { identity: p.id });
-  assert.throws(() => process.kill(pid, 0));
+  // (Ended; the system may not have collected it yet.)
+  assert.ok((() => { try { return /\) Z/.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8")); } catch { return true; } })(), "ended");
 });
 });

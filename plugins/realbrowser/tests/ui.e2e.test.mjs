@@ -235,9 +235,9 @@ test("a computer with Edge: a browser needs a name and one click, opens as its o
   await shot("en-08-more");
 
   // No icon-only parts, no flag emoji, and nothing wider than a narrow pane.
-  assert.deepEqual(await view.locator("#parts button").allTextContents(), ["Page", "Privacy", "Data", "Agents", "More"]);
+  assert.deepEqual(await view.locator("#parts button").allTextContents(), ["Page", "Lists", "Privacy", "Data", "Agents", "More"]);
   await page.setViewportSize({ width: 392, height: 760 }); // a 340 px pane
-  for (const name of ["page", "privacy", "data", "agents", "more"]) {
+  for (const name of ["page", "lists", "privacy", "data", "agents", "more"]) {
     await part(name);
     await new Promise(r => setTimeout(r, 400));
     const m = await inFrame(() => { const main = document.getElementById("main"); return { pane: innerWidth, over: Math.max(main.scrollWidth - main.clientWidth, document.documentElement.scrollWidth - innerWidth), flags: /[\u{1F1E6}-\u{1F1FF}]/u.test(document.body.innerText + document.body.innerHTML) }; });
@@ -267,7 +267,7 @@ test("a computer with Edge: a browser needs a name and one click, opens as its o
   await language(page, "zh-hans");
   await show();
   await view.locator("#open", { hasText: "打开" }).waitFor();
-  assert.deepEqual(await view.locator("#parts button").allTextContents(), ["页面", "隐私", "数据", "智能体", "更多"]);
+  assert.deepEqual(await view.locator("#parts button").allTextContents(), ["页面", "列表", "隐私", "数据", "智能体", "更多"]);
   for (const name of ["privacy", "data", "agents", "more"]) {
     await part(name);
     await new Promise(r => setTimeout(r, 300));

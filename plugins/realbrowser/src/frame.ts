@@ -11,6 +11,7 @@ import { modes } from "./modes.js";
 import type { BrowserWindow } from "./window.js";
 
 export const EXTENSION_ID = "mjoigfknmhmkhllfkkfloimonokbgdbb";
+const GONE = /No SW|context invalidated/i;
 const MENU = `chrome-extension://${EXTENSION_ID}/menu.html`;
 const WAIT_MS = 5000;
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -87,18 +88,25 @@ export class Frame {
     }
   }
 
+  /** Workers that ended and only seem to be there. */
+  private readonly dead = new Set<string>();
   private async connect() {
     // Loaded anew (after an update of this plugin) the old worker may be found first, and then answers no more: each try is short.
     for (let start = Date.now(), woken = false; ; await sleep(50)) {
       let found = false, why = "the extension does not run";
       try {
-        const { targetInfos } = await this.send("Target.getTargets", { filter: [{ type: "service_worker" }] }), worker = targetInfos.find((t: any) => String(t.url).startsWith(`chrome-extension://${EXTENSION_ID}/`));
-        if (worker) {
+        const { targetInfos } = await this.send("Target.getTargets", { filter: [{ type: "service_worker" }] });
+        // There can be several: one that ended stays as long as somebody looks at it. It still knows its functions, but the browser does nothing for it any more
+        // ("No SW"): only a call to the browser tells.
+        for (const worker of targetInfos.filter((t: any) => String(t.url).startsWith(`chrome-extension://${EXTENSION_ID}/`) && !this.dead.has(t.targetId))) {
           found = true;
           const { sessionId } = await this.send("Target.attachToTarget", { targetId: worker.targetId, flatten: true }, undefined, 1500);
           await this.send("Runtime.addBinding", { name: "pkmSay" }, sessionId, 1500);
-          // The worker can be reached before its script ran.
-          if ((await this.send("Runtime.evaluate", { expression: "typeof pkmHello", returnByValue: true }, sessionId, 1500)).result?.value === "function") { this.session = sessionId; return; }
+          const r = await this.send("Runtime.evaluate", { expression: "chrome.action.getTitle({}).then(() => typeof pkmHello)", awaitPromise: true, returnByValue: true }, sessionId, 1500).catch(() => null);
+          if (r?.result?.value === "function") { this.session = sessionId; return; }
+          // (It can also be reached before its script ran: then the next look finds it ready.)
+          if (GONE.test(String(r?.exceptionDetails?.exception?.description))) { this.dead.add(worker.targetId); found = false; }
+          void this.send("Target.detachFromTarget", { sessionId }, undefined, 1500).catch(() => undefined);
           why = "the extension does not answer";
         }
       } catch (error) { if (!this.w.alive) throw error; why = (error as Error).message; }
@@ -120,6 +128,11 @@ export class Frame {
         if (this.session === sessionId) this.session = null;
         void this.send("Target.detachFromTarget", { sessionId }, undefined, 1500).catch(() => undefined);
         await this.send("Extensions.loadUnpacked", { path: this.dir }, undefined, 10_000).catch(() => undefined);
+        continue;
+      }
+      if (r.exceptionDetails && !n && this.w.alive && GONE.test(String(r.exceptionDetails.exception?.description))) {
+        if (this.session === sessionId) this.session = null;
+        void this.send("Target.detachFromTarget", { sessionId }, undefined, 1500).catch(() => undefined);
         continue;
       }
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split("\n")[0] ?? "the extension failed");

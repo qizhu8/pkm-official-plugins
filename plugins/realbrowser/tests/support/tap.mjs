@@ -29,9 +29,14 @@ exec "${executable}" --password-store=basic --remote-debugging-port=0 "$@"
     let n = 0;
     ws.onmessage = m => { const r = JSON.parse(m.data), w = waiting.get(r.id); if (w) { waiting.delete(r.id); r.error ? w.no(new Error(r.error.message)) : w.yes(r.result); } };
     const send = (method, params = {}, sessionId) => new Promise((yes, no) => { waiting.set(++n, { yes, no }); ws.send(JSON.stringify({ id: n, method, params, ...(sessionId ? { sessionId } : {}) })); });
-    const sessions = new Map(), targets = async () => (await send("Target.getTargets", { filter: [{}] })).targetInfos;
+    const sessions = new Map(), ended = new Set(), targets = async () => (await send("Target.getTargets", { filter: [{}] })).targetInfos.filter(x => !ended.has(x.targetId));
     const session = async targetId => { if (!sessions.has(targetId)) sessions.set(targetId, (await send("Target.attachToTarget", { targetId, flatten: true })).sessionId); return sessions.get(targetId); };
-    const evaluate = async (targetId, expression) => { const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true }, await session(targetId)); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result.value; };
+    const evaluate = async (targetId, expression) => { const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true }, await session(targetId)); if (r.exceptionDetails) {
+      const said = String(r.exceptionDetails.exception?.description);
+      // One that ended stays while somebody looks at it: let go of it, the next question goes to another.
+      if (/No SW/.test(said)) { const s = sessions.get(targetId); sessions.delete(targetId); await send("Target.detachFromTarget", { sessionId: s }).catch(() => {}); ended.add(targetId); }
+      throw new Error(said);
+    } return r.result.value; };
     const mouse = async (targetId, type, x, y) => send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 }, await session(targetId));
     /** The badge in a page as the browser has it, through its closed shadow root: { words, eye: {x, y}, box } or null. */
     const badge = async targetId => {

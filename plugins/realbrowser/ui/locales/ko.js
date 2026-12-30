@@ -128,6 +128,7 @@ PKM.i18n.register("ko", {
   "rb.pretend.is": "있는 척하는 위치: {country}",
   "rb.pretend.off": "끄기",
   "rb.part.page": "페이지",
+  "rb.part.lists": "목록",
   "rb.part.privacy": "개인 정보",
   "rb.part.data": "데이터",
   "rb.part.agents": "에이전트",

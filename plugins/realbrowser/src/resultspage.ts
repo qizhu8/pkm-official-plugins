@@ -92,9 +92,11 @@ export function stopsHere(): { kind: "check" | "consent" | "login" | "blocked"; 
   const flat = (t: string) => t.replace(/\s+/g, " ").trim(), text = flat(document.body?.innerText ?? ""), line = (re: RegExp) => { const m = re.exec(text); return m ? flat(text.slice(Math.max(0, m.index - 20), m.index + 160)) : ""; };
   const visible = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 20 && r.height > 20 && getComputedStyle(e).visibility !== "hidden"; };
   const CHECK = /unusual traffic|not a robot|are (you )?(a )?human|verify (that )?you('re| are) (a )?human|human verification|you are not a (ro)?bot|performing security verification|one last step|solve the (challenge|captcha)|bots use duckduckgo|select all (squares|images)|complete the (following )?(challenge|security check)|checking your browser|kein roboter|bist du ein mensch|sind sie ein mensch|êtes-vous humain|确认您是真人|人机验证|机器人/i;
-  if ([...document.querySelectorAll('iframe[src*="captcha"], iframe[src*="turnstile"], iframe[src*="arkose"], .g-recaptcha, .h-captcha, .cf-turnstile, [data-testid="anomaly-modal"], .anomaly-modal__title, #b_captcha')].some(visible) || /^\/sorry\b/.test(location.pathname) || text.length < 6000 && CHECK.test(text)) return { kind: "check", words: line(CHECK) };
-  const buttons = (e: Element) => [...e.querySelectorAll("button, [role=button], input[type=submit], a")].map(b => flat((b as HTMLElement).innerText || (b as HTMLInputElement).value || "")), YES = /^(accept|agree|allow|i agree|got it|alle akzeptieren|akzeptieren|zustimmen|einverstanden|tout accepter|accepter|aceptar|accetta|aceitar|принять|同意|接受|동의)/i, ASKS = /cookie|consent|privacy|datenschutz|confidentialit|privacidad|before you continue|bevor sie|隐私|プライバシー/i;
   const covers = (e: Element) => { const r = e.getBoundingClientRect(), w = Math.min(r.right, innerWidth) - Math.max(r.left, 0), h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0); return w > 0 && h > 0 && w * h > innerWidth * innerHeight * .35; };
+  // One that only sits in a corner, or belongs to a form further down a page that can be read, stops nobody from reading.
+  const inTheWay = (e: Element) => visible(e) && !e.closest(".grecaptcha-badge") && (text.length < 800 || covers(e) || !e.closest("form"));
+  if ([...document.querySelectorAll('iframe[src*="captcha"], iframe[src*="turnstile"], iframe[src*="arkose"], .g-recaptcha, .h-captcha, .cf-turnstile, #px-captcha, [data-testid="anomaly-modal"], .anomaly-modal__title, #b_captcha')].some(inTheWay) || /^\/sorry\b/.test(location.pathname) || text.length < 6000 && CHECK.test(text)) return { kind: "check", words: line(CHECK) };
+  const buttons = (e: Element) => [...e.querySelectorAll("button, [role=button], input[type=submit], a")].map(b => flat((b as HTMLElement).innerText || (b as HTMLInputElement).value || "")), YES = /^(accept|agree|allow|i agree|got it|alle akzeptieren|akzeptieren|zustimmen|einverstanden|tout accepter|accepter|aceptar|accetta|aceitar|принять|同意|接受|동의)/i, ASKS = /cookie|consent|privacy|datenschutz|confidentialit|privacidad|before you continue|bevor sie|隐私|プライバシー/i;
   if (/^consent\./.test(location.hostname)) return { kind: "consent", words: text.slice(0, 160) };
   for (const e of document.querySelectorAll("[role=dialog], [aria-modal=true], dialog[open], form, div, section")) {
     if (!/^(fixed|absolute)$/.test(getComputedStyle(e).position) && !e.matches("[role=dialog], [aria-modal=true], dialog[open]") || !visible(e) || !covers(e)) continue;
@@ -105,6 +107,33 @@ export function stopsHere(): { kind: "check" | "consent" | "login" | "blocked"; 
   if (text.length < 3000 && [...document.querySelectorAll("input[type=password]")].some(visible)) return { kind: "login", words: text.slice(0, 160) };
   if (text.length < 800 && /access denied|403 forbidden|request blocked|you have been blocked|pardon our interruption|zugriff verweigert/i.test(text)) return { kind: "blocked", words: text.slice(0, 160) };
   return null;
+}
+
+/** Who looks after the door of this page, by what the page itself carries. With what its answer said (`guardSaid`). */
+export function guardIn(): string[] {
+  const has = (q: string) => !!document.querySelector(q), src = (...parts: string[]) => has(parts.flatMap(p => [`script[src*="${p}"]`, `iframe[src*="${p}"]`]).join()), text = (document.body?.innerText ?? "").slice(0, 3000), out: string[] = [];
+  const is = (name: string, yes: boolean) => { if (yes) out.push(name); };
+  is("Cloudflare", src("challenges.cloudflare.com", "/cdn-cgi/challenge-platform/") || has("#challenge-form, .cf-turnstile, #cf-error-details") || /\bCloudflare\b[^]*\bRay ID\b|\bRay ID\b[^]*\bCloudflare\b/i.test(text));
+  is("DataDome", src("captcha-delivery.com", "datadome.co", "ddcaptcha"));
+  is("Akamai", src("/akam/", "/_sec/cp_challenge") || has("#sec-if-cpt-container") || /access denied[^]*reference #[\da-f.]+/i.test(text) || /errors\.edgesuite\.net/.test(text));
+  is("PerimeterX", src("perimeterx.net", "px-cdn.net", "px-cloud.net", "px-client.net") || has("#px-captcha"));
+  is("Imperva", src("_Incapsula_Resource") || /\bincapsula incident id\b/i.test(text));
+  is("AWS WAF", src("awswaf.com") || has("#awswaf-captcha, awswaf-captcha"));
+  is("Arkose", src("arkoselabs.com", "funcaptcha.com"));
+  is("GeeTest", src("geetest.com") || has(".geetest_panel, .geetest_holder"));
+  is("hCaptcha", src("hcaptcha.com") || has(".h-captcha"));
+  is("reCAPTCHA", src("google.com/recaptcha", "gstatic.com/recaptcha", "recaptcha.net") || has(".g-recaptcha, .grecaptcha-badge"));
+  return out;
+}
+/** The same by the answer's own headers. A `server` only counts when the page was held back: half the web stands behind one. */
+export function guardSaid(headers: Record<string, string>, held: boolean): string[] {
+  const h = new Map(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), String(v)])), out: string[] = [], server = h.get("server") ?? "";
+  if (h.has("cf-mitigated") || held && /cloudflare/i.test(server)) out.push("Cloudflare");
+  if (h.has("x-datadome") || h.has("x-dd-b")) out.push("DataDome");
+  if (held && /AkamaiGHost/i.test(server)) out.push("Akamai");
+  if (h.has("x-iinfo")) out.push("Imperva");
+  if (h.has("x-amzn-waf-action")) out.push("AWS WAF");
+  return out;
 }
 
 export interface Offer { name?: string; brand?: string; price?: string; lowPrice?: string; highPrice?: string; currency?: string; availability?: string; condition?: string; seller?: string; validUntil?: string; shipping?: string; rating?: string; ratings?: string; id?: string }

@@ -128,6 +128,7 @@ PKM.i18n.register("ja", {
   "rb.pretend.is": "いることにしている場所: {country}",
   "rb.pretend.off": "オフにする",
   "rb.part.page": "ページ",
+  "rb.part.lists": "リスト",
   "rb.part.privacy": "プライバシー",
   "rb.part.data": "データ",
   "rb.part.agents": "エージェント",

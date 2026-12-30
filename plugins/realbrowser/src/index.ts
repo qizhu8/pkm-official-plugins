@@ -1,7 +1,7 @@
 import { definePlugin, type AuthorizeResult, type BlobRef, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { checkParams, toPixels, type ComputerAction, type DescribeResult } from "@pkm/sdk/contracts/computer";
 import { AsyncLocalStorage, AsyncResource } from "node:async_hooks";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { AccessError, Audit, Grants, redact, type GrantKind } from "./agent.js";
@@ -43,8 +43,10 @@ import { openPages as openTabs, protectedBy } from "./pages.js";
 import { attentionOf, attentionOwner, type AttentionItem } from "@pkm/sdk/contracts/attention";
 import { Attend, type Need } from "./attend.js";
 import { stopsHere } from "./resultspage.js";
+import { addressesIn, MOST, PageLists, STATES, type List, type State } from "./pagelist.js";
 import { readWebPage, searchWeb } from "./automations.js";
-import { Search, type SearchSettings } from "./search.js";
+import { privateHost } from "./engines.js";
+import { Search, UNTRUSTED, type SearchHost, type SearchSettings } from "./search.js";
 import { who as whoIs } from "./label.js";
 import { onlyThis, Permissions } from "./permission.js";
 import { hiddenWindows, pidOf, type HiddenHost } from "./hidden.js";
@@ -82,6 +84,7 @@ const work = new Work(() => current, () => {
   const open = [...windows.values()].filter(w => w.alive);
   if (reopening) return { en: "A browser opens again with its pages", "zh-hans": "浏览器正在带着网页重新打开" };
   if (captures.size) return { en: "The sound of a browser is recorded", "zh-hans": "正在录制浏览器的声音" };
+  if (lists.working().length) return { en: "A list of pages is read", "zh-hans": "正在读取一组网页" };
   if (open.some(w => control.working(w.id))) return { en: "An agent works in a browser", "zh-hans": "智能体正在使用浏览器" };
   if (open.some(w => [...w.downloads.values()].some(d => d.state === "inProgress"))) return { en: "A browser downloads a file", "zh-hans": "浏览器正在下载文件" };
   return null;
@@ -383,9 +386,10 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
   }
   const ready = prepared(ctx, identity.id);
   identity = ready.identity;
-  await freeProfile(ready.profile, ready.path, programOf(ctx.dataDir, identity).name);
   const extraArgs = checkExtraArgs(p.extraArgs);
+  // Known as starting before anything is waited for: a second click at the same moment gets this one, not another browser on the same profile.
   const started = (async () => {
+    await freeProfile(ready.profile, ready.path, programOf(ctx.dataDir, identity).name);
     // The password is read once per window (a changed password applies to the next window).
     const password = identity.proxy ? await getPassword(ctx, identity.id) : undefined;
     const bridge = identity.proxy ? await detached.runInAsyncScope(() => startBridge(identity.proxy!, async () => password, m => ctx.log.warn(m))) : null;
@@ -447,7 +451,14 @@ async function opensByHand(i: Identity): Promise<boolean> {
   if ((await settingsOf(current)).ownByHand === false) return false;
   return !grants.covers(i.id, "").agent && ![...permitted.values()].some(ids => ids.has(i.id));
 }
-async function startByHand(ctx: PluginContext, id: string, o: { restore?: boolean; urls?: string[]; was?: string } = {}) {
+const handStarting = new Map<string, Promise<unknown>>();
+/** Asked twice at the same moment, it opens once. */
+function startByHand(ctx: PluginContext, id: string, o: { restore?: boolean; urls?: string[]; was?: string } = {}): Promise<unknown> {
+  const now = handStarting.get(id) ?? openByHand(ctx, id, o).finally(() => handStarting.delete(id));
+  handStarting.set(id, now);
+  return now;
+}
+async function openByHand(ctx: PluginContext, id: string, o: { restore?: boolean; urls?: string[]; was?: string }) {
   if (!hasDisplay()) throw fail("this PKM runs on a machine without a desktop, so it cannot show a browser window here", "NO_DISPLAY");
   const { identity, path: file, profile } = prepared(ctx, id), name = programOf(ctx.dataDir, identity).name;
   await freeProfile(profile, file, name);
@@ -467,6 +478,7 @@ async function goByHand(ctx: PluginContext, id: string) {
   if (apps.ownerOf(id)) throw fail("this browser belongs to a plugin", "INVALID_ARGUMENT");
   if (!hasDisplay()) throw fail("this PKM runs on a machine without a desktop, so it cannot show a browser window here", "NO_DISPLAY");
   if (w && identity.burn) throw fail("closing this browser deletes it; it cannot be opened again by hand", "INVALID_ARGUMENT");
+  await lists.pauseAll(id, "hand");
   // All of it is known here: written down before anything closes.
   let was: PageWindow[] = [];
   if (w && !w.options.headless) {
@@ -911,7 +923,7 @@ async function searchDecided(ctx: PluginContext, a: { id?: string; state?: strin
 }
 function endSearch(actor: string) { if (!searchYes.delete(actor)) return; for (const w of windows.values()) leave(w, `search:${actor}`); search.forget(actor); void refreshAccess(); }
 
-const search = new Search(() => current, {
+const searchHost: SearchHost = {
   cookies: (w, tab) => cookiesIn(w, tab), offerCookies: w => offerCookies(store.get(w.identity.id)), answers: w => isAnswer(store.get(w.identity.id).cookieAnswer),
   settings: async () => settingsOf(current),
   allowed: maySearch,
@@ -941,7 +953,90 @@ const search = new Search(() => current, {
   waiting: (w, tab) => attend.find(w.id, tab),
   site: (w, call, url, approval) => siteCheck(current, w, call, url, approval),
   siteAllowed: (identity, host) => siteApprovals.has(identity, siteOf(`http://${host}`) ?? host),
+};
+const search = new Search(() => current, searchHost);
+
+// ---- lists of pages ---------------------------------------------------------------------------------------------------
+
+const lists: PageLists = new PageLists({
+  folder: id => store.folder(id), identities: () => store.list().map(i => i.id),
+  window: async l => {
+    const open = runningOf(l.identity);
+    return open ?? await detached.runInAsyncScope(() => asPkm(() => launch(current, { identity: l.identity, headless: !hasDisplay() }, l.actor)));
+  },
+  running: id => runningOf(id),
+  read: (w, url, how) => detached.runInAsyncScope(() => asPkm(() => search.readOne(w, url, how))),
+  local: (l, host, address = "") => !l.actor.startsWith("user:") && (privateHost(host) || !!address && privateHost(address)) && !siteApprovals.has(l.identity, siteOf(`http://${host}`) ?? host),
+  here: (w, tab, max) => asPkm(() => search.readHere(w, tab, max)),
+  show: async (w, url) => { const tab = await asPkm(() => w.newTab(url)); await asPkm(() => w.front(tab)); return tab; },
+  go: async (w, tab, url) => { await asPkm(() => driverOf(w, tab).driver.navigate(url)); },
+  close: async (w, tab) => { if (w.tabs.size > 1) await asPkm(() => w.closeTab(tab)); },
+  works: (w, l, on) => { if (on) control.attach(w.id, `list-${l.id}`, { plugin: "pkm.realbrowser", actor: l.actor, ms: 60_000, by: `list:${l.id}` }); else control.detach(w.id, `list-${l.id}`, "pkm.realbrowser"); },
+  changed: () => work.look(),
+  ended: l => {
+    const s = lists.summary(l), yours = s.counts.yours;
+    audit.append({ actor: l.actor, op: "list.done", identity: l.identity, outcome: "done", detail: { pages: s.pages, ...s.counts } });
+    void attentionOf(current).raise({ key: LIST_DONE + l.id, view: "pkm.realbrowser/browser", severity: "info",
+      reason: { en: `“${l.name.slice(0, 60)}”: ${s.counts.read} of ${s.pages} pages read${yours ? `, ${yours} wait for you` : ""}.`, "zh-hans": `“${l.name.slice(0, 60)}”：已读 ${s.counts.read}/${s.pages} 个网页${yours ? `，${yours} 个等您处理` : ""}。` },
+      todo: { en: "My browser › Lists. What waits can also be skipped.", "zh-hans": "我的浏览器 › 列表。等待处理的也可以跳过。" } } as AttentionItem).catch(() => undefined);
+  },
+  log: words => current.log.warn(words),
 });
+const LIST_DONE = "pkm.realbrowser/list:";
+const urlsOf = (p: any) => { const { urls, ...rest } = addressesIn(Array.isArray(p.urls) ? p.urls.map(String).join("\n") : String(p.text ?? ""), p.table === true); if (!urls.length) throw fail("there is no web address in it", "INVALID_ARGUMENT"); return { urls, ...rest }; };
+const listName = (v: unknown, urls: string[]) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, 80) || `${new Date().toISOString().slice(0, 10)}, ${urls.length} pages`;
+/** One question for the whole list, bound to exactly these addresses. */
+async function mayList(call: CallInfo, identity: Identity | null, browser: string, urls: string[], approval?: string) {
+  if (isUser(call) || identity && grants.anySite(identity.id, null)) return null;
+  const sites = [...new Set(urls.map(u => siteOf(u)!))], n = urls.length, some = sites.slice(0, 12).join(", ") + (sites.length > 12 ? ` … (+${sites.length - 12})` : ""), name = whoIs(askerOf(call)), own = identity && browser;
+  const where = { en: own ? `In your browser “${identity.name}”, with the sign-ins it has.` : "In a browser of its own named “Search”, without your sign-ins.", "zh-hans": own ? `使用您的浏览器“${identity.name}”及其中的登录状态。` : "使用一个名为“Search”的独立浏览器，不含您的登录。" };
+  const title = `${name} wants to read ${n} pages on ${sites.length} sites`, line = { pages: n, sites: sites.length, browser: identity?.name ?? "Search" };
+  const d = await current.call<AuthorizeResult>("pkm.authorize", "check", { action: "realbrowser.list", resource: createHash("sha256").update([...urls].sort().join("\n")).digest("hex").slice(0, 24), readOnly: false, arguments: line, ...(approval ? { approval } : {}),
+    request: { title, detail: { title: { en: title, "zh-hans": `${name} 想要读取 ${sites.length} 个网站上的 ${n} 个网页` }, feature: { en: "Real Browser", "zh-hans": "真实浏览器" }, action: { en: `${where.en} Each page is opened once and only read: ${some}`, "zh-hans": `${where["zh-hans"]}每个网页只打开一次，只读：${some}` }, kind: "read", askedBy: { kind: "agent", name, names: { en: name, "zh-hans": name } } } }, details: line });
+  if (d.decision === "allow") return null;
+  return { status: d.decision === "deny" ? "denied" : "approval-required", ...(d.approval ? { approvalId: d.approval.id } : {}), pages: n, sites: sites.length, hint: d.decision === "deny" ? "the user does not want this list to be read; do not ask again now" : "the user is asked once for the whole list; call again with the same urls and approval: <approvalId> when he allowed it" };
+}
+/** Of its own, or in a browser he lets agents use. */
+const listFor = (call: CallInfo, id: unknown) => { const l = lists.get(String(id)); if (!isUser(call) && l.actor !== askerOf(call) && !grants.covers(l.identity, "").agent) throw fail("this list is the user's own; he can let agents help in that browser (My browser › Agents)", "ACCESS_DENIED"); return l; };
+async function pageList(p: any, call: CallInfo) {
+  if (p.list === undefined) {
+    if (!Array.isArray(p.urls) || !p.urls.length) return { lists: lists.of().filter(l => l.actor === askerOf(call) || grants.covers(l.identity, "").agent).slice(0, 20).map(l => lists.summary(l)) };
+    const { urls, twice, more } = urlsOf(p), browser = String(p.browser ?? "") || (await settingsOf(current)).searchBrowser, there = await searchHost.identity(browser, false);
+    if (there && hand.get(there.id)) throw byHandOnly(there.name);
+    const ask = await mayList(call, there, browser, urls, p.approval);
+    if (ask) return ask;
+    const identity = there ?? (await searchHost.identity(browser, true))!, l = lists.create({ name: listName(p.name, urls), identity: identity.id, actor: askerOf(call), urls, max: Math.min(20_000, Math.max(500, Number(p.maxChars) || 6000)) });
+    lists.start(l.id);
+    return { ...lists.summary(l), ...(twice ? { leftOutTwice: twice } : {}), ...(more ? { leftOutTooMany: more } : {}), hint: `it goes on by itself; call again with list: "${l.id}" (waitMs up to 45000) for the results` };
+  }
+  const l = listFor(call, p.list);
+  if (p.action === "pause") await lists.pause(l.id, "agent");
+  else if (p.action === "continue") { if (l.why === "you" || l.why === "stopped") throw fail("the user stopped this list; only he lets it go on", "ACCESS_ENDED"); if (hand.get(l.identity)) throw byHandOnly(store.get(l.identity).name); lists.start(l.id); }
+  for (const end = Date.now() + Math.min(45_000, Number(p.waitMs) || 0, (call.deadline ?? Infinity) - Date.now() - 2000); l.state === "running" && Date.now() < end;) await new Promise(r => setTimeout(r, 250));
+  const state = STATES.includes(p.state) ? p.state as State : undefined, withText = p.text === true, { total, rows } = lists.rows(l, { state: withText ? state ?? "read" : state, from: p.from, count: Math.min(withText ? 10 : 200, Number(p.count) || (withText ? 5 : 100)) });
+  return { ...lists.summary(l), rows: withText ? rows.map(x => ({ ...x, page: lists.text(l, x.n) })) : rows, total, untrusted: UNTRUSTED, ...(lists.summary(l).counts.yours ? { hint: "yours: only the user can go on there (My browser › Lists); he need not, and you do not ask him for it" } : {}) };
+}
+function listsApi(u: (what: string, fn: (p: any, ctx: PluginContext, call: CallInfo) => unknown) => any) {
+  return {
+    "lists.get": u("lists.get", async p => ({ lists: lists.of(store.get(p.identity).id).map(l => lists.summary(l)), ...(p.list && lists.of(p.identity).some(l => l.id === p.list) ? lists.rows(lists.get(p.list), p) : { total: 0, rows: [] }) })),
+    "lists.look": u("lists.look", async p => { const { urls, twice, more } = urlsOf(p); return { pages: urls.length, sites: new Set(urls.map(u => siteOf(u))).size, twice, more, ...(p.table === true ? { urls } : {}) }; }),
+    "lists.create": u("lists.create", async (p, _ctx, call) => {
+      const i = store.get(p.identity), { urls } = urlsOf(p);
+      if (hand.get(i.id)) throw fail("This browser is open by hand only. Let agents help first, then start the list.", "BY_HAND");
+      const l = lists.create({ name: listName(p.name, urls), identity: i.id, actor: actorOf(call), urls, max: 20_000 });
+      audit.append({ actor: actorOf(call), op: "list.start", identity: i.id, outcome: "done", detail: { pages: urls.length } });
+      lists.start(l.id);
+      return lists.summary(l);
+    }),
+    "lists.start": u("lists.start", async p => { const l = lists.get(p.list); if (hand.get(l.identity)) throw fail("This browser is open by hand only. Let agents help first, then start the list.", "BY_HAND"); return lists.summary(lists.start(l.id)); }),
+    "lists.pause": u("lists.pause", async p => { await lists.pause(lists.get(p.list).id, "you"); return lists.summary(lists.get(p.list)); }),
+    "lists.visit": u("lists.visit", async p => { if (hand.get(lists.get(p.list).identity)) throw fail("This browser is open by hand only. Let agents help first, then start the list.", "BY_HAND"); return lists.visit(p.list, Number(p.n)); }),
+    "lists.again": u("lists.again", async p => { if (hand.get(lists.get(p.list).identity)) throw fail("This browser is open by hand only. Let agents help first, then start the list.", "BY_HAND"); return lists.summary(lists.again(p.list, Number(p.n))); }),
+    "lists.skip": u("lists.skip", async p => lists.summary(lists.skip(p.list, p.n === undefined ? undefined : Number(p.n)))),
+    "lists.text": u("lists.text", async p => ({ page: lists.text(lists.get(p.list), Number(p.n)) })),
+    "lists.delete": u("lists.delete", async p => { await lists.remove(p.list); await attentionOf(current).clear(LIST_DONE + p.list).catch(() => undefined); return { deleted: true }; }),
+  };
+}
 
 type AgentAction = { type: string; [k: string]: any };
 
@@ -1394,7 +1489,7 @@ async function driving<T>(actor: string, op: string, w: BrowserWindow | undefine
 function begin(w: BrowserWindow, call: Call, permit: Permit) { call.lease = control.lease(w.id, null, call.actor, call.op, permit); }
 
 /** What the activity says of a call. A search says how many, never what: queries are only in the browser's own history. */
-const detailOf = (name: string, raw: any) => name === "web_search" ? { queries: [raw?.query].flat().length } : name === "read_pages" ? { pages: [raw?.urls].flat().length } : redact(raw ?? {});
+const detailOf = (name: string, raw: any) => name === "web_search" ? { queries: [raw?.query].flat().length } : name === "read_pages" || name === "page_list" ? { ...(raw?.list ? { list: raw.list, action: raw.action } : { pages: [raw?.urls].flat().length }) } : redact(raw ?? {});
 
 /** Agent tools (MCP through the kernel gateway). Each one checks the grant and is audited. */
 function agentTools() {
@@ -1466,6 +1561,7 @@ function agentTools() {
       return { ...windowSummary(w, true), ...(there?.tab ? { tab: there.tab } : {}), ...(first ? { navigation: first } : {}) };
     }),
     web_search: tool("web_search", async (p, ctx, call) => search.search(p, ctx, call, askerOf(call))),
+    page_list: tool("page_list", async (p, _ctx, call) => pageList(p, call)),
     read_pages: tool("read_pages", async (p, ctx, call) => search.read(p, ctx, call, askerOf(call))),
     close_window: tool("close_window", async p => { const w = windowOf(p.window); await need(w, "control"); if (control.hiddenTabs(w.id).length) throw tabHidden(); await w.close(); return { closed: true }; }),
     tab: tool("tab", async (p, ctx, call) => {
@@ -2113,6 +2209,7 @@ const grantsShown = () => [...grants.active(),
   ...[...permitted].flatMap(([by, ids]) => [...ids].map(identityId => ({ id: `${by} ${identityId}`, identityId, windowId: null, kinds: ["control"], sites: "ask", expiresAt: null, from: "permission" as const }))),
   ...[...searchYes].filter(([, until]) => until > Date.now()).map(([actor, until]) => ({ id: `search:${actor}`, identityId: searchIdentity(), windowId: null, kinds: ["search"], sites: "any", expiresAt: until, from: "search" as const })),
   ...[...searchBy].filter(([by]) => permissions.permit("", by).holds()).map(([by, x]) => ({ id: `${by} search`, identityId: x.identity || searchIdentity(), windowId: null, kinds: ["search"], sites: "any", expiresAt: null, from: "search" as const })),
+  ...lists.working().map(l => ({ id: `list:${l.id}`, identityId: l.identity, windowId: null, kinds: ["search"], sites: "any", expiresAt: null, from: "list" as const, title: l.name })),
   ...jobs.shown()];
 const searchIdentity = () => { try { return String(JSON.parse(fs.readFileSync(searchFile(current), "utf8")).identity); } catch { return ""; } };
 /** The user stops agents in a browser, whatever allowed them. */
@@ -2122,6 +2219,7 @@ function stopAgents(sel: { id?: string; identityId?: string; windowId?: string }
     if (!("from" in g) || !(sel.id === g.id || sel.identityId === g.identityId || sel.windowId && windows.get(sel.windowId)?.identity.id === g.identityId)) continue;
     n++;
     if (g.from === "job") jobs.stop(g.id);
+    else if (g.from === "list") void lists.pause(g.id.slice(5), "stopped");
     else if (g.id.startsWith("search:")) endSearch(g.id.slice(7));
     else { const by = g.id.split(" ")[0] as By; permissions.stopHere(g.identityId, by); permissionOver(by, g.identityId); }
   }
@@ -2234,6 +2332,7 @@ function userApi() {
     "identities.delete": u("identities.delete", async (p, ctx) => {
       for (const w of [...windows.values()]) if (w.identity.id === p.id) await w.close().catch(() => undefined);
       await hand.close(p.id);
+      lists.forget(p.id);
       store.delete(p.id);
       await apps.forget(p.id);
       logs.delete(p.id);
@@ -2307,7 +2406,8 @@ function userApi() {
       return { opened: urls.length };
     }),
     "pages.done": u("pages.done", async p => { book.done(store.get(p.identity).id); return { done: true }; }),
-    close: u("close", async p => { if (p.identity) await hand.close(store.get(p.identity).id); else await windowOf(p.window).close(); return { closed: true }; }),
+    ...listsApi(u),
+    close: u("close", async p => { await lists.pauseAll(p.identity ? store.get(p.identity).id : windowOf(p.window).identity.id, "closed"); if (p.identity) await hand.close(store.get(p.identity).id); else await windowOf(p.window).close(); return { closed: true }; }),
     mute: u("mute", async p => { const w = windowOf(p.window); await w.setMute(p.on !== false); return windowSummary(w, true); }),
     "cookies.export": u("cookies.export", async (p, ctx, call) => {
       secretsHere(call);
@@ -2550,6 +2650,7 @@ export default definePlugin({
     for (const i of store.list()) if (!i.profileOf && used(store.profileDir(i.id))) store.update(i.id, adopt(ctx.dataDir, i, store.profileDir(i.id)));
     await apps.load();
     speak(layoutOf(ctx).lang);
+    lists.load();
     for (const i of store.list()) hand.find(i, store.profileDir(i.id, i.program ?? ""));
     const kept = await takeOver(ctx);
     for (const h of hand.all()) kept.add(h.identity);
@@ -2575,6 +2676,7 @@ export default definePlugin({
     },
   },
   async deactivate() {
+    lists.shutdown();
     await work.end();
     eyes.closeAll();
     apps.shutdown();
@@ -2619,7 +2721,7 @@ export default definePlugin({
     "pkm.realbrowser.app": appApi(apps, appHost),
     "pkm.realbrowser.control": controlApi(),
     "pkm.realbrowser.job": jobs.api(),
-    "pkm.attention.owner": attentionOwner<PluginContext>(async (a, ctx) => a.key.startsWith(COOKIES_ASK) ? (await cookiesChosen(a.key, a.action), { state: "done" }) : a.key === ALWAYS ? (await attentionOf(ctx).clear(ALWAYS), { state: "done" }) : attend.respond(a)),
+    "pkm.attention.owner": attentionOwner<PluginContext>(async (a, ctx) => a.key.startsWith(COOKIES_ASK) ? (await cookiesChosen(a.key, a.action), { state: "done" }) : a.key === ALWAYS ? (await attentionOf(ctx).clear(ALWAYS), { state: "done" }) : a.key.startsWith(LIST_DONE) ? (await attentionOf(ctx).clear(a.key), { state: "done" }) : attend.respond(a)),
     "pkm.setup": browserSetup({ store: () => store, mirror: async ctx => (await settingsOf(ctx)).engineMirror || undefined }),
     "pkm.cleanup": {
       plan: async (_p: unknown, ctx: PluginContext, call: CallInfo) => { userOnly(call, "cleanup"); return cleanupPlan(ctx); },

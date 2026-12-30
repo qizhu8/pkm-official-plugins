@@ -142,6 +142,33 @@ advance; he sees it and changes it at any time, no agent can. For the browser PK
 Tested on pages of our own, built after the tools' documentation; the real tools were not loaded, and sites change them. Of 100 such pages 82 needed his click; with "only necessary" 6 do, with "allow all" 5
 (`tests/perf/consent-clicks.mjs`), for half a second more a page.
 
+## Lists of pages: none stops the others
+
+*My browser › Lists › Read a list of pages*: up to 2000 addresses, pasted or from a CSV or text file. Agents: `page_list`. Each page is opened once, behind, read (text, products, prices, dates, as
+`read_pages`) and closed. (`src/pagelist.ts`, `src/robots.ts`.)
+
+| Result | What it means |
+| --- | --- |
+| Read | its text is kept; a cookie question was answered as he chose (above), a check that lets the browser in by itself within 10 s counts as read |
+| Waits for you | the page wants to see a person, a sign-in, or an answer about cookies he has not given |
+| Refused | the site says no (401, 403, 451, "access denied"), its robots.txt says no, or it asked for a pause twice |
+| Did not work | 404, no answer, a file |
+
+- **A check never stops the list, and is never done by PKM.** The page is put aside, and with it the other addresses of that host, *unopened*. He opens one, does it himself, PKM notices, reads the page, closes
+  it, and the others go on. Or he leaves them out: nothing waits for him. When the list is done he is told once, in one line that asks nothing.
+- When a site does not let a person in either, because the window can be controlled (above): *By hand only*, do it there, *Agents can help*, then *Read it once more*. Whether the site accepts that is its decision.
+- **So that few checks come up:** always the same browser with its own cookies; one page of a site at a time, at least 3 s between two (more when robots.txt asks for it), three sites at once; what a robots.txt
+  forbids is not opened (rules for `PKM`, else for everybody); no page with a check is loaded again; a host that said no three times is left alone; `Retry-After` is kept to.
+- **Who protects them** is recognised by what the page and its answer carry (Cloudflare, DataDome, Akamai, PerimeterX, Imperva, AWS WAF, Arkose, GeeTest, hCaptcha, reCAPTCHA) and stands in the table: whom to ask
+  for permission. PKM does not call itself another browser or crawler to get in.
+- **Access.** An agent asks once for the whole list; the yes holds for exactly these addresses, none of this computer or its network. It sees its own lists, and others only in a browser he lets it use. *Stop
+  agents* ends it, and then only he lets it go on. Closing the browser, *By hand only* or a restart of PKM pause it; what is read stays.
+- **Private.** Everything is in the browser's own folder under `.pkm` (`identities/<id>/lists/<list>`), for this user only, never where notes are shared, gone with the list or the browser. PKM's own list of what agents did names no
+  address.
+
+Measured with 300 addresses of our own made-up sites (`tests/perf/lists-scale.mjs`): 187 s, 114 cookie questions answered, 36 pages behind a check put aside; at most 631 MB, never two pages of a host at once.
+His clicks: 150 when each page asks him, 28 with the list (one to open and one in the page, for 14 sites), none when he leaves them out. Real sites are slower and were not tried.
+
 ## Privileges and trust
 
 `privileges: ["process", "unconfined", "approvals"]`. The browser is *you* browsing, not a plugin fetching: it must

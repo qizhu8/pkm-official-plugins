@@ -128,6 +128,7 @@ PKM.i18n.register("ru", {
   "rb.pretend.is": "Делает вид, что находится здесь: {country}",
   "rb.pretend.off": "Отключить",
   "rb.part.page": "Страница",
+  "rb.part.lists": "Списки",
   "rb.part.privacy": "Приватность",
   "rb.part.data": "Данные",
   "rb.part.agents": "Агенты",

@@ -128,6 +128,7 @@ PKM.i18n.register("pt-br", {
   "rb.pretend.is": "Finge estar em: {country}",
   "rb.pretend.off": "Desativar",
   "rb.part.page": "Página",
+  "rb.part.lists": "Listas",
   "rb.part.privacy": "Privacidade",
   "rb.part.data": "Dados",
   "rb.part.agents": "Agentes",

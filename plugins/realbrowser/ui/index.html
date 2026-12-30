@@ -100,6 +100,10 @@
     .rb-acts { display: flex; gap: 0; }
     .rb-tight td, .rb-tight th { white-space: nowrap; }
     .rb-tree-pad { padding-inline-start: calc(var(--d, 0) * 16px); }
+    .rb-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pkm-gap-s); min-width: 0; }
+    .rb-list[hidden] { display: none; }
+    .rb-list .rb-flags { gap: var(--pkm-gap-xs); }
+    .rb-list-text { width: 100%; min-height: 160px; resize: vertical; font-family: var(--pkm-font-mono); font-size: var(--pkm-fs-s); }
     .rb-ok { color: var(--pkm-ok); }
     .rb-err { color: var(--pkm-err); }
     .rb-trunc { display: inline-block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
@@ -163,6 +167,7 @@
             <button class="pkm-btn danger" id="agentStop" type="button" data-i18n="rb.stop">Stop agents</button></div>
           <div class="pkm-tabs" id="parts" role="tablist">
             <button data-value="page" role="tab" aria-selected="true" data-i18n="rb.part.page">Page</button>
+            <button data-value="lists" role="tab" aria-selected="false" data-i18n="rb.part.lists">Lists</button>
             <button data-value="privacy" role="tab" aria-selected="false" data-i18n="rb.part.privacy">Privacy</button>
             <button data-value="data" role="tab" aria-selected="false" data-i18n="rb.part.data">Data</button>
             <button data-value="agents" role="tab" aria-selected="false" data-i18n="rb.part.agents">Agents</button>
@@ -223,6 +228,26 @@
               </div>
               <p class="pkm-muted rb-status" id="liveStatus"></p>
             </div>
+          </section>
+
+          <section class="rb-part" data-part="lists" hidden>
+            <p class="pkm-muted" id="listHint" data-i18n="rb.list.hint">Give PKM many addresses. It opens each page once, reads it and closes it. No page stops the others: what needs you waits, and you can leave it out.</p>
+            <div class="rb-in-bar"><select class="pkm-select rb-grow" id="listPick" data-i18n-aria-label="rb.part.lists" aria-label="Lists" hidden></select>
+              <button class="pkm-btn" id="listNew" type="button" data-i18n="rb.list.new">Read a list of pages</button></div>
+            <div class="rb-list" id="listBox" hidden>
+              <div class="pkm-progress" id="listBar"></div>
+              <div class="rb-in-bar"><span class="rb-grow" id="listNow" aria-live="polite"></span>
+                <button class="pkm-btn" id="listPause" type="button" data-i18n="rb.list.pause">Pause</button>
+                <button class="pkm-btn" id="listGo" type="button" data-i18n="rb.list.go">Go on</button>
+                <button class="pkm-btn icon" id="listSave" type="button" data-i18n-title="rb.list.save" title="Save as a table (CSV)"><span class="codicon codicon-save-as"></span></button>
+                <button class="pkm-btn icon" id="listDelete" type="button" data-i18n-title="rb.list.delete" title="Delete this list"><span class="codicon codicon-trash"></span></button></div>
+              <div class="pkm-banner" id="listYours" hidden><span class="rb-grow" id="listYoursText"></span><button class="pkm-btn" id="listSkipAll" type="button" data-i18n="rb.list.skipAll">Leave them all out</button></div>
+              <div class="rb-flags" id="listStates"></div>
+              <p class="pkm-muted" id="listGuards"></p>
+              <div id="listRows"></div>
+              <p class="pkm-muted" id="listMore"></p>
+            </div>
+            <input id="listFile" type="file" accept=".txt,.csv,.tsv" hidden>
           </section>
 
           <section class="rb-part" data-part="privacy" hidden>

@@ -746,3 +746,31 @@ test("the browser's session file: what was open, also when its windows were clos
   assert.deepEqual(missing(want, have("https://a/1", "https://a/2", "https://a/3")), ["https://a/1"], "twice is twice");
   assert.deepEqual(missing(want, have("https://a/1", "https://a/1", { url: "https://login/", history: ["https://a/2", "https://login/"] }, "https://elsewhere/", "chrome://newtab/")), [], "led on to a sign-in; another one counts for one");
 });
+
+test("lists of pages: the addresses in what is pasted or in a table; robots.txt as its standard says", async () => {
+  const { addressesIn } = await load("pagelist"), { robotsOf } = await load("robots");
+  const plain = addressesIn("https://a.test/x,y\n  see http://b.test/p?q=1. and https://b.test/2)\nshop.example.co.uk/lp\nnot an address\nhttps://a.test/x,y#part\nmailto:a@b.test\n");
+  assert.deepEqual(plain, { urls: ["https://a.test/x,y", "http://b.test/p?q=1", "https://b.test/2", "https://shop.example.co.uk/lp"], twice: 1, more: 0 });
+  assert.deepEqual(addressesIn('Name;URL\n"A, B";https://a.test/1;5\nC,https://c.test/2,"https://c.test/3,4"\nD\td.test\t7', true).urls, ["https://a.test/1", "https://c.test/3,4", "https://c.test/2", "https://d.test/"]);
+  assert.deepEqual([addressesIn(Array.from({ length: 2005 }, (_, n) => `https://a.test/${n}`).join("\n")).more, addressesIn("").urls], [5, []]);
+
+  const r = robotsOf("# ours\nUser-agent: Other\nDisallow: /\n\nUser-agent: a\nUser-agent: *\nCrawl-delay: 7\nDisallow: /private\nAllow: /private/open\nDisallow: /*.pdf$\nDisallow: /q?*id=\nDisallow:\nSitemap: https://x.test/s.xml\n"), at = p => r.allows(`https://x.test${p}`);
+  assert.deepEqual([at("/"), at("/private/1"), at("/private/open/1"), at("/a.pdf"), at("/a.pdf?x"), at("/q?a=1&id=2"), at("/%70rivate/1"), r.delay], [true, false, true, false, true, false, false, 7]);
+  assert.equal(robotsOf("User-agent: *\nDisallow: /\n\nUser-agent: PKM\nDisallow: /x\n").allows("https://x.test/y"), true, "named: its own rules only");
+  assert.equal(robotsOf("Disallow: /\n").allows("https://x.test/"), true);
+});
+
+test("a browser that ended but was not collected by the system yet does not hold its profile", { skip: process.platform !== "linux" && "Linux only" }, async t => {
+  const { inUse, clearLeft } = await load("lock"), { spawn } = await import("node:child_process"), profile = scratch(t), lock = path.join(profile, "SingletonLock");
+  const parent = spawn("sh", ["-c", "true & echo $!; exec sleep 20"]);
+  t.after(() => parent.kill("SIGKILL"));
+  const pid = Number(await new Promise(r => parent.stdout.once("data", d => r(String(d)))));
+  for (const end = Date.now() + 5000; !/\) Z/.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8")) && Date.now() < end;) await new Promise(r => setTimeout(r, 20));
+  process.kill(pid, 0);
+  fs.symlinkSync(`${os.hostname()}-${pid}`, lock);
+  assert.equal(inUse(profile), null);
+  clearLeft(profile);
+  assert.throws(() => fs.readlinkSync(lock));
+  fs.symlinkSync(`${os.hostname()}-${parent.pid}`, lock);
+  assert.deepEqual(inUse(profile), { pid: parent.pid });
+});

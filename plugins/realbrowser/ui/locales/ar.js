@@ -128,6 +128,7 @@ PKM.i18n.register("ar", {
   "rb.pretend.is": "يتظاهر بأنه في: {country}",
   "rb.pretend.off": "إيقاف",
   "rb.part.page": "الصفحة",
+  "rb.part.lists": "القوائم",
   "rb.part.privacy": "الخصوصية",
   "rb.part.data": "البيانات",
   "rb.part.agents": "الوكلاء",

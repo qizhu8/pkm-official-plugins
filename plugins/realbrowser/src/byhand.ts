@@ -8,11 +8,11 @@
  * control, with the same pages (the browser's own "continue where you left off", which also keeps sign-ins that last until it closes; kept.ts
  * sees to it that none is missing).
  */
+import { clearLeft, inUse } from "./lock.js";
 import type { PluginContext } from "@pkm/sdk";
 import { runProcessSync, spawnProcess } from "@pkm/sdk/process";
 import { AsyncResource } from "node:async_hooks";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { standing } from "./alive.js";
 import { written } from "./kept.js";
@@ -35,24 +35,6 @@ export function handArgs(identity: Identity, profile: string, o: { restore?: boo
     ...(webrtc !== "default" ? [`--force-webrtc-ip-handling-policy=${webrtc}`, `--webrtc-ip-handling-policy=${webrtc}`] : []),
     // (Edge likes to stay when its last window went. Then nobody could open it again.)
     "--disable-background-mode", ...(o.restore ? ["--restore-last-session"] : []), ...(o.urls ?? [])];
-}
-
-/** Whether a program has this profile open now, and which process it is, as the browser itself marks it. */
-export function inUse(profile: string, platform: NodeJS.Platform = process.platform): { pid: number | null } | null {
-  // On Windows the file is there exactly as long as the browser runs: the system deletes it with its last handle.
-  if (platform === "win32") return fs.existsSync(path.join(profile, "lockfile")) ? { pid: null } : null;
-  let to: string;
-  try { to = fs.readlinkSync(path.join(profile, "SingletonLock")); } catch { return null; }
-  const at = to.lastIndexOf("-"), pid = Number(to.slice(at + 1));
-  // Of another computer that shares this folder: not known here, so taken for open.
-  if (to.slice(0, at) !== os.hostname()) return { pid: null };
-  try { process.kill(pid, 0); return { pid }; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM" ? { pid } : null; }
-}
-
-/** What a browser that was ended by force left lying: its mark, whose process is gone. The next one sometimes stumbles over it. */
-export function clearLeft(profile: string): void {
-  if (process.platform === "win32" || inUse(profile)) return;
-  for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) try { fs.unlinkSync(path.join(profile, name)); } catch { /* none */ }
 }
 
 const versions = new Map<string, number | null>();
@@ -211,3 +193,5 @@ export class ByHand {
     return again;
   }
 }
+
+export { clearLeft, inUse };

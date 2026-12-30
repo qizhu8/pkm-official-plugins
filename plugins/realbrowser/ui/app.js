@@ -82,6 +82,7 @@
   function tick() {
     const w = windowOf(current());
     if (!document.hidden && w && part === "page" && !looksHere(w)) ownWindow(w);
+    if (!document.hidden && part === "lists") void loadLists();
   }
   const current = () => state?.identities.find(i => i.id === selected) ?? null;
   const windowOf = identity => state.windows.find(w => w.identityId === identity?.id) ?? null;
@@ -239,6 +240,122 @@
     renderAgents(i, w);
     renderAbout(i, w);
     renderInspector();
+  }
+
+  // ---- lists of pages ----
+  const listed = { id: null, state: "", text: "", table: null, busy: false };
+  async function loadLists() {
+    const i = current();
+    if (!i || listed.busy) return;
+    listed.busy = true;
+    try {
+      let d = await call("lists.get", { identity: i.id, ...(listed.id ? { list: listed.id, count: 500, ...(listed.state ? { state: listed.state } : {}) } : {}) });
+      if (i.id !== current()?.id) return;
+      if (!d.lists.some(l => l.id === listed.id)) { listed.id = d.lists[0]?.id ?? null; listed.state = ""; if (listed.id) d = await call("lists.get", { identity: i.id, list: listed.id, count: 500 }); }
+      const text = JSON.stringify([i.id, i.byHand, listed.id, listed.state, d, document.documentElement.lang]);
+      if (text !== listed.text) { listed.text = text; drawLists(i, d); }
+    } catch (error) { fail(error); } finally { listed.busy = false; }
+  }
+  const listWhy = x => x.why ? t(`rb.list.why.${x.why}`, { detail: x.detail ?? "" }) : "";
+  /** It works in a window that agents can use; when it is his by hand, he is asked in one line. */
+  async function listWindow() {
+    const i = current();
+    if (!i.byHand) return true;
+    if (!await ask({ title: t("rb.mode.help"), text: t(i.careful ? "rb.mode.careful" : "rb.hand.back.text"), ok: t("rb.mode.help") })) return false;
+    try { await call("control", { identity: i.id }); await refresh(); return true; } catch (error) { fail(error); return false; }
+  }
+  const listDo = (method, args = {}) => async () => {
+    if (!["lists.pause", "lists.skip", "lists.delete"].includes(method) && !await listWindow()) return;
+    await call(method, { list: listed.id, ...args }).then(loadLists, fail);
+  };
+  function listRow(l, x) {
+    const acts = el("div", { className: "rb-acts" }), own = !x.behind, kind = { read: "rb-ok", refused: "rb-err", failed: "rb-err" }[x.state] ?? "";
+    if (x.state === "yours" && own) acts.append(icon("link-external", t("rb.list.open"), listDo("lists.visit", { n: x.n })));
+    if (["yours", "refused", "failed", "skipped"].includes(x.state) && own && x.why !== "robots") acts.append(icon("refresh", t("rb.list.again"), listDo("lists.again", { n: x.n })));
+    if (x.state === "yours" && own) acts.append(icon("circle-slash", t("rb.list.skip"), listDo("lists.skip", { n: x.n })));
+    if (x.state === "read") acts.append(icon("note", t("rb.list.text"), () => call("lists.text", { list: l.id, n: x.n }).then(({ page }) => page && ask({ title: page.title || x.url, ok: t("rb.list.close"), body: [el("textarea", { className: "pkm-textarea rb-list-text", readOnly: true, value: page.text })] }), fail)));
+    const said = [t(`rb.list.state.${x.state}`), x.behind ? t("rb.list.behind") : listWhy(x), x.cookies === "answered" ? t("rb.list.cookie") : "", x.passed ? t("rb.list.passed") : ""].filter(Boolean).join(" · ");
+    return el("tr", {}, td(x.url.replace(/^https?:\/\/(www\.)?/, ""), { className: "rb-cell", title: x.url }), td(said, { className: kind }), td(x.guard ?? ""), td(x.title ?? "", { className: "rb-cell", title: x.title ?? "" }), el("td", {}, acts));
+  }
+  function drawLists(i, d) {
+    const l = d.lists.find(x => x.id === listed.id), lang = document.documentElement.lang;
+    $("listPick").hidden = !l;
+    $("listPick").replaceChildren(...d.lists.map(x => option(x.id, `${x.name} · ${dateOf(x.createdAt)}`, listed.id)));
+    $("listHint").hidden = !!l;
+    $("listBox").hidden = !l;
+    if (!l) return;
+    const c = l.counts, over = l.pages - c.waiting - c.reading, guards = l.guards.map(g => t("rb.list.guard", g)).join(", ");
+    $("listBar").replaceChildren(...[["ok", c.read], ["warn", c.yours], ["err", c.refused + c.failed], ["idle", c.skipped]].map(([k, n]) => { const b = el("i", { className: k }); b.style.width = `${100 * n / l.pages}%`; return b; }));
+    setText($("listNow"), l.state === "running" ? t("rb.list.now", { n: over, of: l.pages, min: l.minutes || 1 }) : l.state === "done" ? t("rb.list.done", { n: c.read, of: l.pages })
+      : [t("rb.list.paused", { n: over, of: l.pages }), l.why === "error" ? l.detail ?? "" : l.why && l.why !== "you" ? t(`rb.list.rest.${l.why}`) : ""].join(" "));
+    $("listPause").hidden = l.state !== "running";
+    $("listGo").hidden = l.state !== "paused";
+    $("listYours").hidden = !c.yours;
+    setText($("listYoursText"), t("rb.list.yours", { n: c.yours, sites: l.asks }));
+    $("listStates").replaceChildren(...["", "read", "yours", "refused", "failed", "skipped", "waiting"].filter(s => !s || c[s] || s === listed.state).map(s => {
+      const b = el("button", { type: "button", className: "pkm-chip", textContent: `${t(`rb.list.state.${s || "all"}`)} ${s ? c[s] : l.pages}` });
+      b.setAttribute("aria-pressed", String(s === listed.state));
+      b.onclick = () => { listed.state = s; void loadLists(); };
+      return b;
+    }));
+    setText($("listGuards"), [l.cookies ? t("rb.list.cookies", { n: l.cookies }) : "", guards ? t("rb.list.guards", { list: guards }) : ""].filter(Boolean).join(" "));
+    $("listGuards").hidden = !$("listGuards").textContent;
+    if (listed.table?.lang !== lang) {
+      listed.table = Object.assign(rowTable([t("rb.list.address"), t("rb.list.result"), t("rb.list.guardedBy"), t("rb.list.titleCol"), ""], t("rb.list.none")), { lang });
+      $("listRows").replaceChildren(...listed.table.nodes);
+    }
+    setText($("listMore"), d.total > d.rows.length ? t("rb.list.more", { n: d.rows.length, of: d.total }) : "");
+    listed.table.sync(d.rows.map(x => ({ key: `${l.id} ${x.n}`, text: JSON.stringify([x, !!i.byHand]), make: () => listRow(l, x) })));
+  }
+  async function newList() {
+    const i = current(), name = el("input", { className: "pkm-input", maxLength: 80 }), text = el("textarea", { className: "pkm-textarea rb-list-text", placeholder: "https://…" }), says = el("p", { className: "pkm-muted" });
+    let last = 0, later = null;
+    const look = async (body, table) => {
+      const n = ++last, r = body.trim() ? await call("lists.look", { text: body, table }).catch(() => null) : null;
+      if (n !== last) return;
+      if (table && r) text.value = r.urls.join("\n");
+      says.textContent = r ? [t("rb.list.found", { n: r.pages, sites: r.sites }), r.twice ? t("rb.list.twice", { n: r.twice }) : "", r.more ? t("rb.list.most", { n: r.more, of: r.pages }) : ""].filter(Boolean).join(" ") : body.trim() ? t("rb.list.no") : "";
+      $("dialogOk").disabled = !r;
+    };
+    text.setAttribute("aria-label", t("rb.list.address"));
+    text.oninput = () => { clearTimeout(later); later = setTimeout(() => look(text.value, false), 250); };
+    const file = el("button", { type: "button", className: "pkm-btn", textContent: t("rb.list.file") });
+    file.onclick = () => $("listFile").click();
+    $("listFile").onchange = async () => {
+      const f = $("listFile").files[0];
+      $("listFile").value = "";
+      if (!f) return;
+      if (!name.value) name.value = f.name.replace(/\.\w+$/, "").slice(0, 80);
+      await look(await f.text(), true);
+    };
+    const hints = [i.account || i.program.signsIn ? t("rb.list.signedIn") : "", i.cookieAnswer && i.cookieAnswer !== "ask" ? "" : t("rb.list.cookieHint")].filter(Boolean).join(" ");
+    const asked = ask({ title: t("rb.list.new"), text: hints, ok: t("rb.list.start"), body: [text, el("div", { className: "rb-row" }, file, says), field(t("rb.list.name"), name)] });
+    $("dialogOk").disabled = true;
+    text.focus();
+    const yes = await asked;
+    $("dialogOk").disabled = false;
+    if (!yes || !await listWindow()) return;
+    try {
+      const l = await call("lists.create", { identity: i.id, name: name.value, text: text.value });
+      Object.assign(listed, { id: l.id, state: "" });
+      await loadLists();
+      void refresh();
+    } catch (error) { fail(error); }
+  }
+  /** For a table program: one line an address. A cell that begins like a formula stays words. */
+  async function saveList() {
+    const { lists: all, rows } = await call("lists.get", { identity: selected, list: listed.id, count: 2000 }), l = all.find(x => x.id === listed.id);
+    const cell = v => { const s = String(v ?? "").replace(/\s+/g, " "); return `"${(/^[=+\-@]/.test(s) ? `'${s}` : s).replaceAll('"', '""')}"`; };
+    const heads = ["address", "result", "why", "guardedBy", "cookieCol", "titleCol", "when"].map(k => t(`rb.list.${k}`));
+    const lines = rows.map(x => [x.url, t(`rb.list.state.${x.state}`), x.behind ? t("rb.list.behind") : listWhy(x), x.guard, x.cookies ? t(x.cookies === "answered" ? "rb.list.cookie" : "rb.list.cookieOpen") : "", x.title, x.at ? new Date(x.at).toISOString() : ""]);
+    download(`\ufeff${[heads, ...lines].map(r => r.map(cell).join(",")).join("\r\n")}\r\n`, `${l.name.replace(/[^\p{L}\p{N}._-]+/gu, "_")}.csv`, "text/csv");
+  }
+  function wireLists() {
+    $("listNew").onclick = newList;
+    $("listPick").onchange = () => { Object.assign(listed, { id: $("listPick").value, state: "" }); void loadLists(); };
+    for (const [id, method] of [["listPause", "lists.pause"], ["listGo", "lists.start"], ["listSkipAll", "lists.skip"]]) $(id).onclick = () => listDo(method)();
+    $("listSave").onclick = () => saveList().catch(fail);
+    $("listDelete").onclick = async () => { if (await ask({ title: t("rb.list.delete"), text: t("rb.list.deleteText"), ok: t("rb.delete"), danger: true })) await listDo("lists.delete")(); };
   }
 
   // Closed: one button. On a computer without a desktop the pages show here, or on another computer of the user.
@@ -422,7 +539,7 @@
     $("grants").hidden = !mine.length;
     $("grants").replaceChildren(...mine.map(g => el("li", { className: "rb-line" },
       el("span", { className: "codicon codicon-robot" }),
-      el("span", { className: "pkm-title rb-grow", textContent: [...g.kinds.map(k => t(`rb.may.${k}`)), ...(g.sites === "any" ? [t("rb.may.any")] : [])].join(" · ") }),
+      el("span", { className: "pkm-title rb-grow", textContent: g.from === "list" ? t("rb.may.list", { name: g.title }) : [...g.kinds.map(k => t(`rb.may.${k}`)), ...(g.sites === "any" ? [t("rb.may.any")] : [])].join(" · ") }),
       el("span", { className: "pkm-meta", textContent: g.expiresAt === null ? t("rb.agents.forTask") : t("rb.until", { time: clock(g.expiresAt) }) }),
       el("button", { type: "button", className: "pkm-btn", textContent: t("rb.revoke"), onclick: () => call("grants.revoke", { id: g.id }).then(refresh, fail) }))));
     const recordings = state.recordings.filter(r => r.identityId === i.id);
@@ -1439,6 +1556,7 @@
     const change = (method, title, text) => async () => { const i = current(); if (!await ask({ title: t(title), text: [t(i.careful ? "rb.mode.careful" : text), method === "byhand" && i.emulation.country ? t("rb.hand.noPretend", { country: countryName(i.emulation.country) }) : ""].filter(Boolean).join(" "), ok: t(title) })) return; call(method, { identity: i.id }).then(refresh, fail); };
     $("agentHand").onclick = change("byhand", "rb.mode.hand", "rb.hand.go.text");
     $("toControl").onclick = change("control", "rb.mode.help", "rb.hand.back.text");
+    wireLists();
     $("toUsual").onclick = () => PKM.call("browser", { url: view.ownUrl }).catch(fail);
     $("menu").onclick = () => {
       const w = windowOf(current());

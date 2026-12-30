@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.0-beta.10
+
+- **Read a list of pages.** My browser › *Lists*: paste many addresses or take them from a table, up to 2000. PKM opens each once, reads it and closes it. No page stops the others: one that wants to see a
+  person or asks for a sign-in is put aside, with the other addresses of that site. Do it once and they go on by themselves, or leave them out.
+- A table shows for each address: read, waits for you, refused, did not work; whether a cookie question was answered; and who protects the site (Cloudflare, Akamai, DataDome …). Save it as CSV.
+- One page of a site at a time, at an even pace, as its robots.txt allows. A site that says no three times is left alone. PKM never does a check for you and hides nothing.
+- Agents: `page_list`. You are asked once for the whole list. Everything of it stays in the browser's own private folder.
+- The eye beside the address bar could stop following on a busy computer: PKM held on to a part of it that had ended. Mended.
+- Opening a browser twice at the same moment could start it twice, and one of them failed ("open already"). After PKM was ended by force the same could be said of a browser that was gone. Both are mended.
+- A page that can be read is no longer taken for a check because its contact form has a captcha.
+
 ## 0.10.0-beta.9
 
 - **Answer cookie questions once.** My browser › Privacy › *Cookie questions*: *Only necessary*, *Allow all*, or *Ask me* as before. In pages that agents open or work in, PKM then presses the site's own

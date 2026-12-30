@@ -32,8 +32,8 @@ async function open(t, env = {}) {
   const w = await rb("launch", { identity: id, url: site.url("/"), windowSize: { width: 1200, height: 760 }, extraArgs: ["--window-position=20,10"] }), eyes = await tap.connect();
   const tool = async (name, args = {}) => { const r = await k.call("tools.call", { name: `pkm.realbrowser/${name}`, arguments: { window: w.windowId, ...args } }), body = JSON.parse(r.content[0].text); return r.isError ? { error: body.code, text: body.error } : body; };
   const state = async () => (await rb("state")).windows[0], tab = (await state()).tabs[0].targetId;
-  const worker = async () => (await eyes.targets()).find(x => x.type === "service_worker" && x.url.includes(EXTENSION)).targetId;
-  const ask = async expression => eyes.evaluate(await worker(), expression);
+  const worker = async () => (await until(async () => (await eyes.targets()).find(x => x.type === "service_worker" && x.url.includes(EXTENSION)), "the worker runs")).targetId;
+  const ask = async expression => { for (let n = 0; ; n++) try { return await eyes.evaluate(await worker(), expression); } catch (error) { if (n > 4 || !/No SW/.test(error.message)) throw error; } };
   /** Every tab in order: [what the eye says, the words around it]. */
   const strip = () => ask(`(async () => Promise.all((await chrome.tabs.query({})).map(async t => [(await chrome.action.getTitle({ tabId: t.id })).split("\\n")[0], t.groupId < 0 ? null : (await chrome.tabGroups.get(t.groupId)).title])))()`);
   /** The user's click on the eye, for the tab in front. */
@@ -115,10 +115,10 @@ test("PKM is gone: the frame says so by itself; closed and opened again, no word
   await p.eyes.send("Browser.close").catch(() => undefined);
   await until(async () => !(await p.rb("state")).windows.length, "closed");
   await p.rb("launch", { identity: p.id });
-  const eyes = await p.tap.connect(), worker = await until(async () => (await eyes.targets()).find(x => x.type === "service_worker" && x.url.includes(EXTENSION)), "the eye is there again");
-  await until(async () => (await eyes.evaluate(worker.targetId, "chrome.action.getTitle({})")).startsWith("Agents can help"), "it says so");
+  const eyes = await p.tap.connect(), asked = async expression => eyes.evaluate((await eyes.targets()).find(x => x.type === "service_worker" && x.url.includes(EXTENSION)).targetId, expression);
+  await until(async () => (await asked("chrome.action.getTitle({})")).startsWith("Agents can help"), "it says so");
   await new Promise(r => setTimeout(r, 1000)); // Edge opens what was grouped again, by itself
-  assert.deepEqual(await eyes.evaluate(worker.targetId, "Promise.all([chrome.tabGroups.query({}), chrome.tabs.query({})]).then(([g, t]) => [g.length, t.length])"), [0, 1]);
+  assert.deepEqual(await asked("Promise.all([chrome.tabGroups.query({}), chrome.tabs.query({})]).then(([g, t]) => [g.length, t.length])"), [0, 1]);
 });
 
 test("a job of another PKM plugin holds the window while it renews; that plugin learns which windows show a hidden tab", options, async t => {
@@ -194,7 +194,7 @@ test("the eye opens the three states by name: blind for this tab, and by hand on
     return { rows: () => p.eyes.evaluate(targetId, "[...document.querySelectorAll('button')].map(b => [b.querySelector('span').textContent, b.getAttribute('aria-checked')])"), press: what => p.eyes.evaluate(targetId, `document.querySelector("[data-what=${what}]").click(), 1`), gone: () => until(async () => !(await p.eyes.targets()).some(x => x.targetId === targetId), "closed again") };
   };
   const tabs = (await p.state()).tabs.length, first = await popup();
-  assert.deepEqual(await first.rows(), [["Agents can help", "true"], ["Agents blind for this tab", "false"], ["By hand only (whole browser)", "false"]]);
+  { const want = [["Agents can help", "true"], ["Agents blind for this tab", "false"], ["By hand only (whole browser)", "false"]]; await until(async () => JSON.stringify(await first.rows()) === JSON.stringify(want), "the three states, the one that is so marked"); }
   assert.equal((await p.state()).tabs.length, tabs, "it is no tab of his");
   await p.shot("eye-choices");
   await first.press("blind"); await first.gone();
@@ -214,7 +214,7 @@ test("the eye's choices never depend on its worker: put to sleep, they are all t
   const p = await open(t);
   if (!p) return;
   // (PKM may wake it again at once: it is another one then.)
-  const asleep = async () => { const { targetId } = (await until(async () => (await p.eyes.targets()).filter(x => x.type === "service_worker" && x.url.includes(EXTENSION)), "the worker"))[0] ?? {}; if (targetId) { await p.eyes.send("Target.closeTarget", { targetId }); await until(async () => !(await p.eyes.targets()).some(x => x.targetId === targetId), "asleep"); } };
+  const asleep = async () => { const { targetId } = (await until(async () => (await p.eyes.targets()).filter(x => x.type === "service_worker" && x.url.includes(EXTENSION)), "the worker"))[0] ?? {}; if (targetId) { await p.eyes.send("Target.closeTarget", { targetId }); for (const end = Date.now() + 2000; Date.now() < end && (await p.eyes.targets()).some(x => x.targetId === targetId);) await new Promise(r => setTimeout(r, 25)); /* it can stay in the list, ended */ } };
   // (The page behind the eye in a tab of its own: without the worker a test cannot open it over the eye.)
   const menu = async () => { const { targetId } = await p.eyes.send("Target.createTarget", { url: `chrome-extension://${EXTENSION}/menu.html`, background: true }); await until(() => p.eyes.evaluate(targetId, "document.querySelectorAll('button:not([hidden])').length === 3 && !!now"), "the three choices"); return { targetId, choose: what => p.eyes.evaluate(targetId, `document.querySelector("[data-what=${what}]").click(), 1`), close: () => p.eyes.send("Target.closeTarget", { targetId }).catch(() => {}) }; };
   const hidden = async () => (await p.state()).tabs.find(x => x.targetId === p.tab).hidden;
