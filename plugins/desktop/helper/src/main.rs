@@ -1273,6 +1273,18 @@ fn digest_of(file: &std::path::Path) -> Option<String> {
     Some(format!("{size:x}-{:016x}{:016x}", a.finish(), b.finish()))
 }
 
+fn open_program(shared: &Arc<Shared>, p: &Value) -> Result<Value, String> {
+    let (id, blocked, allowed) = (p["entry"].as_str().unwrap_or(""), strings(&p["blocked"]), strings(&p["allowed"]));
+    let mut desktop = lock(&shared.desktop);
+    let exe = match desktop.programs().into_iter().find(|x| x.id == id) {
+        Some(x) => x.exe,
+        None if core::open::is_program(id) => id.rsplit(['\\', '/']).next().unwrap_or("").to_string(),
+        None => return Err("gone: it is not in Windows' list any more".into()),
+    };
+    if core::programs::never(&exe, &blocked, &allowed).is_some() { return Err("never: PKM does not work in this program".into()); }
+    desktop.start(&core::open::starts(id), None).map(|_| json!({ "exe": exe })).map_err(|e| format!("failed: {e}"))
+}
+
 fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Result<Value, String>> {
     Some(match op {
         "hello" => {
@@ -1296,6 +1308,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                     speed: p["speed"].as_str().and_then(Speed::parse), continues: p["continues"] != false, elsewhere: false, asked: false, state: String::new(), labels: p["labels"].clone(),
                     title: p["title"].as_str().unwrap_or("").chars().take(120).collect() };
             }
+            crate::core::open::choose(&p["programs"], false);
             if p["places"].is_object() {
                 shared.overlay.places(&p["places"]);
             }
@@ -1579,6 +1592,13 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             let chain: Vec<Value> = if refused.is_some() { Vec::new() } else { desktop.above(at).iter().map(|e| json!({ "role": e.role, "name": e.name, "id": e.automation_id, "at": [e.rect.x, e.rect.y, e.rect.width, e.rect.height] })).collect() };
             Ok(json!({ "app": window.app, "title": if refused.is_some() { "" } else { window.title.as_str() }, "own": window.own, "refused": refused, "front": front, "scale": screen, "chain": chain }))
         }
+        // The user chooses a program (ui/programs.js). The shell takes its time: nothing else waits for it.
+        "programs.list" => { let all = lock(&shared.desktop).programs(); let (b, a) = (strings(&p["blocked"]), strings(&p["allowed"])); Ok(json!({ "programs": all.iter().map(|x| core::programs::told(x, &b, &a)).collect::<Vec<_>>() })) }
+        "programs.use" => { crate::core::open::choose(&p["programs"], true); Ok(json!({})) }
+        "programs.icon" => Ok(lock(&shared.desktop).program_icon(p["entry"].as_str().unwrap_or("")).and_then(|i| png_of(&i)).map_or(Value::Null, |d| json!({ "data": d }))),
+        "programs.file" => { let one = lock(&shared.desktop).program_file(); let (b, a) = (strings(&p["blocked"]), strings(&p["allowed"])); Ok(one.map_or(Value::Null, |x| core::programs::told(&x, &b, &a))) }
+        // The user clicked it, to show something in it. Only what Windows lists, or the file he picked; never a word.
+        "programs.open" => open_program(shared, p),
         op if op.starts_with("show.") => show::handle(shared, &op[5..], p),
         "exit" => {
             shared.quit();
@@ -1587,6 +1607,18 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         other => Err(format!("unknown op {other}")),
     })
+}
+
+/// With what is clear in it. The shell multiplies the colours by it.
+fn png_of(b: &core::frame::Bgra) -> Option<String> {
+    let whole = b.data.chunks_exact(4).all(|c| c[3] == 0);
+    let data: Vec<u8> = b.data.chunks_exact(4).flat_map(|c| { let a = if whole { 255 } else { c[3] }; let f = |v: u8| if a == 0 { 0 } else { (v as u32 * 255 / a as u32).min(255) as u8 }; [f(c[2]), f(c[1]), f(c[0]), a] }).collect();
+    let mut out = Vec::new();
+    let mut e = png::Encoder::new(&mut out, b.width as u32, b.height as u32);
+    e.set_color(png::ColorType::Rgba);
+    e.set_depth(png::BitDepth::Eight);
+    e.write_header().ok()?.write_image_data(&data).ok()?;
+    Some(base64::Engine::encode(&base64::engine::general_purpose::STANDARD, out))
 }
 
 /// Where a task works: the screen the user chose, else the one where they clicked Allow (their mouse is still there).

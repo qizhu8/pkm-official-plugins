@@ -1,13 +1,14 @@
 /** "My steps": what the page, Voice and the explorer ask (`pkm.desktop.record`). Only the user begins, ends and changes a recording. */
 import type { CallInfo, PluginContext } from "@pkm/sdk";
 import { cannot, type Reason } from "./again.js";
-import { keep, manualOf, possible, preview, programName } from "./manual.js";
+import { keep, manualOf, preview, programName } from "./manual.js";
 import { Showing, type ShowHost } from "./recorder.js";
 import type { Tongue } from "./words.js";
+import type { Program } from "../programs.js";
 
 export const RECORD = "pkm.desktop.record";
 export { Showing } from "./recorder.js";
-interface Guards { /** Throws unless it is his click. */ user(info: CallInfo, args: any): unknown; /** Throws unless it is a page of PKM. */ page(info: CallInfo): void; possible(): boolean; /** PKM does it once more (index.ts of the plugin). */ again(a: { id: string; first: string; only?: string; values: Record<string, string>; lang: Tongue }): Promise<void> }
+interface Guards { /** The one he chose. */ program(chosen: unknown): Promise<Program>; limits(): Promise<{ blocked: string[]; allowed: string[] }>; /** Throws unless it is his click. */ user(info: CallInfo, args: any): unknown; /** Throws unless it is a page of PKM. */ page(info: CallInfo): void; possible(): boolean; /** What the Agent could not do and he may show, and the lesson that runs. */ lesson(): Promise<Record<string, unknown>>; show(a: { app: string; ids: string[]; lang: Tongue }): Promise<void>; now(lang: Tongue): Promise<void>; later(app: string, ids: string[]): Promise<void>; over(): Promise<void>; /** PKM does it once more (index.ts of the plugin). */ again(a: { id: string; first: string; only?: string; values: Record<string, string>; lang: Tongue }): Promise<void> }
 
 export function showMethods(showing: Showing, host: ShowHost, guards: Guards) {
   const ctx = () => host.ctx(), tongue = (a: any): Tongue => /^zh/i.test(String(a?.lang ?? "")) ? "zh" : "en";
@@ -16,8 +17,8 @@ export function showMethods(showing: Showing, host: ShowHost, guards: Guards) {
   /** After each change the page gets the whole again. */
   const seen = (a: any) => showing.view(a.id, tongue(a)), change = (work: (a: any) => unknown) => his(a => { work(a); return seen(a); });
   return {
-    state: page(async () => ({ possible: guards.possible(), manuals: await possible(ctx()), ...showing.status(), asked: showing.asks() })),
-    windows: his(() => showing.windows()),
+    state: page(async () => ({ possible: guards.possible(), ...showing.status(), asked: showing.asks(), ...await guards.lesson() })),
+    windows: his(() => showing.windows()), open: his(async a => { const p = await guards.program(a.program); return showing.open({ entry: p.id, exe: p.exe, name: p.name, ...await guards.limits() }); }),
     start: his(a => showing.start(a)), pause: his(() => showing.pause()), resume: his(() => showing.resume()), undo: his(() => showing.undo()), stop: his(() => showing.stop()), mic: his(a => showing.mic(a.on)),
     list: page(() => ({ recordings: showing.list() })), get: page(seen),
     picture: page(a => { const b = showing.picture(a.id, a.step); return b ? { data: b.toString("base64"), mime: "image/jpeg" } : null; }),
@@ -35,7 +36,13 @@ export function showMethods(showing: Showing, host: ShowHost, guards: Guards) {
       else await guards.again({ id: a.id, first: p.first, ...(only ? { only } : {}), values, lang: tongue(a) });
       return seen(a);
     }),
+    "undo.is": change(a => showing.undoIs(a.id, a.first, a.text)),
     copy: page(a => ({ text: showing.copy(a.id, tongue(a), { plugin: host.version, node: process.version, lang: a.lang }) })),
+    /** Those he ticked, one after the other. */
+    "left.show": his(async a => { await guards.show({ app: String(a.app ?? ""), ids: (Array.isArray(a.ids) ? a.ids : []).map(String), lang: tongue(a) }); return {}; }),
+    "left.later": his(async a => { await guards.later(String(a.app ?? ""), (Array.isArray(a.ids) ? a.ids : []).map(String)); return {}; }),
+    "left.now": his(async a => { await guards.now(tongue(a)); return {}; }),
+    "left.over": his(async () => { await guards.over(); return {}; }),
     "asked.drop": his(a => { showing.answered(a.asked); return {}; }),
     /** For Voice: whether he turned the microphone on here, and what stands in the window he works in. */
     listening: async (_a: any, _c: PluginContext, info: CallInfo) => { if (info.caller !== "pkm.voice") throw new Error("only PKM's Voice asks this"); return { on: showing.hears(), names: showing.names() }; },

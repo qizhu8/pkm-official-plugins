@@ -2,8 +2,7 @@ PKM.i18n.register("fr", {
   "dc.answer": "Répondre dans « Besoin de vous »",
   "dc.ask.placeholder": "Que dois-je faire sur cet ordinateur ?",
   "dc.ask.start": "Démarrer",
-  "dc.ask.note": "PKM vous demande d’abord l’autorisation.",
-  "dc.bad.screens": "Un clic ou un point n’est pas arrivé exactement où il fallait.",
+    "dc.bad.screens": "Un clic ou un point n’est pas arrivé exactement où il fallait.",
   "dc.bad.across": "Quelque chose s’est perdu en chemin.",
   "dc.bad.text": "Des caractères ont été perdus.",
   "dc.bad.clicks": "Certains boutons ou touches ne sont pas arrivés correctement.",
@@ -273,5 +272,5 @@ PKM.i18n.register("fr", {
   "dc.what.own": "Prenez une image de n’importe quoi sur votre écran. PKM la dessine à côté de l’original : en points, en contours remplis ou au crayon. Elle disparaît quand vous fermez la fenêtre, sauf si vous choisissez de la garder.",
   "dc.what.pops": "Des figures surgissent, chaque fois plus brièvement, jusqu’à ce que PKM en manque plus de la moitié.",
   "dc.what.packet": "Des messages arrivent. PKM ouvre aussitôt l’enveloppe rouge et ne touche à rien d’autre.",
-  "dc.loop.title": "Avec un mode d’emploi", "dc.loop.what": "Que doit faire PKM dans ce programme ?", "dc.loop.app": "Programme", "dc.loop.note": "PKM montre les étapes dans la barre à l’écran, vérifie chacune et corrige le mode d’emploi s’il est faux. Rien n’est enregistré, envoyé ni supprimé."
+  "dc.loop.none": "Sans mode d’emploi", "dc.loop.with": "Mode d’emploi : {name}", "dc.loop.app": "Mode d’emploi", "dc.loop.credits": "{n} crédits"
 });

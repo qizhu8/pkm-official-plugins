@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.0-beta.22
+
+- **Agent explores** and **I'll show it** are both always there, also while the Agent is at work and afterwards.
+- **You show what the Agent could not do**: after a run PKM asks once and lists those functions. Tick only what you can show. For each one: *Skip* or *I don't know either*; PKM does not ask you for
+  that one again. You show it once, PKM practises it once at another place and checks it: then it is learned.
+- **Programs by the names you use**: a program is looked up in Windows' own list, with its icon. If the name fits none or several, PKM asks once and keeps your name for it. No list of
+  program names is built in any more.
+- **A task with a User manual.** Choose *Manual: Paint* beside *Start* and say what you want. PKM divides it into parts you see, takes what the manual has proven, and a program checks each part
+  before the next one. A part that did not come out is taken back and tried another way, at most twice; then PKM asks you. A button with another name is found again and the manual is corrected.
+  At most 20 credits and 10 minutes, and nothing is saved, sent or deleted.
+- **What is proven is an Action.** Every proven function of a manual can be used again with other places, texts and colours without working it out anew. How often it worked is counted, and the better way comes first.
+- **Your own Actions and Recipes come first.** When one of them does a part, PKM runs it in *Automation*, with your permission and its record there. If it fails, it is not repeated: PKM asks you.
+- **The bar on your screen says how each step is done**: by an Action, from the manual, worked out, or shown by you; how far it is, and when a manual was corrected. Its one question is answered there.
+- The page has one line for each step. A click shows the rest.
+- What you name in the task (a colour, a shape, a number, words in quotation marks) is what is checked. If a number of yours is in none of the parts, PKM says so and does not call it done.
+
 ## 0.7.0-beta.21
 
 - **Learning a program tries each function once.** PKM looks at the paper before and after, and what is new is the result: a line, a rectangle, its size, colour and thickness. It no longer draws

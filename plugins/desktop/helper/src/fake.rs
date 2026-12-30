@@ -229,6 +229,9 @@ impl Desktop for SimBox {
     fn ui_tree(&self, m: usize, d: usize) -> Option<Vec<crate::core::Node>> { self.0.ui_tree(m, d) }
     fn root_at(&self, p: Point) -> isize { self.0.root_at(p) }
     fn tree_in(&self, w: &[isize], m: usize, d: usize) -> Vec<crate::core::Node> { self.0.tree_in(w, m, d) }
+    fn programs(&self) -> Vec<crate::core::programs::Program> { self.0.programs() }
+    fn program_icon(&self, id: &str) -> Option<crate::core::frame::Bgra> { self.0.program_icon(id) }
+    fn program_file(&self) -> Option<crate::core::programs::Program> { self.0.program_file() }
     fn about(&self, pid: u32) -> Option<Value> { self.0.about(pid) }
     fn pressed(&self) -> Vec<String> { self.0.pressed() }
     fn move_to(&mut self, p: Point) {
@@ -303,6 +306,10 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             sim.moving = p["at"].is_array().then(|| Rect { x: n(0), y: n(1), width: n(2), height: n(3) });
         }
         "nothing" => sim.windows.clear(),
+        "programs" => {
+            let t = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
+            sim.programs = p["programs"].as_array().into_iter().flatten().map(|v| crate::core::programs::Program { id: t(v, "id"), name: t(v, "name"), exe: t(v, "exe"), path: t(v, "path"), store: v["store"] == true }).collect();
+        }
         "littles" => sim.show_littles(p["front"].as_str().unwrap_or(crate::core::littles::LABELS)),
         "survey" => sim.show_survey(p["turned"] == true),
         "basics" => {

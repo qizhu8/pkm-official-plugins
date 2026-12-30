@@ -52,7 +52,7 @@
   }
   function one({ id, title, at, task }) {
     const steps = (task?.steps ?? []).filter(s => s.intent), said = task?.result?.summary || (!task || ["done", "denied"].includes(task.state) ? "" : task.reason ?? ""), pictures = Saw.view(id), run = runs.find(r => r.task === id);
-    const trail = Loop.steps(task), list = trail ? el("details", { className: "pkm-details", open: true }, el("summary", { textContent: task.how || t("dc.steps", { n: trail.children.length }) }), trail) : steps.length ? el("details", { className: "pkm-details" }, el("summary", { textContent: t("dc.steps", { n: steps.length }) }), el("ol", {}, ...steps.map(s => el("li", { textContent: s.intent })))) : null;
+    const trail = Loop.steps(task), list = trail ? trail : steps.length ? el("details", { className: "pkm-details" }, el("summary", { textContent: t("dc.steps", { n: steps.length }) }), el("ol", {}, ...steps.map(s => el("li", { textContent: s.intent })))) : null;
     return [
       el("div", { className: "dc-head" }, el("div", {}, el("h3", { textContent: title, dir: "auto" }), el("span", { className: "pkm-muted", textContent: [task && stateText(task), task && rows(task), date(at), run && Saw.count(run)].filter(Boolean).join(" · ") })), ...Saw.buttons(id)),
       // With pictures the results stand above them, check by check.
@@ -135,7 +135,7 @@
     side();
     const past1 = at.tasks === "now" ? null : past().find(p => p.id === at.tasks), now = !past1;
     show("ask", now && page?.possible && !live.length);
-    Loop.render(now && page?.possible && !live.length);
+    Loop.render();
     show("not-here", now && page && !page.possible);
     if (page && !page.possible) {
       $("not-here-text").textContent = page.windows.length ? t("dc.else.online", { names: page.windows.join(", ") }) : t("dc.else.none");
@@ -189,7 +189,7 @@
     if (!goal || $("begin").disabled) return;
     const restore = PKM.busy($("begin"));
     problem = "";
-    try { await call("user.start", { goal }); $("goal").value = ""; at.tasks = "now"; } catch (error) { problem = words(error); } finally { restore(); await refresh(); }
+    try { await Loop.start(goal) || await call("user.start", { goal }); $("goal").value = ""; at.tasks = "now"; } catch (error) { problem = words(error); } finally { restore(); await refresh(); }
   };
   $("settings").onclick = () => open("pkm.settings/settings", "pkm.desktop");
   $("ask-chat").onclick = () => open("pkm.chat/chat");
@@ -205,8 +205,8 @@
   $("saw-pictures").onclick = away("pictures");
   $("saw-tasks").onclick = away("run");
   Room.changed = render;
-  // "With me" (show.js): while he is at it, the rest of this tab waits.
-  WithMe.mount($("with-me-here"), { button: $("with-me"), program: () => $("learn-app").value, changed: possible => show("with-me-here", possible), busy: on => { $("app").style.display = on ? "none" : ""; }, opens: id => { if (id) Known.pick(`rec:${id}`); else void Known.follow(); } });
+  // "I'll show it" (show.js): while he is at it, the rest of this tab waits.
+  WithMe.mount($("with-me-here"), { button: $("with-me"), program: () => Chooser.sure(), changed: possible => show("with-me-here", possible), busy: on => { $("app").style.display = on ? "none" : ""; $("learn-own").classList.toggle("primary", !on); }, opens: id => { if (id) Known.pick(`rec:${id}`); else void Known.follow(); } });
   Known.mount({ changed: render, jobs: () => jobs ?? [], job, page: (app, p) => inside({ app }, p), undo: Saw.undo, task: x => one({ id: x.id, title: nameOf(x), at: x.endedAt ?? x.createdAt, task: x }),
     /** The same once more: he reads it and presses Start himself. */
     again: x => { document.querySelector('#parts [data-value="tasks"]').click(); at.tasks = "now"; $("goal").value = x.goal; render(); $("goal").focus(); } });

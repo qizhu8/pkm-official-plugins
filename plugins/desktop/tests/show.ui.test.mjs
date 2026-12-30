@@ -13,7 +13,7 @@ const VIEW = { id: "r1", title: "", program: { exe: "mspaint.exe", product: "Pai
 
 for (const [lang, width, dark] of [["en", 760, false], ["zh-hans", 760, true], ["zh-hans", 300, false]]) test(`he shows it, reads it through, and it goes into the manual (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
   const e = await shown(t, { lang, width, dark, before: `
-    window.view = ${JSON.stringify(VIEW)}; window.rec = null; window.learned = { possible: true, modes: ["own"], session: null, manuals: [] }; window.saved = []; window.tries = [{ id: "rec:r1", kind: "with", app: "mspaint", program: "Paint", what: "Crop", state: "done", at: 1798654800000, ms: 60000, nano: 0, of: 5, proven: 0 }];
+    window.view = ${JSON.stringify(VIEW)}; window.rec = null; window.programs = (m, a) => m === "programs.find" ? { programs: ["paint", "mspaint"].includes(a.q.toLowerCase()) || !a.q ? [{ id: "p!App", name: "Paint", exe: "mspaint.exe", store: true, window: 7, title: "Untitled - Paint", names: ["paint"] }] : [], more: 0 } : { data: null }; window.learned = { possible: true, modes: ["own"], session: null, manuals: [] }; window.saved = []; window.tries = [{ id: "rec:r1", kind: "with", app: "mspaint", program: "Paint", what: "Crop", state: "done", at: 1798654800000, ms: 60000, nano: 0, of: 5, proven: 0 }];
     window.record = (m, a) => { saved.push([m, a]); if (window.broken?.[m]) throw new Error(broken[m]); switch (m) {
       case "state": return { possible: true, recording: rec, asked: [{ id: "q1", program: "mspaint.exe", function: "Rotate" }] };
       case "windows": return { windows: [{ id: 7, app: "mspaint.exe", title: "Untitled - Paint" }, { id: 8, app: "regedit.exe", title: "Registry", elevated: true }] };
@@ -29,62 +29,79 @@ for (const [lang, width, dark] of [["en", 760, false], ["zh-hans", 760, true], [
       case "preview": return { there: a.first === "s1" ? { text: "1. Press Ctrl+Shift+X.", digest: "d1", state: "proven" } : null, text: "1. As written." };
       case "keep": view = { ...view, parts: view.parts.map(p => p.first === a.first ? { ...p, kept: { state: "partly" } } : p) }; return { recording: view };
       case "again": view = { ...view, tried: { ...view.tried, [a.only ? "only:" + a.only : a.first]: a.only ? { state: "done", at: 1 } : { state: a.values.Width === "320" ? "proven" : "differs", at: 1, saw: "320 × 480px", why: '{"is":"missing","name":"Crop"}' } } }; return view;
-      case "copy": return { text: "result of r1" }; default: return {}; } };` }), { view, page } = e, en = lang === "en";
+      case "never": return {}; case "copy": return { text: "result of r1" }; default: return {}; } };` }), { view, page } = e, en = lang === "en";
   const b = (n, at = view.locator("#with-me-here")) => at.getByRole("button", { name: n, exact: true }), saved = m => page.evaluate(m => saved.filter(x => x[0] === m).map(x => x[1]), m);
   await e.tab("apps");
-  await e.picture("1-begin");
+  await view.locator("#learn-app").fill("paint"); await view.locator("#which-0.on").waitFor(); await view.locator("#learn-app").press("Enter");
+  await e.picture("1-begin"); await e.fits();
   await view.locator("#with-me").click();
-  await view.getByText("Untitled - Paint").waitFor();
-  assert.equal(await view.getByRole("button", { name: /Registry/ }).isDisabled(), true);
-  await e.picture("2-window"); await e.fits();
-  assert.equal(await view.locator("#learn-form").isVisible(), true, "the entrance stays");
-  await b(en ? "Cancel" : "取消").click();
-  await view.locator("#learn-app").fill("paint"); await view.locator("#with-me").click();
   // Only one window of it is open: nothing to choose, one question.
-  await b(en ? "Yes, I talk" : "好，我边做边说").waitFor();
+  await b(en ? "Yes" : "好").waitFor();
+  assert.equal(await view.locator("#learn-form").isVisible(), true, "the entrance stays");
   await e.picture("2-talk"); await e.fits();
-  await b(en ? "Yes, I talk" : "好，我边做边说").click();
+  await b(en ? "Yes" : "好").click();
   await view.locator(".dc-show li").nth(3).waitFor();
   assert.deepEqual([(await saved("start"))[0].window, (await saved("start"))[0].talk], [7, true]);
-  assert.match(await view.locator("#with-me-here").innerText(), /“now I crop it”/, "he sees that he is heard");
+  assert.match(await view.locator("#with-me-here").innerText(), /now I crop it/, "he sees that he is heard");
   await e.picture("3-live"); await e.fits();
   await b(en ? "Pause" : "暂停").click(); await b(en ? "Go on" : "继续").click();
   await b(en ? "Done" : "做完了").click();
-  await view.locator(".dc-group").nth(1).waitFor();
+  const parts = view.locator("#with-me-here section.dc-group"), one = parts.first(), second = parts.nth(1);
+  await second.waitFor();
   assert.equal(await view.locator(".dc-word b").count(), 0, "his words are text");
-  assert.equal(await view.locator('#known-list [aria-current]').evaluate(x => x.dataset.key), "rec:r1", "in the list at the side, chosen");
-  await view.getByText(en ? "How PKM does this" : "PKM 怎么做这一步").first().click();
-  await view.getByText("Found by its name “Select”").waitFor();
-  await view.getByRole("button", { name: en ? "Try this step" : "试这一步" }).first().click();
-  await view.getByText(en ? /^Done\. Nothing here/ : /^做完了。/).waitFor();
-  assert.deepEqual((await saved("again"))[0].only, "s1");
+  // One function is open, the other one line; why and how only when he rests on it.
+  assert.deepEqual([await one.locator("li").count(), await second.locator("li").count()], [3, 0]);
   await e.picture("4-read"); await e.fits();
-  await b(en ? "Yes, a caution" : "对，要小心").click();
-  await view.getByText(en ? "In the manual as a caution" : "作为注意事项写进说明书").waitFor();
-  await b(en ? "Take this step out" : "去掉这一步").nth(1).click();
+  await one.getByText("Click “Select”").hover();
+  await view.locator("#dc-tip").getByText("Found by its name “Select”").waitFor(); await e.picture("4-hint"); await e.fits();
+  await one.locator("li").first().hover(); await b(en ? "Try this step" : "试这一步", one).first().click();
+  await one.locator(".dc-came").first().waitFor();
+  assert.deepEqual((await saved("again"))[0].only, "s1");
+  await b(en ? "Yes" : "要", one).click();
+  await one.locator(".dc-careful").waitFor();
+  await one.locator("li").nth(1).hover(); await b(en ? "Take this step out" : "去掉这一步", one).nth(1).click();
   await page.waitForFunction(() => view.steps.length === 4);
-  const second = view.locator(".dc-group").nth(1), name = second.locator("input.dc-title");
-  await name.fill("Choose a colour"); await name.press("Enter");
-  await b(en ? "Write into the manual" : "写进说明书", second).click();
-  await second.getByText(en ? "In the manual" : "已写进说明书", { exact: true }).waitFor();
   // What stands there already is shown to him before it is replaced.
-  const one = view.locator(".dc-group").first();
-  await b(en ? "Write into the manual" : "写进说明书", one).click();
+  await b(en ? "Into the manual" : "写进说明书", one).click();
   await one.getByText("Press Ctrl+Shift+X").waitFor();
-  assert.equal((await saved("keep")).length, 1);
+  assert.equal((await saved("keep")).length, 0);
   await e.picture("5-there"); await e.fits();
-  await b(en ? "Replace it with mine" : "换成我的", one).click();
-  await one.getByText(en ? "In the manual" : "已写进说明书", { exact: true }).waitFor();
-  assert.equal((await saved("keep"))[1].replace, "d1");
+  await b(en ? "Take mine" : "用我的", one).click();
+  await page.waitForFunction(() => saved.some(x => x[0] === "keep"));
+  assert.equal((await saved("keep"))[0].replace, "d1");
+  // The next one opens by itself; it needs a name first.
+  const name = second.locator("input.dc-title");
+  await name.waitFor();
+  assert.equal(await b(en ? "Into the manual" : "写进说明书", second).isDisabled(), true);
+  await name.fill("Choose a colour"); await name.press("Enter");
+  await b(en ? "Into the manual" : "写进说明书", second).click();
+  await page.waitForFunction(() => saved.filter(x => x[0] === "keep").length === 2);
   // Only then, with another value: a repeat that a program saw.
-
+  if (!await one.getByRole("textbox", { name: "Width" }).isVisible()) await b(en ? "Open" : "打开", one).click();
   await one.getByRole("textbox", { name: "Width" }).fill("320");
-  await b(en ? "Do it now" : "现在做", one).click();
-  await one.getByText(en ? "It worked. PKM saw: 320 × 480px" : "成功了。PKM 看到：320 × 480px").waitFor();
+  await b(en ? "Let PKM do it" : "让 PKM 做一遍", one).click();
+  await one.locator(".dc-row .dc-came .dc-ok").waitFor();
   assert.deepEqual((await saved("again"))[1].values, { Width: "320" });
   await e.picture("6-again"); await e.fits();
-  await b(en ? "Read it" : "看一看", second).click(); await second.getByText("As written").waitFor();
+  await one.getByRole("textbox", { name: "Width" }).fill("5"); await b(en ? "Let PKM do it" : "让 PKM 做一遍", one).click();
+  await one.getByText(en ? "“Crop” is not there now." : "现在找不到“Crop”。").waitFor();
   await b(en ? "Copy result" : "复制结果").click();
   await page.waitForFunction(() => copied.includes("result of r1"));
   assert.deepEqual(e.errors, []);
+});
+
+test("his program is not open: PKM opens it, then asks the one question; when it does not come, it says what to do", { timeout: 60_000 }, async t => {
+  const { view, page, tab } = await shown(t, { width: 760, before: `
+    window.programs = m => m === "programs.find" ? { programs: [{ id: "n!App", name: "Notepad", exe: "Notepad.exe", store: true }] } : { data: null };
+    window.saved = []; window.opens = false; window.record = (m, a) => { saved.push([m, a]); if (m === "open" && !opens) throw new Error("no window"); return m === "state" ? { possible: true, recording: null, asked: [] } : m === "list" ? { recordings: [] } : m === "windows" ? { windows: [{ id: 7, app: "mspaint.exe", title: "Paint" }] } : m === "open" ? { windows: [{ id: 9, app: "Notepad.exe", title: "Untitled - Notepad" }] } : {}; };` });
+  await tab("apps");
+  await view.locator("#learn-app").fill("notepad"); await view.locator("#which-0.on").waitFor(); await view.locator("#learn-app").press("Enter");
+  assert.deepEqual(await view.locator("#learn-own, #with-me").evaluateAll(all => all.map(b => b.dataset.tip)), ["PKM tries it by itself; you watch.", "You do it once; PKM learns."]);
+  await view.locator("#with-me").click();
+  await page.waitForFunction(() => saved.some(x => x[0] === "open")); await page.getByText("“Notepad” did not open.").or(view.getByText("“Notepad” did not open.")).first().waitFor();
+  await page.evaluate(() => { opens = true; });
+  await view.locator("#with-me").click();
+  await view.locator("#with-me-here").getByRole("button", { name: "No", exact: true }).click();
+  await page.waitForFunction(() => saved.some(x => x[0] === "start"));
+  assert.deepEqual(await page.evaluate(() => [saved.find(x => x[0] === "open")[1].program, saved.find(x => x[0] === "start")[1].window]), [{ id: "n!App" }, 9]);
 });
