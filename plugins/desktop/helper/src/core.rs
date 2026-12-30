@@ -9,6 +9,7 @@ pub mod drawings;
 pub mod engine;
 pub mod figures;
 pub mod frame;
+pub mod games;
 pub mod guard;
 pub mod hands;
 pub mod held;
@@ -169,6 +170,8 @@ pub trait Desktop: Send + open::Shell {
     /// A part of the virtual desktop as top-down BGRA; the agent's screen is the only one ever asked for.
     fn capture(&mut self, area: Rect) -> Result<frame::Bgra, String>;
     /// Pictures of `area`, `pause` ms apart, until `enough`; the last one. The overlay is left out once for all of them.
+    /// While it is on, PKM's own windows stay out of pictures: for whoever takes one after the other, as leaving them out takes some frames each time.
+    fn leave_out(&mut self, _on: bool) {}
     fn capture_until(&mut self, area: Rect, pause: u64, enough: &mut dyn FnMut(&frame::Bgra) -> bool) -> Result<frame::Bgra, String> {
         loop {
             let shot = self.capture(area)?;

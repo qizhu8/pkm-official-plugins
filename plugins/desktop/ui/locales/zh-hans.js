@@ -46,6 +46,7 @@ PKM.i18n.register("zh-hans", {
   "dc.saw.chosen": "已选 {n} 张", "dc.saw.copy": "复制", "dc.saw.copied": "已复制，可以粘贴了。", "dc.saw.save": "保存选中的", "dc.saw.delete": "删除", "dc.saw.file": "全部保存成一个文件",
   "dc.saw.before": "上一张", "dc.saw.after": "下一张", "dc.saw.close": "关闭",
   "dc.hands.kinds": "左右键、滚轮、按住的键", "dc.hands.all": "{of} 项全部正确。", "dc.hands.not": "不正确：{names}。",
+  "dc.hands.pops": "一闪而过的图形", "dc.hands.pops-hits": "出现 {ms} 毫秒以上的全部点中；{of} 个里点中 {hit} 个。", "dc.hands.pops-few": "{of} 个里点中 {hit} 个；最慢的也没有全部点中。", "dc.hands.pops-parts": "通常 {see} 毫秒后看到，{find} 毫秒找到位置，再过 {click} 毫秒点下。", "dc.hands.pops-beside": "点偏了 {n} 次。",
   "dc.hands.mouse": "你一动鼠标就停", "dc.hands.esc": "连按两次 Esc 就停", "dc.hands.ms": "{noticed} 毫秒后发现，{ms} 毫秒后完全停下。最后 {n} 个点不能算数。", "dc.hands.untried": "没有测。", "dc.hands.down": "仍然按着：{names}。",
   "dc.hands.dies": "PKM 中途退出时", "dc.hands.free": "所有按键都会松开。",
   "dc.hands.pen": "用笔输入代替你的鼠标", "dc.hands.touch": "用触摸代替你的鼠标", "dc.hands.messages": "直接给窗口发消息", "dc.hands.element": "按名称点按钮", "dc.hands.field": "按名称填输入框",

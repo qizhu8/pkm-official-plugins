@@ -1,6 +1,6 @@
 //! The test of mouse and keyboard: what this computer takes without losing anything, measured in a window of our own that writes
-//! down what reaches it. That window belongs to another process, so everything goes the way it goes to any program. No model, no
-//! picture. The result is a table; its pace is what the engine uses from then on for paths and characters that are given exactly.
+//! down what reaches it. That window belongs to another process, so everything goes the way it goes to any program. No model; the
+//! pictures of the popping figures (games.rs) stay in memory. The result is a table; its pace is what the engine uses from then on for paths and characters that are given exactly.
 
 use super::drawings::drawing;
 use super::engine::{self, Context, Mapping, Pace};
@@ -43,6 +43,8 @@ pub trait Target {
     fn show(&mut self, state: &Value) -> Result<(), String>;
     /// The pale original below a drawing; an empty one wipes the canvas.
     fn original(&mut self, strokes: &[Vec<Point>]) -> Result<(), String>;
+    /// Figures begin to pop up (games.rs): when, and how long it takes; none: it is over, and what became of each.
+    fn game(&mut self, desktop: &mut dyn Desktop, ask: Option<&Value>) -> Result<Value, String>;
     /// Another small window comes to the front, as if the user worked there; or goes.
     fn elsewhere(&mut self, desktop: &mut dyn Desktop, on: bool) -> Result<(), String>;
 }
@@ -58,6 +60,7 @@ pub struct Test<'a> {
     /// The user took over and is gone again: forgotten, for the next part.
     pub again: &'a dyn Fn(),
     pub sleep: &'a dyn Fn(u64),
+    pub now: &'a dyn Fn() -> u64,
     pub pause: &'a dyn Fn(u64),
     pub progress: &'a dyn Fn(&str),
     /// Lets a helper end with a key down and lets go of it as the plugin does: whether it was down, and still is.
@@ -160,11 +163,11 @@ fn after(at: u64, from: u64) -> u64 {
     at.saturating_sub(from)
 }
 
-enum End {
+pub(super) enum End {
     Stopped,
     Broken(String),
 }
-type Is<T> = Result<T, End>;
+pub(super) type Is<T> = Result<T, End>;
 
 /// A path of these points, with `more` of the action.
 fn path(points: &[Point], more: Value) -> Value {
@@ -174,7 +177,7 @@ fn with(mut a: Value, more: Value) -> Value {
     more.as_object().into_iter().flatten().for_each(|(k, v)| a[k] = v.clone());
     a
 }
-fn click(p: Point, more: Value) -> Value {
+pub(super) fn click(p: Point, more: Value) -> Value {
     with(json!({ "type": "click", "x": p.x, "y": p.y, "space": "screen" }), more)
 }
 
@@ -191,7 +194,7 @@ impl Test<'_> {
         self.acts(actions, pace, pause)
     }
     /// Without a stop or a mistake.
-    fn does(&mut self, actions: &[Value], pace: Pace) -> Is<()> {
+    pub(super) fn does(&mut self, actions: &[Value], pace: Pace) -> Is<()> {
         let o = self.act(actions, pace);
         match o.status {
             "completed" => Ok(()),
@@ -202,11 +205,11 @@ impl Test<'_> {
     fn word(&self, k: &str, id: &str) -> String {
         self.words[k][id].as_str().unwrap_or(id).to_string()
     }
-    fn fill(&self, k: &str, with: &[(&str, String)]) -> String {
+    pub(super) fn fill(&self, k: &str, with: &[(&str, String)]) -> String {
         with.iter().fold(self.words[k].as_str().unwrap_or("{n} / {of}").to_string(), |t, (k, v)| t.replace(&format!("{{{k}}}"), v))
     }
     fn seconds(&self, id: &str) -> f64 {
-        self.known["seconds"][id].as_f64().unwrap_or(match id { "basic" => 2.0, "signature" => 3.0, "solids" => 8.0, "still" => 7.0, "slow" => 3.0, "clicks" => 5.0, "text" => 5.0, "quiet" => 5.0, "long" => 8.0, "stop" => 1.5, _ => 3.0 }) * if self.limits && matches!(id, "basic" | "slow" | "text") { 6.0 } else { 1.0 }
+        self.known["seconds"][id].as_f64().unwrap_or(match id { "basic" => 2.0, "signature" => 3.0, "solids" => 8.0, "still" => 7.0, "slow" => 3.0, "clicks" => 5.0, "pops" => 8.0, "text" => 5.0, "quiet" => 5.0, "long" => 8.0, "stop" => 1.5, _ => 3.0 }) * if self.limits && matches!(id, "basic" | "slow" | "text") { 6.0 } else { 1.0 }
     }
     /// The next one begins: `at` of `all`.
     fn begins(&mut self, all: &[&str], at: usize) -> Is<()> {
@@ -253,7 +256,7 @@ impl Test<'_> {
         }
         Ok(all)
     }
-    fn fresh(&mut self) -> Is<()> {
+    pub(super) fn fresh(&mut self) -> Is<()> {
         self.got().map(drop)
     }
 
@@ -627,7 +630,7 @@ impl Test<'_> {
         let mut ids = vec!["basic", "signature"];
         ids.extend(["solids", "still"].into_iter().filter(|_| self.everything));
         ids.extend(self.limits.then_some("long"));
-        ids.extend(["slow", "clicks", "text", "screens", "quiet", "stop"]);
+        ids.extend(["slow", "clicks", "pops", "text", "screens", "quiet", "stop"]);
         ids.extend(["mouse", "esc"].into_iter().filter(|_| self.asks > 0));
         ids.retain(|i| self.only.is_empty() || self.only.iter().any(|o| o == i));
         out["seed"] = json!(self.seed);
@@ -697,6 +700,11 @@ impl Test<'_> {
                     let (of, bad) = (r["of"].as_u64().unwrap_or(0), r["wrong"].as_array().map_or(0, Vec::len) as u64);
                     self.ends(id, bad == 0, format!("{} / {of}", of.saturating_sub(bad)));
                     out["kinds"] = r;
+                }
+                "pops" => {
+                    let r = self.pops(place)?;
+                    self.ends(id, r["ok"] == true, match r["shortest"].as_u64() { Some(ms) => format!("{ms} ms · {} / {}", r["hit"], r["of"]), None => format!("{} / {}", r["hit"], r["of"]) });
+                    out["pops"] = r;
                 }
                 "text" => {
                     let r = self.typed(place.field)?;
@@ -810,6 +818,9 @@ impl Target for SimTarget {
     fn original(&mut self, _strokes: &[Vec<Point>]) -> Result<(), String> {
         Ok(())
     }
+    fn game(&mut self, desktop: &mut dyn Desktop, ask: Option<&Value>) -> Result<Value, String> {
+        desktop.as_sim().map(|s| s.test_game(ask)).ok_or("not the fake desktop".into())
+    }
     fn elsewhere(&mut self, desktop: &mut dyn Desktop, on: bool) -> Result<(), String> {
         desktop.as_sim().map(|s| s.elsewhere(on)).ok_or("not the fake desktop".into())
     }
@@ -829,7 +840,7 @@ mod tests {
         let add = |us: u64| drop(clock.fetch_add(us.max(20), std::sync::atomic::Ordering::SeqCst));
         desktop.reads.begin(Vec::new(), &[TEST_APP.into()]);
         let mut target = SimTarget::default();
-        let r = Test { desktop, target: &mut target, interrupt: &interrupt, app: TEST_APP.into(), touched: &|| 0, again: &|| interrupt.clear(), sleep: &|ms| add(ms * 1000), pause: &add, progress: &|_| {}, dies: &|| None, words, asks: 0, known: &words["known"], limits: words["limits"] == true, done: Vec::new(), seed: 48213, everything: words["everything"] == true, only: Vec::new(), pictures: Vec::new() }.run();
+        let r = Test { desktop, target: &mut target, interrupt: &interrupt, app: TEST_APP.into(), touched: &|| 0, again: &|| interrupt.clear(), sleep: &|ms| add(ms * 1000), now: &|| clock.load(std::sync::atomic::Ordering::SeqCst) / 1000, pause: &add, progress: &|_| {}, dies: &|| None, words, asks: 0, known: &words["known"], limits: words["limits"] == true, done: Vec::new(), seed: 48213, everything: words["everything"] == true, only: Vec::new(), pictures: Vec::new() }.run();
         (r, target.0)
     }
 
@@ -846,12 +857,14 @@ mod tests {
         assert_eq!((&r["screens"][0]["hits"]["within1"], &r["screens"][0]["lost"]), (&json!(20), &json!(0)));
         let stop = &r["stop"]["itself"];
         assert_eq!((&stop["tried"], &stop["down"], &stop["at"]), (&json!(true), &json!([]), &json!(298)), "{r}");
-        assert!(shown.iter().any(|s| s["title"] == "5 of 8 · Typing" && s["done"].as_array().map(Vec::len) == Some(4) && s["left"].as_f64() > Some(0.0)), "{shown:?}");
+        assert!(shown.iter().any(|s| s["title"] == "6 of 9 · Typing" && s["done"].as_array().map(Vec::len) == Some(5) && s["left"].as_f64() > Some(0.0)), "{shown:?}");
         let end = shown.last().unwrap();
-        assert_eq!((&end["end"], end["done"].as_array().map(Vec::len)), (&json!(true), Some(8)));
+        assert_eq!((&end["end"], end["done"].as_array().map(Vec::len)), (&json!(true), Some(9)));
         assert_eq!((r["text"]["tongues"].as_array().map(Vec::len), &r["text"]["caps"]["wrong"], &r["text"]["method"]["wrong"]), (Some(19), &json!(0), &json!(0)), "{}", r["text"]);
         assert_eq!((d.caps, d.ime), (false, false), "as it was");
-        assert_eq!(end["pictures"].as_array().map(Vec::len), Some(2));
+        assert_eq!(end["pictures"].as_array().map(Vec::len), Some(3));
+        let p = &r["pops"];
+        assert_eq!((&p["ok"], &p["shortest"], &p["hit"], &p["beside"]), (&json!(true), &json!(30), &p["of"], &json!(0)), "{p}");
         assert_eq!(end["title"], json!("1 / {of}"), "the fake desktop has no quiet way, so one did not pass");
     }
 

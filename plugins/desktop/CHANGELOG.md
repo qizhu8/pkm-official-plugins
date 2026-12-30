@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0-beta.10
+
+- **Self-test: figures that pop up**, each shorter than the one before, from 0.7 down to 0.03 seconds. PKM sees them only in the picture of the screen, without a
+  model, and clicks them. A pale trace stays where it hit one (blue) or missed one (red). The result says how short a figure it still hits every time, and on
+  the plugin's page how long it takes to see one, to find its place and to click.
+- While PKM watches the screen, its own marks are left out of the pictures once and not for every picture: it sees a change some frames sooner.
+
 ## 0.7.0-beta.9
 
 - **Paint is proven by its pixels.** `circle`, `square` and `rectangle` with a colour for the line and one for the inside. PKM sets the colours itself before
