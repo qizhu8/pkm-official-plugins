@@ -228,6 +228,9 @@ impl Desktop for SimBox {
     fn ui_tree(&self, m: usize, d: usize) -> Option<Vec<crate::core::Node>> { self.0.ui_tree(m, d) }
     fn root_at(&self, p: Point) -> isize { self.0.root_at(p) }
     fn tree_in(&self, w: &[isize], m: usize, d: usize) -> Vec<crate::core::Node> { self.0.tree_in(w, m, d) }
+    fn programs(&self) -> Vec<crate::core::programs::Program> { self.0.programs() }
+    fn program_icon(&self, id: &str) -> Option<crate::core::frame::Bgra> { self.0.program_icon(id) }
+    fn program_file(&self) -> Option<crate::core::programs::Program> { self.0.program_file() }
     fn about(&self, pid: u32) -> Option<Value> { self.0.about(pid) }
     fn pressed(&self) -> Vec<String> { self.0.pressed() }
     fn move_to(&mut self, p: Point) {

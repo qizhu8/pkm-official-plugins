@@ -37,7 +37,11 @@ export async function setup(t, script, { lang = "en", timing = {}, needs, plugin
     const out = await host.callTool("pkm.desktop", "desktop_task", { goal, ...more });
     return out.content ? JSON.parse(out.content[0].text) : out;
   };
-  const click = async (card, button) => helper().request("sim.physical", { kind: "card", card, button });
+  // The names of a limit are looked up first: the question comes a moment later.
+  const click = async (card, button) => {
+    if (card === "grant") for (const end = Date.now() + 3000; Date.now() < end && (await helper().request("sim.state")).overlay?.card?.card !== "grant";) await new Promise(r => setTimeout(r, 20));
+    return helper().request("sim.physical", { kind: "card", card, button });
+  };
   return { host, needs, definition, model, helper, task, until, start, click };
 }
 

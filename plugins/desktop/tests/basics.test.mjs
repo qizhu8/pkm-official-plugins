@@ -86,7 +86,7 @@ test("what an editor loses is found at once, with the place", { skip }, async t 
 });
 
 test("done is not done while a check is open; what is not there cannot be proven", { skip }, async t => {
-  const env = await begin(t, [done("It is 56,089."), call("check", { n: 1, shows: "56,089" }), done("x"), done("x"), done("x")], { goal: "Calculate 123 × 456", apps: ["calc"], checks: ["the result"] }), end = await env.over();
+  const env = await begin(t, [done("It is 56,089."), call("check", { n: 1, shows: "56,089" }), done("x"), done("x"), done("x")], { goal: "Calculate 123 × 456", apps: ["Calculator"], checks: ["the result"] }), end = await env.over();
   assert.deepEqual([end.state, end.reason], ["failed", "not sure whether it worked; please check"]);
   assert.match(env.model.state.seen.join("\n"), /not done yet: not proven:[\s\S]*“56,089” does not stand on the screen now/);
   assert.match(end.result.summary, /1\. the result: not proven/);

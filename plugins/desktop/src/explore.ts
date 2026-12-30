@@ -73,6 +73,9 @@ export class Explorer {
       const paper = !!(await this.stage.paper()).paper;
       s.things = this.stage.things.length;
       this.note("looked", { app: this.stage.app, paper, things: this.stage.things.map(({ at: _a, rect: _r, size: _s, ...t }) => t) });
+      // Where everything is, is known now, whatever becomes of the trials.
+      await learn(this.ctx, s.app, { name: s.title, match: [...new Set([s.app, this.stage.app])], ...(await this.version()) });
+      await setData(this.ctx, s.app, { elements: masked(this.stage.things).map(({ at: _a, rect: _r, size: _s, value: _v, ...t }) => t), looked: { at: Date.now(), lang: Intl.DateTimeFormat().resolvedOptions().locale } });
       if (s.mode === "with" && other) await other.begin(s, this.stage, this.frame()); else await this.own(paper);
       const proven = s.items.filter(i => i.state === "proven").length;
       s.endedAt = Date.now();
@@ -137,14 +140,13 @@ export class Explorer {
   private windows = 0;
   private says = "";
   private kept = false;
-  /** The manual begins with the first trial that says something about a function: a run in which nothing could be done leaves nothing in it. */
+  /** Functions come into the manual with the first trial that says something about one: a run in which nothing could be done leaves only what the look found. */
   private async keep() {
     if (this.kept) return;
     this.kept = true;
     const s = this.session;
-    await learn(this.ctx, s.app, { name: s.title, match: [...new Set([s.app, this.stage.app])], ...(await this.version()), ...(this.says ? { about: this.says } : {}),
+    await learn(this.ctx, s.app, { ...(this.says ? { about: this.says } : {}),
       functions: s.items.map(i => ({ name: i.name, area: i.area, labels: i.zh ? [i.zh] : [], sentence: i.expect, sources: [`${s.model}: expected`] })) });
-    await setData(this.ctx, s.app, { elements: masked(this.stage.things).map(({ at: _a, rect: _r, size: _s, value: _v, ...t }) => t) });
   }
 
   private async one(plan: Plan): Promise<Tried> {

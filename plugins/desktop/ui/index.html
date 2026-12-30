@@ -106,6 +106,12 @@
     .dc-how { all: unset; box-sizing: border-box; max-width: 100%; font-size: var(--pkm-fs-s); padding: 1px 7px; border-radius: var(--pkm-radius-s, 4px); background: var(--pkm-hover); overflow-wrap: anywhere; }
     button.dc-how { cursor: pointer; } button.dc-how:hover { text-decoration: underline; } button.dc-how:focus-visible { outline: 1px solid var(--pkm-accent); }
     .dc-wrote { border-inline-start: 3px solid var(--pkm-ok); padding-inline-start: 8px; } .dc-wrote.gone { text-decoration: line-through; color: var(--pkm-muted); } .dc-wrote.came { color: var(--pkm-ok); }
+    /* Which program. */
+    .dc-which-field { position: relative; flex: 1 1 200px; min-width: 0; display: grid; } .dc-which-note { margin: 4px 0 0; }
+    .dc-which-box { position: absolute; z-index: 5; top: calc(100% + 2px); inset-inline: 0; min-width: min(420px, 90cqw); max-height: 340px; overflow: auto; background: var(--pkm-bg, Canvas); border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m); box-shadow: 0 4px 16px rgb(0 0 0 / .3); }
+    .dc-which { list-style: none; margin: 0; padding: 4px; } .dc-which > li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; align-items: center; padding: 4px 8px; border-radius: var(--pkm-radius-s); cursor: pointer; overflow-wrap: anywhere; }
+    .dc-which > li.on, .dc-which > li[role]:hover { background: var(--pkm-hover); } .dc-which > li.on { outline: 1px solid var(--pkm-accent); outline-offset: -1px; } .dc-which > li.never { opacity: .55; cursor: default; }
+    .dc-which > .dc-say { display: block; cursor: default; color: var(--pkm-muted); font-size: var(--pkm-fs-s); } .dc-small { display: block; color: var(--pkm-muted); font-size: var(--pkm-fs-s); } .dc-icon > img { display: block; }
     /* He shows it. */
     .dc-show { display: grid; gap: 2px; }
     .dc-show > li { position: relative; padding: 5px 64px 5px 4px; border-radius: var(--pkm-radius-s); }
@@ -176,7 +182,7 @@
           <h3 data-i18n="dc.learn.title"></h3>
           <p id="learn-text" class="pkm-muted" data-i18n="dc.learn.text"></p>
           <form id="learn-form" class="dc-row">
-            <input id="learn-app" class="pkm-input" list="learn-apps" maxlength="80" autocomplete="off" dir="auto"><datalist id="learn-apps"><option value="Paint"><option value="Notepad"><option value="Calculator"></datalist>
+            <input id="learn-app" class="pkm-input" maxlength="80" autocomplete="off" dir="auto">
             <select id="learn-limit" class="pkm-select"></select>
             <button id="learn-own" class="pkm-btn primary" type="submit"></button><button id="with-me" class="pkm-btn" type="button" data-i18n="dc.learn.with" hidden></button>
           </form>
@@ -197,6 +203,7 @@
   <script src="seen.js"></script>
   <script src="room.js"></script>
   <script src="loop.js"></script>
+  <script src="programs.js"></script>
   <script src="show.js"></script>
   <script src="learn.js"></script>
   <script src="app.js"></script>

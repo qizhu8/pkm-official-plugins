@@ -29,10 +29,14 @@
     return el("section", { className: "dc-lines" }, el("p", { textContent: t("dc.show.which") }), rows.length ? el("ul", { className: "dc-list" }, ...rows) : el("p", { className: "pkm-muted", textContent: t("dc.show.none") }),
       el("p", { className: "pkm-muted", textContent: t("dc.show.promise") }), el("div", { className: "dc-row" }, button("dc.show.look", look), button("dc.show.cancel", () => { windows = null; wants = null; })));
   }
-  /** From "With me": his program at once when only one of its windows is open, otherwise he picks. */
+  /** From "With me": the window of his program; with several he picks one. */
   async function withMe() {
+    const p = await host.program();
+    if (!p) return;
     await look();
-    const name = (host.program?.() ?? "").trim().toLowerCase().replace(/\.exe$/, ""), its = name ? windows.filter(w => !w.elevated && (w.app.toLowerCase().includes(name) || (w.title ?? "").toLowerCase().includes(name))) : [];
+    const its = windows.filter(w => !w.elevated && (w.id === p.window || w.app.toLowerCase() === p.exe.toLowerCase()));
+    if (!its.length) { windows = null; throw new Error(t("dc.show.closed", { app: Chooser.called(p) })); }
+    windows = its;
     chosen = its.length === 1 ? its[0] : null;
   }
   const look = async () => { open = null; chosen = null; windows = (await rec("windows")).windows; };

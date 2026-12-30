@@ -66,7 +66,7 @@ impl SimDesktop {
             return false;
         }
         let (app, title, at, colour) = match app.to_lowercase().as_str() {
-            "calc.exe" => (CALC, "Calculator", Rect { x: 700, y: 60, width: 340, height: 520 }, [243, 243, 243]),
+            "calc.exe" | "calculatorapp.exe" => (CALC, "Calculator", Rect { x: 700, y: 60, width: 340, height: 520 }, [243, 243, 243]),
             "mspaint.exe" => (PAINT, "Untitled - Paint", Rect { x: 40, y: 20, width: 1000, height: 640 }, [249, 249, 249]),
             "notepad.exe" => {
                 // It opens another tab in the window that is there.

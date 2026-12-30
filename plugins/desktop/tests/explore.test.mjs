@@ -86,22 +86,26 @@ test("the control tree of the real Paint: tools are pressed through their pictur
   assert.ok(tried.every(x => !/ not$|^not$/.test(x.back)), JSON.stringify(tried.map(x => x.back)));
 });
 
-test("nothing can be pressed: it stops at the second time, asks no model again, and leaves nothing in the manual", { skip, timeout: 60_000 }, async t => {
+test("nothing can be pressed: it stops at the second time, asks no model again, and leaves in the manual only where things are", { skip, timeout: 60_000 }, async t => {
   const env = await learn(t, "Calculator", [m => text(["Seven", "Eight", "Nine", "Zero"].map(n => ({ name: `Use ${n}`, area: "Draw", expect: "x", steps: [{ press: key(m, n) }, DRAG], check: { ink: "line" } })))(), () => assert.fail("no second call")]);
   assert.equal(env.s.state, "failed");
   assert.match(env.s.why, /twice for the same reason/);
   assert.deepEqual(Object.values(env.of), ["blocked", "blocked", "expected", "expected"]);
-  assert.deepEqual((await env.call("learn.get")).manuals, []);
+  // What the look found stays: it says where things are, and no trial is needed for that.
+  const [m] = (await env.call("learn.get")).manuals;
+  assert.deepEqual([m.functions, m.places.find(g => g.names.includes("Seven")).menu], [[], false]);
+  assert.match(fs.readFileSync(path.join(env.host.dataDir("pkm.desktop"), "user-manuals/calculatorapp/manual.md"), "utf8"), /## Where things are[\s\S]*Seven/);
 });
 
 test("what a version before wrote when it could press nothing is taken out; proven functions and what he showed stay", { skip, timeout: 60_000 }, async t => {
   const env = await setup(t, [], {}), dir = path.join(env.host.dataDir("pkm.desktop"), "user-manuals"), f = (name, more) => ({ id: `draw/${name}`, name, area: "Draw", labels: [], sentence: "", steps: ["x"], check: "", cautions: [], unknown: [], sources: [], by: "pkm", at: 1, state: "partly", ...more });
-  const put = (app, functions) => { fs.mkdirSync(path.join(dir, app, "_data"), { recursive: true }); fs.mkdirSync(path.join(dir, app, "draw"), { recursive: true }); fs.writeFileSync(path.join(dir, app, "_data/desktop.json"), JSON.stringify({ app, name: app, match: [], at: 1, about: "", cautions: [], functions, data: {} })); for (const x of functions) fs.writeFileSync(path.join(dir, app, `${x.id}.md`), "x"); };
+  const put = (app, functions) => { fs.mkdirSync(path.join(dir, app, "_data"), { recursive: true }); fs.mkdirSync(path.join(dir, app, "draw"), { recursive: true }); fs.writeFileSync(path.join(dir, app, "_data/desktop.json"), JSON.stringify({ app, name: app, match: [], at: 1, about: "", cautions: [], functions, data: app === "other" ? { elements: [{ k: "k1", role: "button", name: "Pencil", group: "Tools" }, { k: "k2", role: "button", name: "Signed in as sam@mail.example" }, { k: "k3", role: "menu item", name: "File" }, { k: "k4", role: "menu item", name: "Rotate", via: "k3" }] } : {} })); for (const x of functions) fs.writeFileSync(path.join(dir, app, `${x.id}.md`), "x"); };
   const bad = f("line", { why: "Tried, not seen: stale-target: Pencil is no longer there" });
   put("mspaint", [bad, f("zoom", { why: "“125%” stands nowhere" }), f("erase", { by: "you" })]); put("other", [bad]); put("third", [f("undo", { why: "“x” stands nowhere" })]);
   const { manuals } = await env.host.call("pkm.desktop", "learn.get", {}, undefined, USER);
-  assert.deepEqual(manuals.map(m => [m.app, m.functions.map(x => x.name)]).sort(), [["mspaint", ["erase"]], ["third", ["undo"]]]);
-  assert.deepEqual([fs.existsSync(path.join(dir, "mspaint/draw/line.md")), fs.existsSync(path.join(dir, "mspaint/draw/erase.md")), fs.existsSync(path.join(dir, "other"))], [false, true, false]);
+  assert.deepEqual(manuals.map(m => [m.app, m.functions.map(x => x.name)]).sort(), [["mspaint", ["erase"]], ["other", []], ["third", ["undo"]]]);
+  assert.deepEqual(manuals.find(m => m.app === "other").places, [{ name: "Tools", menu: false, names: ["Pencil"] }, { name: "", menu: false, names: ["Signed in as ‹name›", "File"] }, { name: "File", menu: true, names: ["Rotate"] }]);
+  assert.deepEqual([fs.existsSync(path.join(dir, "mspaint/draw/line.md")), fs.existsSync(path.join(dir, "mspaint/draw/erase.md")), fs.existsSync(path.join(dir, "other/draw/line.md"))], [false, true, false]);
 });
 
 test("an open document of his is never used: Notepad that gives a tab in his window is left alone", { skip, timeout: 60_000 }, async t => {

@@ -1,0 +1,125 @@
+// Which program: one field with a list under it. Open ones first, then those with a User manual, then everything Windows has in its Start menu, by the
+// name he knows. What he picks is that program itself, not a word. The list is asked for bit by bit while he types and stays on this computer.
+(() => {
+  const t = (key, vars) => PKM.t(key, vars), call = (method, args = {}) => PKM.capability("pkm.desktop", method, args), words = error => error?.message ?? String(error);
+  const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children.filter(Boolean)); return e; };
+  const mark = (name, cls = "") => el("span", { className: `codicon codicon-${name} ${cls}`, ariaHidden: "true" }), icons = new Map(), called = p => p.names?.[0] ?? p.name;
+  const picture = p => {
+    const at = el("span", { className: "dc-icon", ariaHidden: "true" }, mark("window"));
+    if (!p.id) return at;
+    if (!icons.has(p.id)) icons.set(p.id, call("programs.icon", { id: p.id }).then(r => r.data, () => null));
+    void icons.get(p.id).then(data => { if (data) at.replaceChildren(el("img", { src: `data:image/png;base64,${data}`, alt: "", width: 16, height: 16 })); });
+    return at;
+  };
+  let input = null, box = null, list = null, note = null, chosen = null, found = [], at = -1, asked = 0, soon = null, quiet = false, changed = () => undefined;
+  const open = () => !box.hidden, close = () => { box.hidden = true; at = -1; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); };
+  function pick(p) {
+    if (p.never) return;
+    chosen = p; input.value = called(p); note.hidden = true; close(); changed(p);
+  }
+  function point(i) {
+    const rows = [...list.querySelectorAll('[role="option"]')];
+    at = rows.length && i !== null ? (i + rows.length) % rows.length : -1;
+    rows.forEach((r, n) => { r.classList.toggle("on", n === at); r.setAttribute("aria-selected", String(n === at)); });
+    if (at < 0) input.removeAttribute("aria-activedescendant");
+    if (at >= 0) { rows[at].scrollIntoView({ block: "nearest" }); input.setAttribute("aria-activedescendant", rows[at].id); }
+  }
+  function draw(r) {
+    const part = p => p.window !== undefined ? "open" : p.manual ? "known" : "here";
+    let was = "";
+    found = r.programs;
+    list.replaceChildren(...(r.nearest ? [el("li", { className: "dc-say", textContent: found.length ? t("dc.which.nearest", { name: input.value }) : t("dc.which.none", { name: input.value }) })] : []), ...found.flatMap((p, i) => {
+      const says = [p.never ? t(`dc.which.never.${p.never}`) : "", p.manual?.of ? t("dc.which.known", p.manual) : "", p.maker ?? "", p.store ? t("dc.which.store") : p.path || p.exe].filter(Boolean).join(" · ");
+      const li = el("li", { id: `which-${i}`, className: p.never ? "never" : "", title: p.path || p.exe }, picture(p), el("span", {}, el("strong", { textContent: called(p), dir: "auto" }), ...(p.title && p.title !== p.name ? [el("span", { textContent: ` ${p.title}`, dir: "auto" })] : []), el("span", { className: "dc-small", textContent: says, dir: "auto" })));
+      li.setAttribute("role", "option"); li.setAttribute("aria-disabled", String(!!p.never));
+      li.onpointerdown = e => { e.preventDefault(); pick(p); };
+      const head = part(p), title = !r.nearest && head !== was && el("li", { className: "dc-say", textContent: t(`dc.which.${head}.head`) });
+      was = head;
+      return title ? [title, li] : [li];
+    }), ...(r.more ? [el("li", { className: "dc-say", textContent: t("dc.which.more", { n: r.more }) })] : []));
+    const file = el("li", { id: "which-file" }, mark("folder-opened"), el("span", { textContent: t("dc.which.file") }));
+    file.setAttribute("role", "option");
+    file.onpointerdown = e => { e.preventDefault(); void byFile(); };
+    list.append(file);
+    box.hidden = false; input.setAttribute("aria-expanded", "true");
+    // What fits best is marked, so that Enter takes it; never the nearest of something else.
+    const best = !chosen && input.value.trim() && !r.nearest ? found.findIndex(p => !p.never) : -1;
+    point(best >= 0 ? best : null);
+  }
+  async function byFile() { close(); try { const { program } = await call("programs.file"); if (program) pick(program); } catch (error) { say(words(error)); } }
+  const say = text => { note.textContent = text; note.hidden = !text; };
+  /** Only the newest question counts. */
+  async function ask() {
+    const mine = ++asked;
+    if (!found.length && box.hidden) { list.replaceChildren(el("li", { className: "dc-say", textContent: t("dc.which.looks") })); box.hidden = false; }
+    try { const r = await call("programs.find", { q: chosen ? "" : input.value }); if (mine === asked && document.activeElement === input) draw(r); } catch (error) { if (mine === asked) { close(); say(words(error)); } }
+  }
+  function mount(field, options = {}) {
+    input = field; changed = options.changed ?? changed;
+    field.removeAttribute("list"); field.setAttribute("role", "combobox"); field.setAttribute("aria-autocomplete", "list"); field.setAttribute("aria-expanded", "false"); field.setAttribute("aria-controls", "which-list");
+    list = el("ul", { id: "which-list", className: "dc-which" }); list.setAttribute("role", "listbox");
+    box = el("div", { className: "dc-which-box", hidden: true }, list); note = el("p", { className: "dc-warn dc-which-note", role: "alert", hidden: true });
+    const wrap = el("div", { className: "dc-which-field" });
+    field.replaceWith(wrap); wrap.append(field, box, note);
+    field.onfocus = () => { if (quiet) return; field.select(); void ask(); };
+    field.onclick = () => { if (!open()) void ask(); };
+    field.oninput = () => {
+      // What was marked belongs to the word before: Enter must not take it.
+      asked++; point(null); chosen = null; say(""); changed(null); clearTimeout(soon); soon = setTimeout(ask, 120);
+    };
+    field.onblur = () => { clearTimeout(soon); asked++; close(); };
+    field.onkeydown = e => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (open()) point(at + (e.key === "ArrowDown" ? 1 : at < 0 ? 0 : -1)); else void ask(); }
+      else if (e.key === "Escape" && open()) { e.preventDefault(); close(); }
+      else if (e.key === "Enter" && open() && at >= 0) { e.preventDefault(); if (at < found.length) pick(found[at]); else void byFile(); }
+    };
+  }
+  /** What he chose. A word that he only typed: taken when it is exactly one program's name, else he is asked "Do you mean this one?" here. */
+  async function sure() {
+    if (chosen) return chosen;
+    const name = input.value.trim();
+    if (!name) { input.focus(); return null; }
+    const { programs, nearest } = await call("programs.find", { q: name }), free = programs.filter(p => !p.never), low = s => s.trim().toLowerCase(), same = free.filter(p => [p.name, ...(p.names ?? [])].some(n => low(n) === low(name)));
+    if (!nearest && same.length && new Set(same.map(p => p.exe.toLowerCase())).size === 1) { pick(same[0]); return same[0]; }
+    const best = free[0];
+    if (!best) { say(t("dc.which.none", { name })); input.focus(); return null; }
+    // The question gives the cursor back to the field: the list stays closed then.
+    quiet = true;
+    const yes = await PKM.confirm({ title: t("dc.which.mean", { name }), message: [called(best), best.maker, best.version, best.store ? t("dc.which.store") : best.path || best.exe].filter(Boolean).join(" · ") + ". " + t("dc.which.kept", { name }), ok: t("dc.which.yes"), cancel: t("dc.which.other") });
+    setTimeout(() => { quiet = false; if (!yes) void ask(); });
+    if (yes) {
+      await call("programs.named", { program: best.id ? { id: best.id } : { window: best.window }, name, move: true });
+      pick({ ...best, names: [...(best.names ?? []), name] });
+      return chosen;
+    }
+    return null;
+  }
+  /** "Also called: …" of a manual, his own names for the program: seen and changed here. */
+  function names(m) {
+    const line = el("div", { className: "dc-row dc-names" }), show = () => {
+      const edit = el("button", { type: "button", className: "pkm-btn icon", title: t("dc.which.names.edit") }, mark("edit"));
+      edit.setAttribute("aria-label", t("dc.which.names.edit"));
+      edit.onclick = change;
+      line.replaceChildren(el("span", { className: "pkm-muted", textContent: m.names?.length ? t("dc.which.names", { names: m.names.join(", ") }) : t("dc.which.names.none"), dir: "auto" }), edit);
+    };
+    const change = () => {
+      const i = el("input", { className: "pkm-input", value: (m.names ?? []).join(", "), maxLength: 400, dir: "auto" });
+      i.setAttribute("aria-label", t("dc.which.names.edit"));
+      const save = async move => {
+        const names = i.value.split(/[,，、]/).map(n => n.trim()).filter(Boolean);
+        try { await call("programs.names", { app: m.app, names, ...(move ? { move: true } : {}) }); m.names = names; show(); } catch (error) {
+          if (!move && await PKM.confirm({ title: words(error), ok: t("dc.which.names.move") })) return save(true);
+          if (move) PKM.toast(words(error), { icon: "error" });
+          show();
+        }
+      };
+      let done = false;
+      i.onkeydown = e => { if (e.key === "Enter") i.blur(); else if (e.key === "Escape") { done = true; show(); } };
+      i.onblur = () => { if (!done) { done = true; void save(false); } };
+      line.replaceChildren(i); i.focus();
+    };
+    show();
+    return line;
+  }
+  window.Chooser = { mount, sure, names, called, get chosen() { return chosen; }, get id() { return chosen && (chosen.id ? { id: chosen.id } : { window: chosen.window }); } };
+})();

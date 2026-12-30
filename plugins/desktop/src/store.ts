@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { PluginContext } from "@pkm/sdk";
+import { mask } from "./mask.js";
 import { clean } from "./request.js";
 
 /** Loses data, cannot be undone, costs money, asks something, sends data out. */
@@ -84,17 +85,32 @@ export const prove = (ctx: PluginContext, app: string, id: string, p: { saw: str
   f.state = "proven"; delete f.why;
   f.proof = { at: Date.now(), way: "desktop", saw: clean(p.saw, 300), digest: digestOf(f.steps, f.check), ...(p.version ? { version: p.version } : {}), ...(p.ms ? { ms: p.ms } : {}) };
 });
-/** Of runs before 0.7.0-beta.18 in which no button could be pressed: what they wrote says nothing about the program. Proven functions and what he showed stay. */
+/** Of runs before 0.7.0-beta.18 in which no button could be pressed: what they wrote says nothing about the program. Proven functions, what he showed, and what stands where stay. */
 export async function tidy(ctx: PluginContext): Promise<void> {
   for (const m of await manuals(ctx)) {
     if (!m.functions.some(f => f.state !== "proven" && /stale-target/.test(f.why ?? ""))) continue;
     const gone = m.functions.filter(f => f.by === "pkm" && f.state !== "proven");
-    if (gone.length === m.functions.length) { await forget(ctx, m.app); continue; }
     await change(ctx, m.app, x => { x.functions = x.functions.filter(f => !gone.some(g => g.id === f.id)); });
     await Promise.all(gone.map(f => rm(path.join(folder(ctx, m.app), `${f.id}.md`), { force: true })));
   }
 }
+/** What it is called when he chose it, and by what it is found. */
+export const called = (ctx: PluginContext, app: string, name: string, match: string[]) => change(ctx, app, m => { m.name = clean(name, 120) || m.name; m.match = [...new Set([...m.match, ...match])]; });
 export const setData = (ctx: PluginContext, app: string, data: Record<string, unknown>) => change(ctx, app, m => { m.data = { ...m.data, ...data }; });
+
+/** What the last look found: every control with a name, by the group or the menu it stands in. Read by a program, so where it is needs no other proof. */
+export interface Seen { role: string; name: string; id?: string; k?: string; via?: string; group?: string }
+export function groups(m: Manual): Array<{ name: string; menu: boolean; names: string[] }> {
+  const all = (Array.isArray(m.data.elements) ? m.data.elements : []) as Seen[], byK = new Map(all.map(x => [x.k, x])), out = new Map<string, { name: string; menu: boolean; names: string[] }>();
+  for (const x of all) {
+    if (!x.name?.trim() || !/button|menu item|list item|tab item|check box|radio button|combo box|slider|edit|hyperlink|spinner/.test(x.role) || /dismiss/i.test(x.id ?? "")) continue;
+    const via = x.via ? byK.get(x.via) : undefined, name = via?.name ?? x.group ?? "", key = `${via ? ">" : ""}${name}`, g = out.get(key) ?? { name, menu: !!via, names: [] };
+    const n = mask(x.name);
+    if (!g.names.includes(n)) g.names.push(n);
+    out.set(key, g);
+  }
+  return [...out.values()];
+}
 
 // ---- as text ----
 
@@ -111,6 +127,7 @@ export function functionText(m: Manual, f: Fn): string {
 export function manualText(m: Manual): string {
   return [front({ schema: "pkm.knowledge/v1", name: m.name, description: m.about, labels: [], match: m.match, ways: ["desktop"], version: m.version ?? "" }), `# ${m.name}`, m.about, ...(m.cautions.length ? ["## Cautions", m.cautions.map(care).join("\n")] : []),
     "## Contents", ...sorted(m).map(({ area, functions }) => `### ${area || "Other"}\n${functions.map(f => `- ${MARK[f.state]} ${f.state === "new" || f.state === "absent" ? f.name : `[${f.name}](${f.id}.md)`}: ${f.state === "absent" ? "not there" : f.sentence}`).join("\n")}`),
+    ...(groups(m).length ? [`## Where things are\n\n${groups(m).map(g => `- ${g.menu ? `Behind “${g.name}”` : g.name || "In the window"}: ${g.names.join(", ")}`).join("\n")}`] : []),
     "`[ ]` not learned, `[/]` partly, `[x]` proven by a program check, `[-]` looked for, not there."].filter(Boolean).join("\n\n") + "\n";
 }
 async function write(ctx: PluginContext, m: Manual) {

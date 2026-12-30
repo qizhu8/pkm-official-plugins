@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 90,
+  "sequence": 91,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -855,6 +855,24 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.7.0-beta.17",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "1a7eb1719dcb9f272ac3c725c007904565044a18909a330001d381656afbdb11",
+            "size": 2000755,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.17.tgz"
+          },
+          "manifestSha256": "7f6bd0c23f202fef3a0dd376e9d7922cd2f529b03013c276d07df4c312fa5c65",
+          "changelog": "- **Learn a program** (User manuals), first round, with two ways into the same manual. Only English and Chinese so far.\n  - **Learn on its own**: PKM looks at the names of a program's buttons and menus, lists the functions it expects, and tries each in a new, empty window. A function\n    counts as proven only when a program read its result back. You set the most credits it may cost, and can stop it.\n  - **With me**: do it yourself in that program and talk. PKM writes down each step with your words, proposes what to be careful about, and writes it into the manual\n    after you have read it. Only that window is recorded, never passwords, nothing during a pause (F8), and no picture goes to a model.\n  - *Copy result* has the names of the buttons and the times, with what you typed masked.",
+          "publishedAt": "2026-12-30T20:47:17.678Z"
+        },
+        {
           "version": "0.7.0-beta.16",
           "channel": "prerelease",
           "minKernel": "0.1.0",
@@ -1561,6 +1579,24 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.4.0-beta.12",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "eb4a469bb1ae7b7f3ab888c9178e2088cad28839178ae3a699709aba11e859a3",
+            "size": 969113,
+            "path": "artifacts/pkm.voice-0.4.0-beta.12.tgz"
+          },
+          "manifestSha256": "396e5ce9137ddcb5acc157414a0b5f73e3326073f19db4911cc6e0ddafe7ef1d",
+          "changelog": "- **Talk while you show PKM a program** (Desktop Control 0.7.0-beta.17): as beside a recording in Real Browser, only while you have the microphone on, and the sound is not kept.",
+          "publishedAt": "2026-12-30T20:47:17.678Z"
+        },
+        {
           "version": "0.4.0-beta.11",
           "channel": "prerelease",
           "minKernel": "0.1.0",
@@ -2203,6 +2239,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.17",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.17"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.17"
+        },
+        {
           "version": "1.1.0-beta.16",
           "channel": "prerelease",
           "plugins": {
@@ -2436,6 +2480,14 @@
       "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
         {
+          "version": "1.3.0-beta.16",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.12"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.12"
+        },
+        {
           "version": "1.3.0-beta.15",
           "channel": "prerelease",
           "plugins": {
@@ -2579,5 +2631,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T20:25:37.379Z"
+  "generatedAt": "2026-12-30T20:47:17.678Z"
 }

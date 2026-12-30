@@ -13,7 +13,7 @@ const VIEW = { id: "r1", title: "", program: { exe: "mspaint.exe", product: "Pai
 
 for (const [lang, width, dark] of [["en", 760, false], ["zh-hans", 760, true], ["zh-hans", 300, false]]) test(`he shows it, reads it through, and it goes into the manual (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
   const e = await shown(t, { lang, width, dark, before: `
-    window.view = ${JSON.stringify(VIEW)}; window.rec = null; window.learned = { possible: true, modes: ["own"], session: null, manuals: [] }; window.saved = [];
+    window.view = ${JSON.stringify(VIEW)}; window.rec = null; window.programs = (m, a) => m === "programs.find" ? { programs: ["paint", "mspaint"].includes(a.q.toLowerCase()) || !a.q ? [{ id: "p!App", name: "Paint", exe: "mspaint.exe", store: true, window: 7, title: "Untitled - Paint", names: ["paint"] }] : [], more: 0 } : { data: null }; window.learned = { possible: true, modes: ["own"], session: null, manuals: [] }; window.saved = [];
     window.record = (m, a) => { saved.push([m, a]); if (window.broken?.[m]) throw new Error(broken[m]); switch (m) {
       case "state": return { possible: true, recording: rec, asked: [{ id: "q1", program: "mspaint.exe", function: "Rotate" }] };
       case "windows": return { windows: [{ id: 7, app: "mspaint.exe", title: "Untitled - Paint" }, { id: 8, app: "regedit.exe", title: "Registry", elevated: true }] };
@@ -29,17 +29,12 @@ for (const [lang, width, dark] of [["en", 760, false], ["zh-hans", 760, true], [
       case "preview": return { there: a.first === "s1" ? { text: "1. Press Ctrl+Shift+X.", digest: "d1", state: "proven" } : null, text: "1. As written." };
       case "keep": view = { ...view, parts: view.parts.map(p => p.first === a.first ? { ...p, kept: { state: "partly" } } : p) }; return { recording: view };
       case "again": view = { ...view, tried: { ...view.tried, [a.only ? "only:" + a.only : a.first]: a.only ? { state: "done", at: 1 } : { state: a.values.Width === "320" ? "proven" : "differs", at: 1, saw: "320 × 480px", why: '{"is":"missing","name":"Crop"}' } } }; return view;
-      case "copy": return { text: "result of r1" }; default: return {}; } };` }), { view, page } = e, en = lang === "en";
+      case "never": return {}; case "copy": return { text: "result of r1" }; default: return {}; } };` }), { view, page } = e, en = lang === "en";
   const b = (n, at = view.locator("#with-me-here")) => at.getByRole("button", { name: n, exact: true }), saved = m => page.evaluate(m => saved.filter(x => x[0] === m).map(x => x[1]), m);
   await e.tab("apps");
   await e.picture("1-begin");
-  await view.locator("#with-me").click();
-  await view.getByText("Untitled - Paint").waitFor();
-  assert.equal(await view.getByRole("button", { name: /Registry/ }).isDisabled(), true);
-  await e.picture("2-window"); await e.fits();
+  await view.locator("#learn-app").fill("paint"); await view.locator("#which-0.on").waitFor(); await view.locator("#learn-app").press("Enter"); await view.locator("#with-me").click();
   assert.equal(await view.locator("#learn-form").isVisible(), true, "the entrance stays");
-  await b(en ? "Cancel" : "取消").click();
-  await view.locator("#learn-app").fill("paint"); await view.locator("#with-me").click();
   // Only one window of it is open: nothing to choose, one question.
   await b(en ? "Yes, I talk" : "好，我边做边说").waitFor();
   await e.picture("2-talk"); await e.fits();

@@ -975,7 +975,7 @@ mod tests {
         d.show_basics(Some('l'), false);
         d.reads.begin(Vec::new(), &[]);
         let i = Interrupt::default();
-        let out = run(&mut d, &[json!({ "type": "open", "app": "notepad" }), json!({ "type": "type", "text": "Hello" }), json!({ "type": "type", "text": " 你好 🙂" })], &ctx(&i, &[]));
+        let out = run(&mut d, &[json!({ "type": "open", "app": "notepad.exe" }), json!({ "type": "type", "text": "Hello" }), json!({ "type": "type", "text": " 你好 🙂" })], &ctx(&i, &[]));
         assert_eq!((&out.results[1]["typed"]["at"], &out.results[2]["typed"]["same"]), (&json!(4), &json!(true)), "{out:?}");
         assert_eq!(d.basics.as_ref().unwrap().tabs[0].1, "my own words");
     }
@@ -1058,7 +1058,7 @@ mod tests {
         let typed = run(&mut d, &[json!({ "type": "type", "text": "msedge" })], &c);
         assert_eq!((typed.status, typed.handoff.is_none()), ("blocked", true));
         assert!(typed.reason.unwrap().contains("focus_app or open"));
-        let out = run(&mut d, &[json!({ "type": "open", "app": "Microsoft Edge", "target": page, "newWindow": true })], &c);
+        let out = run(&mut d, &[json!({ "type": "open", "app": "msedge.exe", "target": page, "newWindow": true })], &c);
         assert_eq!((out.status, d.foreground().app.as_str()), ("completed", "msedge.exe"), "{out:?}");
         assert!(d.foreground().title.contains("pkm-desktop-test.html") && d.log.iter().all(|l| !l.contains("in Code.exe")), "{:?}", d.log);
         // Another window of the task, or Start, from the same situation.
@@ -1067,7 +1067,7 @@ mod tests {
             d.show_vscode();
             assert_eq!(run(&mut d, &[a], &c).status, "completed");
         }
-        assert_eq!(run(&mut d, &[json!({ "type": "open", "app": "code" })], &c).status, "failed", "a blocked program is not opened either");
+        assert_eq!(run(&mut d, &[json!({ "type": "open", "app": "code.exe" })], &c).status, "failed", "a blocked program is not opened either");
     }
 
     #[test]
@@ -1083,7 +1083,7 @@ mod tests {
         let only = vec!["notepad.exe".to_string()];
         let c = Context { only: &only, ..ctx(&i, &[]) };
         assert_eq!(run(&mut d, &[json!({ "type": "open", "target": "https://example.com" })], &c).status, "denied");
-        assert_eq!(run(&mut d, &[json!({ "type": "open", "app": "notepad", "target": r"C:\a\b.txt" })], &c).status, "completed");
+        assert_eq!(run(&mut d, &[json!({ "type": "open", "app": "notepad.exe", "target": r"C:\a\b.txt" })], &c).status, "completed");
     }
 
     #[test]

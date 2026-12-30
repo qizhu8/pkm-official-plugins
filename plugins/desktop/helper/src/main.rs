@@ -689,13 +689,13 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
         let at = window.and_then(|w| w.intersect(n.element.rect)).unwrap_or(n.element.rect);
         let (size, at) = ([at.width, at.height], at.center());
         v["at"] = json!({ "x": at.x, "y": at.y });
-        if tree["places"] == true {
-            // For what he showed: a point in a drawing, or beside a thing without a name, needs all of the place.
-            v["on"] = json!(n.element.rect);
-        }
         // Where a place inside of it matters: a slider, a button that is a list as well.
         if n.element.opens || matches!(n.element.role.as_str(), "slider" | "thumb") {
             v["size"] = json!(size);
+        }
+        if tree["places"] == true {
+            // For what he showed: a point in a drawing, or beside a thing without a name, needs all of the place.
+            v["on"] = json!(n.element.rect);
         }
         v
     }).collect();
@@ -1291,7 +1291,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                     speed: p["speed"].as_str().and_then(Speed::parse), continues: p["continues"] != false, elsewhere: false, asked: false, state: String::new(), labels: p["labels"].clone(),
                     title: p["title"].as_str().unwrap_or("").chars().take(120).collect() };
             }
-            crate::core::open::choose(&p["programs"]);
+            crate::core::open::choose(&p["programs"], false);
             if p["places"].is_object() {
                 shared.overlay.places(&p["places"]);
             }
@@ -1558,7 +1558,8 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "about" => show::about(shared, p),
         // The user chooses a program (ui/programs.js). The shell takes its time: nothing else waits for it.
         "programs.list" => { let all = lock(&shared.desktop).programs(); let (b, a) = (strings(&p["blocked"]), strings(&p["allowed"])); Ok(json!({ "programs": all.iter().map(|x| core::programs::told(x, &b, &a)).collect::<Vec<_>>() })) }
-        "programs.icon" => Ok(lock(&shared.desktop).program_icon(p["id"].as_str().unwrap_or("")).and_then(|i| png_of(&i)).map_or(Value::Null, |d| json!({ "data": d }))),
+        "programs.use" => { crate::core::open::choose(&p["programs"], true); Ok(json!({})) }
+        "programs.icon" => Ok(lock(&shared.desktop).program_icon(p["entry"].as_str().unwrap_or("")).and_then(|i| png_of(&i)).map_or(Value::Null, |d| json!({ "data": d }))),
         "programs.file" => { let one = lock(&shared.desktop).program_file(); let (b, a) = (strings(&p["blocked"]), strings(&p["allowed"])); Ok(one.map_or(Value::Null, |x| core::programs::told(&x, &b, &a))) }
         op if op.starts_with("show.") => show::handle(shared, &op[5..], p),
         "exit" => {

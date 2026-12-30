@@ -243,7 +243,7 @@
   $("saw-tasks").onclick = away("run");
   Room.changed = render;
   // "With me" (show.js): while he is at it, the rest of this tab waits.
-  WithMe.mount($("with-me-here"), { button: $("with-me"), program: () => $("learn-app").value, changed: possible => show("with-me-here", possible), busy: on => { for (const id of ["learn-manuals", "app"]) $(id).style.display = on ? "none" : ""; }, opens: id => { at.apps = id && `rec:${id}`; render(); } });
+  WithMe.mount($("with-me-here"), { button: $("with-me"), program: () => Chooser.sure(), changed: possible => show("with-me-here", possible), busy: on => { for (const id of ["learn-manuals", "app"]) $(id).style.display = on ? "none" : ""; }, opens: id => { at.apps = id && `rec:${id}`; render(); } });
 
   addEventListener("pkm:locale", render);
   PKM.onShow(() => { page = null; void refresh(); void Room.refresh(); });
