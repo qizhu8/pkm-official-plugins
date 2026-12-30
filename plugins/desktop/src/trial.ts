@@ -132,7 +132,7 @@ export class Stage {
     for (let i = 0; i < 3; i++) {
       const w = (await this.windows()).find(x => x.window === this.window);
       if (!w) throw new Halt("its window is gone");
-      const now = await this.look(), more = now.filter(x => !this.things.some(b => !b.via && this.same(b, x)));
+      const now = await this.look(), more = now.filter(x => PRESSABLE.test(x.role) && !this.things.some(b => !b.via && this.same(b, x)));
       if (w.front !== false && !more.length) return;
       await this.send({ type: "keypress", keys: ["ESC"] });
       await new Promise(r => setTimeout(r, 150));
@@ -196,8 +196,8 @@ export class Stage {
     const now = await this.look();
     if ("selected" in c) { const t = this.thing(c.selected), x = now.find(y => this.same(y, t)); return { yes: /^(on|selected|expanded)$/.test(x?.state ?? ""), saw: x ? `“${t.name}” is ${x.state ?? "without a state"}` : `“${t.name}” is not in sight` }; }
     if ("opens" in c) { const want = c.opens.toLowerCase(), x = now.find(y => y.name.toLowerCase().includes(want)); return { yes: !!x, saw: x ? `“${x.name}” is there` : `nothing called “${c.opens}” is there` }; }
-    const typed = plan.steps.some(s => "type" in s), flat = (t: string) => t.replace(/[\s,\u200e\u00a0]/g, "").toLowerCase(), want = flat(String(c.text)), says = (t: string) => { const f = flat(t); if (want.length > 4) return f.includes(want); return new RegExp(`(^|[^\\p{L}\\p{N}.]|(?<=\\p{L})(?=\\p{N})|(?<=\\p{N})(?=\\p{L}))${want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}.])`, "u").test(t.toLowerCase().replace(/[,\u200e\u00a0]/g, "")) || f === want; }, of = c.in ? this.thing(c.in) : null, x = now.find(y => (of ? y.role === of.role && (y.id ? y.id === of.id : true) : !typed || !PRESSABLE.test(y.role)) && (says(y.value ?? "") || says(y.name)));
-    return { yes: !!want && !!x, saw: x ? `“${clean(x.value ?? x.name, 80)}” stands there` : `“${c.text}” stands nowhere` };
+    const typed = plan.steps.some(s => "type" in s), flat = (t: string) => t.replace(/[\s,\u200e\u00a0]/g, "").toLowerCase(), want = flat(String(c.text)), says = (t: string) => { const f = flat(t); if (want.length > 4) return f.includes(want); return new RegExp(`(^|[^\\p{L}\\p{N}.]|(?<=\\p{L})(?=\\p{N})|(?<=\\p{N})(?=\\p{L}))${want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}.])`, "u").test(t.toLowerCase().replace(/[,\u200e\u00a0]/g, "")) || f === want; }, of = c.in ? this.thing(c.in) : null, x = now.find(y => (of ? y.role === of.role && (y.id ? y.id === of.id : true) : !typed || /^(edit|document|combo box)$/.test(y.role)) && (says(y.value ?? "") || says(y.name)));
+    return { yes: !!want && !!x, saw: x ? `“${clean(says(x.value ?? "") ? x.value : x.name, 80)}” stands in ${x.role} ${says(x.value ?? "") ? `“${x.name}”` : ""}`.trim() : `“${c.text}” stands nowhere` };
   }
 
   /** What is different now; what was not there before gets a number, and stands behind what was pressed last. */
