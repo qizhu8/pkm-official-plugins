@@ -1,0 +1,53 @@
+// "My steps" in My browser: recording, the steps in words, repeating them. PKM_SCREENSHOTS=<dir> saves pictures.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { options, setup, showLog, until } from "./support/recording.mjs";
+
+test("My steps in My browser: he starts it there, sees his steps in words, and repeats them with another value", options, async t => {
+  const p = await setup(t, { ui: true });
+  if (!p) return;
+  const { rb, me, site, w } = p, shots = process.env.PKM_SCREENSHOTS, { page, view, errors, web } = await p.mine("en-US"), shot = async (name, at = page) => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await at.screenshot({ path: path.join(shots, `${name}.png`) }); } };
+  await p.open(site.home);
+  await view.locator('#parts [data-value="steps"]').click();
+  await shot("steps-empty");
+  await view.locator("#recordStart").click();
+  await view.locator("#recordTitle").fill("Look at a log");
+  await shot("steps-ask");
+  await view.locator("#dialogOk").click();
+  await until(async () => (await rb("record.state")).recording, "recording");
+  const [a, b] = [site.jobs[57].name, site.jobs[211].name];
+  await showLog(p, a);
+  await view.locator("#recordBar", { hasText: "Recording" }).waitFor();
+  if (shots) fs.writeFileSync(path.join(shots, "recording.png"), Buffer.from((await p.eyes.send("Page.captureScreenshot", { format: "png" }, await p.eyes.session(me.tab))).data, "base64"));
+  // PKM's own window in this browser: what he presses there answers PKM and is no step.
+  const steps = (await rb("record.state")).recording.steps, first = me.tab;
+  await rb("view.tab", { window: w.windowId, action: "new", url: web.url });
+  me.tab = await until(async () => (await p.eyes.targets()).find(x => x.type === "page" && x.url.startsWith(web.url))?.targetId, "PKM's page");
+  await new Promise(r => setTimeout(r, 800)); await me.press({ x: 300, y: 200 }); await new Promise(r => setTimeout(r, 400));
+  assert.deepEqual((await rb("record.get", { id: (await rb("record.state")).recording.id })).steps.slice(steps).filter(s => s.do.tool === "act"), []);
+  await p.eyes.send("Target.closeTarget", { targetId: me.tab }); me.tab = first;
+  await view.locator("#recordStop").click();
+  await view.locator("#stepsList li").nth(4).waitFor();
+  const lines = await view.locator("#stepsList li .pkm-title").allInnerTexts();
+  assert.deepEqual(lines.slice(0, 4), ["Click “Jobs”", `Enter “${a}” in “Search jobs by name”`, `Click “${a}”`, "Click “Outputs + logs”"], lines.join("\n"));
+  await view.locator("#stepsList li").nth(2).locator("button[title='Show the picture']").click();
+  await view.locator("#stepsList figure img").waitFor();
+  await view.locator('[id="value-Search jobs by name"]').fill(b); await view.locator('[id="value-Search jobs by name"]').blur();
+  await shot("steps");
+  site.did.length = 0; site.seed = 2;
+  await view.locator("#stepsRun").click();
+  await view.locator("#stepsSaidText", { hasText: "Done." }).waitFor({ timeout: 60_000 });
+  await shot("steps-done");
+  assert.equal(site.did.at(-1).job, b);
+  // Not there: it says where it stopped, and why, in words.
+  await view.locator('[id="value-Search jobs by name"]').fill("nothing-like-it"); await view.locator('[id="value-Search jobs by name"]').blur();
+  await view.locator("#stepsRun").click();
+  await view.locator("#stepsSaidText", { hasText: "Stopped at step 3. “nothing-like-it” is not in the page." }).waitFor({ timeout: 90_000 });
+  await shot("steps-stopped");
+  assert.deepEqual(errors, []);
+  const zh = await p.mine("zh-CN");
+  await zh.view.locator('#parts [data-value="steps"]').click(); await zh.view.locator("#recorded li").first().click(); await zh.view.locator("#stepsList li").nth(4).waitFor();
+  await shot("steps-zh", zh.page);
+});

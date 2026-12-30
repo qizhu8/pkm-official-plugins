@@ -40,7 +40,7 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 class Halt extends Error { constructor(readonly out: { status?: "stopped" | "yours" | "approval-required" | "denied"; why: string; choices?: Choice[]; seen?: string[]; missing?: string[]; approvalId?: string }, words: string) { super(words); } }
 /** Words of other languages and of clouds that end or cost something: asked too, although `page.ts` knows no such button. */
 const ENDS = /^(terminate|purge|destroy|deploy|revoke|cancel (job|run|subscription))\b|删除|移除|清除|提交|确认|发送|发布|付款|支付|购买|下单|订阅|部署|终止/i;
-const PAUSE = { "sign-in": "sign in", code: "enter the code", payment: "pay", check: "answer the check for people" } satisfies Record<Kind, string>;
+const PAUSE = { "sign-in": "sign in", code: "enter the code", payment: "pay", check: "answer the check for people", pkm: "use PKM itself" } satisfies Record<Kind, string>;
 
 export class Replay {
   private readonly frames = new Map<string, Frames>();
@@ -231,7 +231,7 @@ export class Replay {
     throw new Halt({ why: "not-found", choices: t.row || Object.keys(this.values).length ? ["values", "again", "myself", "skip", "stop"] : ["again", "myself", "skip", "stop"], ...(found?.seen.length ? { seen: found.seen } : {}) }, `${name} is not in the page`);
   }
   private async sweep(f: Frames, frame: Frame, t: Target): Promise<boolean> {
-    const until = Date.now() + 45_000;
+    const until = Date.now() + Math.min(45_000, this.wait * 3);
     for (const list of await f.track<string[]>(frame, "lists", t).catch(() => [] as string[])) {
       await f.track(frame, "roll", list, true).catch(() => undefined);
       for (let ends = 0; Date.now() < until && ends < 4;) {

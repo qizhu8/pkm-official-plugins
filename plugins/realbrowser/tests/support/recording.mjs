@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { atEnd } from "../../../../test-support/end.mjs";
 import { cachedEngine } from "./engine.mjs";
-import { available, firstParty, fixture, pluginDir, scratchDir, startKernel } from "./kernel.mjs";
+import { available, firstParty, fixture, pluginDir, scratchDir, startKernel, uiShell } from "./kernel.mjs";
 import { person, portal, random } from "./portal.mjs";
 import { screen, tapBrowser, until } from "./tap.mjs";
 
@@ -11,14 +11,14 @@ const engine = available() && process.platform === "linux" ? await cachedEngine(
 export const options = { skip: !engine.executable && engine.reason, timeout: 120_000 };
 export { random, until };
 
-export async function setup(t, { headless = false } = {}) {
+export async function setup(t, { headless = false, ui = false } = {}) {
   const display = headless ? null : await screen(t);
   if (!headless && !display) { t.skip("no Xvfb"); return null; }
   const scratch = scratchDir("pkm-rb-rec-");
   atEnd(t, () => until(() => { fs.rmSync(scratch, { recursive: true, force: true }); return true; }, "the browser ended"));
   const site = await portal(t), home = path.join(scratch, "home");
   fs.mkdirSync(home, { recursive: true });
-  const k = await startKernel(path.join(scratch, "root"), [], { HOME: home, ...(display ? { DISPLAY: display } : {}) });
+  const k = await startKernel(path.join(scratch, "root"), ui ? ["--http", "127.0.0.1:0", "--ui", uiShell] : [], { HOME: home, ...(display ? { DISPLAY: display } : {}) });
   atEnd(t, () => k.stop());
   await (await firstParty(k, scratch))(pluginDir);
   const rb = (method, params = {}) => k.call("capabilities.call", { capability: "pkm.realbrowser", method, params, deadlineMs: 30_000 });
@@ -34,7 +34,17 @@ export async function setup(t, { headless = false } = {}) {
     await eyes.evaluate(worker.targetId, `chrome.tabs.query({}).then(l => Promise.all(l.map(t => chrome.tabs.setZoom(t.id, ${factor}))))`);
   };
   const size = async (width, height) => { const { windowId } = await eyes.send("Browser.getWindowForTarget", { targetId: me.tab }); await eyes.send("Browser.setWindowBounds", { windowId, bounds: { width, height } }); };
-  return { k, rb, id, w, eyes, me, site, scratch, home, display, open, run, zoom, size, fixture: name => fixture(k, scratch, name) };
+  /** My browser, in PKM's own window. */
+  const mine = async lang => {
+    const { chromium } = await import(process.env.PKM_PLAYWRIGHT ?? "playwright"), web = await k.web(), browser = await chromium.launch({ executablePath: engine.executable });
+    atEnd(t, () => browser.close());
+    const page = await (await browser.newContext({ viewport: { width: 1180, height: 900 }, locale: lang })).newPage(), errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    await page.goto(`${web.url}#token=${web.token}`);
+    await page.goto(`${web.url}#preview=1&view=${encodeURIComponent("pkm.realbrowser/browser")}`); await page.reload();
+    return { page, errors, web, view: page.frameLocator('iframe[data-plugin="pkm.realbrowser"]') };
+  };
+  return { mine, k, rb, id, w, eyes, me, site, scratch, home, display, open, run, zoom, size, fixture: name => fixture(k, scratch, name) };
 }
 
 /** What he shows PKM in the studio: from the list to the log of one job. */
@@ -92,7 +102,7 @@ export async function askData(p, v) {
 const keyOf = (rec, example) => rec.params.find(p => p.example === example)?.key;
 
 /** One flow recorded on one day and done again on another. Says what became of it and what really happened. */
-export async function once(p, flow, a, b, { zoom = [1, 1], size = [[1100, 760], [1100, 760]], change = () => {}, picture } = {}) {
+export async function once(p, flow, a, b, { zoom = [1, 1], size = [[1100, 760], [1100, 760]], change = () => {}, waitMs } = {}) {
   const { rb, w, me, site, eyes } = p, first = me.tab, pick = (seed, l) => l[Math.floor(random(seed * 31 + flow.length)() * l.length)];
   site.seed = a; site.change = {}; site.login = false;
   const alone = async () => { for (const t of (await eyes.targets()).filter(t => t.type === "page" && t.targetId !== first)) await eyes.send("Target.closeTarget", { targetId: t.targetId }).catch(() => {}); await eyes.send("Target.activateTarget", { targetId: first }); me.tab = first; };
@@ -126,14 +136,13 @@ export async function once(p, flow, a, b, { zoom = [1, 1], size = [[1100, 760], 
   await act();
   const flowed = Date.now();
   await until(() => acted(site.did), "what he did himself");
-  if (picture) await picture();
   const { id } = await rb("record.stop"), rec = await rb("record.get", { id });
   // Another day: other layout, zoom, window; and the first tab again.
   await alone();
   site.seed = b; change(site, { shown, other }); site.did.length = 0;
   await p.size(...size[1]); await p.zoom(zoom[1]);
   const files = new Set((await rb("state")).windows[0].downloads?.map(d => d.guid) ?? []);
-  let r = await p.run({ id, tab: first, values: values(rec) }), stops = [];
+  let r = await p.run({ id, tab: first, values: values(rec), ...(waitMs ? { waitMs } : {}) }), stops = [];
   for (let n = 0; n < 6 && !(r.state === "over" && r.outcome.status === "completed"); n++) {
     if (r.state === "asks") { stops.push("asks"); await p.k.call("approvals.decide", { id: r.approvalId, decision: "approve" }); r = { run: r.run, ...await until(async () => { const s = await rb("record.run", { run: r.run, waitMs: 3000 }); return s.state !== "running" && !(s.state === "asks" && s.approvalId === r.approvalId) && s; }, "on after the yes", 60_000) }; continue; }
     if (r.outcome.status === "yours" && r.outcome.why === "secret") { stops.push("secret"); await me.enter("access key", "mine-now-22"); r = await p.run({ again: r.run, from: r.outcome.index }); continue; }

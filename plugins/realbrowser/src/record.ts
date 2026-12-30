@@ -25,7 +25,7 @@ const BAR = `(${recordBar.toString()})()`, SHOWN_MS = 30_000, LATE_MS = 60_000, 
 interface Shot { data: string; at: number }
 interface Tab {
   id: string; key: string | null; frames: Frames; kinds: Map<string, Kind>; marks: Map<string, { marks: Mark[]; secret: boolean }>; shots: Shot[];
-  /** The page itself asked for the address that comes. */ asked: number; since: number; opened: "before" | "step" | "user"; index: number; shown: boolean; /** A page for him alone was here, or he entered something secret: what follows in the address may tell of it. */ his: boolean; ready: Promise<void>; moves?: NodeJS.Timeout | null;
+  /** The page itself asked for the address that comes. */ asked: number; /** When the page itself opened a tab. */ opens: number; since: number; opened: "before" | "step" | "user"; index: number; shown: boolean; /** A page for him alone was here, or he entered something secret: what follows in the address may tell of it. */ his: boolean; ready: Promise<void>; moves?: NodeJS.Timeout | null;
 }
 interface Live {
   rec: Recording; w: BrowserWindow; tabs: Map<string, Tab>; front: string; byUser: boolean; lang: "en" | "zh"; count: number; notes: number;
@@ -34,9 +34,9 @@ interface Live {
 }
 
 const WORDS = {
-  en: { recording: "Recording", step: (n: number, name: string) => name ? `Step ${n}: ${name}` : `Step ${n}`, none: "Do it as you always do", weak: (n: number) => `Step ${n}: PKM may not find this again`, you: "Paused", "sign-in": "Not recorded: sign-in page", code: "Not recorded: page for a code", payment: "Not recorded: page for paying", check: "Not recorded: check for people", hidden: "Not recorded: you hide this tab from agents",
+  en: { recording: "Recording", step: (n: number, name: string) => name ? `Step ${n}: ${name}` : `Step ${n}`, none: "Do it as you always do", weak: (n: number) => `Step ${n}: PKM may not find this again`, you: "Paused", "sign-in": "Not recorded: sign-in page", code: "Not recorded: page for a code", payment: "Not recorded: page for paying", check: "Not recorded: check for people", hidden: "Not recorded: you hide this tab from agents", pkm: "Not recorded: this is PKM",
     pause: ["Pause", "Record nothing until you go on"], resume: ["Go on", "Record again"], undo: ["Undo", "Take the last step out of the recording. The page stays as it is."], stop: ["Stop", "End the recording"], secret: "not recorded" },
-  zh: { recording: "正在记录", step: (n: number, name: string) => name ? `第 ${n} 步：${name}` : `第 ${n} 步`, none: "照常操作即可", weak: (n: number) => `第 ${n} 步：PKM 下次可能找不到它`, you: "已暂停", "sign-in": "登录页面，不记录", code: "验证码页面，不记录", payment: "付款页面，不记录", check: "人机验证，不记录", hidden: "您对智能体隐藏了这个标签页，不记录",
+  zh: { recording: "正在记录", step: (n: number, name: string) => name ? `第 ${n} 步：${name}` : `第 ${n} 步`, none: "照常操作即可", weak: (n: number) => `第 ${n} 步：PKM 下次可能找不到它`, you: "已暂停", "sign-in": "登录页面，不记录", code: "验证码页面，不记录", payment: "付款页面，不记录", check: "人机验证，不记录", hidden: "您对智能体隐藏了这个标签页，不记录", pkm: "这是 PKM 自己的页面，不记录",
     pause: ["暂停", "暂停期间什么都不记录"], resume: ["继续", "继续记录"], undo: ["撤销", "从记录里去掉最后一步，网页保持不变"], stop: ["结束", "结束记录"], secret: "未记录" },
 };
 
@@ -64,7 +64,7 @@ export class Recorder {
     if ([...s.tabs.values()].some(t => t.busy)) throw fail("BUSY", "PKM is working in this browser; stop it first");
     const front = await w.visibleTab(), at = Date.now();
     if (!front) throw fail("NO_TAB", "this window has no tab");
-    const rec: Recording = { schema: "pkm.realbrowser.record/v1", privacy: "private", id: randomUUID(), title: String(p.title ?? "").replace(/\s+/g, " ").trim().slice(0, 120), clock: "epoch-ms", browser: w.engineUserAgent.match(/(?:Edg|Chrome)\/[\d.]+/)?.[0] ?? "", identity: w.identity.name, size: { width: 0, height: 0, dpr: 1 }, startedAt: at, tabs: [], pauses: [], steps: [], notes: [] };
+    const rec: Recording = { schema: "pkm.realbrowser.record/v1", privacy: "private", id: randomUUID(), title: String(p.title ?? "").replace(/\s+/g, " ").trim().slice(0, 120), clock: "epoch-ms", browser: w.engineUserAgent.match(/(?:Edg|Chrome)\/[\d.]+/)?.[0] ?? "", identity: w.identity.name, identityId: w.identity.id, size: { width: 0, height: 0, dpr: 1 }, startedAt: at, tabs: [], pauses: [], steps: [], notes: [] };
     const live: Live = this.live = { rec, w, tabs: new Map(), front, byUser: false, lang: /^zh/i.test(String(p.lang ?? "")) ? "zh" : "en", count: 0, notes: 0, open: null, ids: new Map(), skip: null, timer: setInterval(() => { for (const t of this.live?.tabs.values() ?? []) void t.frames.mend(); void this.show(); }, SHOWN_MS / 10), writing: null, turn: Promise.resolve(), ended: false };
     live.timer.unref?.();
     // From here on the window is his alone.
@@ -182,7 +182,7 @@ export class Recorder {
   private follow(id: string, opened: Tab["opened"]): Tab {
     const live = this.live!, old = live.tabs.get(id);
     if (old) return old;
-    const frames = new Frames(live.w, id, BAR), t: Tab = { id, key: null, frames, kinds: new Map(), marks: new Map(), shots: [], asked: 0, since: Date.now(), opened, index: -1, shown: false, his: false, ready: Promise.resolve() };
+    const frames = new Frames(live.w, id, BAR), t: Tab = { id, key: null, frames, kinds: new Map(), marks: new Map(), shots: [], asked: 0, opens: 0, since: Date.now(), opened, index: -1, shown: false, his: false, ready: Promise.resolve() };
     live.tabs.set(id, t);
     frames.onSay = (f, payload) => { if (this.live === live && live.tabs.get(id) === t) this.said(live, t, f, payload); };
     frames.onFrame = f => { t.kinds.delete(f.id); t.marks.delete(f.id); if (f.id === id) void this.bar(live, t).then(() => { for (const x of frames.all.values()) void this.listen(live, t, x); }); else void this.listen(live, t, f); };
@@ -209,9 +209,10 @@ export class Recorder {
   tab(w: BrowserWindow, id: string) {
     const live = this.live;
     if (!live || live.w !== w || live.tabs.has(id)) return;
-    const s = live.rec.steps.at(-1), now = Date.now(), byPage = s && now - s.to < 5000 && s.do.tool === "act" && s.tab !== undefined && !w.isNew(id);
+    const s = live.rec.steps.at(-1), now = Date.now(), from = [...live.tabs.values()].find(t => now - t.opens < 5000), byPage = !!from && s?.do.tool === "act" && s.tab === from.key && !w.isNew(id);
+    if (from) from.opens = 0;
     const t = this.follow(id, byPage ? "step" : "user");
-    if (byPage && !s.opens) s.opens = this.keyOf(t);
+    if (byPage && s && !s.opens) s.opens = this.keyOf(t);
     else if (!byPage && !live.byUser) this.add(live, t, { from: now, to: now, do: { tool: "tab", action: "new" } }, [], false);
     void t.ready.then(() => this.show()).catch(() => undefined);
   }
@@ -222,7 +223,7 @@ export class Recorder {
     for (const [id, t] of live.tabs) if (!w.tabs.has(id)) {
       const s = live.rec.steps.at(-1), now = Date.now();
       // A page that closes itself was asked to by what he did in it.
-      if (t.key && !live.byUser && !(s && s.tab === t.key && now - s.to < 1500)) this.add(live, t, { from: now, to: now, do: { tool: "tab", action: "close" } }, [], false);
+      if (t.key && !live.byUser && ![...t.kinds.values()].includes("pkm") && !(s && s.tab === t.key && now - s.to < 1500)) this.add(live, t, { from: now, to: now, do: { tool: "tab", action: "close" } }, [], false);
       live.tabs.delete(id);
       void t.frames.close();
     }
@@ -232,7 +233,9 @@ export class Recorder {
   /** He hides a tab from agents, or shows it again: hidden, nothing of it is recorded. */
   async hidden(w: BrowserWindow) { if (this.live?.w === w) await this.switch(); }
 
-  private why(live: Live, t = live.tabs.get(live.front)): Why | null {
+  /** PKM's own page in front is no pause: what he says there still belongs to his steps. */
+  private why(live: Live): Why | null { const why = this.whyIn(live, live.tabs.get(live.front)); return why === "pkm" ? null : why; }
+  private whyIn(live: Live, t: Tab | undefined): Why | "pkm" | null {
     if (live.byUser) return "you";
     if (!t) return null;
     if (control.isHidden(live.w.id, t.id)) return "hidden";
@@ -260,7 +263,7 @@ export class Recorder {
   private async bar(live: Live, t: Tab) {
     const top = t.frames.top, L = WORDS[live.lang];
     if (!top || live.ended) return;
-    const why = this.why(live, t), n = live.rec.steps.length, s = live.rec.steps.at(-1), name = s ? s.target?.name || s.target?.near || (s.do.tool === "navigate" ? s.do.url ?? "" : "") : "", button = (what: "pause" | "resume" | "undo" | "stop") => ({ do: what, text: L[what][0], title: L[what][1] });
+    const why = this.whyIn(live, t), n = live.rec.steps.length, s = live.rec.steps.at(-1), name = s ? s.target?.name || s.target?.near || (s.do.tool === "navigate" ? s.do.url ?? "" : "") : "", button = (what: "pause" | "resume" | "undo" | "stop") => ({ do: what, text: L[what][0], title: L[what][1] });
     const state: BarState = { state: why ? "paused" : "recording", words: why ? L[why] : L.recording, more: why && why !== "you" ? "" : s ? (s.weak ? L.weak(n) : L.step(n, name.length > 40 ? `${name.slice(0, 39)}…` : name)) : why ? "" : L.none,
       buttons: [...(why === "you" ? [button("resume")] : [button("pause")]), ...(n ? [button("undo")] : []), button("stop")], until: Date.now() + SHOWN_MS, taken: await this.taken(t) };
     const r = await t.frames.run<{ seen: boolean } | null>(top, `(${BAR})?.show(${JSON.stringify(state)}) ?? null`).catch(() => null);
@@ -289,13 +292,13 @@ export class Recorder {
       return;
     }
     if (m.t === "kind") {
-      if (m.kind) { t.kinds.set(f.id, m.kind); t.his = true; } else t.kinds.delete(f.id);
+      if (m.kind) { t.kinds.set(f.id, m.kind); if (m.kind !== "pkm") t.his = true; else for (let s = live.rec.steps.at(-1); s && s.tab === t.key && s.do.tool !== "act"; s = live.rec.steps.at(-1)) this.remove(live.rec, s.id); } else t.kinds.delete(f.id);
       this.pausedFor(live, this.why(live));
       void this.bar(live, t);
       return;
     }
     if (m.t === "marks") { t.marks.set(f.id, { marks: m.marks, secret: m.secret }); if (f.parent) this.soon(live, t); return; }
-    if (live.byUser || this.why(live, t)) return;
+    if (this.whyIn(live, t)) return;
     const id = m.t === "user" ? "" : `${f.id} ${m.id}`;
     if (m.t === "more") {
       const s = live.rec.steps.find(s => s.id === live.ids.get(id));
@@ -318,7 +321,7 @@ export class Recorder {
     this.close(live);
     if (live.skip !== null && s.from >= live.skip - NEAR_MS && s.from <= live.skip + NEAR_MS) { live.skip = null; return null; }
     if (live.rec.steps.length >= MOST_STEPS) return null;
-    const step: Step = { id: `s${++live.count}`, tab: this.keyOf(t), ...s, ...(secret ? { noPicture: "secret" as const } : {}) };
+    const step: Step = { id: `s${++live.count}`, tab: this.keyOf(t), ...s, to: Math.max(s.from, s.to), ...(secret ? { noPicture: "secret" as const } : {}) };
     live.rec.steps.push(step);
     // In order of when they happened: what a frame says may come a little later than another's.
     live.rec.steps.sort((a, b) => a.from - b.from);
@@ -336,13 +339,14 @@ export class Recorder {
     live.open = null;
     if (!o || !live.rec.steps.includes(o.step)) return;
     const to = o.step.opens ? [...live.tabs.values()].find(t => t.key === o.step.opens) ?? o.tab : o.tab, info = live.w.tabs.get(to.id);
-    if (this.why(live, to) && this.why(live, to) !== "you") return;
+    if (![null, "you"].includes(this.whyIn(live, to))) return;
     const now = [...to.marks].flatMap(([id, x]) => to.frames.all.has(id) ? x.marks : []), marks = changed(o.before, now), gone = to === o.tab ? changed(now, o.before, 40).filter(m => m.kind === "dialog").slice(0, 2) : [], url = info && info.url !== o.url ? this.address(to, info.url) : "", title = info && !/^(https?:|about:)/.test(info.title) && !info.url.includes(info.title) ? info.title.slice(0, 160) : "";
     if (marks.length || gone.length || url) o.step.after = { ...(url ? { url, ...(title ? { title } : {}) } : {}), marks, ...(gone.length ? { gone } : {}) };
   }
 
   private event(live: Live, t: Tab, e: { method: string; params: any; sessionId?: string }) {
     const p = e.params;
+    if (e.method === "Page.windowOpen" || e.method === "Page.frameRequestedNavigation" && p.disposition && p.disposition !== "currentTab") { t.opens = Date.now(); return; }
     if (e.sessionId !== t.frames.session) return;
     if (e.method === "Page.screencastFrame") {
       t.shots.push({ data: p.data, at: Math.round((p.metadata?.timestamp ?? Date.now() / 1000) * 1000) });
@@ -420,7 +424,7 @@ export class Recorder {
   list() {
     let ids: string[] = [];
     try { ids = fs.readdirSync(this.dir); } catch { /* none yet */ }
-    return ids.flatMap(id => { try { const r = this.read(id); return [{ id: r.id, title: r.title, identity: r.identity, startedAt: r.startedAt, endedAt: r.endedAt ?? null, steps: r.steps.length, site: r.tabs[0]?.url ? new URL(r.tabs[0].url).host : "" }]; } catch { return []; } }).sort((a, b) => b.startedAt - a.startedAt);
+    return ids.flatMap(id => { try { const r = this.read(id); return [{ id: r.id, title: r.title, identity: r.identity, identityId: r.identityId, startedAt: r.startedAt, endedAt: r.endedAt ?? null, steps: r.steps.length, site: r.tabs[0]?.url ? new URL(r.tabs[0].url).host : "" }]; } catch { return []; } }).sort((a, b) => b.startedAt - a.startedAt);
   }
   get(id: unknown): Derived { return derive(this.read(id)); }
   picturesOf(id: unknown, step: unknown): Buffer | null { const s = this.read(id).steps.find(x => x.id === step); return s?.picture ? fs.readFileSync(path.join(this.folder(id), path.basename(s.picture.file))) : null; }

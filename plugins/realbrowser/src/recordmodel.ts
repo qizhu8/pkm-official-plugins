@@ -59,7 +59,7 @@ export interface Param { key: string; example: string; from: "typed" | "chosen" 
 export type Why = "you" | "sign-in" | "code" | "payment" | "check" | "hidden";
 export interface Pause { from: number; to?: number; why: Why }
 export interface Recording {
-  schema: "pkm.realbrowser.record/v1"; /** His own, from the first moment; whatever is made of it later is private too, until he shares that himself. */ privacy: "private"; id: string; title: string; clock: "epoch-ms"; browser: string; identity: string;
+  schema: "pkm.realbrowser.record/v1"; /** His own, from the first moment; whatever is made of it later is private too, until he shares that himself. */ privacy: "private"; id: string; title: string; clock: "epoch-ms"; browser: string; identity: string; identityId: string;
   size: { width: number; height: number; dpr: number }; startedAt: number; endedAt?: number; ended?: string;
   tabs: Array<{ key: string; url: string; opened: "before" | "step" | "user" }>;
   pauses: Pause[]; steps: Step[]; notes: Note[];

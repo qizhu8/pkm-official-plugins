@@ -182,6 +182,7 @@
     renderAudio(i);
     renderAgents(i, w);
     renderAbout(i, w);
+    renderSteps(i, w);
     renderInspector();
   }
 
@@ -197,6 +198,125 @@
     }
     $("peers").replaceChildren(...(state.display ? [] : peers ?? []).map(p => el("button", { type: "button", className: "pkm-btn", textContent: t("rb.portal.open", { name: p.alias }),
       onclick: () => call("portal.open", { node: p.node }).then(() => PKM.toast(t("rb.portal.opened", { name: p.alias })), fail) })));
+  }
+
+  // ---- his own steps: recorded by his click, repeated with other values ----
+  const rec = { now: null, run: null, list: null, one: null, values: {}, last: null, timer: null, open: new Set(), pictures: new Map(), shown: "" };
+  const stepName = s => { const n = s.target?.name || s.target?.near || s.target?.row?.key || s.target?.field || ""; return plainText(n).slice(0, 80); };
+  /** `{{Job name}}`: what it was when it was recorded, or what stands in the field now. */
+  const plainText = x => String(x ?? "").replace(/\{\{([^{}]+)\}\}/g, (all, key) => { const p = rec.one?.params.find(q => q.key === key); return rec.values[key] ?? p?.example ?? all; });
+  function stepText(s) {
+    const a = s.do.action, name = stepName(s), v = { name: name || t("rb.step.nameless") };
+    if (s.do.tool === "navigate") return typeof a === "string" ? t(`rb.step.${a}`) : t("rb.step.open", { address: plainAddress(plainText(s.do.url)) });
+    if (s.do.tool === "tab") return t(a === "new" ? "rb.step.tabNew" : "rb.step.tabClose");
+    if (s.do.tool === "upload") return t("rb.step.upload", { ...v, file: s.do.files.map(plainText).join(", ") });
+    if (a.type === "type") return a.secret ? t("rb.step.secret", v) : t("rb.step.type", { ...v, text: plainText(a.text).slice(0, 120) });
+    if (a.type === "choose") return t("rb.step.choose", { ...v, option: plainText(a.option) });
+    if (a.type === "keypress") return t("rb.step.key", { keys: a.keys.map(k => k[0] + k.slice(1).toLowerCase()).join("+") });
+    return t({ double_click: "rb.step.double", right_click: "rb.step.right" }[a.type] ?? "rb.step.click", v);
+  }
+  const running = () => rec.run && rec.run.state !== "over" && rec.run.window === windowOf(current())?.windowId;
+  async function pollSteps() {
+    clearTimeout(rec.timer);
+    if (document.hidden || !state) { rec.timer = setTimeout(pollSteps, 2000); return; }
+    const before = JSON.stringify([rec.now, rec.run]);
+    try {
+      const s = await call("record.state"), ended = rec.now && !s.recording ? rec.now.id : null;
+      rec.now = s.recording;
+      if (s.run) rec.run = s.run; else if (running()) rec.run = await call("record.run", { run: rec.run.run });
+      if (ended) { rec.list = null; rec.shown = ""; if (part === "steps") await openSteps(ended); }
+    } catch { /* the next time */ }
+    if (JSON.stringify([rec.now, rec.run]) !== before) { const i = current(); if (i) renderSteps(i, windowOf(i)); }
+    rec.timer = setTimeout(pollSteps, rec.now || running() ? 700 : 2500);
+  }
+  async function openSteps(id) {
+    rec.one = id ? await call("record.get", { id }).catch(e => { fail(e); return null; }) : null;
+    rec.values = {}; rec.last = null; rec.shown = ""; rec.open.clear(); rec.pictures.clear();
+    if (current()) renderSteps(current(), windowOf(current()));
+  }
+  function renderSteps(i, w) {
+    const mine = rec.now && rec.now.window === w?.windowId ? rec.now : null;
+    $("recordBar").hidden = !mine;
+    if (mine) {
+      setText($("recordText"), mine.state === "paused" ? t(mine.why === "you" ? "rb.rec.paused" : `rb.rec.why.${mine.why}`) : t("rb.rec.on", { n: mine.steps }));
+      setText($("recordPause"), t(mine.why === "you" ? "rb.rec.resume" : "rb.rec.pause"));
+    }
+    if (part !== "steps") return;
+    if (!rec.list) { rec.list = []; call("record.list").then(r => { rec.list = r.recordings; renderSteps(i, windowOf(i)); }, fail); }
+    $("recordStart").disabled = !!rec.now || running() || !!i.burn || !!i.usedBy;
+    const one = rec.one?.identityId === i.id ? rec.one : null, list = rec.list.filter(r => r.identityId === i.id && r.id !== rec.now?.id);
+    $("stepsAll").hidden = !!one; $("stepsOne").hidden = !one;
+    if (!one) {
+      syncRows($("recorded"), list.map(r => ({ key: r.id, text: JSON.stringify([r, document.documentElement.lang]), make: () => {
+        const row = el("li", { className: "rb-line", tabIndex: 0 }, el("span", { className: "pkm-title rb-grow", textContent: r.title || r.site || t("rb.rec.untitled") }), el("span", { className: "pkm-meta", textContent: `${t("rb.rec.steps", { n: r.steps })} · ${when(r.startedAt)}` }));
+        row.onclick = () => openSteps(r.id);
+        row.onkeydown = e => { if (e.key === "Enter") row.onclick(); };
+        return row;
+      } })));
+      return;
+    }
+    setText($("stepsTitle"), one.title || rec.list.find(r => r.id === one.id)?.site || t("rb.rec.untitled"));
+    const run = rec.run?.recording === one.id ? rec.run : null, busy = running();
+    $("stepsRun").disabled = busy || !w || !!rec.now || !one.steps.length;
+    $("stepsRun").title = w ? "" : t("rb.rec.closed");
+    $("stepsHalt").hidden = !busy;
+    renderOutcome(one, run);
+    const shown = JSON.stringify([one, rec.values, [...rec.open], run?.state === "running" ? run.index : -1, document.documentElement.lang, rec.pictures.size]);
+    if (rec.shown === shown) return;
+    const first = !rec.shown;
+    rec.shown = shown;
+    if (first) $("stepsValues").replaceChildren(...one.params.filter(p => !p.secret && p.from !== "address").map(p => {
+      const input = el("input", { className: "pkm-input", value: p.from === "file" ? "" : p.example, placeholder: p.from === "file" ? t("rb.rec.file", { name: p.example }) : "", id: `value-${p.key}` });
+      input.oninput = () => { rec.values[p.key] = input.value; };
+      input.onchange = () => renderSteps(i, windowOf(i));
+      return el("div", { className: "pkm-field" }, el("label", { htmlFor: input.id, textContent: p.key }), input);
+    }));
+    $("stepsList").replaceChildren(...one.steps.map((s, n) => {
+      const isOpen = rec.open.has(s.id), line = el("div", { className: "rb-line" }, el("span", { className: "pkm-meta", textContent: String(n + 1) }), el("span", { className: "pkm-title rb-grow", textContent: stepText(s) }),
+        s.risk ? el("span", { className: "pkm-chip warn", textContent: t("rb.rec.asks"), title: t("rb.rec.asks.title") }) : null, s.weak ? el("span", { className: "pkm-chip warn", textContent: t("rb.rec.weak"), title: t(`rb.rec.weak.${s.weak}`) }) : null,
+        s.picture ? icon("device-camera", t(isOpen ? "rb.rec.picture.hide" : "rb.rec.picture"), async () => {
+          if (isOpen) rec.open.delete(s.id);
+          else { rec.open.add(s.id); if (!rec.pictures.has(s.id)) { const r = await call("record.picture", { id: one.id, step: s.id }).catch(() => null); rec.pictures.set(s.id, r?.data ? `data:${r.mime};base64,${r.data}` : ""); } }
+          renderSteps(i, windowOf(i));
+        }) : null,
+        icon("close", t("rb.rec.step.remove"), async () => { rec.one = await call("record.step.remove", { id: one.id, step: s.id }).catch(e => { fail(e); return rec.one; }); rec.list = null; rec.shown = ""; renderSteps(i, windowOf(i)); }));
+      const src = isOpen && rec.pictures.get(s.id), box = s.picture?.box, pct = x => `${Math.round(x * 1000) / 10}%`, frame = src && box ? el("i") : null;
+      if (frame) Object.assign(frame.style, { left: pct(box[0]), top: pct(box[1]), width: pct(box[2]), height: pct(box[3]) });
+      const li = el("li", { className: run?.state === "running" && run.index === n ? "now" : "" }, line, src ? el("figure", {}, el("img", { src, alt: "" }), frame) : null, ...one.notes.filter(x => x.step === s.id).map(x => el("div", { className: "rb-note", textContent: `“${x.text}”` })));
+      return li;
+    }));
+  }
+  /** How a repeat ended, or what it waits for, and what he can do now. */
+  function renderOutcome(one, run) {
+    const box = $("stepsSaid"), o = run?.outcome, go = more => call("record.replay", { window: windowOf(current()).windowId, again: run.run, values: { ...rec.values }, ...more }).then(r => { rec.run = { run: r.run, window: run.window, recording: one.id, state: "running", index: more.from, outcome: null }; pollSteps(); }, fail);
+    box.hidden = !run || run.state === "running";
+    if (box.hidden) return;
+    const s = one.steps[o?.index ?? run.index], key = `rb.why.${run.state === "asks" ? "asks" : o.status === "completed" ? "completed" : o.why}`, words = t(key, { name: s ? stepName(s) || stepText(s) : "" });
+    box.classList.toggle("warn", run.state === "asks" || o?.status !== "completed");
+    setText($("stepsSaidText"), run.state === "asks" || o?.status === "completed" ? words : `${t("rb.rec.stoppedAt", { n: (o.index ?? 0) + 1 })} ${words === key ? o.reason : words}`);
+    const button = (word, onclick) => el("button", { type: "button", className: "pkm-btn", textContent: t(word), onclick }), can = o?.choices ?? [];
+    $("stepsChoices").replaceChildren(...(run.state === "asks" ? [] : [can.includes("again") ? button("rb.rec.go", () => go({ from: o.index })) : null, can.includes("myself") || can.includes("skip") ? button("rb.rec.did", () => go({ from: o.index + 1 })) : null].filter(Boolean)));
+  }
+  function wireSteps() {
+    $("recordStart").onclick = async () => {
+      const i = current(), title = await ask({ title: t("rb.rec.start"), text: t("rb.rec.ask"), ok: t("rb.rec.begin"), body: [el("input", { className: "pkm-input", id: "recordTitle", placeholder: t("rb.rec.name") })] }) ? document.getElementById("recordTitle")?.value ?? "" : null;
+      if (title === null) return;
+      try {
+        const w = windowOf(i) ?? await call("launch", { identity: i.id, headless: !state.display });
+        await call("record.start", { window: w.windowId, title, lang: document.documentElement.lang });
+        if (!w.headless && !state.remote) await call("window.front", { window: w.windowId }).catch(() => {}); else showPart("page");
+        await refresh();
+      } catch (error) { fail(error); }
+      pollSteps();
+    };
+    $("recordPause").onclick = () => call(rec.now?.why === "you" ? "record.resume" : "record.pause").then(pollSteps, fail);
+    $("recordStop").onclick = () => call("record.stop").then(async r => { rec.now = null; rec.list = null; showPart("steps"); await openSteps(r.id); }, fail);
+    $("stepsBack").onclick = () => openSteps(null);
+    $("stepsRun").onclick = () => { const w = windowOf(current()), values = Object.fromEntries(Object.entries(rec.values).filter(([, v]) => v !== "")); call("record.replay", { window: w.windowId, id: rec.one.id, values }).then(r => { rec.run = { run: r.run, window: w.windowId, recording: rec.one.id, state: "running", index: 0, outcome: null }; pollSteps(); renderSteps(current(), w); }, fail); };
+    $("stepsHalt").onclick = () => call("record.run.stop", { run: rec.run.run }).then(pollSteps, fail);
+    $("stepsRename").onclick = async () => { const input = el("input", { className: "pkm-input", value: rec.one.title }); if (!await ask({ title: t("rb.rename"), ok: t("rb.save"), body: [input] })) return; rec.one = await call("record.rename", { id: rec.one.id, title: input.value }).catch(e => { fail(e); return rec.one; }); rec.list = null; renderSteps(current(), windowOf(current())); };
+    $("stepsDelete").onclick = async () => { if (!await ask({ title: t("rb.rec.delete"), text: t("rb.rec.delete.text"), ok: t("rb.delete"), danger: true })) return; await call("record.delete", { id: rec.one.id }).catch(fail); rec.list = null; openSteps(null); };
+    pollSteps();
   }
 
   const opText = op => (OPS.includes(op) ? t(`rb.op.${op}`) : op);
@@ -1357,6 +1477,7 @@
 
   function wire() {
     PKM.tabs($("parts"), value => showPart(value));
+    wireSteps();
     $("add").onclick = $("addFirst").onclick = () => create();
     $("open").onclick = () => open(false);
     $("close").onclick = async () => {

@@ -9,7 +9,8 @@ import type { Around } from "./jobpage.js";
 import type { classifyElement } from "./page.js";
 import type { Mark, Step, Target } from "./recordmodel.js";
 
-export type Kind = "sign-in" | "code" | "payment" | "check";
+/** `pkm`: PKM's own page. What he presses there answers PKM, it is no step of his. */
+export type Kind = "sign-in" | "code" | "payment" | "check" | "pkm";
 export type Told =
   | { t: "marks"; marks: Mark[]; secret: boolean }
   | { t: "kind"; kind: Kind | null }
@@ -84,6 +85,7 @@ export function trackPage() {
   const HOSTS = /^(login|log-in|signin|sign-in|logon|auth|oauth2?|sso|accounts|idp|adfs|sts|passport|device)\./i, PATHS = /\/(log-?in|sign-?in|logon|oauth2?|authorize|saml2?|mfa|2fa)(\/|$|\.)/i;
   const kindNow = (): Kind | null => {
     const fields = deep("input").filter(shown) as HTMLInputElement[], texts = fields.filter(e => TEXTS.test(e.type)), words = texts.map(named);
+    if (document.querySelector("link[data-pkm-ui-kit], link[href$='pkm-ui/pkm-ui.css']")) return "pkm";
     if (HOSTS.test(location.hostname)) return "sign-in";
     if (texts.some((e, i) => CARD.test(e.getAttribute("autocomplete") ?? "") || CARD.test(words[i]))) return "payment";
     if (texts.some((e, i) => e.getAttribute("autocomplete") === "one-time-code" || CODE.test(words[i]) || e.maxLength === 1 && texts.filter(x => x.maxLength === 1).length >= 4)) return "code";

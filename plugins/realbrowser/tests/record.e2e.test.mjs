@@ -1,64 +1,16 @@
-// The user's own steps, recorded by his click only and done again without a model (record.ts, replay.ts): what is recorded and what
-// never is, who may begin and end it, his words beside the steps, that it stays private, and that a repeat stops when something differs.
-// More days of the same: tests/perf/record-seeds.mjs.
+// Recording the user's own steps (record.ts): only his click begins it, it is seen, no agent gets in, his words stand beside his steps,
+// what is secret is never in it, and it is private from the first moment. Repeating them: record-repeat, record-stops and record-ui.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { pkmRepo } from "../../../test-support/pkm.mjs";
-import { once, options, PASSWORD, setup, until } from "./support/recording.mjs";
+import { options, PASSWORD, setup, until } from "./support/recording.mjs";
 
 const agent = (k, name, args) => k.call("tools.call", { name: `pkm.realbrowser/${name}`, actor: "mcp:external/copilot:1a2b", arguments: args, deadlineMs: 20_000 });
 /** Everything a recording left on the disk, and everything the plugin says about it. */
 const all = (dir, out = []) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const f = path.join(dir, e.name); if (e.isDirectory()) all(f, out); else if (e.isFile()) out.push(f); } return out; };
-
-test("recorded once, done again on another day with other values: logs in frames of another site, a form with a question and a password, a query with its file", options, async t => {
-  const p = await setup(t);
-  if (!p) return;
-  const how = { zoom: [1.25, .8], size: [[1200, 760], [980, 700]] };
-  for (const [flow, a, b] of [["log", 7, 12], ["item", 324, 548], ["data", 222, 305]]) {
-    const x = await once(p, flow, a, b, how);
-    assert.deepEqual([x.outcome.status, x.right], ["completed", true], JSON.stringify([flow, x.outcome, x.did]));
-    const { rec } = x;
-    assert.ok(rec.steps.every((s, i) => s.from > 1.7e12 && s.to >= s.from && (!i || s.from >= rec.steps[i - 1].from)), "times on one clock, in order");
-    assert.ok(rec.steps.every(s => s.picture || s.noPicture), "a picture for each step, or why not");
-    if (flow === "item") {
-      // Asked before it was saved, and the password was his own, both times.
-      assert.deepEqual(x.stops, ["secret", "asks"]);
-      const secret = rec.steps.find(s => s.do.action?.secret);
-      assert.deepEqual([secret.target.name, secret.do.action], ["Access key", { type: "type", secret: true }]);
-      const files = all(path.join(p.scratch, "root")).filter(f => fs.statSync(f).size < 5e6 && !f.includes("/identities/"));
-      assert.ok(files.some(f => f.includes(x.id)));
-      for (const f of files) assert.ok(!fs.readFileSync(f).includes(PASSWORD), `the password is in ${f}`);
-      assert.ok(!JSON.stringify(rec).includes(PASSWORD) && !p.k.stderr().includes(PASSWORD));
-    }
-    if (flow === "log") assert.ok(rec.steps.some(s => s.frame?.length === 2), "a frame inside a frame");
-    assert.match(rec.tabs[0].url, flow === "log" ? /\/ws\/\{\{ws\}\}\/home$/ : /\/data$/, "an id in the address is told as one that changes");
-  }
-});
-
-test("a repeat stops by itself when something is different, and says what", options, async t => {
-  const p = await setup(t);
-  if (!p) return;
-  const stops = async (what, change, why, more = () => {}) => {
-    const x = await once(p, "log", 7, 10, { change });
-    assert.deepEqual([x.outcome.status, x.outcome.why, x.right], ["stopped", why, false], `${what}: ${JSON.stringify(x.outcome)}`);
-    assert.ok(x.outcome.reason && x.outcome.choices.includes("stop") && x.outcome.choices.length > 1, JSON.stringify(x.outcome));
-    more(x);
-  };
-  await stops("the job is gone", (site, { other }) => { site.change = { jobs: site.jobs.filter(j => j.name !== other) }; }, "not-found", x => assert.ok(x.outcome.choices.includes("values")));
-  await stops("two of the same name", (site, { other }) => { site.change = { jobs: [...site.jobs, { ...site.jobs.find(j => j.name === other), id: "job_twin" }] }; }, "several");
-  await stops("a part is called otherwise now", site => { site.change = { tabs: ["Overview", "Metrics", "Artifacts", "Code"] }; }, "not-found", x => assert.match(x.outcome.reason, /Outputs \+ logs/));
-  // The sign-in ran out meanwhile: his own matter, and nothing is typed there.
-  const x = await once(p, "log", 6, 10, { change: site => { site.login = true; } });
-  assert.deepEqual([x.outcome.status, x.outcome.why], ["yours", "sign-in"], JSON.stringify(x.outcome));
-  await p.me.enter("user", "ada"); await p.me.enter("password", PASSWORD); await p.me.click("Sign in");
-  await until(async () => /\/home/.test(await p.eyes.evaluate(p.me.tab, "location.pathname")), "signed in");
-  const on = await p.run({ again: x.run, from: x.outcome.index });
-  assert.deepEqual([on.outcome.status, p.site.did.at(-1)?.job], ["completed", x.other], JSON.stringify(on.outcome));
-});
-
 test("only his click begins it; it is seen, and no agent gets in; pause, undo, stop on the bar; private from the first moment", options, async t => {
   const p = await setup(t);
   if (!p) return;
@@ -85,7 +37,7 @@ test("only his click begins it; it is seen, and no agent gets in; pause, undo, s
   // The frame and the bar, as the browser itself has them; the page has no way to them.
   const look = async () => { const s = await eyes.session(me.tab), { root } = await eyes.send("DOM.getDocument", { depth: -1, pierce: true }, s), find = n => n.localName === "pkm-record" ? n : [...n.children ?? []].map(find).find(Boolean), host = find(root);
     if (!host) return null;
-    const [edge, bar] = host.shadowRoots[0].children, text = n => n.nodeType === 3 ? n.nodeValue : [...n.children ?? []].map(text).join(" "), style = n => n.attributes[n.attributes.indexOf("style") + 1], keys = bar.children.at(-1).children;
+    const [edge] = host.shadowRoots[0].children, bar = host.shadowRoots[0].children.at(-1), text = n => n.nodeType === 3 ? n.nodeValue : [...n.children ?? []].map(text).join(" "), style = n => n.attributes[n.attributes.indexOf("style") + 1], keys = bar.children.at(-1).children;
     return { frame: style(edge), text: text(bar), press: async word => { const q = (await eyes.send("DOM.getBoxModel", { nodeId: keys.find(x => text(x) === word).nodeId }, s)).model.border; await me.press({ x: (q[0] + q[2]) / 2, y: (q[1] + q[5]) / 2 }, { bar: true }); } }; };
   await until(async () => /Recording/.test((await look())?.text), "the bar");
   assert.match((await look()).frame, /4px solid rgb\(208, 31, 31\)/);
