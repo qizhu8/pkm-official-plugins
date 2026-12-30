@@ -6,9 +6,11 @@
   stays as you left it. A bar shows what is known of a function: where it is, how it is done, how one sees it, how to undo it. Open it for the steps, the proof and its Actions.
   A program that was tried stands there also when nothing is proven yet.
 - **Attempts**: at the left, everything Desktop Control did here, by day: programs it learned, what you showed it, and tasks, with result, time and credits. Choose one kind or one program.
-  The newest hundred learning runs are kept. Delete can be undone for ten seconds.
+  The newest hundred learning runs are kept, also when PKM ends in the middle. Delete can be undone for ten seconds.
 - **A learning run is the same tree**, while it goes on and afterwards: what is tried now is marked, what this run found is marked, the rest is pale (*Only this run* hides it). It says in plain
   words why something did not work; the technical details are in *Copy result*.
+- **Learning goes on where it ended** (*Go on*), with any number of credits, which you can change while it runs. Learn one function alone (▶ on its line), *Look only* without credits, or *Start over*.
+- **Fewer words on the page.** Names, state and one figure stay; reasons, times, credits, versions and proofs come when you point at a line, reach it by keyboard, or hold a finger on it.
 - **Cautions stand where they belong**, first under the program, area or function, and a folded line shows how many are inside. Add, change or take away one yourself.
 - The test window is before your other windows only while the mouse draws or a test runs. Otherwise it is an ordinary window: cover it, minimise it, move it.
 - Drawing: PKM first tries how fast a program takes strokes, and goes slower when it sees that some are lost. It never begins a new sheet in the middle of a sketch.

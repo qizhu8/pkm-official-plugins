@@ -746,7 +746,7 @@ impl Desktop for SimDesktop {
     fn program_file(&self) -> Option<super::programs::Program> { self.programs.iter().find(|p| p.id.starts_with("C:")).cloned() }
     fn about(&self, pid: u32) -> Option<Value> {
         let w = self.windows.iter().find(|w| Self::pid(&w.app) == pid)?;
-        Some(json!({ "exe": w.app, "product": w.app.trim_end_matches(".exe"), "version": "4.2.0.1", "maker": "Nobody" }))
+        Some(json!({ "exe": w.app, "product": w.app.trim_end_matches(".exe"), "version": if self.version.is_empty() { "4.2.0.1" } else { self.version.as_str() }, "maker": "Nobody" }))
     }
 
     fn root_at(&self, p: Point) -> isize {

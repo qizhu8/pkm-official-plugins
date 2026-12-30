@@ -7,17 +7,17 @@
   function render() {
     show("learn", state?.possible);
     if (!state?.possible) return;
-    const live = state.session && !OVER.includes(state.session.state), pick = $("learn-limit").value || "100";
+    const live = state.session && !OVER.includes(state.session.state);
     show("learn-form", !live);
     $("learn-own").textContent = t("dc.learn.own"); Tip.set($("learn-own"), t("dc.learn.text"));
-    $("learn-limit").replaceChildren(...[100, 300, 1000].map(v => el("option", { value: String(v), textContent: t("dc.learn.limit", { n: v }) }))); $("learn-limit").value = pick;
-    $("learn-limit").setAttribute("aria-label", t("dc.learn.most")); $("learn-app").placeholder = t("dc.learn.which"); $("learn-app").setAttribute("aria-label", t("dc.learn.which"));
+    $("learn-limit").setAttribute("aria-label", t("dc.learn.most")); Tip.set($("learn-limit"), t("dc.tree.most")); $("learn-app").placeholder = t("dc.learn.which"); $("learn-app").setAttribute("aria-label", t("dc.learn.which"));
   }
   async function refresh() { try { state = await call("learn.get"); } catch { state = null; } render(); }
   Chooser.mount($("learn-app"));
   // "With me" is show.js.
   $("learn-form").onsubmit = async event => {
     event.preventDefault();
+    if (!$("learn-limit").reportValidity()) return;
     const restore = PKM.busy($("learn-own"));
     try { if (!(await Chooser.sure())) return; await call("learn.start", { program: Chooser.id, limit: Number($("learn-limit").value), mode: "own" }); await Known.follow(); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); await refresh(); }
   };
