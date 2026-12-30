@@ -111,7 +111,7 @@ const jobs = new Jobs(() => current, jobHost);
 const recorder = new Recorder({ ctx: () => current, audit: entry => audit.append(entry as Parameters<Audit["append"]>[0]) });
 const repeats = new Repeats(recorder, {
   ctx: () => current, windows: windowOf, driver: (w, tab) => driverOf(w, tab).driver,
-  ask: (w, tab, url, risk, approval) => askStep(current, w, { actor: "user:local", caller: null }, tab, url, [risk], approval),
+  ask: (w, _tab, url, risk, approval) => askHim(w, url, risk, approval),
   files: async (w, url, files, approval) => mayGive(current, w, { actor: "user:local", caller: null } as CallInfo, url, files.map(f => ({ path: f })), approval),
   audit: entry => audit.append(entry as Parameters<Audit["append"]>[0]),
 });
@@ -889,6 +889,31 @@ async function askStep(ctx: PluginContext, w: BrowserWindow, call: Pick<CallInfo
   audit.append({ actor, op: "act", identity: w.identity.id, window: w.id, tab, outcome: decision.decision === "deny" ? "denied" : "approval-required", detail: preview });
   return { status: decision.decision === "deny" ? "denied" as const : "approval-required" as const, reason: decision.reasons?.join("; "), ...(decision.approval ? { approvalId: decision.approval.id } : {}) };
 }
+
+/**
+ * Before a step of the user's own recording that submits, sends, buys or deletes is done again. PKM's rules let through whatever he
+ * starts himself, so he is asked here, each time, for this press with these values. Only his own word counts, no rule and no permission.
+ */
+const askedHim = new Map<string, string>();
+async function askHim(w: BrowserWindow, url: string, risk: Classification, approval?: string) {
+  const host = (() => { try { return new URL(url).host || url; } catch { return url; } })(), label = (risk.label ?? "").slice(0, 120), kind = risk.kind && KINDS[risk.kind] ? risk.kind : "submit";
+  const values = (risk.form?.fields ?? []).filter(f => f.type !== "password").map(f => ({ label: f.name, value: f.value })), what = JSON.stringify([w.id, url, kind, label, values]);
+  if (approval) {
+    const same = askedHim.get(approval) === what;
+    askedHim.delete(approval);
+    const a = await current.call<{ state: string; decidedBy?: string | null }>("pkm.approvals", "get", { id: approval }, { deadlineMs: 10_000 }).catch(() => ({ state: "gone", decidedBy: null }));
+    if (a.state === "denied") return { status: "denied" as const };
+    if (same && a.state === "approved" && !["permission", "allow-all", "rule", "policy"].includes(a.decidedBy ?? "")) return null;
+  }
+  const [en, zh] = KINDS[kind], title = `Repeating your steps: “${label}” on ${host} ${en}`.slice(0, 480);
+  const { id } = await current.call<{ id: string }>("pkm.approvals", "request", { title, action: "realbrowser.repeat", resource: host, arguments: { url, kind, label, ...(values.length ? { values } : {}) }, timeoutMs: 10 * 60_000,
+    detail: { title: { en: title, "zh-hans": `重复您的步骤：${host} 上的“${label}”${zh}`.slice(0, 480) }, feature: { en: "Real Browser", "zh-hans": "真实浏览器" }, kind: "command", grant: "once", identityId: w.identity.id, windowId: w.id,
+      action: { en: `PKM presses “${label}” once${values.length ? `, with ${values.slice(0, 6).map(v => `${v.label}: ${v.value || "—"}`).join("; ")}` : ""}. You see it in “${w.identity.name}”.`.slice(0, 900), "zh-hans": `PKM 会按一次“${label}”${values.length ? `，内容：${values.slice(0, 6).map(v => `${v.label}：${v.value || "—"}`).join("；")}` : ""}。您可以在“${w.identity.name}”里看到。`.slice(0, 900) } } });
+  askedHim.set(id, what);
+  audit.append({ actor: "PKM", op: "record.ask", identity: w.identity.id, window: w.id, outcome: "approval-required", detail: { kind, label, host } });
+  return { status: "approval-required" as const, approvalId: id };
+}
+const KINDS: Record<string, [string, string]> = { submit: ["submits something", "会提交内容"], send: ["sends something", "会发送内容"], purchase: ["buys something", "会付款购买"], delete: ["deletes something", "会删除内容"] };
 
 async function runActions(ctx: PluginContext, w: BrowserWindow, call: CallInfo, p: { tab?: string; actions?: AgentAction[]; approval?: string }) {
   const actions = p.actions;

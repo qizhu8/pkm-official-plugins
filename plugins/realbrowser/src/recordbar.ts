@@ -3,7 +3,7 @@
  * Stop. In the world of trackpage.ts with a closed shadow root, so the page can neither press nor read it. Only real clicks count, and
  * agents have no way into a window that is being recorded (control.ts). It goes by itself when PKM no longer says that it is so.
  */
-export interface BarState { state: "recording" | "paused"; words: string; more: string; buttons: Array<{ do: string; text: string; title: string }>; until: number }
+export interface BarState { state: "recording" | "paused"; words: string; more: string; buttons: Array<{ do: string; text: string; title: string }>; until: number; /** Places that would cover something in a frame of the page: only PKM can see into it. */ taken: number[] }
 
 export function recordBar() {
   const g = globalThis as any;
@@ -25,18 +25,21 @@ export function recordBar() {
   const TAKES = 'a[href], button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="option"], [onclick], [contenteditable]';
   const free = (x: number, y: number, w: number, h: number) => {
     for (const dx of [4, w / 3, w * 2 / 3, w - 4]) for (const dy of [3, h - 3])
-      for (let e = document.elementsFromPoint(x + dx, y + dy).find(e => e !== host) ?? null; e; e = e.shadowRoot?.elementFromPoint(x + dx, y + dy) ?? null) { if (e.closest(TAKES) || e.tagName === "IFRAME" && y < innerHeight - h - 20) return false; if (!e.shadowRoot) break; }
+      for (let e = document.elementsFromPoint(x + dx, y + dy).find(e => e !== host) ?? null; e; e = e.shadowRoot?.elementFromPoint(x + dx, y + dy) ?? null) { if (e.closest(TAKES)) return false; if (!e.shadowRoot) break; }
     return true;
   };
   const place = () => { if (spot) { bar.style.left = `${Math.round(spot[0])}px`; bar.style.top = `${Math.round(spot[1])}px`; } };
+  const spotsFor = (w: number, h: number): Array<[number, number]> => { const W = document.documentElement.clientWidth || innerWidth, H = innerHeight; return [[(W - w) / 2, H - h - 10], [W - w - 14, H - h - 10], [14, H - h - 10], [(W - w) / 2, 10], [W - w - 14, 10], [14, 10], [W - w - 14, H / 2], [(W - w) / 2, H / 2]]; };
+  let at = 0;
   /** Where it covers nothing to click; where he put it, it stays. */
   const settle = () => {
     if (!state || drag || !host.isConnected || !innerWidth || bar.matches(":hover")) return;
     const { width: w, height: h } = bar.getBoundingClientRect(), W = document.documentElement.clientWidth || innerWidth, H = innerHeight, inside = (p: [number, number]): [number, number] => [Math.max(8, Math.min(W - w - 8, p[0])), Math.max(8, Math.min(H - h - 8, p[1]))];
     if (own && spot) { spot = inside(spot); place(); return; }
-    if (spot && spot[0] + w < W && spot[1] + h < H && free(...spot, w, h)) return;
-    const spots = [[(W - w) / 2, H - h - 10], [W - w - 14, H - h - 10], [14, H - h - 10], [(W - w) / 2, 10], [W - w - 14, 10], [14, 10], [W - w - 14, H / 2]] as Array<[number, number]>;
-    spot = inside(spots.find(p => free(...p, w, h)) ?? spots[0]);
+    if (spot && spot[0] + w < W && spot[1] + h < H && !state.taken.includes(at) && free(...spot, w, h)) return;
+    const spots = spotsFor(w, h), good = spots.findIndex((p, i) => !state!.taken.includes(i) && free(...p, w, h));
+    at = Math.max(0, good);
+    spot = inside(spots[at]);
     place();
   };
   const stand = () => {
@@ -89,6 +92,8 @@ export function recordBar() {
   for (const type of ["click", "auxclick", "dblclick", "mousedown", "mouseup", "contextmenu"]) addEventListener(type, e => { if (state && mine(e)) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   const api = {
     show(next: BarState) { state = next; draw(); settle(); timer ??= setInterval(beat, 700); const r = bar.getBoundingClientRect(); return { words: words.textContent, seen: host.isConnected && r.width > 20 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight }; },
+    /** Where it could be, for PKM to ask the frames there. */
+    spots() { const { width: w, height: h } = bar.getBoundingClientRect(); return own ? [] : spotsFor(w, h).map(([x, y]) => [x, y, w, h]); },
     hide() { state = null; clearInterval(timer); timer = null; host.remove(); },
   };
   return g.__pkmBar = api;

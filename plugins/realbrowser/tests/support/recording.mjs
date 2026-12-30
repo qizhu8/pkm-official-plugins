@@ -42,7 +42,11 @@ export async function showLog({ me }, job, { search = true } = {}) {
   await me.click("Jobs");
   if (search) await me.enter("filter", job);
   // Without it he looks through the list with the wheel.
-  else for (await me.where("scroller"); !await me.there(`job ${job}`); ) await me.wheel("scroller", 420);
+  else {
+    await me.where("scroller");
+    const there = async () => await me.there(`job ${job}`) && (await new Promise(r => setTimeout(r, 200)), await me.there(`job ${job}`));
+    for (let n = 0, step = 140; !await there(); n++) { if (n === 110) step = -140; if (n > 220) throw new Error("he does not find the job in the list"); await me.wheel("scroller", step); await new Promise(r => setTimeout(r, 90)); }
+  }
   await me.click(`job ${job}`);
   await me.click("Outputs + logs");
   await me.click("user_logs");
@@ -94,19 +98,22 @@ export async function once(p, flow, a, b, { zoom = [1, 1], size = [[1100, 760], 
   const alone = async () => { for (const t of (await eyes.targets()).filter(t => t.type === "page" && t.targetId !== first)) await eyes.send("Target.closeTarget", { targetId: t.targetId }).catch(() => {}); await eyes.send("Target.activateTarget", { targetId: first }); me.tab = first; };
   await alone();
   await p.size(...size[0]);
-  let start, act, values, want;
+  let start, act, values, want, acted;
   const shown = pick(a, site.jobs).name, other = pick(b + 1, site.jobs.filter(j => j.name !== shown)).name, items = site.items, i = a % items.length, j = (i + 1 + b % (items.length - 1)) % items.length;
   if (flow === "log") {
+    acted = d => d.some(x => x.lines === "Last 100 lines" && x.wrap && x.job === shown);
     start = site.home; act = () => showLog(p, shown, { search: a % 3 > 0 });
     values = rec => ({ [keyOf(rec, shown)]: other });
     want = d => { const l = d.at(-1); return l?.job === other && l.file === "std_log.txt" && l.lines === "Last 100 lines" && l.wrap === true; };
   } else if (flow === "item") {
     const v = { db: "People", container: "devices", id: `lamp-${a}`, owner: items[i].owner, note: "first of many" }, n = { id: `clock-${b}`, owner: items[j].owner, note: "Second, with ümlauts" };
+    acted = d => d.some(x => x.saved?.id === v.id && x.saved.owner === v.owner && x.saved.key === PASSWORD);
     start = `${site.url}/data`; act = () => addItem(p, v);
     values = rec => ({ [keyOf(rec, v.id)]: n.id, [keyOf(rec, v.owner)]: n.owner, [keyOf(rec, v.note)]: n.note });
     want = d => { const s = d.at(-1)?.saved; return !!s && s.id === n.id && s.owner === n.owner && s.note === n.note && s.size === "Medium" && s.c === "devices" && s.key === "mine-now-22"; };
   } else {
     const v = { db: "Orders", container: "orders-live", who: items[i].owner, item: items[i].id }, n = { who: items[j].owner, item: items[j].id };
+    acted = d => d.some(x => x.menu === "Open in new tab" && x.item === v.item);
     start = `${site.url}/data`; act = () => askData(p, v);
     values = rec => ({ [keyOf(rec, `SELECT * WHERE owner = '${v.who}'`)]: `SELECT * WHERE owner = '${n.who}'`, [keyOf(rec, v.item)]: n.item });
     want = (d, r) => d.some(x => x.menu === "Open in new tab" && x.item === n.item) && r.downloads.includes(`${n.item}.json`);
@@ -118,7 +125,7 @@ export async function once(p, flow, a, b, { zoom = [1, 1], size = [[1100, 760], 
   await rb("record.start", { window: w.windowId, title: flow });
   await act();
   const flowed = Date.now();
-  await until(async () => (await rb("record.state")).recording.steps >= 6, "the steps");
+  await until(() => acted(site.did), "what he did himself");
   if (picture) await picture();
   const { id } = await rb("record.stop"), rec = await rb("record.get", { id });
   // Another day: other layout, zoom, window; and the first tab again.
@@ -132,6 +139,7 @@ export async function once(p, flow, a, b, { zoom = [1, 1], size = [[1100, 760], 
     if (r.outcome.status === "yours" && r.outcome.why === "secret") { stops.push("secret"); await me.enter("access key", "mine-now-22"); r = await p.run({ again: r.run, from: r.outcome.index }); continue; }
     break;
   }
+  if (flow === "data" && r.outcome.status === "completed") await until(() => want(site.did, { downloads: fs.readdirSync(path.join(p.home, "Downloads")) }), "the file in his folder", 5000).catch(() => {});
   const downloads = fs.existsSync(path.join(p.home, "Downloads")) ? fs.readdirSync(path.join(p.home, "Downloads")) : [];
-  return { flow, a, b, rec, id, outcome: r.outcome, stops, right: want(site.did, { downloads }), did: site.did.slice(-2), shown, other, flowed };
+  return { flow, a, b, rec, id, run: r.run, outcome: r.outcome, stops, right: want(site.did, { downloads }), did: site.did.slice(-2), shown, other, flowed };
 }

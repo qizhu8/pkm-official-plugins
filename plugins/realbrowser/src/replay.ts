@@ -168,7 +168,7 @@ export class Replay {
       const at = f.top!;
       await this.stand(f);
       const risk = await f.job<Classification>(at, "pressed", "enter");
-      if (/^(ENTER|SPACE|DELETE)$/.test(action.keys.at(-1)!) && (risk.risky || s.risk || action.keys.at(-1) === "DELETE")) await this.ask(f, at, { ...risk, risky: true, kind: risk.kind ?? s.risk ?? "delete", label: risk.label ?? action.keys.join("+") }, approval);
+      if (/^(ENTER|SPACE|DELETE)$/.test(action.keys.at(-1)!) && (risk.risky || risk.signs || s.risk || action.keys.at(-1) === "DELETE")) await this.ask(f, at, { ...risk, risky: true, kind: risk.kind ?? s.risk ?? "delete", label: risk.label ?? action.keys.join("+") }, approval);
       const before = await this.seen(f);
       await this.keys(f, () => d.press(action.keys));
       return { result: "done", proof: await this.proven(s, before, tab, next) };
@@ -187,7 +187,7 @@ export class Replay {
       const field = await f.job<{ why?: string }>(frame, "ready", ref, "").catch(() => ({ why: "" }));
       if (field.why !== undefined) await f.run(frame, `__pkmTrack.element(${JSON.stringify(ref)})?.focus()`);
       const enter = /^(ENTER|SPACE)$/.test(action.keys.at(-1)!), risk = enter ? await f.job<Classification>(frame, "pressed", action.keys.at(-1) === "SPACE" ? "space" : "enter") : null;
-      if (risk?.risky || enter && s.risk || action.keys.at(-1) === "DELETE") await this.ask(f, frame, { found: true, label: s.target!.name, ...risk, risky: true, kind: risk?.kind ?? s.risk ?? "delete" }, approval);
+      if (risk?.risky || risk?.signs || enter && s.risk || action.keys.at(-1) === "DELETE") await this.ask(f, frame, { found: true, label: s.target!.name, ...risk, risky: true, kind: risk?.kind ?? s.risk ?? "delete" }, approval);
       const before = await this.seen(f);
       await this.keys(f, () => d.press(action.keys));
       return { result: "done", proof: await this.proven(s, before, tab, next) };
@@ -274,6 +274,9 @@ export class Replay {
       if (n) ref = (await f.track<Found>(frame, "find", t).catch(() => null))?.ref ?? ref;
       const a = await f.job<Aim | { why: string }>(frame, "aim", ref), at = await f.corner(frame);
       if (a.why !== undefined || !at) { why = a.why ?? "its frame is gone"; await sleep(150); continue; }
+      // In sight in its frame, but the frame itself reaches out of the window.
+      const view = await f.run<[number, number]>(f.top!, "[innerWidth, innerHeight]"), px = at.x + (a as Aim).x, py = at.y + (a as Aim).y;
+      if (n < 6 && (n === 2 || n === 4 || px < 1 || py < 1 || px >= view[0] - 1 || py >= view[1] - 1)) { why = "it is out of sight"; await f.job(frame, "scroll", ref); await sleep(n ? 120 : 30); if (n !== 2 && n !== 4) continue; }
       const k = this.ratio.get(f.tab) ?? 1, to = { x: (at.x + (a as Aim).x) * k, y: (at.y + (a as Aim).y) * k };
       await f.track(frame, "away");
       await this.hold(f, () => d.mouse("mouseMoved", to.x, to.y));
@@ -297,12 +300,13 @@ export class Replay {
   private async press(s: Step, f: Frames, frame: Frame, ref: string, d: Driver, tab: string, next: Step | undefined, approval?: string): Promise<Omit<Ran, "step" | "ms">> {
     const a = s.do.tool === "act" ? s.do.action as { type: string; button?: string; modifiers?: string[] } : { type: "click" }, aim = await f.job<Aim | { why: string }>(frame, "aim", ref);
     const risk = "risk" in aim ? aim.risk : null, name = s.target!.name;
-    if (a.type !== "right_click" && (risk?.risky || s.risk || ENDS.test(name))) await this.ask(f, frame, { found: true, label: name, ...risk, risky: true, kind: risk?.kind ?? s.risk ?? "submit" }, approval);
+    if (a.type !== "right_click" && (risk?.risky || risk?.signs || s.risk || ENDS.test(name))) await this.ask(f, frame, { found: true, label: name, ...risk, risky: true, kind: risk?.kind ?? s.risk ?? "submit" }, approval);
     await this.show(f, frame, ref);
     const before = await this.seen(f), files = new Set(this.w.downloads.keys()), tabs = new Set(this.w.tabs.keys());
     // Should a file dialog open, it must not stand in front of the user.
     await f.send("Page.setInterceptFileChooserDialog", { enabled: true }).catch(() => undefined);
     const mods = (a.modifiers ?? []).reduce((m, k) => m | ({ ALT: 1, CTRL: 2, META: 4, SHIFT: 8 }[k] ?? 0), 0), plain = a.type !== "right_click" && a.button !== "middle";
+    let unsure = false;
     for (let n = 0; ; n++) {
       const at = await this.point(f, frame, ref, d, s.target!);
       ref = at.ref;
@@ -311,9 +315,11 @@ export class Replay {
       this.marks?.pressed({ x: at.x, y: at.y });
       await this.hold(f, () => d.withNavigation(() => d.click(at.x, at.y, a.type === "right_click" ? "right" : a.button ?? "left", a.type === "double_click" ? 2 : 1, mods)), 20_000);
       if (!plain) break;
-      for (let m = 0; m < 40 && (this.click.state === "" || this.click.state === "down"); m++) { if (this.click.state === "down" && m > 12) break; await sleep(20); }
+      for (let m = 0; m < 150 && (this.click.state === "" || this.click.state === "down"); m++) { if (this.click.state === "down" && m > 12) break; await sleep(20); }
       await f.job(frame, "disarm").catch(() => undefined);
       if (this.click.state === "yes" || this.click.state === "down") break;
+      // The page said nothing. It may have got the click: never pressed twice, what follows has to show it.
+      if (this.click.state === "") { unsure = true; break; }
       // It fell on something else, and that was held back: nothing was pressed.
       if (this.click.state === "no" && n < 2 && await f.job<boolean>(frame, "scroll", ref).catch(() => false)) continue;
       throw new Halt({ why: "not-pressed", choices: ["again", "myself", "stop"] }, `something came in front of “${name.slice(0, 80)}”, so it was not pressed`);
@@ -338,7 +344,9 @@ export class Replay {
       if (!ok && !s.after) throw new Halt({ why: "different", choices: ["again", "myself", "stop"] }, `“${name.slice(0, 80)}” did not change`);
       return { result: "done", proof: !!ok };
     }
-    return { result: "done", proof: await this.proven(s, before, tab, next) };
+    const proof = await this.proven(s, before, tab, next);
+    if (unsure && !proof) throw new Halt({ why: "unproven", choices: ["again", "skip", "myself", "stop"] }, `it is not known whether “${name.slice(0, 80)}” was pressed: the page did not say it, and nothing changed`);
+    return { result: "done", proof };
   }
 
   private async type(s: Step, raw: Step, f: Frames, frame: Frame, ref: string, d: Driver, tab: string, next: Step | undefined): Promise<Omit<Ran, "step" | "ms">> {

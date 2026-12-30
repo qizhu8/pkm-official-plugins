@@ -31,8 +31,9 @@ export function trackPage() {
   if (g.__pkmTrack) return g.__pkmTrack;
   const { FIELD, SELECTOR, QUIET, flat, up, shown, custom, roleOf, nameOf, nearOf, fieldOf, surroundings, all, looksPressed, plain, target, refOf, at, classify } = g.__pkmJob.parts as Parts;
   const doc = Math.random().toString(36).slice(2, 8), kept: string[] = [];
-  let on = false, count = 0, replaying = false;
-  const flush = () => { if (typeof g.pkmTrack === "function") while (kept.length) g.pkmTrack(kept.shift()); };
+  // Before PKM has said whether this is recorded, what happens waits here, in the page: a click can come before that word. A no throws it away.
+  let on = true, told = false, count = 0, replaying = false;
+  const flush = () => { if (told && typeof g.pkmTrack === "function") while (kept.length) g.pkmTrack(kept.shift()); };
   const say = (what: Told) => { kept.push(JSON.stringify(what)); if (kept.length > 200) kept.shift(); flush(); };
   /** On the computer's clock, when it happened and not when it was heard. */
   const when = (e: Event) => Math.round(Date.now() - Math.max(0, performance.now() - e.timeStamp));
@@ -128,7 +129,7 @@ export function trackPage() {
   };
   let last = "", soon: any = null;
   const report = () => { soon = null; if (!on) return; look(); const now = marks(), key = JSON.stringify(now); if (key !== last) { last = key; say({ t: "marks", marks: now, secret: secretShown() }); } };
-  const later = () => { if (on) soon ??= setTimeout(report, 200); };
+  const later = () => { if (on && told) soon ??= setTimeout(report, 200); };
   new MutationObserver(l => {
     for (const m of l) if (m.type === "attributes" && m.attributeName === "type" && m.oldValue === "password") was.add(m.target as Element);
     for (const e of document.querySelectorAll("input[type=password]")) was.add(e);
@@ -253,7 +254,7 @@ export function trackPage() {
   const tell = (d: Draft, to: number): string => { const id = `${doc}${++count}`; say({ t: "step", id, ...d, to, marks: marks(), secret: secretShown() }); return id; };
   const draft = (e: Element, from: number, what: Step["do"]): Draft => {
     const t = describe(e), risk = classify(e), was = checkedOf(e), press = what.tool === "act" && what.action.type === "click";
-    return { from, do: what, target: t, box: boxOf(e), ...(press && was !== null ? { makes: { checked: (e as HTMLInputElement).type === "radio" || roleOf(e) === "radio" || !was } } : press && openOf(e) !== null ? { makes: { open: !openOf(e) } } : {}), ...(risk.risky && press ? { risk: risk.kind } : {}), ...(!t.name && !t.testid && !t.field && !t.near ? { weak: "nameless" as const } : t.of && t.of > 1 ? { weak: "several" as const } : {}) };
+    return { from, do: what, target: t, box: boxOf(e), ...(press && was !== null ? { makes: { checked: (e as HTMLInputElement).type === "radio" || roleOf(e) === "radio" || !was } } : press && openOf(e) !== null ? { makes: { open: !openOf(e) } } : {}), ...(press && (risk.risky || risk.signs) ? { risk: risk.kind ?? "submit" } : {}), ...(!t.name && !t.testid && !t.field && !t.near ? { weak: "nameless" as const } : t.of && t.of > 1 ? { weak: "several" as const } : {}) };
   };
   let down: { x: number; y: number; e: Element; d: Draft; marks: Mark[]; secret: boolean } | null = null, before: { id: string; e: Element; at: number; x: number; y: number } | null = null;
   let typing: { id: string; e: Element; text: string; editor: boolean } | null = null;
@@ -334,7 +335,7 @@ export function trackPage() {
     const x = e.composedPath()[0] as Element | null, field = x && fieldFor(x), keys = mods(e), combo = keys.some(k => k !== "SHIFT"), at = when(e), print = e.key.length === 1;
     if (x?.matches?.(".native-edit-context") && !combo) { const old = typing?.e === x ? typing.text : ""; typed(e, x, print ? old + e.key : e.key === "Enter" ? `${old}\n` : e.key === "Backspace" ? old.slice(0, -1) : old, { editor: true }); return; }
     const press = (key = NAMES[e.key] ?? (print ? e.key.toUpperCase() : e.key.toUpperCase())) => { stopTyping(); const on = field ?? (x && x !== document.body && x !== document.documentElement ? x : null), what: Step["do"] = { tool: "act", action: { type: "keypress", keys: [...keys, key] } }, risk = e.key === "Enter" && x ? classify(x, "enter") : null;
-      tell(on ? { ...draft(on, at, what), ...(risk?.risky ? { risk: risk.kind } : {}) } : { from: at, do: what }, at); };
+      tell(on ? { ...draft(on, at, what), ...(risk?.risky || risk?.signs ? { risk: risk.kind ?? "submit" } : {}) } : { from: at, do: what }, at); };
     if (e.ctrlKey && e.altKey && print) return;
     if (combo) { if (!/^[acvxzyf]$/i.test(e.key) || /^a$/i.test(e.key) && field && editor(field)) if (!secretField(field)) press(); return; }
     if (e.key === "Enter" || e.key === " ") {
@@ -362,11 +363,22 @@ export function trackPage() {
   };
   return g.__pkmTrack = {
     doc, flush,
-    record(now: boolean) { on = now; last = ""; typing = null; down = null; if (now) { kind = null; if (!look()) say({ t: "kind", kind: null }); report(); } },
+    record(now: boolean) {
+      const first = !told;
+      if (told && on === now) return;
+      told = true; on = now;
+      if (!now) { kept.length = 0; last = ""; typing = null; down = null; before = null; return; }
+      flush();
+      if (!first) kind = null;
+      if (!look()) say({ t: "kind", kind: null });
+      last = ""; report();
+    },
     /** What can be seen now, and whether it is a page for the user alone. */
+    /** Whether something to press lies there. */
+    takes: (l: number[][]) => l.map(([x, y, w, h]) => { for (let i = 0; i <= 6; i++) for (const dy of [2, h / 2, h - 2]) { const px = x + 2 + (w - 4) * i / 6, py = y + dy; let e = px >= 0 && py >= 0 && px < innerWidth && py < innerHeight ? document.elementFromPoint(px, py) : null; while (e?.shadowRoot) { const q = e.shadowRoot.elementFromPoint(px, py); if (!q || q === e) break; e = q; } for (let q = e; q; q = up(q)) if (q !== document.body && q !== document.documentElement && (q.matches("a[href], button, input, select, textarea, label, summary, [role=button], [role=link], [role=menuitem], [role=tab], [role=checkbox], [role=option], [role=treeitem], [onclick], [contenteditable]") || looksPressed(q))) return true; } return false; }),
     now: () => ({ marks: marks(), kind: kindNow(), secret: secretShown(), title: document.title }),
     kind: kindNow,
-    replay(now: boolean) { replaying = now; },
+    replay(now: boolean) { if (!told) { told = true; on = false; kept.length = 0; } replaying = now; },
     /** What comes next is PKM's own, for so long. */
     mine(ms: number) { until = Date.now() + ms; },
     find,

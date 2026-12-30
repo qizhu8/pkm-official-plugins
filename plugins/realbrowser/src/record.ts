@@ -25,7 +25,7 @@ const BAR = `(${recordBar.toString()})()`, SHOWN_MS = 30_000, LATE_MS = 60_000, 
 interface Shot { data: string; at: number }
 interface Tab {
   id: string; key: string | null; frames: Frames; kinds: Map<string, Kind>; marks: Map<string, { marks: Mark[]; secret: boolean }>; shots: Shot[];
-  /** The page itself asked for the address that comes. */ asked: number; since: number; opened: "before" | "step" | "user"; index: number; shown: boolean; ready: Promise<void>;
+  /** The page itself asked for the address that comes. */ asked: number; since: number; opened: "before" | "step" | "user"; index: number; shown: boolean; /** A page for him alone was here, or he entered something secret: what follows in the address may tell of it. */ his: boolean; ready: Promise<void>; moves?: NodeJS.Timeout | null;
 }
 interface Live {
   rec: Recording; w: BrowserWindow; tabs: Map<string, Tab>; front: string; byUser: boolean; lang: "en" | "zh"; count: number; notes: number;
@@ -182,7 +182,7 @@ export class Recorder {
   private follow(id: string, opened: Tab["opened"]): Tab {
     const live = this.live!, old = live.tabs.get(id);
     if (old) return old;
-    const frames = new Frames(live.w, id, BAR), t: Tab = { id, key: null, frames, kinds: new Map(), marks: new Map(), shots: [], asked: 0, since: Date.now(), opened, index: -1, shown: false, ready: Promise.resolve() };
+    const frames = new Frames(live.w, id, BAR), t: Tab = { id, key: null, frames, kinds: new Map(), marks: new Map(), shots: [], asked: 0, since: Date.now(), opened, index: -1, shown: false, his: false, ready: Promise.resolve() };
     live.tabs.set(id, t);
     frames.onSay = (f, payload) => { if (this.live === live && live.tabs.get(id) === t) this.said(live, t, f, payload); };
     frames.onFrame = f => { t.kinds.delete(f.id); t.marks.delete(f.id); if (f.id === id) void this.bar(live, t).then(() => { for (const x of frames.all.values()) void this.listen(live, t, x); }); else void this.listen(live, t, f); };
@@ -196,9 +196,10 @@ export class Recorder {
     t.ready.catch(() => { if (live.tabs.get(id) === t) live.tabs.delete(id); });
     return t;
   }
+  private address(t: Tab, url: string) { const safe = safeUrl(url); return t.his ? safe.replace(/\?[^#]*/, "").replace(/#(?!!?\/).*|(#[^?]*)\?.*/, "$1") : safe; }
   private keyOf(t: Tab): string {
     const live = this.live!;
-    if (!t.key) { t.key = `t${live.rec.tabs.length + 1}`; live.rec.tabs.push({ key: t.key, url: t.kinds.size ? "" : safeUrl(live.w.tabs.get(t.id)?.url ?? ""), opened: t.opened }); }
+    if (!t.key) { t.key = `t${live.rec.tabs.length + 1}`; live.rec.tabs.push({ key: t.key, url: t.kinds.size ? "" : this.address(t, live.w.tabs.get(t.id)?.url ?? ""), opened: t.opened }); }
     return t.key;
   }
   private listen(live: Live, t: Tab, f: Frame) { return t.frames.track(f, "record", t.shown && !live.byUser && !live.ended && !control.isHidden(live.w.id, t.id)).catch(() => undefined); }
@@ -253,16 +254,27 @@ export class Recorder {
     this.told();
   }
 
+  /** Something else is in the page now: the bar may have to step aside. */
+  private soon(live: Live, t: Tab) { t.moves ??= setTimeout(() => { t.moves = null; if (this.live === live) void this.bar(live, t); }, 150); }
   private async show() { const live = this.live; if (live) await Promise.all([...live.tabs.values()].map(t => this.bar(live, t))); }
   private async bar(live: Live, t: Tab) {
     const top = t.frames.top, L = WORDS[live.lang];
     if (!top || live.ended) return;
     const why = this.why(live, t), n = live.rec.steps.length, s = live.rec.steps.at(-1), name = s ? s.target?.name || s.target?.near || (s.do.tool === "navigate" ? s.do.url ?? "" : "") : "", button = (what: "pause" | "resume" | "undo" | "stop") => ({ do: what, text: L[what][0], title: L[what][1] });
     const state: BarState = { state: why ? "paused" : "recording", words: why ? L[why] : L.recording, more: why && why !== "you" ? "" : s ? (s.weak ? L.weak(n) : L.step(n, name.length > 40 ? `${name.slice(0, 39)}…` : name)) : why ? "" : L.none,
-      buttons: [...(why === "you" ? [button("resume")] : [button("pause")]), ...(n ? [button("undo")] : []), button("stop")], until: Date.now() + SHOWN_MS };
+      buttons: [...(why === "you" ? [button("resume")] : [button("pause")]), ...(n ? [button("undo")] : []), button("stop")], until: Date.now() + SHOWN_MS, taken: await this.taken(t) };
     const r = await t.frames.run<{ seen: boolean } | null>(top, `(${BAR})?.show(${JSON.stringify(state)}) ?? null`).catch(() => null);
     const shown = !!r;
     if (shown !== t.shown) { t.shown = shown; await Promise.all([...t.frames.all.values()].map(f => this.listen(live, t, f))); }
+  }
+
+  /** Places of the bar that would cover something to press in a frame. */
+  private async taken(t: Tab): Promise<number[]> {
+    const kids = [...t.frames.all.values()].filter(f => f.parent);
+    if (!t.frames.top || !kids.length) return [];
+    const spots = await t.frames.run<number[][] | undefined>(t.frames.top, "globalThis.__pkmBar?.spots()").catch(() => undefined), out = new Set<number>();
+    if (spots?.length && spots[0][2]) await Promise.all(kids.map(async f => { const at = await t.frames.corner(f); if (at) (await t.frames.track<boolean[]>(f, "takes", spots.map(([x, y, w, h]) => [x - at.x, y - at.y, w, h]))).forEach((yes, i) => { if (yes) out.add(i); }); }).map(p => p.catch(() => undefined)));
+    return [...out];
   }
 
   // ---- what happens ---------------------------------------------------------------------------------------------------------
@@ -277,12 +289,12 @@ export class Recorder {
       return;
     }
     if (m.t === "kind") {
-      if (m.kind) t.kinds.set(f.id, m.kind); else t.kinds.delete(f.id);
+      if (m.kind) { t.kinds.set(f.id, m.kind); t.his = true; } else t.kinds.delete(f.id);
       this.pausedFor(live, this.why(live));
       void this.bar(live, t);
       return;
     }
-    if (m.t === "marks") { t.marks.set(f.id, { marks: m.marks, secret: m.secret }); return; }
+    if (m.t === "marks") { t.marks.set(f.id, { marks: m.marks, secret: m.secret }); if (f.parent) this.soon(live, t); return; }
     if (live.byUser || this.why(live, t)) return;
     const id = m.t === "user" ? "" : `${f.id} ${m.id}`;
     if (m.t === "more") {
@@ -298,6 +310,7 @@ export class Recorder {
     if (m.drop) { const s = live.ids.get(`${f.id} ${m.drop}`); if (s && live.rec.steps.at(-1)?.id === s) this.remove(live.rec, s); }
     t.marks.set(f.id, { marks: m.marks, secret: m.secret });
     const step = this.add(live, t, { from: m.from, to: m.to, do: m.do, ...(f.name.length ? { frame: f.name } : {}), ...(m.target ? { target: m.target } : {}), ...(m.makes ? { makes: m.makes } : {}), ...(m.risk ? { risk: m.risk } : {}), ...(m.weak ? { weak: m.weak } : {}) }, [...t.marks].flatMap(([id, x]) => t.frames.all.has(id) ? x.marks : []), [...t.marks.values()].some(x => x.secret));
+    if (m.do.tool === "act" && m.do.action.type === "type" && m.do.action.secret) t.his = true;
     if (step) { live.ids.set(id, step.id); this.picture(live, t, f, step, m.box); }
   }
 
@@ -323,8 +336,8 @@ export class Recorder {
     if (!o || !live.rec.steps.includes(o.step)) return;
     const to = o.step.opens ? [...live.tabs.values()].find(t => t.key === o.step.opens) ?? o.tab : o.tab, info = live.w.tabs.get(to.id);
     if (this.why(live, to) && this.why(live, to) !== "you") return;
-    const now = [...to.marks].flatMap(([id, x]) => to.frames.all.has(id) ? x.marks : []), marks = changed(o.before, now), gone = to === o.tab ? changed(now, o.before, 40).filter(m => m.kind === "dialog").slice(0, 2) : [], url = info && info.url !== o.url ? safeUrl(info.url) : "";
-    if (marks.length || gone.length || url) o.step.after = { ...(url ? { url, ...(info!.title && !info!.url.includes(info!.title) ? { title: info!.title.slice(0, 160) } : {}) } : {}), marks, ...(gone.length ? { gone } : {}) };
+    const now = [...to.marks].flatMap(([id, x]) => to.frames.all.has(id) ? x.marks : []), marks = changed(o.before, now), gone = to === o.tab ? changed(now, o.before, 40).filter(m => m.kind === "dialog").slice(0, 2) : [], url = info && info.url !== o.url ? this.address(to, info.url) : "", title = info && !/^(https?:|about:)/.test(info.title) && !info.url.includes(info.title) ? info.title.slice(0, 160) : "";
+    if (marks.length || gone.length || url) o.step.after = { ...(url ? { url, ...(title ? { title } : {}) } : {}), marks, ...(gone.length ? { gone } : {}) };
   }
 
   private event(live: Live, t: Tab, e: { method: string; params: any; sessionId?: string }) {
@@ -344,7 +357,8 @@ export class Recorder {
         const byPage = now - t.asked < 10_000 || t.opened === "step" && now - t.since < 4000 || past && s?.tab === t.key && now - s!.to < 1500 || p.navigationType === "sameDocument";
         t.asked = 0;
         if (byPage || live.byUser || !/^https?:/.test(url) || control.isHidden(live.w.id, t.id)) break;
-        // He opened it himself: an address, a bookmark, back, again.
+        // He opened it himself: an address, a bookmark, back, again. From here on the address is his own again.
+        t.his = false;
         const step = this.add(live, t, { from: now, to: now, do: past ? { tool: "navigate", action: "back" } : p.navigationType === "reload" ? { tool: "navigate", action: "reload" } : { tool: "navigate", url } }, [], false);
         if (past && step) setTimeout(() => void this.placed(t).then(by => { if (by > 0) step.do = { tool: "navigate", action: "forward" }; }), 400).unref?.();
         break;
