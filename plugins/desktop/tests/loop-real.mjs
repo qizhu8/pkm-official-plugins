@@ -90,6 +90,21 @@ async function run(way, t, seed) {
   return row;
 }
 const rows = [];
+// SAY=<a sentence|another>: his own words, what came out as a map of colours; the numbers of the controls are moved first, as after another look at the program.
+if (process.env.SAY) {
+  const file = path.join(store, "mspaint/_data/desktop.json"), m = JSON.parse(fs.readFileSync(file, "utf8")), n = m.data.elements.length, next = k => `k${Number(k.slice(1)) % n + 1}`;
+  m.data.elements = m.data.elements.map(x => ({ ...x, k: next(x.k), ...(x.via ? { via: next(x.via) } : {}) })); fs.writeFileSync(file, JSON.stringify(m));
+  for (const goal of process.env.SAY.split("|")) {
+    const from = Date.now(), n = nano, id = (await call("loop.start", { app: "Paint", goal, credits: 5, minutes: 5 })).taskId;
+    await begin({ alone: true }); await allow();
+    let x; do { await wait(150); x = (await call("tasks.get", { taskId: id })).task; if (x.trail?.asks) await call("trail.answer", { taskId: id, ask: x.trail.asks.id, button: "stop" }); } while (!["done", "failed", "stopped", "denied"].includes(x.state));
+    const w = 56, h = 18, got = await link().request("sim.paper", { near: 5, at: Array.from({ length: w * h }, (_, i) => [(i % w + .5) / w, (Math.floor(i / w) + .5) / h]) });
+    console.log(`“${goal}”: ${x.state}, ${x.result?.summary ?? x.reason} · ${((nano - n) / 1e9).toFixed(3)} credits · ${((Date.now() - from) / 1000).toFixed(0)} s\n${x.shown.en.map(s => `  ${s.state} ${s.text} [${s.how?.text}] ${(s.under ?? []).map(u => u.text).join(" / ")}`).join("\n")}`);
+    for (let y = 0; y < h; y++) console.log(`  ${got.slice(y * w, y * w + w).map(([r, g, b]) => Math.min(r, g, b) > 200 ? "." : r > 150 && b < 100 ? "r" : b > 150 ? "b" : "#").join("")}`);
+    if (process.env.COPY) fs.writeFileSync(`${process.env.COPY}-say-${goal.length}.json`, (await call("loop.copy")).text);
+  }
+  for (const l of links) await l.kill(); process.exit();
+}
 for (let i = 0; i < Number(tasks) && nano + dearest < Number(most) * 1e9; i++) { const seed = Number(seed0) + i, t = make(seed); rows.push(await run("manual", t, seed)); if (old) rows.push(await run("today", t, seed)); }
 for (const way of ["manual", "today"]) { const r = rows.filter(x => x.way === way), of = f => r.reduce((n, x) => n + f(x), 0); if (r.length) console.log(`${way}: ${of(x => x.done)} of ${r.length} done, said so falsely ${of(x => !x.done && x.says === "done")} · ${(of(x => x.credits) / r.length).toFixed(3)} credits, ${(of(x => x.calls) / r.length).toFixed(1)} calls and ${(of(x => x.seconds) / r.length).toFixed(0)} s each`); }
 console.log(`all together ${(nano / 1e9).toFixed(2)} credits, ${calls} calls`);
