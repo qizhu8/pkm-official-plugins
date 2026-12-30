@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 91,
+  "sequence": 92,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -854,6 +854,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.18",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "ec9f5d05cd0e1b082f1bb7f7f3563f103c7c0bf69f2d2f01fac83da7b6433870",
+            "size": 2028505,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.18.tgz"
+          },
+          "manifestSha256": "5be002123f3cc5a138f67f8297ccbc8f3f92fef0d8428465cd22a220491ba719",
+          "changelog": "- **Clicks in newer Windows programs, such as Paint of Windows 11, work again.** A button there has a small picture without a name on it. PKM took that for \"the button is no longer there\"\n  and did not click. That stopped *Learn on its own* at every function, and could stop ordinary tasks too.\n- Learn a program: the same fault twice in a row ends it instead of using up credits, and is not written into the manual. Every try begins on an empty paper. Sliders are read with their value.\n- Names of accounts, mail addresses and files are masked in what goes to the model and in *Copy result*.",
+          "publishedAt": "2026-12-30T21:30:44.029Z"
+        },
         {
           "version": "0.7.0-beta.17",
           "channel": "prerelease",
@@ -2239,6 +2257,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.18",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.18"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.18"
+        },
+        {
           "version": "1.1.0-beta.17",
           "channel": "prerelease",
           "plugins": {
@@ -2631,5 +2657,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T20:47:17.678Z"
+  "generatedAt": "2026-12-30T21:30:44.029Z"
 }
