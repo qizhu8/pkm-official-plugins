@@ -485,6 +485,8 @@ export class DesktopTask {
   get state() { return this.record.state; }
   get final() { return FINAL.includes(this.record.state); }
   get lastFrame() { return this.frame; }
+  /** What was read of the window in front the last time; null: nothing yet. */
+  get read() { return this.tree?.nodes ?? null; }
 
   setPanelPhase(phase: PanelPhase) {
     this.panelPhase = phase;

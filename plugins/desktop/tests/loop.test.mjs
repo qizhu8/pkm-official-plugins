@@ -1,6 +1,8 @@
 // A task from the User manual on the fake desktop: the real helper, a scripted model, a manual made by "Learn a program". What was done is judged from the
 // program itself (its paper, its text), never from what the task says.
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, test } from "node:test";
 import { clauses, forgotten, promised } from "../dist/index.js";
 import { setup, skip } from "./support/session.mjs";
@@ -179,5 +181,18 @@ test("his own Recipe that fails is not tried again: he is asked", { skip, timeou
     await call("trail.answer", { taskId, ask: asks.id, button: "skip" });
   } });
   assert.deepEqual([e.r.state, e.steps.map(s => s.state), calls.filter(c => c[0] === "call").length], ["failed", ["failed", "done"], 1]);
+});
+
+test("the controls have other numbers after the program was looked at again: a proven step still presses what it means, also in a task done before", { skip, timeout: 90_000 }, async t => {
+  // As on his PC on 2026-12-30: Pencil was k23 when it was proven, and k22 one run later, where k23 was Fill.
+  const line = m => parts([ACTION([[.1, .2], [.7, .2]])]), e = await learned(t, [line, () => assert.fail("the same words again")], { goal: "one red line" });
+  assert.equal(e.r.state, "done", e.r.result?.summary);
+  const file = path.join(e.host.dataDir("pkm.desktop"), "user-manuals/mspaint/_data/desktop.json"), m = JSON.parse(fs.readFileSync(file, "utf8")), n = m.data.elements.length, next = k => `k${Number(k.slice(1)) % n + 1}`;
+  m.data.elements = m.data.elements.map(x => ({ ...x, k: next(x.k), ...(x.via ? { via: next(x.via) } : {}) }));
+  fs.writeFileSync(file, JSON.stringify(m));
+  const two = await e.again();
+  assert.equal(two.r.state, "done", two.r.result?.summary);
+  assert.deepEqual((await two.ink(BOTH.slice(0, 3))).filter(c => !isRed(c)), []);
+  assert.deepEqual(two.steps.map(s => [s.how, s.turns]), [["action", []]]);
 });
 });

@@ -28,6 +28,9 @@ import { kindOf } from "./safety.js";
 import { Talk } from "./talk.js";
 import { answerWithout } from "./seen.js";
 import { inWords as checksInWords, open as openChecks } from "./checks.js";
+import { canvases } from "./canvas.js";
+import { drawPicture, pictureText, toolsOf, WAYS } from "./picture.js";
+import { manual as bookOf } from "./store.js";
 import { draw, drawnText, onPaper, type Shape } from "./draw.js";
 import { readWanted } from "./figures.js";
 import { addTo, type Guide, guideOf, keyOf } from "./guide.js";
@@ -210,12 +213,14 @@ const AFTER = { prove: { type: "array", items: { type: "object", properties: { n
   then: { type: "array", items: ACTION_SCHEMA, maxItems: 15, description: "only after all of prove is proven, e.g. close it" }, done: { type: "string", description: "summary, when this reaches the goal" } };
 const withAfter = (tools: ToolDefinition[], proves: boolean) => tools.map(t => t.name !== "act" && t.name !== "draw" ? t : { ...t, parameters: { ...t.parameters as object, properties: { ...(t.parameters as { properties: object }).properties, ...(proves ? AFTER : { done: AFTER.done }), learned: S } } } as ToolDefinition);
 /** Only in a task that has something to prove. */
-const CHECK_TOOL: ToolDefinition = { name: "check", description: "Proves check n: shows are the words or the number that stand on the screen now and answer it, exactly. PKM looks for them itself. drawn: for what is drawn in Paint, judged from its pixels.", parameters: { type: "object", properties: { n: { type: "integer" }, shows: S, drawn: DRAWN }, required: ["n"] } };
-/** Only in a paint program. */
-const DRAW_TOOL: ToolDefinition = { name: "draw", description: "Draws in Paint, all pieces in one call: PKM opens it, finds the paper, chooses tools and colours, and measures each piece. Places in percent of the paper, 0,0 is its left top. Never draw with act, never choose tools or colours yourself.", parameters: { type: "object", properties: { intent: S,
+const CHECK_TOOL: ToolDefinition = { name: "check", description: "Proves check n: shows are the words or the number that stand on the screen now and answer it, exactly. PKM looks for them itself. drawn: for what is drawn on a paper, judged from its pixels.", parameters: { type: "object", properties: { n: { type: "integer" }, shows: S, drawn: DRAWN }, required: ["n"] } };
+/** Only where there is a paper to draw on (canvas.ts). */
+const DRAW_TOOL: ToolDefinition = { name: "draw", description: "Draws on the paper of the window in front, all pieces in one call: PKM finds the paper, chooses tools and colours, and measures each piece. Places in percent of the paper, 0,0 is its left top. Never draw with act, never choose tools or colours yourself.", parameters: { type: "object", properties: { intent: S,
   shapes: { type: "array", minItems: 1, maxItems: 20, items: { type: "object", properties: { circle: { type: "array", items: N, description: "x, y, radius (percent of the height)" }, square: { type: "array", items: N, description: "x, y of its middle, size (percent of the height)" }, rectangle: { type: "array", items: N, description: "x, y, width, height" }, line: { type: "array", items: { type: "array", items: N } }, fill: { type: "array", items: N, description: "x, y inside of something closed" }, colour: { type: "string", description: "of the line; black if not given" }, filled: { type: "string", description: "colour inside" } } } },
-  tools: { type: "object", properties: { pen: S, fill: S }, description: "only when PKM did not find them: their names here" } }, required: ["intent", "shapes"] } };
-const PAINTS = /^(mspaint(\.exe)?|(microsoft )?paint|画图)$/i;
+  tools: { type: "object", properties: { pen: S, fill: S }, description: "what the controls are called here that draw a free line, and that fill a closed shape; leave out what you do not see" } }, required: ["intent", "shapes"] } };
+/** In every program that has a paper to draw on. */
+const PICTURE_TOOL: ToolDefinition = { name: "draw_picture", description: "Draws a picture file onto the paper of the window in front, stroke by stroke with the mouse, and compares it with the file afterwards. PKM finds paper and colours itself. Open a new, empty paper first. For shapes you think up yourself use draw or act.", parameters: { type: "object", properties: { intent: S, picture: { type: "string", description: "path of a png or jpeg file" }, way: { type: "string", enum: [...WAYS], description: "dots: like a printer, most alike; outlines: lines, then filled; sketch: pencil" }, seconds: { type: "integer", description: "how long it may take, 30 if not said" },
+  tools: { type: "object", description: "names of controls in this window, when you see them: the pen or brush, its sizes (buttons or one slider), the bucket", properties: { pen: S, sizes: { type: "array", items: S }, fill: S } }, goes_on: { type: "boolean", description: "true: keep what is there and draw only what is missing" } }, required: ["intent", "picture"] } };
 /** In a program without names each message has a picture, which is gone after it: what was read in it is written down at once. */
 const SEEN = { type: "string", description: "what here answers the goal (point 2 of it: \"2: …\")" };
 /** Only in a program whose manual is too long to be told whole. */
@@ -347,12 +352,14 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       return surveyText(s);
     } catch (error) { task.stepEnds(step, (error as Error).message); return `not done: ${(error as Error).message}`; }
   };
+  /** Whether one draws in this window, whatever program it is. */
+  const canvas = canvases(ctx, task), canvasInFront = async () => { const f = await task.inFront(); if (!task.read) await task.elements().catch(() => []); return !!f && !f.refused && canvas(f.window.app, f.window.title); };
   /** Looks for what is wanted: words on the screen, for a moment, as a program may be slow; what is drawn, on its paper. What came of it, and whether all is there. */
   const proves = async (wanted: Array<{ n: number; shows?: string; drawn?: unknown }>): Promise<{ said: string[]; all: boolean }> => {
     const checks = task.record.checks ?? [], said: string[] = [], open = () => wanted.filter(w => checks[w.n - 1] && !checks[w.n - 1].proof);
     for (const w of open()) {
       const drawn = readWanted(w.drawn) ?? checks[w.n - 1].drawn;
-      if (!drawn || w.shows && !PAINTS.test((await task.inFront())?.window.app ?? "")) continue;
+      if (!drawn || w.shows && !(await canvasInFront())) continue;
       const r = await onPaper(task, drawn);
       if (r.proof) { Object.assign(checks[w.n - 1], { proof: r.proof, by: "code" }); said.push(`check ${w.n} is proven: ${r.proof}`); task.touch(); }
       else if (!w.shows) said.push(`check ${w.n} is not proven: ${r.why}`);
@@ -371,7 +378,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
     const wanted = (Array.isArray(args.prove) ? args.prove : []).filter((w: any) => Number.isInteger(w?.n)), out: string[] = [];
     const checks = task.record.checks ?? [], open = checks.flatMap((c, i) => c.drawn && !c.proof && !wanted.some((w: any) => w.n === i + 1) ? [{ n: i + 1 }] : []);
     // What is drawn is looked for only where there is a paper.
-    const drawn = open.length && PAINTS.test((await task.inFront())?.window.app ?? "") ? open : [];
+    const drawn = open.length && await canvasInFront() ? open : [];
     if (wanted.length || drawn.length) {
       const p = await proves([...wanted, ...drawn]);
       out.push(...p.said);
@@ -666,7 +673,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       const newly = strange && !offers.has(w.app);
       if (newly) { offers.add(w.app); told.push("This program tells no names and is new to PKM: call survey first, unless one click is all you need."); }
       const own = tree.readable && !strange && !guide?.buttons.some(b => b.look) ? tools : withSeen(tools);
-      const open = openChecks(task.record.checks).length > 0, extras = [...(open ? [CHECK_TOOL] : []), ...(PAINTS.test(w.app) || task.record.apps?.some(a => PAINTS.test(a.trim())) ? [DRAW_TOOL] : []), ...(manual?.more ? [MANUAL_TOOL] : [])];
+      const open = openChecks(task.record.checks).length > 0, extras = [...(open ? [CHECK_TOOL] : []), ...(!w.refused && !frame.elsewhere && !frame.unread && await canvas(w.app, w.title) ? [DRAW_TOOL] : []), ...(/\.(png|jpe?g)\b/i.test(`${task.record.goal} ${task.record.context ?? ""}`) ? [PICTURE_TOOL] : []), ...(manual?.more ? [MANUAL_TOOL] : [])];
       const raw = [...(strange ? [...own, SURVEY_TOOL] : ids && /name_buttons/.test(ids.text) ? [...own, NAME_TOOL] : own), ...extras], offered = toolsFor(lesson || task.record.job ? raw : withAfter(raw, open), task.record.ways?.only);
       const messages = talk.look({
         window: `${w.app || "unknown"} — “${clean(w.title, 160)}”${w.refused ? `. ${w.refused}: PKM does nothing in this window and does not read it. Open or focus the app you need` : frame.elsewhere ? `, on screen ${frame.elsewhere}, where you do not work: you do not see it; if you need it, focus_app brings it to your screen` : frame.unread ? ". PKM did not read what is in it: it is not yet a window of this task. If it is the one you need, focus_app it (or ask for a picture); else open or focus the right one" : ""}`,
@@ -724,12 +731,9 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           break;
         }
         case "draw": {
-          if (!PAINTS.test((await task.inFront())?.window.app ?? "")) {
-            const o = await task.timed("act", task.plan([{ type: "open", app: "mspaint" }] as unknown as Raw[], clean(args.intent, 200) || "Open Paint", tree));
-            if (o.status !== "completed") { outcome = `${o.status}: ${o.reason ?? "Paint did not open"}`; break; }
-            wasThere = "";
-          }
-          const step = task.begins(clean(args.intent, 200) || "Draw", "draw", false), r = await task.timed("act", draw(task, Array.isArray(args.shapes) ? args.shapes as Shape[] : [], args.tools && typeof args.tools === "object" ? args.tools : {}));
+          if (!(await canvasInFront())) { outcome = "not drawn: the window in front has no paper to draw on. Open the program or bring it to the front first"; break; }
+          const front = (await task.inFront())?.window.app ?? "", own = toolsOf(await bookOf(ctx, front).catch(() => null)), said = args.tools && typeof args.tools === "object" ? args.tools as { pen?: string; fill?: string } : {};
+          const step = task.begins(clean(args.intent, 200) || "Draw", "draw", false), r = await task.timed("act", draw(task, Array.isArray(args.shapes) ? args.shapes as Shape[] : [], { ...own, ...said }));
           task.record.paper = { window: r.window, scale: r.scale, paper: r.paper };
           await task.tellWays();
           task.stepEnds(step, r.ok ? undefined : r.why);
@@ -737,11 +741,19 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           if (r.ok) {
             task.stood.push(...r.done);
             acted = true;
-            used("mspaint.exe");
+            if (front) used(front);
             const more = await after(args, tree);
             if (more === "ended") return;
             if (more) outcome += `\n${more}`;
           }
+          break;
+        }
+        case "draw_picture": {
+          const step = task.begins(clean(args.intent, 200) || "Draw the picture", "draw_picture", false), front = (await task.inFront())?.window.app ?? "";
+          const r = await task.timed("act", drawPicture(task, { picture: String(args.picture ?? ""), way: args.way, seconds: Number(args.seconds) || undefined, tools: args.tools && typeof args.tools === "object" ? args.tools : undefined, goesOn: args.goes_on === true }, await bookOf(ctx, front)));
+          task.stepEnds(step, r.ok ? undefined : r.why);
+          outcome = pictureText(r);
+          if (r.ok) { task.stood.push(outcome); acted = true; used(front); }
           break;
         }
         case "survey":
