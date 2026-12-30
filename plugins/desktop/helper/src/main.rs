@@ -424,6 +424,7 @@ impl Shared {
 
     /// A button went down, over `window`.
     pub fn physical_press(&self, window: Option<isize>, own: bool, from: InputFrom) {
+        self.touch();
         self.user_acts("click", window, own, from, |u| u.pressed(own, now_ms()));
     }
 
@@ -432,6 +433,7 @@ impl Shared {
     }
 
     pub fn physical_wheel(&self, window: Option<isize>, own: bool, from: InputFrom) {
+        self.touch();
         self.user_acts("wheel", window, own, from, |u| u.typed(own, now_ms()));
     }
 

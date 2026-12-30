@@ -569,8 +569,10 @@ impl Test<'_> {
             self.act(&[action], pace)
         };
         let (why, noticed) = (self.interrupt.get(), self.interrupt.since());
+        // From the movement or key that counted. A hand on the mouse trembles before it moves: that is told, and is not PKM's time.
+        let touched = (self.touched)();
         if by.is_some() {
-            raised.set((self.touched)());
+            raised.set(Some(self.interrupt.happened()).filter(|h| *h > 0).unwrap_or(touched));
         }
         let got = self.got()?;
         let down = self.desktop.pressed();
@@ -583,7 +585,7 @@ impl Test<'_> {
         // What was sent and did not arrive, or arrived after his hand was there: nobody can say that it did what it should.
         let sent = o.results.last().and_then(|r| r["at"].as_u64()).unwrap_or(0) as usize;
         let sure = arrived(&points[..sent.min(points.len())], &got.into_iter().filter(|g| g.ms < raised.get()).collect::<Vec<_>>());
-        Ok(json!({ "tried": true, "why": format!("{why:?}").to_lowercase(), "noticed": after(noticed, raised.get()), "ms": last.saturating_sub(raised.get()), "at": sent, "doubtful": sent - sure.min(sent), "down": down }))
+        Ok(json!({ "tried": true, "why": format!("{why:?}").to_lowercase(), "noticed": after(noticed, raised.get()), "hand": by.map(|_| raised.get().saturating_sub(touched)), "ms": last.saturating_sub(raised.get()), "at": sent, "doubtful": sent - sure.min(sent), "down": down }))
     }
 
     /// Ways that may leave his pointer and his window alone, tried while another window is in front.
@@ -772,7 +774,7 @@ impl Test<'_> {
                     (self.sleep)(1500);
                     (self.again)();
                     let r = self.stops(place, pace, Some(by))?;
-                    self.ends(by, r["tried"] == true && r["noticed"].as_u64().is_some_and(|n| n < 200), if r["tried"] == true { format!("{} ms", r["noticed"]) } else { "–".into() });
+                    self.ends(by, r["tried"] == true && r["noticed"].as_u64().is_some_and(|n| n <= 100) && r["ms"].as_u64().is_some_and(|n| n <= 100), if r["tried"] == true { format!("{} ms", r["noticed"]) } else { "–".into() });
                     out["stop"][by] = r;
                     (self.sleep)(1200);
                     (self.again)();

@@ -64,8 +64,12 @@ pub enum Stop {
     Pause = 3,
 }
 
+/// When what the user did now happened, by Windows' own stamp (ms): before it waited in any queue. 0: not known.
+pub static HAPPENED: AtomicU64 = AtomicU64::new(0);
+
+/// The reason, when it was raised, and when what raised it happened.
 #[derive(Default)]
-pub struct Interrupt(AtomicU8, AtomicU64);
+pub struct Interrupt(AtomicU8, AtomicU64, AtomicU64);
 
 impl Interrupt {
     pub fn get(&self) -> Stop {
@@ -81,6 +85,7 @@ impl Interrupt {
         let mut cur = self.0.load(Ordering::SeqCst);
         if cur == Stop::None as u8 {
             self.1.store(super::now_ms(), Ordering::SeqCst);
+            self.2.store(HAPPENED.load(Ordering::SeqCst), Ordering::SeqCst);
         }
         while cur != Stop::Stop as u8 {
             match self.0.compare_exchange(cur, why as u8, Ordering::SeqCst, Ordering::SeqCst) {
@@ -95,6 +100,10 @@ impl Interrupt {
     }
     pub fn since(&self) -> u64 {
         self.1.load(Ordering::SeqCst)
+    }
+    /// When the user did what raised it, also if it was heard of later.
+    pub fn happened(&self) -> u64 {
+        self.2.load(Ordering::SeqCst)
     }
     pub fn clear(&self) {
         self.0.store(0, Ordering::SeqCst);

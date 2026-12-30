@@ -8,7 +8,7 @@
 pub mod teams;
 
 use crate::core::frame::Bgra;
-use crate::core::guard::{physical_click, InputFrom, Source};
+use crate::core::guard::{physical_click, InputFrom, Source, HAPPENED};
 use crate::core::held::{self, Held};
 use crate::core::ink::{compose, Font, Type};
 use crate::core::keys::{self, Key};
@@ -36,6 +36,7 @@ use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::Com::*;
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::Storage::FileSystem::SearchPathW;
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -2188,6 +2189,9 @@ fn to_clipboard(hwnd: Option<HWND>, format: u32, bytes: &[u8]) -> Result<(), Str
 
 fn raw_input(lparam: LPARAM) {
     let Some(shared) = SHARED.get() else { return };
+    // How long it waited until this thread took it.
+    let waited = unsafe { GetTickCount().wrapping_sub(GetMessageTime() as u32) };
+    HAPPENED.store(now_ms().saturating_sub(if waited < 10_000 { waited as u64 } else { 0 }), Ordering::SeqCst);
     unsafe {
         let mut size = 0u32;
         let header = std::mem::size_of::<RAWINPUTHEADER>() as u32;
@@ -2213,7 +2217,6 @@ fn raw_input(lparam: LPARAM) {
             let _ = GetCursorPos(&mut p);
             let over = shared.overlay.hit(Point { x: p.x, y: p.y }) || shared.overlay.held();
             let window = || Some(GetAncestor(WindowFromPoint(p), GA_ROOT).0 as isize);
-            tell(change(|v| (v.pointed(Point { x: p.x, y: p.y }), ())));
             if from == InputFrom::Device && over && flags & 0x03FF != 0 {
                 LAST_PHYSICAL_BUTTON.store(now_ms(), Ordering::SeqCst);
             }
@@ -2230,6 +2233,8 @@ fn raw_input(lparam: LPARAM) {
             if flags & (RI_MOUSE_WHEEL as u32 | RI_MOUSE_HWHEEL as u32) != 0 {
                 shared.physical_wheel(window(), over, from);
             }
+            // Drawing comes after stopping.
+            tell(change(|v| (v.pointed(Point { x: p.x, y: p.y }), ())));
         } else if raw.header.dwType == RIM_TYPEKEYBOARD.0 {
             let k = raw.data.keyboard;
             let from = InputFrom::raw(named, k.ExtraInformation as usize == TAG, source());

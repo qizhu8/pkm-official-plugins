@@ -76,6 +76,11 @@ pub struct SimDesktop {
     /// `loses` µs (and `busy`, when it has that to do) after the one before.
     pub reached: Vec<super::hands::Got>,
     pub loses: u64,
+    /// As a real computer: how long each event takes on its way (µs), and one movement of how many Windows puts together with the next.
+    pub way: (u64, u64),
+    moves: u64,
+    /// What he takes a picture of, instead of the disc.
+    pub taken: Option<super::art::Pic>,
     pub busy: u64,
     pub clock: std::sync::Arc<std::sync::atomic::AtomicU64>,
     last_move: u64,
@@ -142,7 +147,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -260,6 +265,7 @@ impl SimDesktop {
     }
 
     fn event(&mut self) {
+        self.clock.fetch_add(self.way.0, std::sync::atomic::Ordering::SeqCst);
         self.hand_comes();
         match self.popup.take() {
             Some((0, w)) => self.windows.insert(0, w),
@@ -376,10 +382,11 @@ impl SimDesktop {
             "room" => json!({ "area": [area.width, area.height], "scale": 1.0 }),
             "picked" => json!({ "state": "there" }),
             "cells" => {
-                let ((w, h), cells) = picture::layout((area.width, area.height), 1.0, 1.6, what["n"].as_u64().unwrap_or(1) as usize);
+                let ((w, h), cells) = picture::layout((area.width, area.height), 1.0, self.taken.as_ref().map_or(1.6, |p| p.w as f64 / p.h as f64), what["n"].as_u64().unwrap_or(1) as usize);
                 let disc = |k: i32| { let (x, y) = (k % w - w / 2, k / w - h / 2); if x * x + y * y < h * h / 9 { [240, 200, 60] } else { [60, 90, 200] } };
                 let pic = match self.photo.and_then(|seed| super::photo::photo(seed).ok()) {
                     Some(p) => p.scaled(w as usize, h as usize),
+                    None if self.taken.is_some() => self.taken.as_ref().expect("looked at").scaled(w as usize, h as usize),
                     None => Pic::new(w as usize, h as usize, (0..w * h).map(disc).collect()),
                 };
                 self.boards = cells[1..].iter().map(screen).collect();
@@ -735,7 +742,10 @@ impl Desktop for SimDesktop {
         self.event();
         self.cursor = p;
         let now = self.now();
-        if self.held_buttons.is_empty() || now - self.last_move >= self.loses.max(self.busy) {
+        self.moves += 1;
+        // In no regular order, as it is in life.
+        let merges = self.way.1 > 0 && (self.moves * 2_654_435_761) % (1 << 32) < (1u64 << 32) / self.way.1;
+        if self.held_buttons.is_empty() || !merges && now - self.last_move >= self.loses.max(self.busy) {
             self.reach("move", 0, 0);
             if let (Some(e), false) = (self.easel.as_mut(), self.held_buttons.is_empty()) {
                 e.moved(p);
@@ -752,6 +762,7 @@ impl Desktop for SimDesktop {
     fn button(&mut self, b: Button, down: bool) {
         let name = match b { Button::Left => "left", Button::Right => "right", Button::Middle => "middle" };
         if down {
+            self.clock.fetch_add(self.way.0, std::sync::atomic::Ordering::SeqCst);
             self.log.push(format!("press in {}", self.window_at(self.cursor).app));
             if self.lets_go.0 > 0 && !self.held_keys.is_empty() {
                 self.lets_go.0 -= 1;
