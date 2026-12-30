@@ -225,8 +225,9 @@ impl Run<'_, '_> {
         self.desktop.reads().choose(&window);
         if let Some(expected) = a.get("verify") {
             let name = expected["name"].as_str().unwrap_or("").to_lowercase();
-            let found = self.desktop.element_at(p);
-            let same = found.as_ref().is_some_and(|e| name.is_empty() || e.name.to_lowercase().contains(&name) || name.contains(&e.name.to_lowercase()) && !e.name.is_empty());
+            let is = |e: &super::Element| name.is_empty() || e.name.to_lowercase().contains(&name) || name.contains(&e.name.to_lowercase()) && !e.name.is_empty();
+            // Many buttons have a picture without a name on them.
+            let same = self.desktop.element_at(p).is_some_and(|e| is(&e) || super::is_decor(&e.role) && self.desktop.holder_at(p).is_some_and(|e| is(&e)));
             if !same {
                 return Err(Halt::Failed(format!("stale-target: {} is no longer there", expected["name"].as_str().unwrap_or("the element"))));
             }
@@ -948,6 +949,21 @@ mod tests {
         static ONE: std::sync::OnceLock<Vec<Monitor>> = std::sync::OnceLock::new();
         Context { speed: Speed::Fast, pace: Pace::default(), pause: &|_| {}, blocked, allowed: &[], only: &[], interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
             point: &|_| 0, on_drag: &|_| {}, on_act: &|_, _| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
+    }
+
+    #[test]
+    fn a_picture_without_a_name_on_a_button_does_not_hide_it_but_another_button_does() {
+        let mut d = scene();
+        d.show_basics(None, false);
+        d.basics.as_mut().unwrap().real = Some(crate::core::paint11::Real::new());
+        d.start("mspaint.exe", None).unwrap();
+        let w = d.windows[0].rect;
+        let i = Interrupt::default();
+        let mut press = |name: &str, x: i32, y: i32| { let r = run(&mut d, &[json!({ "type": "click", "x": w.x + x, "y": w.y + y, "space": "screen", "verify": { "name": name } })], &ctx(&i, &[])); (r.status, format!("{:?}", r.results)) };
+        let r = press("Pencil", 37, 77);
+        assert_eq!(r.0, "completed", "its picture is there: {}", r.1);
+        assert_eq!(press("Eraser", 37, 77).0, "failed", "Pencil is there");
+        assert_eq!(press("Save", 300, 300).0, "failed", "the canvas is there");
     }
 
     #[test]

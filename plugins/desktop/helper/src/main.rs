@@ -17,6 +17,7 @@ mod fake;
 mod own;
 mod paint;
 mod change;
+mod show;
 mod tries;
 #[cfg(windows)]
 mod crash;
@@ -103,6 +104,10 @@ pub trait Overlay: Send + Sync {
     fn options(&self) -> Value {
         Value::Null
     }
+    /// For pictures of it: every stroke, on the fake desktop.
+    fn inks(&self) -> Value {
+        Value::Null
+    }
     fn snapshot(&self) -> Value {
         Value::Null
     }
@@ -152,6 +157,7 @@ pub struct Shared {
     pub ways: Arc<Ways>,
     out: Mutex<std::io::Stdout>,
     pub interrupt: Arc<Interrupt>,
+    pub(crate) show: show::Stand,
     session: Mutex<Session>,
     desktop: Mutex<Box<dyn Desktop>>,
     pub(crate) overlay: Box<dyn Overlay>,
@@ -683,8 +689,17 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
         v["id"] = json!(format!("e{i}@s{snapshot}"));
         v["parent"] = n.parent.map(|p| json!(format!("e{p}@s{snapshot}"))).unwrap_or(Value::Null);
         // Where to point at it, exactly: the middle of what shows of it (a long document reaches beyond its window).
-        let at = window.and_then(|w| w.intersect(n.element.rect)).unwrap_or(n.element.rect).center();
+        let at = window.and_then(|w| w.intersect(n.element.rect)).unwrap_or(n.element.rect);
+        let (size, at) = ([at.width, at.height], at.center());
         v["at"] = json!({ "x": at.x, "y": at.y });
+        // Where a place inside of it matters: a slider, a button that is a list as well.
+        if n.element.opens || matches!(n.element.role.as_str(), "slider" | "thumb") {
+            v["size"] = json!(size);
+        }
+        if tree["places"] == true {
+            // For what he showed: a point in a drawing, or beside a thing without a name, needs all of the place.
+            v["on"] = json!(n.element.rect);
+        }
         v
     }).collect();
     for (i, e) in marks.iter().enumerate() {
@@ -1269,6 +1284,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 "displays": screens::list(&desktop.monitors(), None),
                 "features": { "stream": false, "screens": true, "uiTree": true, "overlay": shared.backend == "win", "elementTargets": true, "speed": true } }))
         }
+        "session.begin" if shared.show.on.load(Ordering::SeqCst) => Err("busy: the user shows PKM something".into()),
         "session.begin" => {
             let only = strings(&p["only"]);
             let limit = only.len();
@@ -1318,7 +1334,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         // After `off` a late one must not bring the panel back.
         "panel" if !shared.shown.load(Ordering::SeqCst) => Err("the panel belongs to a session, and none is shown now".into()),
-        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "sees": p["sees"], "steps": p["steps"], "tools": p["tools"], "part": p["part"], "short": p["short"], "copy": p["copy"] })).map(|()| json!({ "shown": true })),
+        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "sees": p["sees"], "steps": p["steps"], "tools": p["tools"], "part": p["part"], "short": p["short"], "copy": p["copy"], "trail": p["trail"] })).map(|()| json!({ "shown": true })),
         // What the page looks like now, for the list on this screen; it is kept nowhere.
         "panel.picture" if !shared.shown.load(Ordering::SeqCst) => Err("the list belongs to a session, and none is shown now".into()),
         "panel.picture" => match p["data"].as_str() {
@@ -1548,6 +1564,8 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         #[cfg(any(test, feature = "fake"))]
         op if op.starts_with("sim.") && shared.backend == "sim" => fake::asked(shared, op, p),
+        "about" => show::about(shared, p),
+        op if op.starts_with("show.") => show::handle(shared, &op[5..], p),
         "exit" => {
             shared.quit();
             shared.emit(json!({ "id": id, "ok": true, "result": { "exiting": true } }));
@@ -1701,7 +1719,7 @@ fn main() {
 fn build(backend: &'static str) -> Result<Shared, String> {
     let ways = Arc::new(Ways::default());
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
-        ways: ways.clone(), out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
+        ways: ways.clone(), out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()), show: show::Stand::default(),
         desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false), unlisted: AtomicBool::new(false),
         mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), pictures: Mutex::default(), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,

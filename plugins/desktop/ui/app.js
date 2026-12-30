@@ -43,7 +43,7 @@
     const buttons = [...(!approval && (asks(task) || task.state === "needs-grant") ? [button("dc.answer", () => open("shell/activity"), " primary")] : []), ...(task.state === "running" ? [button("dc.pause", op("pause"))] : []), ...(task.state === "paused" ? [button("dc.resume", op("resume"), " primary")] : []), ...(task.state === "needs-grant" ? [] : [button("dc.stop", op("stop"))])];
     return el("div", { className: "dc-item" }, icon(task.state === "running" && !task.banner ? "loading codicon-modifier-spin" : "debug-pause"),
       el("div", {}, el("span", { className: "dc-name dc-goal", textContent: nameOf(task), dir: "auto" }), el("span", { className: "pkm-muted", textContent: [approval ? "" : stateText(task), rows(task)].filter(Boolean).join(" · ") }),
-        ...(step ? [el("span", { textContent: step })] : []), ...(approval ? [banner.at] : []), ...(buttons.length ? [el("div", { className: "dc-row" }, ...buttons)] : [])));
+        ...(Loop.steps(task) ? [Loop.steps(task), ...Loop.question(task)] : step ? [el("span", { textContent: step })] : []), ...(approval ? [banner.at] : []), ...(buttons.length ? [el("div", { className: "dc-row" }, ...buttons)] : [])));
   }
   /** Everything that is over, also what only its pictures are left of. */
   function past() {
@@ -52,7 +52,7 @@
   }
   function one({ id, title, at, task }) {
     const steps = (task?.steps ?? []).filter(s => s.intent), said = task?.result?.summary || (!task || ["done", "denied"].includes(task.state) ? "" : task.reason ?? ""), pictures = Saw.view(id), run = runs.find(r => r.task === id);
-    const list = steps.length ? el("details", { className: "pkm-details" }, el("summary", { textContent: t("dc.steps", { n: steps.length }) }), el("ol", {}, ...steps.map(s => el("li", { textContent: s.intent })))) : null;
+    const trail = Loop.steps(task), list = trail ? el("details", { className: "pkm-details", open: true }, el("summary", { textContent: task.how || t("dc.steps", { n: trail.children.length }) }), trail) : steps.length ? el("details", { className: "pkm-details" }, el("summary", { textContent: t("dc.steps", { n: steps.length }) }), el("ol", {}, ...steps.map(s => el("li", { textContent: s.intent })))) : null;
     return [
       el("div", { className: "dc-head" }, el("div", {}, el("h3", { textContent: title, dir: "auto" }), el("span", { className: "pkm-muted", textContent: [task && stateText(task), task && rows(task), date(at), run && Saw.count(run)].filter(Boolean).join(" · ") })), ...Saw.buttons(id)),
       // With pictures the results stand above them, check by check.
@@ -147,13 +147,13 @@
       ...over.map(p => { const run = runs.find(r => r.task === p.id), look = p.task?.job?.items?.some(i => i.state === "check"); return { key: p.id, fixed: !run, icon: look ? "eye" : ICON[p.task?.state] ?? "device-camera", label: p.task ? stateText(p.task) : "", title: p.title, meta: [date(p.at), run?.asks ? t("dc.saw.wants") : ""].filter(Boolean).join(" · ") }; })] };
   };
   const inApps = () => {
-    const all = [...(guides ?? []).map(g => ({ key: `app:${g.app}`, icon: "book", title: g.title || g.app, meta: g.of ? t("dc.manual.count", { described: g.described, of: g.of, proven: g.proven }) : "" })), ...(jobs ?? []).map(j => ({ key: `job:${j.name}`, icon: "checklist", title: j.title, group: t("dc.jobs.title") }))];
+    const all = [...(guides ?? []).map(g => ({ key: `app:${g.app}`, icon: "book", title: g.title || g.app, meta: g.of ? t("dc.manual.count", { described: g.described, of: g.of, proven: g.proven }) : "" })), ...(jobs ?? []).map(j => ({ key: `job:${j.name}`, icon: "checklist", title: j.title, group: t("dc.jobs.title") })), ...WithMe.items().map(x => ({ ...x, group: t("dc.show.list") }))];
     app = all.find(x => x.key === at.apps)?.key ?? all[0]?.key ?? null;
     return { title: "dc.manual.programs", n: guides?.length ?? 0, items: all.map(x => ({ ...x, fixed: true })) };
   };
   function side() {
     const { title, n, items } = part === "room" ? Room.side() : part === "apps" ? inApps() : inTasks(), now = part === "room" ? Room.at : part === "apps" ? app : at[part];
-    const pick = key => { if (part === "room") Room.pick(key); else at[part] = key; };
+    const pick = key => { if (part === "room") Room.pick(key); else at[part] = key; if (part === "apps") WithMe.show(key.startsWith("rec:") ? key.slice(4) : null); };
     $("side-title").textContent = t(title);
     $("side-n").textContent = String(n);
     PKM.keep($("nav"), () => $("side").replaceChildren(...items.flatMap((x, i) => [...(x.group && x.group !== items[i - 1]?.group ? [el("li", { className: "pkm-tree-divider", textContent: x.group })] : []), row(x, x.key === now, pick)])));
@@ -163,7 +163,7 @@
   }
 
   function render() {
-    const live = (tasks ?? []).filter(x => !FINAL.includes(x.state)), has = { tasks: true, room: Room.possible, apps: !!(guides?.length || jobs?.length) };
+    const live = (tasks ?? []).filter(x => !FINAL.includes(x.state)), has = { tasks: true, room: Room.possible, apps: !!(guides?.length || jobs?.length || page?.possible) };
     // Not known yet: the tab he was on waits; not there any more: the first one.
     const here = has[part] || !tasks || part === "room" && Room.possible === null ? part : "tasks";
     if (here !== part) part = here;
@@ -173,6 +173,7 @@
     side();
     const past1 = at.tasks === "now" ? null : past().find(p => p.id === at.tasks), now = !past1;
     show("ask", now && page?.possible && !live.length);
+    Loop.render(now && page?.possible && !live.length);
     show("not-here", now && page && !page.possible);
     if (page && !page.possible) {
       $("not-here-text").textContent = page.windows.length ? t("dc.else.online", { names: page.windows.join(", ") }) : t("dc.else.none");
@@ -241,6 +242,8 @@
   $("saw-pictures").onclick = away("pictures");
   $("saw-tasks").onclick = away("run");
   Room.changed = render;
+  // "With me" (show.js): while he is at it, the rest of this tab waits.
+  WithMe.mount($("with-me-here"), { button: $("with-me"), program: () => $("learn-app").value, changed: possible => show("with-me-here", possible), busy: on => { for (const id of ["learn-manuals", "app"]) $(id).style.display = on ? "none" : ""; }, opens: id => { at.apps = id && `rec:${id}`; render(); } });
 
   addEventListener("pkm:locale", render);
   PKM.onShow(() => { page = null; void refresh(); void Room.refresh(); });

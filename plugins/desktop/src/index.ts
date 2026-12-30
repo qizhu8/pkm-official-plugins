@@ -32,6 +32,12 @@ import { forRow, rowKey } from "./routine.js";
 import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
+import { Loop } from "./loop.js";
+import { copyOf, Explorer, modes, type Mode } from "./explore.js";
+import { forget as forgetLearned, functionText, groups, manuals as learnedManuals, tidy as tidyLearned } from "./store.js";
+import { again, programName, proved, RECORD, Showing, showMethods, type Hands } from "./show/index.js";
+import { filled, type Node, type Tried } from "./show/steps.js";
+import { sentence, type Tongue } from "./show/words.js";
 import * as manuals from "./manual.js";
 import { checksOf, emptyBin, keepRun, looks, onePage, pathOf, picture, putBack, remove, runs, shareRun, stillThere, tidySeen } from "./seen.js";
 import { checksFor, type Check } from "./checks.js";
@@ -48,6 +54,9 @@ export { exitWords, startWords } from "./exit.js";
 export { tidyActions } from "./tidy.js";
 import { readWays, type Way as Given } from "./ways.js";
 export { byNames, readWays, toolsFor, wayLine } from "./ways.js";
+export { mayKey, mayPress, wanted } from "./trial.js";
+export { mask, masked as maskAll } from "./mask.js";
+export { read as readPlans } from "./expect.js";
 export type { HelperLink } from "./link.js";
 
 export interface Options {
@@ -178,6 +187,12 @@ export function createPlugin(options: Options = {}) {
 
   const hands = new HandsTest(() => ctx, () => readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays })), lang, options.timing?.handsAskMs);
 
+  /** He shows PKM how something is done (src/show). It and a task never have the desktop at the same time. */
+  const showHost = { ctx: () => ctx, get version() { return ctx.manifest.version; }, start: async () => (await readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays }))).link,
+    busy: () => current && !current.final ? words(lang).hands.busy : hands.now ? "you test mouse and keyboard just now" : null };
+  const showing = new Showing(showHost);
+  let cleared: Promise<void> | null = null;
+
   const teams = new TeamsAccess(() => ctx, async () => {
     if (options.teams) return options.teams(ctx);
     const program = helperPath(ctx);
@@ -215,6 +230,7 @@ export function createPlugin(options: Options = {}) {
     const consent = asked.kind === "session" ? null : forJob ? forJob.consent : await Consent.of(ctx);
     if (current && !current.final) throw new Error(`another desktop task is ${current.state === "needs-grant" ? "waiting for your permission" : "running"} (${current.id}); stop it first`);
     if (hands.now) throw new Error("the user tests mouse and keyboard just now; try again in a minute");
+    if (showing.now) throw new Error("USER_RECORDS: the user shows PKM something on the desktop just now; try again when they are done");
     // The list of the job before makes room.
     ended?.closeList();
     const created = await ctx.executions.create({ kind: "desktop-task", input: { goal: goal.goal.slice(0, 200) }, start: true, leaseMs: LEASE_MS, title: each(l => words(l).running.task) } as never);
@@ -337,6 +353,70 @@ export function createPlugin(options: Options = {}) {
       setTimeout(() => own.delete(task.id), 30 * 60_000).unref?.();
     })();
     return task;
+  }
+  /** A task from the User manual (loop.ts), inside a task of its own. */
+  let working: Loop | null = null;
+  async function workFromManual(args: any): Promise<{ taskId: string }> {
+    const goal = clean(args?.goal, 2000), title = clean(args?.app, 80), credits = Math.min(300, Math.max(1, Number(args?.credits) || 20)), minutes = Math.min(60, Math.max(1, Number(args?.minutes) || 10));
+    if (!goal || !title) throw new Error("what, and in which program?");
+    const s = await settings(), choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), apps = appLimit([title])!, app = apps.find(a => a !== "calculatorapp.exe") ?? apps[0];
+    const task = await open({ goal: fill(words(lang).loop.goal, { app: title, goal, credits, minutes }), apps: [title], hands: true }, s, choice.label, undefined, false);
+    const mine = working = new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal, limits: { nano: credits * 1e9, minutes } }, lang);
+    void (async () => { try { if (await task.requestGrant(choice.label, choice.source, choice.direct)) await mine.run(); } catch (error) { await task.end("failed", (error as Error).message); } })();
+    return { taskId: task.id };
+  }
+  /** "Learn a program" (explore.ts): one at a time, inside a task of its own. */
+  let learning: Explorer | null = null;
+  async function learnProgram(args: any): Promise<{ taskId: string }> {
+    const title = clean(args?.app, 80), limit = Number(args?.limit), mode: Mode = args?.mode === "with" ? "with" : "own";
+    if (!title) throw new Error("which program?");
+    if (![100, 300, 1000].includes(limit)) throw new Error("limit: 100, 300 or 1000 credits");
+    if (!modes().includes(mode)) throw new Error("this way of learning is not there yet");
+    const s = await settings(), choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), apps = appLimit([title])!, app = apps.find(a => a !== "calculatorapp.exe") ?? apps[0];
+    const task = await open({ goal: fill(words(lang).learnGoal, { app: title, limit }), apps: [title], hands: true }, s, choice.label, undefined, false);
+    const mine = learning = new Explorer(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, title, limit: limit * 1e9, mode, about: clean(args?.about, 300) }, () => {
+      void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
+    });
+    void (async () => {
+      try { if (await task.requestGrant(choice.label, choice.source, choice.direct)) await mine.run(); else { mine.session.state = "stopped"; mine.session.why = task.record.reason; } } catch (error) { mine.session.state = "failed"; mine.session.why = (error as Error).message; await task.end("failed", (error as Error).message); }
+      void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
+    })();
+    return { taskId: task.id };
+  }
+  /** What he showed, done once more by PKM (show/again.ts): an ordinary task for this one program, without a model. */
+  async function showAgain(a: { id: string; first: string; only?: string; values: Record<string, string>; lang: Tongue }): Promise<void> {
+    const r = showing.get(a.id), p = r.parts.find(x => x.first === a.first)!, exe = r.program.exe, w = words(lang), began = Date.now();
+    const says = (s: Parameters<Hands["begins"]>[0]) => sentence(s, a.lang, t => filled(t, r.params, a.values)), is = (t: Omit<Tried, "at" | "values">) => showing.triedIs(a.id, a.only ? `only:${a.only}` : a.first, { ...t, at: began, values: a.values });
+    const task = await open({ goal: fill(w.againGoal, { name: a.only ? says(r.steps.find(s => s.id === a.only)!) : p.name || "…", app: programName(r) }), apps: [exe], hands: true }, await settings(), "", undefined, false);
+    const own = async () => (await task.link.request<{ windows: Array<{ window?: number; app: string; title?: string; front?: boolean; minimized?: boolean; at?: number[] }> }>("own.windows", {}, 15_000)).windows.filter(x => x.window !== undefined);
+    const hands: Hands = {
+      nodes: async () => ((await task.link.request<{ uiTree?: { nodes: Array<Node & { on: Node["rect"] }> } }>("observe", { quick: true, uiTree: { maxNodes: 900, depth: 25, places: true } }, 20_000)).uiTree?.nodes ?? []).map(({ on, ...n }) => ({ ...n, rect: on })),
+      windows: async () => (await own()).filter(x => x.at && !x.minimized).map(x => ({ id: x.window!, title: x.title ?? "", rect: { x: x.at![0], y: x.at![1], width: x.at![2], height: x.at![3] }, ...(x.front ? { front: true } : {}) })),
+      do: async actions => {
+        if (!await task.myTurn()) throw new Error(w.againTaken);
+        const d = await task.link.request<{ status: string; reason?: string; results?: Array<{ error?: string }> }>("act", { actions, speed: "normal" }, 60_000);
+        if (d.status === "interrupted" || d.status === "paused") throw new Error(w.againTaken);
+        if (d.status !== "completed") throw new Error(d.results?.map(x => x.error).find(Boolean) ?? d.reason ?? d.status);
+      },
+      colours: async points => (await task.link.request<{ at: Array<number[] | null> }>("paper", { points }, 15_000)).at,
+      mayI: s => task.mayI({ level: "approve", kind: s.risk === "purchase" ? "payment" : s.risk === "overwrite" ? "unknown" : s.risk, label: says(s) }),
+      begins: s => { const step = task.begins(says(s), "shown", false); return error => task.stepEnds(step, error); },
+    };
+    is({ state: "running" });
+    void (async () => {
+      try {
+        if (!await task.requestGrant("")) { is({ state: "stopped", why: JSON.stringify({ is: "no" }) }); return; }
+        const open1 = await own();
+        if (!open1.length) { is({ state: "differs", why: JSON.stringify({ is: "window" }) }); await task.end("failed", w.againClosed); return; }
+        await hands.do([{ type: "focus_app", app: exe }]);
+        const came = await again(hands, r, p, a.values, a.only), about = await task.link.request<{ version?: string } | null>("about", { window: open1[0].window }, 5000).catch(() => null), ms = Date.now() - began;
+        const good = came.state === "proven" || came.state === "done";
+        if (came.state === "proven" && !a.only) await proved(ctx, showing.get(a.id), p, came.pattern!, { ms, ...(about?.version ? { version: about.version } : {}) });
+        const { pattern: _, ...said } = came;
+        is({ ...said, ms });
+        if (!task.final) await task.end(good ? "done" : "failed", came.why?.replace(/^\{.*\}$/, w.againDiffers) ?? came.saw ?? "", good ? fill(w.againDone, { saw: came.saw ?? "–" }) : undefined);
+      } catch (error) { is({ state: "stopped", why: (error as Error).message }); if (!task.final) await task.end("failed", (error as Error).message); }
+    })();
   }
   const ownOf = (taskId: unknown): OwnHands => {
     const task = find(taskId), mine = own.get(task.id);
@@ -608,6 +688,7 @@ export function createPlugin(options: Options = {}) {
 
   return definePlugin({
     activate(context) {
+      queueMicrotask(() => { try { showing.sweep(); } catch (error) { context.log.warn(`recordings: ${(error as Error).message}`); } });
       ctx = context;
       // Tasks do not survive a restart of PKM, so neither do their requests.
       void ctx.call("pkm.attention", "clear", { prefix: NEEDS_PREFIX }, { deadlineMs: 5000 }).catch(() => undefined);
@@ -618,6 +699,7 @@ export function createPlugin(options: Options = {}) {
     },
     async deactivate() {
       await teams.stop();
+      await showing.gone("PKM ended");
       await hands.close();
       for (const t of [...tasks.values(), ...sessions.values()]) if (!t.final) await t.end("stopped", "PKM stopped Desktop Control").catch(() => undefined);
     },
@@ -906,10 +988,26 @@ export function createPlugin(options: Options = {}) {
         },
         "hands.test": (args: any, _c, info) => {
           needUser(info, args);
-          if (current && !current.final) throw new Error(words(lang).hands.busy);
+          if (current && !current.final || showing.now) throw new Error(words(lang).hands.busy);
           hands.begin({ ...(Array.isArray(args?.tests) ? { tests: args.tests.map(String) } : {}), ...(args?.limits === true ? { limits: true } : {}), ...(Number.isInteger(args?.seed) ? { seed: Number(args.seed) } : {}) });
           return { begun: true };
         },
+        // A task from the User manual: he starts it on the page.
+        "loop.start": async (args: any, _c, info) => { needUser(info, args); return workFromManual(args); },
+        "loop.copy": (_args: any, _c, info) => { pageOnly(info); if (!working) throw new Error("nothing was done yet"); return { text: JSON.stringify(working.log) }; },
+        /** An answer to the one question of a running task. */
+        "trail.answer": async (args: any, _c, info) => { needUser(info, args); return { answered: tasks.get(String(args?.taskId))?.trail.answered(String(args?.ask), String(args?.button)) ?? false }; },
+        // "Learn a program": the user starts it, on the plugin's page.
+        "learn.start": async (args: any, _c, info) => { needUser(info, args); return learnProgram(args); },
+        "learn.get": async (_args: any, _c, info) => {
+          pageOnly(info);
+          const s = learning?.session;
+          return { possible: possibleHere(), modes: modes(), session: s ? { ...s, log: undefined, limit: s.limit / 1e9, spent: s.spent / 1e9 } : null,
+            manuals: (await (cleared ??= tidyLearned(ctx).catch(() => undefined)), await learnedManuals(ctx)).map(m => ({ app: m.app, name: m.name, version: m.version, about: m.about, at: m.at, cautions: m.cautions, places: groups(m), functions: m.functions.map(({ machine: _m, tasks: _t, ...f }) => ({ ...f, text: functionText(m, { ...f } as never) })) })) };
+        },
+        "learn.copy": (_args: any, _c, info) => { pageOnly(info); if (!learning) throw new Error("nothing was learned yet"); return { text: copyOf(learning.session, ctx.manifest.version) }; },
+        "learn.stop": async (args: any, _c, info) => { needUser(info, args); const t = learning && tasks.get(learning.session.taskId); if (t && !t.final) await t.end("stopped", "stopped by the user"); return {}; },
+        "learn.forget": async (args: any, _c, info) => { needUser(info, args); await forgetLearned(ctx, String(args?.app)); return {}; },
         /** One of the past runs with all that was measured, and the small picture of a drawing. */
         "hands.run": async (args: any, _c, info) => { pageOnly(info); return hands.one(String(args?.id)); },
         "hands.picture": async (args: any, _c, info) => { pageOnly(info); return hands.picture(String(args?.id), String(args?.test)); },
@@ -930,6 +1028,7 @@ export function createPlugin(options: Options = {}) {
           return { cleared: done.length };
         },
       },
+      [RECORD]: showMethods(showing, showHost, { user: (info, args) => needUser(info, args), page: pageOnly, possible: possibleHere, again: a => showAgain(a) }),
       // The user's answer in Needs You.
       [DOER]: {
         allow: (args: any, _c, info) => doer().allow(args, info),
@@ -1006,9 +1105,14 @@ export function createPlugin(options: Options = {}) {
 export default createPlugin();
 
 export { panel, result, PanelSender } from "./panel.js";
+export { counts, Trail } from "./trail.js";
+export { stepsOf as trailSteps, summary } from "./bar.js";
 export { Doer, rowIn, stepsOf, treeOfSteps } from "./doer.js";
 export { listedIn } from "./list.js";
 export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";
+export { Steps, derive, cutsOf } from "./show/steps.js";
+export { programName } from "./show/index.js";
+export { how as shownHow, sentence, markdown, outcome, then as shownThen, asks as shownAsks } from "./show/words.js";
 export { TreeView } from "./tree.js";
 export { Talk } from "./talk.js";
 export { answeredBy, bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";

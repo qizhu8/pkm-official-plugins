@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0-beta.12
+
+- **Talk while you show PKM a program** (Desktop Control 0.7.0-beta.17): as beside a recording in Real Browser, only while you have the microphone on, and the sound is not kept.
+
 ## 0.4.0-beta.11
 
 - **Beside a recording in Real Browser (0.10.0-beta.13), names of the page are heard better.** Voice listens to the sentence a second time with these names in mind, and takes one over only where it sounds like what it heard

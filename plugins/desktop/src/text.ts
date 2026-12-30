@@ -5,6 +5,14 @@ import type { DoKind, Left } from "./request.js";
 export type Lang = "en" | "zh-hans";
 
 const EN = {
+  loop: { language: "English", noManual: "There is no manual for {app} yet. Let PKM learn it first.", full: "There is something in {app} already. Shall I work in it?", useIt: "Yes, use it", stop: "Stop", stopped: "you stopped it", credits: "the credits for it are used up", minutes: "the time for it is over",
+    cannot: "As far as its manual knows, the program cannot do this: {what}", noPlan: "The model gave no parts that could be carried out.", notKnown: "not in the manual yet", again: "it did not come out, once more", otherWay: "another way", missing: "“{what}” is not there, looking again", looked: "found it", closed: "closed what came in between: {what}", goesOn: "you had the mouse, going on",
+    refused: "PKM does not do this by itself: {why}", stuck: "I can't get this done: {what}. {saw}", tryAgain: "Try again", skip: "Leave it out", asks: "The program asks: {text} Please answer it there.", didIt: "Done", done: "All {all} parts are done.", left: "{done} of {all} parts are done. Left out: {left}", ended: "{done} of {all} parts are done: {why}", step: "Step {n}", check: "Check",
+    goal: "In {app}: {goal}\nAt most {credits} credits and {minutes} minutes. Nothing is saved, sent or deleted." },
+  trail: { action: "Action: {name}", recipe: "Recipe: {name}", manual: "Manual: {name}", hand: "Worked out", shown: "You showed it", shownIt: "You showed it: {name}",
+    of: "{n} of {all}", step: "step {n}", credits: "{n} credits", credit: "1 credit", secs: "{n} s", manuals: "manual +{n}", saw: "seen: {what}", teach: "Let me show you",
+    wrote: { added: "Added to the manual: {name}", changed: "Manual corrected: {name}", proven: "Proven in the manual: {name}", absent: "Manual: {name} is not there", caution: "Careful, noted in the manual: {name}", linked: "Linked in the manual: {name}" }, proposed: "Change the manual? {name}",
+    total: "{n} steps", one: "1 step", part: { action: ["1 Action", "{n} Actions"], recipe: ["1 Recipe", "{n} Recipes"], manual: ["1 from the manual", "{n} from the manual"], hand: ["1 worked out", "{n} worked out"], shown: ["1 you showed", "{n} you showed"], failed: ["1 failed", "{n} failed"] }, sums: { added: "{n} added", corrected: "{n} corrected", proven: "{n} proven", absent: "{n} not there", cautions: "{n} to be careful with", linked: "{n} linked" }, sum: "manual: {list}", list: ", ", colon: ": " },
   panelStop: "Press Esc twice to stop",
   panelLooking: "Looking at the screen",
   panelChoosing: "Choosing the next step",
@@ -43,7 +51,8 @@ const EN = {
   ownCard: "It works by itself with a program of its own: no model of PKM looks at your screen. Texts in the windows, and pictures of them as files, stay on this computer; the pictures are deleted after 3 days.",
   ownEnds: "It ends when the work is done, or after 10 minutes without any.",
   judged: { surface: "Windows says nothing about what is at these places in this window: PKM cannot see whether it is a button that sends or pays. Your yes is for this window and this work.", nameless: "This button has no name, so PKM cannot know what it does.", unknownKeys: "PKM cannot see what has the keyboard, so it does not know what this key presses." },
-  ownLook: "Take a picture as a file", ownWork: "Do the steps", ownWaits: "You took over. PKM stopped at step {n}; it checks the last {m} first when you let go", ownIdle: "nothing was done for 10 minutes", ownDone: "Done.",
+  againGoal: "Do once more what you showed: “{name}” in {app}.", againTaken: "you took the mouse or the keyboard", againClosed: "the program is not open", againDiffers: "it went another way than you showed", againDone: "Done as you showed it. Seen: {saw}",
+  learnGoal: "Learn {app}: try its functions in a new, empty window. At most {limit} credits. Nothing is saved, sent or deleted.", ownLook: "Take a picture as a file", ownWork: "Do the steps", ownWaits: "You took over. PKM stopped at step {n}; it checks the last {m} first when you let go", ownIdle: "nothing was done for 10 minutes", ownDone: "Done.",
   grantDirect: "Copilot answers through VS Code here. To use it directly, sign in to GitHub Copilot in PKM (5.1.58 or later): Settings › Accounts.",
   grantModel: "The model {model} gets pictures and texts from the screen. What it saw stays on this computer for 3 days, for you to look at, and is then deleted.",
   grantEnds: "It ends when the task is done. After {minutes} minutes of work, {credits} credits, {pictures} pictures or {tokens} tokens, PKM asks you before it goes on.", grantMost: "At most {what}; then it stops.", mostPictures: "{n} pictures",
@@ -214,6 +223,14 @@ const EN = {
 };
 
 const ZH: typeof EN = {
+  loop: { language: "Chinese", noManual: "{app} 还没有说明书。先让 PKM 学习这个程序。", full: "{app} 里已经有内容了，要在里面接着做吗？", useIt: "好，就用它", stop: "停止", stopped: "你停止了它", credits: "给它的额度用完了", minutes: "给它的时间到了",
+    cannot: "按说明书，这个程序做不到：{what}", noPlan: "模型没有给出能执行的步骤。", notKnown: "说明书里还没有", again: "没成功，再试一次", otherWay: "换个办法", missing: "找不到“{what}”，重新找", looked: "找到了", closed: "关掉了弹出来的内容：{what}", goesOn: "刚才你在用鼠标，现在接着做",
+    refused: "这一步 PKM 不会自己做：{why}", stuck: "这一步做不成：{what}。{saw}", tryAgain: "再试一次", skip: "跳过这步", asks: "程序在问：{text} 请在那里回答。", didIt: "回答好了", done: "{all} 步都做完了。", left: "{all} 步里做完了 {done} 步，跳过了：{left}", ended: "{all} 步里做完了 {done} 步：{why}", step: "第 {n} 步", check: "检查",
+    goal: "在 {app} 里：{goal}\n最多 {credits} 额度、{minutes} 分钟。不保存、不发送、不删除任何内容。" },
+  trail: { action: "Action：{name}", recipe: "Recipe：{name}", manual: "说明书：{name}", hand: "自己想的", shown: "你教的", shownIt: "你教的：{name}",
+    of: "{n} / {all}", step: "第 {n} 步", credits: "{n} 额度", credit: "1 额度", secs: "{n} 秒", manuals: "说明书 +{n}", saw: "看到：{what}", teach: "我来示范",
+    wrote: { added: "说明书新增：{name}", changed: "说明书已改正：{name}", proven: "说明书已验证：{name}", absent: "说明书：{name} 没有这个功能", caution: "说明书加了注意事项：{name}", linked: "说明书已关联：{name}" }, proposed: "要改说明书吗？{name}",
+    total: "{n} 步", one: "1 步", part: { action: ["1 个 Action", "{n} 个 Action"], recipe: ["1 个 Recipe", "{n} 个 Recipe"], manual: ["1 步照说明书", "{n} 步照说明书"], hand: ["1 步自己想的", "{n} 步自己想的"], shown: ["1 步你教的", "{n} 步你教的"], failed: ["1 步没成功", "{n} 步没成功"] }, sums: { added: "新增 {n}", corrected: "改正 {n}", proven: "验证 {n}", absent: "没有 {n}", cautions: "注意 {n}", linked: "关联 {n}" }, sum: "说明书：{list}", list: "，", colon: "：" },
   panelStop: "连按两次 Esc 停止",
   panelLooking: "正在查看屏幕",
   panelChoosing: "正在选择下一步",
@@ -248,7 +265,8 @@ const ZH: typeof EN = {
   ownCard: "它用自己的程序来做，PKM 的模型不看你的屏幕。窗口里的文字和存成文件的画面都只留在这台电脑上，画面 3 天后删除。",
   ownEnds: "做完就结束；10 分钟没有动作也会结束。",
   judged: { surface: "Windows 没有告诉 PKM 这个窗口的这些位置上是什么，所以不知道会不会点到发送或付款的按钮。你的同意只用于这个窗口的这次操作。", nameless: "这个按钮没有名称，PKM 不知道它有什么作用。", unknownKeys: "PKM 看不出键盘现在对着哪里，不知道按这个键会触发什么。" },
-  ownLook: "把画面存成文件", ownWork: "执行步骤", ownWaits: "你接手了，PKM 停在第 {n} 步；放开后先检查最后 {m} 步", ownIdle: "10 分钟没有动作", ownDone: "做完了。",
+  againGoal: "照你教的再做一遍：{app} 里的“{name}”。", againTaken: "你动了鼠标或键盘", againClosed: "这个程序没有打开", againDiffers: "和你教的不一样", againDone: "照你教的做好了。看到：{saw}",
+  learnGoal: "学习 {app}：在新的空白窗口里试它的功能。最多 {limit} 点。不保存、不发送、不删除任何内容。", ownLook: "把画面存成文件", ownWork: "执行步骤", ownWaits: "你接手了，PKM 停在第 {n} 步；放开后先检查最后 {m} 步", ownIdle: "10 分钟没有动作", ownDone: "做完了。",
   grantDirect: "这里的 Copilot 经由 VS Code 回答。想直接使用，请在 PKM（5.1.58 或更新版本）的“设置 › 账户”里登录 GitHub Copilot。",
   grantModel: "模型 {model} 会收到屏幕上的画面和文字。它看到的内容在这台电脑上保留 3 天供你查看，然后删除。",
   grantEnds: "任务完成就结束。操作满 {minutes} 分钟、用满 {credits} credits、{pictures} 张画面或 {tokens} 个 token 时，PKM 会先问你再继续。", grantMost: "最多 {what}，到了就停。", mostPictures: "{n} 张画面",

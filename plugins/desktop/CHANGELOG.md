@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.0-beta.18
+
+- **Clicks in newer Windows programs, such as Paint of Windows 11, work again.** A button there has a small picture without a name on it. PKM took that for "the button is no longer there"
+  and did not click. That stopped *Learn on its own* at every function, and could stop ordinary tasks too.
+- Learn a program: the same fault twice in a row ends it instead of using up credits, and is not written into the manual. Every try begins on an empty paper. Sliders are read with their value.
+- Names of accounts, mail addresses and files are masked in what goes to the model and in *Copy result*.
+
+## 0.7.0-beta.17
+
+- **Learn a program** (User manuals), first round, with two ways into the same manual. Only English and Chinese so far.
+  - **Learn on its own**: PKM looks at the names of a program's buttons and menus, lists the functions it expects, and tries each in a new, empty window. A function
+    counts as proven only when a program read its result back. You set the most credits it may cost, and can stop it.
+  - **With me**: do it yourself in that program and talk. PKM writes down each step with your words, proposes what to be careful about, and writes it into the manual
+    after you have read it. Only that window is recorded, never passwords, nothing during a pause (F8), and no picture goes to a model.
+  - *Copy result* has the names of the buttons and the times, with what you typed masked.
+
 ## 0.7.0-beta.16
 
 - **The page has tabs: Tasks, Showroom, User manuals**, with a list at the left as in Real Browser: past tasks, past test runs, programs. It opens where you
