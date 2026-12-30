@@ -141,7 +141,7 @@ test("a check for people: he is told at once, once; PKM does not touch it, tries
   const r = await tool("web_search", { query: ["one", "two"] });
   assert.deepEqual([r.status, r.takeover.kind, state.asked], ["handoff", "check", ["one"]], "stopped there");
   const [n] = await p.needs();
-  assert.match(n.ask.essence.en ?? n.ask.essence, /check for people/);
+  assert.match(n.ask.essence.en ?? n.ask.essence, /wants to know that a person is here\. Do it yourself\.$/);
   assert.match(JSON.stringify(n.ask.from.name), /copilot/);
   assert.deepEqual([n.requiresAction, n.ask.actions.map(a => a.id)], [true, ["show", "done"]]);
   const told = (await p.rb("audit.list", { limit: 50 })).entries.find(e => e.op === "takeover");

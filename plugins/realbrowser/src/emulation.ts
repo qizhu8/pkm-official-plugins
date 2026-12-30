@@ -61,11 +61,13 @@ export function targetCommands(e: Emulation, engineUserAgent: string, kind: "pag
   const out: Command[] = [];
   const languages = e.languages?.length ? e.languages : e.locale ? [e.locale] : [];
   const userAgent = e.userAgent || engineUserAgent;
-  if (e.userAgent || languages.length) {
+  // Languages alone stand in the profile and the start options (flags.ts), which is enough for pages, frames and workers. This command
+  // would take the browser's own client hints away: a Chrome that no longer says that it is one.
+  if (e.userAgent) {
     const major = /Chrome\/(\d+)/.exec(userAgent)?.[1] ?? "0";
     const params: Record<string, unknown> = { userAgent };
     if (languages.length) params.acceptLanguage = acceptLanguage(languages);
-    if (e.userAgent && e.uaPlatform) {
+    if (e.uaPlatform) {
       params.platform = ({ Windows: "Win32", macOS: "MacIntel", Linux: "Linux x86_64", Android: "Linux armv8l" } as Record<string, string>)[e.uaPlatform] ?? e.uaPlatform;
       params.userAgentMetadata = { brands: BRANDS(major), fullVersion: /Chrome\/([\d.]+)/.exec(userAgent)?.[1] ?? major, platform: e.uaPlatform,
         platformVersion: "", architecture: "x86", model: "", mobile: e.uaPlatform === "Android" };

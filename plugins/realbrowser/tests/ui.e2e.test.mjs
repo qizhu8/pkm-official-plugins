@@ -106,8 +106,17 @@ test("a computer with Edge: a browser needs a name and one click, opens as its o
   assert.ok(await view.locator("#pretend").isHidden());
   await shot("en-03-closed");
 
+  // He opens it himself: his alone, and it says so. Agents are let in with one question in one line.
   await view.locator("#open").click();
+  await view.locator("#handWindow", { hasText: "Agents cannot use this window." }).waitFor();
+  assert.deepEqual([(await rb("state")).windows, await view.locator("#start").isHidden(), await view.locator("#close").isVisible()], [[], true, true]);
+  await shot("en-03-by-hand");
+  await view.locator("#toControl").click();
+  await view.locator("#dialogText", { hasText: "closes and opens again with the same pages" }).waitFor();
+  await shot("en-03-let-agents-help");
+  await view.locator("#dialogOk").click();
   await view.locator("#ownWindow").waitFor();
+  await view.locator("#toHand", { hasText: "Continue by hand only" }).waitFor();
   const w = (await rb("state")).windows[0];
   assert.equal(w.headless, false, "its own window");
   await rb("view.navigate", { window: w.windowId, url: site.url("/env.html") });
@@ -343,6 +352,8 @@ test("which program opens a browser: seen and switched at Open and in the header
 
   const { id } = (await rb("state")).identities[0];
   await view.locator("#open").click();
+  await view.locator("#handWindow").waitFor();
+  await rb("control", { identity: id });
   await view.locator("#headProgram", { hasText: "Microsoft Edge" }).waitFor();
   const w = (await rb("state")).windows[0];
   await rb("view.navigate", { window: w.windowId, url: site.url("/env.html") });

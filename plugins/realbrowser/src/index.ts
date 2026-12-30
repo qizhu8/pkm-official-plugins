@@ -23,7 +23,8 @@ import { parseSite, SiteApprovals, siteOf } from "./sites.js";
 import { accountOf, adopt, type Program, programId, programOf, programs, signsInByItself, used } from "./programs.js";
 import { appLimit, browserMemory, CHECK_MS, HIDDEN_LIMIT, judge, judgeApp, measure, occupied, SETTLED_MS } from "./memory.js";
 import { inputCommands, LiveView, type ViewOptions } from "./live.js";
-import { BrowserWindow, languagesFile, type HandedOver } from "./window.js";
+import { BrowserWindow, languagesFile, preparePreferences, type HandedOver } from "./window.js";
+import { ByHand, byHandOnly, goesBack, inUse } from "./byhand.js";
 import { IdentityLog, timeline, keptUrl, pageName, toHar } from "./activity.js";
 import { BookmarkStore, browserBookmarkFiles, flatten, parseChrome, parseHtml, search as searchBookmarks, SHARED, toHtml, type Tree } from "./bookmarks.js";
 import { PERMISSION_NAMES, type SitePermissionChoice } from "./model.js";
@@ -44,7 +45,7 @@ import { onlyThis, Permissions } from "./permission.js";
 import { hiddenWindows, pidOf, type HiddenHost } from "./hidden.js";
 import type { Place } from "./badge.js";
 
-interface Settings extends SearchSettings { engineMirror: string; ipEcho: string; recordingRetentionDays: number; maxGrantMinutes: number }
+interface Settings extends SearchSettings { ownByHand: boolean; engineMirror: string; ipEcho: string; recordingRetentionDays: number; maxGrantMinutes: number }
 
 const fail = (message: string, code?: string, extra: Record<string, unknown> = {}) => Object.assign(new Error(message), code ? { code } : {}, extra);
 const actorOf = (call: CallInfo) => call.actor ?? (call.caller ? `plugin:${call.caller}` : "user:local");
@@ -97,6 +98,7 @@ const appHost: Host = {
 const apps = new PluginApps(appHost);
 const jobHost: JobHost = {
   windows: () => [...windows.values()].filter(w => w.alive),
+  hand: () => hand.all(),
   owned: w => !!apps.ownerOf(w.identity.id),
   driver: (w, tab) => driverOf(w, tab).driver,
   taken: (w, tab) => handoffs.get(`${w.id}:${tab}`)?.kind === "user",
@@ -105,6 +107,13 @@ const jobHost: JobHost = {
   changed: () => { void current.publish("realbrowser.access.changed", {}, { durable: false }).catch(() => undefined); },
 };
 const jobs = new Jobs(() => current, jobHost);
+/** Browsers that only the user uses: nothing is connected to them. */
+const hand = new ByHand({ ctx: () => current, folder: id => store.folder(id), changed: (id, open) => {
+  jobs.look();
+  audit.append({ actor: open ? "user:local" : "system", op: open ? "byhand.open" : "byhand.closed", identity: id, outcome: "done" });
+  void current.publish(open ? "realbrowser.window.opened" : "realbrowser.window.closed", { identityId: id, byHand: true }, { durable: false }).catch(() => undefined);
+  if (!open) forgetPrivate(id);
+} });
 
 function logOf(id: string): IdentityLog {
   let l = logs.get(id);
@@ -135,6 +144,8 @@ const recordingsDir = (ctx: PluginContext) => path.join(ctx.dataDir, "recordings
 
 function windowOf(id: unknown): BrowserWindow {
   const w = typeof id === "string" ? windows.get(id) : undefined;
+  const mine = w?.alive ? null : hand.was(id);
+  if (mine) throw byHandOnly(store.get(mine.identity).name);
   if (!w || !w.alive) throw fail(`no open window ${String(id)}`, "NO_WINDOW");
   return w;
 }
@@ -158,7 +169,8 @@ function windowSummary(w: BrowserWindow, full: boolean, agent = !!currentCall())
 function identitySummary(ctx: PluginContext, i: Identity) {
   const w = [...windows.values()].find(x => x.identity.id === i.id && x.alive);
   const program = programOf(ctx.dataDir, i), usable = (() => { try { return opener(ctx, i); } catch { return null; } })(), shown = usable ?? program;
-  return { ...i, usedBy: apps.ownerOf(i.id), opensWith: usable?.name ?? null, note: notes.get(i.id) ?? null, proxyLabel: i.proxy ? proxyLabel(i.proxy) : null, windowId: w?.id ?? null, agentSites: siteApprovals.list(i.id),
+  const mine = hand.get(i.id);
+  return { ...i, byHand: mine ? { since: mine.since, program: mine.program } : null, usedBy: apps.ownerOf(i.id), opensWith: usable?.name ?? null, note: notes.get(i.id) ?? null, proxyLabel: i.proxy ? proxyLabel(i.proxy) : null, windowId: w?.id ?? null, agentSites: siteApprovals.list(i.id),
     // The program (its path for the details), whether it signs in by itself, the account it is signed in with, and whether switching leaves sign-ins behind.
     program: { id: shown.id, name: shown.name, path: shown.path, signsIn: signsInByItself(shown.id) }, account: accountOf(store.profileDir(i.id, shown.id)),
     profiles: programs(ctx.dataDir).map(p => p.id).filter(p => used(store.profileDir(i.id, p)) && (i.profileOf || p === shown.id)),
@@ -279,6 +291,7 @@ function prepared(ctx: PluginContext, id: string): { identity: Identity; path: s
 }
 
 interface LaunchRequest { identity: string; headless?: boolean; url?: string; agentAudio?: boolean; extraArgs?: unknown; windowSize?: { width: number; height: number };
+  /** With the pages it had, as the browser kept them itself. */ restore?: boolean;
   /** A restarted browser keeps its window id (grants and agents name it) and gets its pages back. */
   windowId?: string }
 
@@ -302,6 +315,7 @@ function wire(ctx: PluginContext, w: BrowserWindow) {
 async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise<BrowserWindow> {
   let identity = store.get(p.identity);
   if (p.url !== undefined && !navigable(p.url)) throw fail("url must be http(s) or about:blank");
+  if (hand.get(identity.id)) throw by.startsWith("user:") ? fail("This browser is open by hand only. Close it first, or let agents help.", "BY_HAND") : byHandOnly(identity.name);
   const running = [...windows.values()].find(w => w.identity.id === identity.id && w.alive);
   if (running) {
     // A plugin's hidden one goes for the user's window, unless there is no screen for it (said below).
@@ -326,6 +340,7 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
   }
   const ready = prepared(ctx, identity.id);
   identity = ready.identity;
+  await freeProfile(ready.profile, ready.path, programOf(ctx.dataDir, identity).name);
   const extraArgs = checkExtraArgs(p.extraArgs);
   const started = (async () => {
     // The password is read once per window (a changed password applies to the next window).
@@ -340,9 +355,14 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
     }
     try {
       const w = await BrowserWindow.launch(ctx, identity, ready.path, ready.profile, {
-        headless: !!p.headless, eye: !p.headless, plain: !!p.headless && !!apps.ownerOf(identity.id), passwordStore: passwordStore(!!p.headless || !!apps.ownerOf(identity.id)), tabCapture: !!p.agentAudio, fakeMicFile: micFile ? `${micFile}%noloop` : undefined, extraArgs, windowSize: p.windowSize,
+        headless: !!p.headless, eye: !p.headless, plain: !!p.headless && !!apps.ownerOf(identity.id), passwordStore: passwordStore(!!p.headless || !!apps.ownerOf(identity.id)), tabCapture: !!p.agentAudio, fakeMicFile: micFile ? `${micFile}%noloop` : undefined, extraArgs, windowSize: p.windowSize, ...(p.restore ? { restore: true } : {}),
       }, bridge, p.windowId, { labelled: true, hiddenBefore: fs.existsSync(hiddenFile(identity.id)) });
       wire(ctx, w);
+      // The browser puts its pages back one after another: it is ready when all that are there answer.
+      if (p.restore) for (let still = 0, end = Date.now() + 8000; still < 4 && Date.now() < end; await new Promise(r => setTimeout(r, 75))) {
+        const tabs = [...w.tabs.values()], answers = await Promise.all(tabs.map(x => x.sessionId ? w.cdp.send("Page.getNavigationHistory", {}, x.sessionId, 2000).then(() => true, () => false) : false));
+        still = tabs.length && answers.every(Boolean) ? still + 1 : 0;
+      }
       audit.append({ actor: by, op: "window.open", identity: identity.id, window: w.id, outcome: "done", detail: { headless: !!p.headless, agentAudio: !!p.agentAudio } });
       await ctx.publish("realbrowser.window.opened", { windowId: w.id, identityId: identity.id, by }, { durable: false }).catch(() => undefined);
       await apps.launched(w);
@@ -362,6 +382,65 @@ async function launch(ctx: PluginContext, p: LaunchRequest, by: string): Promise
   })();
   starting.set(identity.id, started);
   try { return await started; } finally { starting.delete(identity.id); }
+}
+
+/** Never two programs on one profile, and none that is older than what is in it. */
+async function freeProfile(profile: string, file: string, name: string) {
+  // One that was just closed may still be writing.
+  for (const end = Date.now() + 4000; inUse(profile); await new Promise(r => setTimeout(r, 50))) if (Date.now() > end) throw fail("This browser is open already, but PKM does not hold it. Close its window first.", "IN_USE");
+  const back = goesBack(profile, file);
+  if (back) throw fail(`This browser was last opened with version ${back.had}, and ${name} here is version ${back.is}. An older version could damage what is kept in it. Update ${name} first.`, "OLDER_VERSION");
+}
+
+/**
+ * How he gets his own browser when he opens it: by hand only, as plain as the program itself. With control only when that is what he
+ * set up: an agent may use it now, it pretends to be somewhere else (that takes the connection), or his own choice in the settings.
+ */
+async function opensByHand(i: Identity): Promise<boolean> {
+  if (!hasDisplay() || apps.ownerOf(i.id) || i.id === searchIdentity()) return false;
+  const e = i.emulation;
+  if (e.country || e.locale || e.languages?.length || e.timezone || e.geolocation || e.userAgent) return false;
+  if ((await settingsOf(current)).ownByHand === false) return false;
+  return !grants.covers(i.id, "").agent && ![...permitted.values()].some(ids => ids.has(i.id));
+}
+async function startByHand(ctx: PluginContext, id: string, o: { restore?: boolean; urls?: string[]; was?: string } = {}) {
+  if (!hasDisplay()) throw fail("this PKM runs on a machine without a desktop, so it cannot show a browser window here", "NO_DISPLAY");
+  const { identity, path: file, profile } = prepared(ctx, id), name = programOf(ctx.dataDir, identity).name;
+  await freeProfile(profile, file, name);
+  // Nothing is pretended: that would take the connection. The proxy he set stays, or sites would see another address.
+  preparePreferences({ ...identity, emulation: identity.emulation.webrtc ? { webrtc: identity.emulation.webrtc } : {} }, profile, false);
+  const password = identity.proxy ? await getPassword(ctx, id) : undefined, bridge = identity.proxy ? await detached.runInAsyncScope(() => startBridge(identity.proxy!, async () => password, m => ctx.log.warn(m))) : null;
+  return hand.start(identity, { path: file, name }, profile, { ...o, bridge, passwordStore: passwordStore(false) });
+}
+/** From a window that agents could use to one that is his alone, with the same pages. No agent has access to it afterwards. */
+async function toHand(ctx: PluginContext, id: string) {
+  const identity = store.get(id), w = runningOf(id);
+  if (hand.get(id)) return;
+  if (apps.ownerOf(id)) throw fail("this browser belongs to a plugin", "INVALID_ARGUMENT");
+  if (!hasDisplay()) throw fail("this PKM runs on a machine without a desktop, so it cannot show a browser window here", "NO_DISPLAY");
+  if (w && identity.burn) throw fail("closing this browser deletes it; it cannot be opened again by hand", "INVALID_ARGUMENT");
+  stopAgents({ identityId: id });
+  await refreshAccess();
+  const urls = w?.options.headless ? pagesOf(w).urls : null;
+  if (w) {
+    // The browser keeps its tab groups with its pages: none that speaks of agents may come back.
+    for (const tab of control.hiddenTabs(w.id)) control.hide(w.id, tab, false);
+    await w.label.changed().catch(() => undefined);
+    await w.close();
+    reopen.delete(id);
+  }
+  await startByHand(ctx, id, { ...(urls ? { urls } : w ? { restore: true } : {}), ...(w ? { was: w.id } : {}) });
+}
+/** Agents are let in: closed, and opened again with the same pages, so that it can be controlled. */
+async function toControl(ctx: PluginContext, id: string, by: string) {
+  if (!hand.get(id)) return null;
+  await hand.close(id, true);
+  return launch(ctx, { identity: id, restore: true }, by);
+}
+function forgetPrivate(id: string) {
+  let i: Identity | null = null;
+  try { i = store.get(id); } catch { return; }
+  if (i.burn) burnt(current, i);
 }
 
 /** Pages of hidden browsers PKM closed or restarted itself, for the next time they open (in memory only). */
@@ -385,7 +464,7 @@ async function openPages(w: BrowserWindow, { urls, active, hidden }: Pages) {
  * An update of this plugin while browsers are open. PKM starts the new version in the same run of PKM and leaves the programs of
  * the old one running: they are taken over as they are, with everything the user is signed in to. What cannot go on is opened again.
  */
-interface Handover { pkm: number; windows: HandedOver[]; again: Array<{ identity: string; pages: Pages }> }
+interface Handover { pkm: number; windows: HandedOver[]; again: Array<{ identity: string; pages: Pages }>; /** By hand, but through PKM's proxy, which ends with this version. */ hand?: string[] }
 /** They go on without this version. */
 const handed = new Set<string>();
 const handoverFile = (ctx: PluginContext) => path.join(ctx.dataDir, "handover.json");
@@ -399,7 +478,8 @@ async function handOver(ctx: PluginContext) {
     }
     await w.kill().catch(() => undefined);
   }));
-  if (file.windows.length || file.again.length) fs.writeFileSync(handoverFile(ctx), JSON.stringify(file), { mode: 0o600 });
+  file.hand = await hand.letGo();
+  if (file.windows.length || file.again.length || file.hand.length) fs.writeFileSync(handoverFile(ctx), JSON.stringify(file), { mode: 0o600 });
 }
 /** Returns the identities whose windows go on. */
 async function takeOver(ctx: PluginContext): Promise<Set<string>> {
@@ -423,6 +503,7 @@ async function takeOver(ctx: PluginContext): Promise<Set<string>> {
   }
   // Nobody holds these any more.
   for (const process of running) await ctx.call("pkm.process", "kill", { process, signal: "KILL" }, { deadlineMs: 5000 }).catch(() => undefined);
+  if (same && file!.hand?.length) setTimeout(() => { for (const id of file!.hand!) void startByHand(ctx, id, { restore: true }).catch(error => ctx.log.warn(`a window could not be opened again after the update: ${(error as Error).message}`)); }, 500);
   if (same && file!.again.length) setTimeout(() => {
     for (const { identity, pages } of file!.again) {
       reopen.set(identity, pages);
@@ -514,15 +595,16 @@ function onWindowClosed(ctx: PluginContext, w: BrowserWindow) {
   void ctx.publish("realbrowser.window.closed", { windowId: w.id, identityId: w.identity.id }, { durable: false }).catch(() => undefined);
   let identity: Identity | null = null;
   try { identity = store.get(w.identity.id); } catch { /* deleted meanwhile */ }
-  if (identity?.burn) {
-    // Burn after use: the profile, the identity and its proxy secret are gone with the window.
-    try { store.delete(identity.id); } catch { /* already gone */ }
-    logs.delete(identity.id);
-    marks.delete(identity.id);
-    void ctx.call("pkm.secrets", "delete", { key: secretKey(identity.id) }).catch(() => undefined);
-    grants.revoke({ identityId: identity.id });
-    audit.append({ actor: "system", op: "identity.burned", identity: identity.id, outcome: "done" });
-  }
+  if (identity?.burn) burnt(ctx, identity);
+}
+/** Burn after use: the profile, the identity and its proxy secret are gone with the window. */
+function burnt(ctx: PluginContext, identity: Identity) {
+  try { store.delete(identity.id); } catch { /* already gone */ }
+  logs.delete(identity.id);
+  marks.delete(identity.id);
+  void ctx.call("pkm.secrets", "delete", { key: secretKey(identity.id) }).catch(() => undefined);
+  grants.revoke({ identityId: identity.id });
+  audit.append({ actor: "system", op: "identity.burned", identity: identity.id, outcome: "done" });
 }
 
 let secretService: boolean | null = null;
@@ -541,7 +623,9 @@ function passwordStore(headless: boolean): "basic" | undefined {
 async function withIdentity<T>(ctx: PluginContext, id: string, fn: (w: BrowserWindow) => Promise<T>): Promise<T> {
   const running = [...windows.values()].find(w => w.identity.id === id && w.alive);
   if (running) return fn(running);
+  if (hand.get(id)) throw fail("This browser is open by hand only, so PKM cannot look into it. Close it first.", "BY_HAND");
   const ready = prepared(ctx, id);
+  await freeProfile(ready.profile, ready.path, programOf(ctx.dataDir, ready.identity).name);
   const w = await BrowserWindow.launch(ctx, { ...ready.identity, proxy: null }, ready.path, ready.profile, { headless: true, passwordStore: passwordStore(true) }, null);
   try { return await fn(w); } finally { await w.close(); }
 }
@@ -637,6 +721,8 @@ const attend = new Attend({
   },
   over: (window, tab) => { if (handoffs.get(`${window}:${tab}`)?.kind !== "user") handoffs.delete(`${window}:${tab}`); },
   other: id => search.use(id),
+  canByHand: window => { const w = windows.get(window); return hasDisplay() && !!w && !w.identity.burn && !apps.ownerOf(w.identity.id); },
+  byHand: async window => { const w = windowOf(window); await withDeadline(null, () => toHand(current, w.identity.id)); },
   audit: e => { const w = windows.get(e.window); audit.append({ actor: "system", op: e.op, identity: w?.identity.id, window: e.window, tab: e.tab, outcome: e.outcome, detail: e.detail }); },
 });
 
@@ -1044,7 +1130,7 @@ async function askAccess(ctx: PluginContext, needs: AccessError["needs"], actor:
   const minutes = Math.min(DEFAULT_GRANT_MINUTES, (await settingsOf(ctx)).maxGrantMinutes || DEFAULT_GRANT_MINUTES);
   const who = actor.replace(/^mcp:[^/]*\//, "").replace(/:[0-9a-f-]{6,}$/i, "") || "An agent";
   const [en, zh] = ACCESS_WORDS[needs.kind];
-  const program = programOf(ctx.dataDir, identity), company = signsInByItself(program.id);
+  const program = programOf(ctx.dataDir, identity), company = signsInByItself(program.id), again = hand.get(identity.id) ? { en: " Its window closes and opens again with the same pages: save what you are writing there first.", zh: "它的窗口会关闭，再带着同样的网页打开：请先保存正在填写的内容。" } : { en: "", zh: "" };
   // The title is all a small notice shows: it says already that the sign-ins come with it.
   const title = `${who} wants to ${en} “${identity.name}” for ${minutes} min, with your sign-ins${company ? " and your Windows account" : ""}`.slice(0, 480);
   // What it means, before the user says yes.
@@ -1055,7 +1141,7 @@ async function askAccess(ctx: PluginContext, needs: AccessError["needs"], actor:
     arguments: { identityId: identity.id, windowId: needs.windowId, kind: needs.kind, minutes }, timeoutMs: 60 * 60_000,
     detail: { title: { en: title, "zh-hans": `${who} 想要${zh}“${identity.name}”${minutes} 分钟，并使用你的登录${company ? "和 Windows 账号" : ""}`.slice(0, 480) },
       feature: { en: "Real Browser", "zh-hans": "真实浏览器" },
-      action: { en: `Lets ${who} ${en} “${identity.name}” for ${minutes} min (sites it has not visited still ask). ${means.en}`, "zh-hans": `允许 ${who} ${zh}“${identity.name}”${minutes} 分钟（未访问过的网站仍会询问）。${means["zh-hans"]}` },
+      action: { en: `Lets ${who} ${en} “${identity.name}” for ${minutes} min (sites it has not visited still ask).${again.en} ${means.en}`, "zh-hans": `允许 ${who} ${zh}“${identity.name}”${minutes} 分钟（未访问过的网站仍会询问）。${again.zh}${means["zh-hans"]}` },
       kind: needs.kind === "cookies" ? "read" : "command", grant: needs.kind === "cookies" ? "read" : "execute",
       askedBy: { kind: "agent", name: who, names: { en: who, "zh-hans": who } }, identityId: identity.id, windowId: needs.windowId, access: needs.kind, minutes, lasts: "minutes", lastsMinutes: minutes } });
   accessAsks.set(key, { approvalId: a.id, identityId: identity.id, windowId: needs.windowId, kind: needs.kind, minutes, state: "pending", at: Date.now(), actor });
@@ -1080,6 +1166,7 @@ async function accessDecided(ctx: PluginContext, approval: { id?: string; state?
     await refreshAccess();
   } else if (approval.state === "denied") accessAsks.set(key, { ...ask, state: "denied", at: Date.now() });
   else accessAsks.delete(key);
+  if (approval.state === "approved" && hand.get(ask.identityId)) await withDeadline(null, () => toControl(ctx, ask.identityId, "user:local")).catch(error => ctx.log.warn(`agents could not be let in: ${(error as Error).message}`));
   await ctx.publish("realbrowser.access.changed", { identityId: ask.identityId }, { durable: false }).catch(() => undefined);
 }
 
@@ -1203,7 +1290,7 @@ function agentTools() {
     });
   return {
     identities: tool("identities", async () => ({ identities: store.list().filter(i => !apps.ownerOf(i.id)).map(i => ({ id: i.id, name: i.name, country: i.emulation.country ?? null,
-      proxy: i.proxy ? `${i.proxy.scheme}://${i.proxy.host}:${i.proxy.port}` : null, burn: i.burn,
+      proxy: i.proxy ? `${i.proxy.scheme}://${i.proxy.host}:${i.proxy.port}` : null, burn: i.burn, ...(hand.get(i.id) ? { byHand: true } : {}),
       access: grants.active().filter(g => g.identityId === i.id).map(g => ({ kinds: g.kinds, windowId: g.windowId, expiresAt: g.expiresAt })) })) })),
     bookmarks: tool("bookmarks", async p => {
       const identity = store.get(p.identity ?? (typeof p.window === "string" ? windowOf(p.window).identity.id : undefined));
@@ -1218,6 +1305,8 @@ function agentTools() {
     open_window: tool("open_window", async (p, ctx, call) => {
       const identity = store.get(p.identity);
       const permit = await mayUse(identity, null, "control");
+      // He uses it by hand: also with a permission he gave before, he is asked, because its window closes for a moment.
+      if (hand.get(identity.id)) throw new AccessError(`the user uses the browser "${identity.name}" by hand only; agents cannot see or use this window. PKM asks the user whether to let you in`, { identityId: identity.id, windowId: null, kind: p.audio ? "audio" : "control", line: lineOf(identity, p.audio ? "audio" : "control") });
       if (!permit || (p.audio && !await mayUse(identity, null, "audio")))
         throw new AccessError(`the user has not let agents open windows of identity "${identity.name}"${p.audio ? " with audio" : ""}; PKM asks them`,
           { identityId: identity.id, windowId: null, kind: p.audio ? "audio" : "control", line: lineOf(identity, p.audio ? "audio" : "control") });
@@ -1487,7 +1576,7 @@ function cleanupPlan(ctx: PluginContext) {
 
 async function purge(ctx: PluginContext, items: string[]) {
   const freed: Record<string, number> = {};
-  if (items.includes("identities") || items.includes("engine")) for (const w of [...windows.values()]) await w.close().catch(() => undefined);
+  if (items.includes("identities") || items.includes("engine")) { for (const w of [...windows.values()]) await w.close().catch(() => undefined); for (const h of hand.all()) await hand.close(h.identity); }
   if (items.includes("engine")) freed.engine = engine.remove(ctx.dataDir);
   if (items.includes("identities")) {
     for (const i of store.list()) await ctx.call("pkm.secrets", "delete", { key: secretKey(i.id) }).catch(() => undefined);
@@ -1967,6 +2056,7 @@ function userApi() {
       if (!to) throw fail(`no program ${String(p.program)} on this computer`, "INVALID_ARGUMENT");
       const w = [...windows.values()].find(x => x.identity.id === identity.id && x.alive), pages = w ? pagesOf(w) : null, headless = !!w?.options.headless;
       if (w && identity.burn) throw fail("closing this browser deletes it; it cannot be switched while it is open", "INVALID_ARGUMENT");
+      if (hand.get(identity.id)) throw fail("This browser is open by hand only. Close it first.", "WINDOW_OPEN");
       if (w && !p.reopen) throw fail("close the browser first, or ask to open it again", "WINDOW_OPEN");
       if (w) await w.close();
       reopen.delete(identity.id);
@@ -1991,6 +2081,7 @@ function userApi() {
     }),
     "identities.delete": u("identities.delete", async (p, ctx) => {
       for (const w of [...windows.values()]) if (w.identity.id === p.id) await w.close().catch(() => undefined);
+      await hand.close(p.id);
       store.delete(p.id);
       await apps.forget(p.id);
       logs.delete(p.id);
@@ -2045,7 +2136,18 @@ function userApi() {
     }),
     launch: u("launch", async (p, ctx, call) => windowSummary(await launch(ctx, { identity: p.identity, headless: p.headless === true, url: p.url, agentAudio: p.agentAudio === true,
       extraArgs: p.extraArgs, windowSize: p.windowSize }, actorOf(call)), true)),
-    close: u("close", async p => { await windowOf(p.window).close(); return { closed: true }; }),
+    /** His own browser, when he opens it himself: by hand only, unless he set it up otherwise. `url`: also into the one that is open. */
+    open: u("open", async (p, ctx, call) => {
+      const identity = store.get(p.identity), w = runningOf(identity.id);
+      if (p.url !== undefined && !navigable(p.url)) throw fail("url must be http(s)", "INVALID_ARGUMENT");
+      if (w || !hand.get(identity.id) && (p.agentAudio === true || !await opensByHand(identity))) return windowSummary(await launch(ctx, { identity: identity.id, agentAudio: p.agentAudio === true, ...(p.url ? { url: p.url } : {}) }, actorOf(call)), true);
+      if (!hand.get(identity.id)) await startByHand(ctx, identity.id, { urls: p.url ? [p.url] : [] });
+      return { byHand: true, identityId: identity.id };
+    }),
+    /** "Continue by hand only", and back. */
+    byhand: u("byhand", async (p, ctx) => { await toHand(ctx, store.get(p.identity).id); return { byHand: true }; }),
+    control: u("control", async (p, ctx, call) => { const w = await toControl(ctx, store.get(p.identity).id, actorOf(call)); return w ? windowSummary(w, true) : { byHand: false }; }),
+    close: u("close", async p => { if (p.identity) await hand.close(store.get(p.identity).id); else await windowOf(p.window).close(); return { closed: true }; }),
     mute: u("mute", async p => { const w = windowOf(p.window); await w.setMute(p.on !== false); return windowSummary(w, true); }),
     "cookies.export": u("cookies.export", async (p, ctx, call) => {
       secretsHere(call);
@@ -2073,6 +2175,7 @@ function userApi() {
       for (const site of preset) siteApprovals.approve(identity.id, site);
       audit.append({ actor: actorOf(call), op: "grant", identity: identity.id, window: g.windowId ?? undefined, outcome: "done", detail: { kinds: g.kinds, expiresAt: g.expiresAt } });
       await refreshAccess();
+      try { await toControl(ctx, identity.id, actorOf(call)); } catch (error) { grants.revoke({ id: g.id }); throw error; }
       await ctx.publish("realbrowser.access.changed", { identityId: identity.id }, { durable: false }).catch(() => undefined);
       return g;
     }),
@@ -2260,7 +2363,7 @@ function controlApi() {
     if (!call.caller || !/^pkm\.[a-z0-9-]+$/.test(call.caller)) throw fail("this is for PKM's own plugins", "PLUGINS_ONLY");
     return fn(call.caller, p ?? {}, call);
   };
-  const hiddenHost: HiddenHost = { windows: () => [...windows.values()].filter(w => w.alive) };
+  const hiddenHost: HiddenHost = { windows: () => [...windows.values()].filter(w => w.alive), hand: () => hand.all() };
   return {
     /** "Agent Controlled" while a job holds the window; attach again before `until`. Refused when the tab in front is hidden, or when it cannot be shown. */
     attach: m(async (plugin, p) => {
@@ -2286,7 +2389,9 @@ export default definePlugin({
     // Profiles from before 0.8.1 get their owner noted once; nothing in them is touched.
     for (const i of store.list()) if (!i.profileOf && used(store.profileDir(i.id))) store.update(i.id, adopt(ctx.dataDir, i, store.profileDir(i.id)));
     await apps.load();
+    for (const i of store.list()) hand.find(i, store.profileDir(i.id, i.program ?? ""));
     const kept = await takeOver(ctx);
+    for (const h of hand.all()) kept.add(h.identity);
     // When this version runs: PKM delivers its events only then.
     setTimeout(() => void dropOldSettings(ctx), 500).unref?.();
     await sweepLeftovers(ctx, kept).catch(error => ctx.log.warn(`cleanup of leftovers: ${(error as Error).message}`));

@@ -51,6 +51,51 @@ to install it.
   `AADWebSiteSSOUsingThisProfileEnabled`: "Per Profile: No"); there is no documented flag, so PKM offers no switch, says it, and does not
   suggest Edge for a browser meant to be separate. Chrome does the like only when a policy says so (`CloudAPAuthEnabled`, off when unset).
 
+## By hand, and checks for people
+
+Chromium tells every page `navigator.webdriver = true` once it is started with `--remote-debugging-pipe`, also when nobody is connected
+(`content/child/runtime_features.cc`: `kRemoteDebuggingPipe` → `EnableAutomationControlled`). Checks for people act on it: Cloudflare's own
+documentation says that automated browsers are not supported for its challenges. So a person alone in his window was taken for a program.
+
+**A browser the user opens himself is started by hand only** (`src/byhand.ts`, `open`, setting `ownByHand`): the program with its profile
+folder and, if he set one, his proxy; no pipe or port, no connection, script, extension or emulation. PKM knows its process and
+whether it runs, nothing of what is in it. Agents cannot see or use it (`BY_HAND`); Desktop Control gets it as hidden. When he lets an agent in
+(`open_window` asks him, *Allow agents*, *Let agents help* = `control`) it is asked to close, never ended by force (Windows: a close message to its windows, so
+pages may still ask him; Linux and macOS: a request to end), and started with control and `--restore-last-session`: the same pages, and sign-ins that last until the browser closes. *Continue by hand only* (`byhand`) is the way
+back; agents' access ends with it. Started with control from the beginning: browsers that pretend to be somewhere else, that use the agents'
+sound, that an agent may use already, those of other plugins, those without a window, and the Search browser.
+
+**What PKM does not do, not as an option either:** it does not hide that a browser is or can be controlled, does not change what a browser says
+about itself to look like another, and does not answer, click or pass on checks for people, by program or through a service. Such a check asks
+whether a person is there. An answer by a program would be a lie to the site, would cost the user the trust of it, and is exactly what he must be
+able to rely on PKM not to do. In a window with control a check makes the agents wait, and he is told: do it yourself, or continue by hand only.
+
+**Measured** with a page of our own (`tests/perf/plain-matrix.mjs`; Chrome 159, Edge 159, Chrome for Testing 159 on Linux), as a page and as a frame of
+another site in it, 39 properties each, against the same program started without PKM. (Not compared: graphics, this computer had none.)
+
+| Started as | What a page sees differently |
+|---|---|
+| by hand only | nothing |
+| with control, as every window was until 0.10.0-beta.5 | `webdriver` is true |
+| only `--remote-debugging-pipe`, nobody connected | `webdriver` is true |
+| pipe, and attached / `Page.enable` / `Runtime.enable` / a script in a world of its own | no more than with the pipe alone |
+| PKM's other start options, without the pipe | nothing |
+| pretend to be in a country | language, time zone, `webdriver`; until 0.10.0-beta.5 also no client hints at all |
+| another user agent | the user agent; client hints only when a platform is given |
+| WebRTC only through a proxy | no local WebRTC addresses |
+| inside PKM, without a window | `webdriver`, and "HeadlessChrome" in the user agent |
+
+Not in the table, because a page cannot tell: Chrome for Testing names itself "Chromium", without "Google Chrome", also by hand. Prefer an
+installed browser. What a check really decides also depends on the network and the address; no page of ours can show that. A widget of
+your own can (free, about five minutes; Cloudflare's dummy keys always pass or always fail by design and prove nothing):
+
+1. Open <https://dash.cloudflare.com/?to=/:account/turnstile> and sign in, or sign up with an address and a password. No card is needed.
+2. **Add widget**. Widget name: `my own check`. Region, when asked: Rest of World.
+3. **Hostname management**: add `localhost`, without `http://` and without a port.
+4. **Widget mode**: Managed. **Pre-clearance**: No. Then **Create**.
+5. Copy the **site key** (it begins with `0x`). It is public. Leave the secret key where it is: it is not needed.
+6. `node plugins/realbrowser/tests/perf/own-check.mjs <site key>`, and open `http://localhost:8787` in each browser you want to compare.
+
 ## Privileges and trust
 
 `privileges: ["process", "unconfined", "approvals"]`. The browser is *you* browsing, not a plugin fetching: it must

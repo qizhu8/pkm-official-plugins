@@ -146,6 +146,7 @@
             <button class="pkm-btn" id="pretendOff" type="button" data-i18n="rb.pretend.off">Turn off</button></div>
           <div class="pkm-banner" id="agentBar" hidden><span class="codicon codicon-robot"></span><span id="agentText"></span>
             <button class="pkm-btn" id="agentShow" type="button" data-i18n="rb.own.front">Show window</button>
+            <button class="pkm-btn" id="agentHand" type="button" data-i18n="rb.hand.go">Continue by hand only</button>
             <button class="pkm-btn" id="agentResume" type="button" data-i18n="rb.resume">Hand back to the agent</button>
             <button class="pkm-btn" id="agentTake" type="button" data-i18n="rb.take">Take over</button>
             <button class="pkm-btn danger" id="agentStop" type="button" data-i18n="rb.stop">Stop agents</button></div>
@@ -171,8 +172,16 @@
               <p data-i18n="rb.own.text">Open in its own window.</p>
               <button class="pkm-btn primary" id="ownFront" type="button"><span class="codicon codicon-link-external"></span><span data-i18n="rb.own.front">Show window</span></button>
               <button class="pkm-btn primary" id="ownHere" type="button" data-i18n="rb.own.here" hidden>Show it here</button>
+              <div class="rb-row"><button class="pkm-btn" id="toHand" type="button" data-i18n="rb.hand.go">Continue by hand only</button><button class="pkm-btn" id="toUsual" type="button" data-i18n="rb.hand.usual">Open in my usual browser</button></div>
               <button class="pkm-btn" id="ownEye" type="button"><span class="codicon codicon-eye"></span><span></span></button>
               <details class="pkm-details" id="ownTabs" hidden><summary><span id="ownTabsText"></span></summary><ul class="pkm-list" id="tabs"></ul></details>
+            </div>
+            <div class="rb-one" id="handWindow" hidden>
+              <span class="codicon codicon-account"></span>
+              <h3 data-i18n="rb.hand.title">Open, by hand only</h3>
+              <p data-i18n="rb.hand.text">Agents cannot use this window.</p>
+              <button class="pkm-btn" id="toControl" type="button" data-i18n="rb.hand.back">Let agents help</button>
+              <p class="pkm-muted" id="handHint" hidden></p>
             </div>
             <div class="rb-browser" id="liveBody" hidden>
               <div class="rb-tabrow">

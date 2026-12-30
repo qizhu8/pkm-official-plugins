@@ -2,7 +2,7 @@
 import { control } from "./control.js";
 import type { BrowserWindow } from "./window.js";
 
-export interface HiddenHost { windows(): BrowserWindow[] }
+export interface HiddenHost { windows(): BrowserWindow[]; /** Browsers the user uses by hand only: all of it is hidden from agents. */ hand(): Array<{ identity: string; pid: number | null }> }
 export interface HiddenWindow {
   windowId: string;
   /** The browser's main process (its windows belong to it), when it is known. */
@@ -36,5 +36,5 @@ export async function hiddenWindows(host: HiddenHost): Promise<HiddenWindow[]> {
     }));
     return [...found.values()];
   }));
-  return lists.flat();
+  return [...lists.flat(), ...host.hand().map(h => ({ windowId: `by-hand:${h.identity}`, pid: h.pid, bounds: null, minimized: false, showing: true }))];
 }
