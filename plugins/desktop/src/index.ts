@@ -32,6 +32,7 @@ import { forRow, rowKey } from "./routine.js";
 import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
+import { looks, onePage, picture, tidySeen } from "./seen.js";
 import { OwnHands, Refusal, tidy, type StretchArgs, type Stretched } from "./own.js";
 import { planWeb, Web, type TabState, type WebPlan } from "./web.js";
 import { total, used } from "./usage.js";
@@ -540,6 +541,7 @@ export function createPlugin(options: Options = {}) {
       // Tasks do not survive a restart of PKM, so neither do their requests.
       void ctx.call("pkm.attention", "clear", { prefix: NEEDS_PREFIX }, { deadlineMs: 5000 }).catch(() => undefined);
       void tidy(context).catch(() => undefined);
+      void tidySeen(context).catch(() => undefined);
       void cutRuns().catch(error => ctx.log.warn(`runs that ended with PKM: ${(error as Error).message}`));
       void cutOff().catch(error => ctx.log.warn(`tasks that ended with PKM: ${(error as Error).message}`));
     },
@@ -677,6 +679,15 @@ export function createPlugin(options: Options = {}) {
           const task = findFor(args?.taskId, info);
           await task.end("stopped", `stopped by ${info.caller ?? "the user"}`);
           return { task: other(info) ? stateFor(task.record) : task.view() };
+        },
+        // What its model was shown: for the user on this computer only.
+        "seen.list": async (args: any, _c, info) => { if (other(info)) throw new Error("only the user looks at this"); return { looks: await looks(ctx, String(args?.taskId)) }; },
+        "seen.picture": async (args: any, _c, info) => { if (other(info)) throw new Error("only the user looks at this"); return { data: (await picture(ctx, String(args?.taskId), args?.n)).toString("base64") }; },
+        "seen.page": async (args: any, _c, info) => {
+          if (other(info)) throw new Error("only the user looks at this");
+          const id = String(args?.taskId), r = tasks.get(id)?.record ?? (await ctx.store.get<TaskRecord>(`task:${id}`).catch(() => null))?.value;
+          if (!r) throw new Error("no such task");
+          return { name: `PKM ${new Date(r.createdAt).toISOString().slice(0, 16).replace(/[T:]/g, "-")}.html`, html: await onePage(ctx, id, r.goal, { plugin: ctx.manifest.version, state: r.state, reason: r.reason, result: r.result, model: r.answered ?? r.model, source: r.source, usage: r.usage, time: r.time, looks: r.looks, limits: r.limits, most: r.most, apps: r.apps, steps: r.steps.map(s => ({ n: s.n, at: s.at, intent: s.intent, actions: s.actions, status: s.status, error: s.error, app: s.app })) }) };
         },
         "tasks.get": (args: any, _c, info) => { const task = findFor(args?.taskId, info); return { task: other(info) ? stateFor(task.record) : task.view() }; },
         "tasks.list": async (_args: any, _c, info) => {

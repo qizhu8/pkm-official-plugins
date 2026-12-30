@@ -21,6 +21,7 @@ pub mod open;
 pub mod overlay;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod panel;
+pub mod pieces;
 pub mod placement;
 pub mod policy;
 pub mod reads;
@@ -148,8 +149,10 @@ pub struct Node {
 pub struct Front {
     pub id: isize,
     pub rect: Rect,
-    /// With its open menus, lists and dialogs, which may reach beyond it.
+    /// With everything else of its program that is on the screen: bars, menus, lists, dialogs (`pieces::group`).
     pub area: Rect,
+    /// The window all of these belong to.
+    pub main: isize,
 }
 
 /// The desktop: what the engine needs from a platform. Coordinates are screen pixels (physical, virtual-screen space).
@@ -177,6 +180,8 @@ pub trait Desktop: Send + open::Shell {
     fn real_browsers(&self) -> Vec<u32>;
     /// The open windows, front to back.
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)>;
+    /// Everything on the screens that is a window, also without a title, front first.
+    fn pieces(&self) -> Vec<pieces::Piece>;
     /// How a window is on the screen now.
     fn placed(&self, window: isize) -> Option<placement::Placed>;
     /// Puts a window that is not maximized at `to` and says where it is then. Nothing is activated; `size`: it can take another one.

@@ -38,6 +38,7 @@ PKM.i18n.register("zh-hans", {
   "dc.hands.line": "一笔长线", "dc.hands.whole": "{of} 个点一笔画完，一个没丢，每秒 {rate} 个。",
   "dc.hands.slow": "在反应慢的程序里", "dc.hands.rate": "每秒 {rate} 个点。", "dc.hands.never": "无论多慢都会丢点。",
   "dc.hands.typed": "打字（含中文和表情）", "dc.hands.right": "{of} 个字符，没有错误，每秒 {rate} 个。", "dc.hands.wrong": "{of} 个字符里错了 {n} 个。",
+  "dc.saw": "它看到了什么", "dc.saw.text": "这些画面和文字发给了模型，会在这台电脑上保留 3 天。保存的文件包含全部内容，发给别人之前请先看一遍。", "dc.saw.save": "保存成一个文件", "dc.saw.none": "没有保留内容。", "dc.saw.words": "没有画面，只有按钮和输入框的名称", "dc.saw.alt": "模型收到的第 {n} 张画面",
   "dc.hands.kinds": "左右键、滚轮、按住的键", "dc.hands.all": "{of} 项全部正确。", "dc.hands.not": "不正确：{names}。",
   "dc.hands.mouse": "你一动鼠标就停", "dc.hands.esc": "连按两次 Esc 就停", "dc.hands.ms": "{noticed} 毫秒后发现，{ms} 毫秒后完全停下。最后 {n} 个点不能算数。", "dc.hands.untried": "没有测。", "dc.hands.down": "仍然按着：{names}。",
   "dc.hands.dies": "PKM 中途退出时", "dc.hands.free": "所有按键都会松开。",

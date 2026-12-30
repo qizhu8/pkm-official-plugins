@@ -27,7 +27,7 @@ const SHELL = (lang, width) => `<!doctype html><body style="margin:0"><iframe id
     if (m?.type !== "pkm.call") return;
     const text = JSON.stringify(m), args = m.args?.params ?? m.args?.args ?? m.args; let value = {}, error = null;
     const is = name => text.includes('"' + name + '"');
-    if (m.op === "copy" || m.kind === "copy" || m.action === "copy" || typeof (args?.text ?? m.text) === "string") { copied.push(args?.text ?? m.text); value = { copied: true }; } else if (is("hands.get")) value = hands; else if (is("page")) value = page; else if (is("tasks.list")) value = { tasks }; else if (is("ways.list")) value = { jobs };
+    if (m.op === "copy" || m.kind === "copy" || m.action === "copy" || typeof (args?.text ?? m.text) === "string") { copied.push(args?.text ?? m.text); value = { copied: true }; } else if (is("hands.get")) value = hands; else if (is("page")) value = page; else if (is("tasks.list")) value = { tasks }; else if (is("seen.list")) value = { looks: window.looks }; else if (is("seen.picture")) value = { data: window.jpeg }; else if (is("seen.page")) { calls.push(m); value = { name: "run.html", html: "<p>all of it</p>" }; } else if (is("ways.list")) value = { jobs };
     else { calls.push(m); if (is("ways.forget")) { const n = /"name":"(lists|rooms)"/.exec(text)?.[1]; jobs = n ? jobs.filter(j => j.name !== n) : []; } if (refuse) error = refuse; }
     e.source.postMessage({ type: "pkm.reply", id: m.id, ok: !error, value, result: value, error: error ?? undefined }, "*"); });
   window.event = topic => v.contentWindow.postMessage({ type: "pkm.event", topic, event: { topic }, payload: {} }, "*");
@@ -118,6 +118,31 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 300]]) t
   assert.deepEqual(e.errors, []);
 });
 
+for (const [lang, width] of [["en", 760], ["zh-hans", 300]]) test(`what the model saw can be looked at under the task and saved as one file (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
+  const e = await shown(t, { lang, width }), { view, page } = e, en = lang === "en";
+  await page.evaluate(() => {
+    const c = document.createElement("canvas"); [c.width, c.height] = [900, 500]; const g = c.getContext("2d"); g.fillStyle = "#89a"; g.fillRect(0, 0, 900, 500); g.fillStyle = "#444"; g.fillRect(0, 450, 900, 50);
+    window.jpeg = c.toDataURL("image/jpeg").split(",")[1];
+    window.looks = [{ n: 1, at: 1, window: "viewer.exe — Part - Viewer <b>1</b>", text: "", picture: { width: 900, height: 500, bytes: 9 } }, { n: 2, at: 2, window: "viewer.exe — Part - Viewer", text: "e1 button" }];
+    tasks = [{ id: "s1", goal: "Look at the part", state: "failed", createdAt: Date.now(), steps: [], reason: "x", usage: { calls: 2 } }];
+    event("desktop.task.ended");
+  });
+  const row = view.locator("#past .dc-item");
+  await row.locator("summary").first().click();
+  await row.locator(".dc-seen > summary").click();
+  await row.locator(".dc-saw img[src]").waitFor();
+  assert.match(await row.innerText(), en ? /stay on this computer for 3 days/ : /保留 3 天/);
+  assert.match(await row.innerText(), /<b>1<\/b>/, "text, never markup");
+  await page.waitForTimeout(100);
+  await e.picture("saw");
+  await e.fits();
+  await set(e, () => event("desktop.task.ended"));
+  await page.waitForTimeout(600);
+  assert.equal(await row.locator(".dc-saw img[src]").count(), 1, "it stays open while the list is drawn again");
+  const [file] = await Promise.all([page.waitForEvent("download"), row.getByRole("button", { name: en ? "Save as one file" : "保存成一个文件" }).click()]);
+  assert.equal(file.suggestedFilename(), "run.html");
+  assert.deepEqual(e.errors, []);
+});
 for (const lang of ["en", "zh-hans"]) test(`the test of mouse and keyboard, and what PKM knows how to do (${lang})`, { timeout: 60_000 }, async t => {
   const e = await shown(t, { lang }), { view, page } = e, en = lang === "en", rows = view.locator(".dc-job");
   assert.match(await view.locator("#tested").innerText(), en ? /^Tested .*2026/ : /2026.*测过/);

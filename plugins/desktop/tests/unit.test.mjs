@@ -240,7 +240,7 @@ test("the model that answered is named only when the source says it", () => {
   const model = (id, label, more = {}) => ({ id, label, contextWindow: 1, maxOutputTokens: 1, status: "active", capabilities: { tools: true, vision: true, reasoning: null }, pricing: { tier: "unknown" }, ...more });
   const source = (provider, models) => ({ provider, label: "VS Code models", model: models[0], reason: null, models });
   const code = chooseModel([source("pkm.model-vscode-lm", [model("vscode:copilot:auto", "Auto · copilot", { routed: true })])], "pkm.model-vscode-lm/vscode:copilot:auto");
-  assert.deepEqual([code.label, code.source], ["Auto · copilot", { copilot: true, name: "GitHub Copilot", model: "Auto", routed: true }]);
+  assert.deepEqual([code.label, code.source], ["Auto · copilot", { copilot: true, name: "GitHub Copilot (VS Code)", model: "Auto", routed: true }]);
   assert.equal(answeredBy(code, "vscode:copilot:auto"), undefined, "VS Code gives back what was asked for");
   const direct = chooseModel([source("pkm.model-copilot", [model("auto", "Auto", { routed: true }), model("gpt-6.1-terra", "GPT-6.1 Terra")])], "");
   assert.deepEqual([answeredBy(direct, "gpt-6.1-terra"), answeredBy(direct, "new-one"), answeredBy(direct, "auto"), answeredBy(direct, undefined)], ["GPT-6.1 Terra", "new-one", undefined, undefined]);

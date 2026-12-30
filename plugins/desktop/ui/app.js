@@ -41,10 +41,49 @@
       el("div", {}, el("span", { className: "dc-name dc-goal", textContent: nameOf(task), dir: "auto" }), el("span", { className: "pkm-muted", textContent: [approval ? "" : stateText(task), rows(task)].filter(Boolean).join(" · ") }),
         ...(step ? [el("span", { textContent: step })] : []), ...(approval ? [banner.at] : []), ...(buttons.length ? [el("div", { className: "dc-row" }, ...buttons)] : [])));
   }
+  /** The browser downloads it; in VS Code the system's Save window asks where. */
+  function saveFile(name, blob) {
+    if (PKM.saveFile) return PKM.saveFile({ name, blob });
+    const link = el("a", { href: URL.createObjectURL(blob), download: name });
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  }
+  /** What its model was shown, one look after the other; asked for when he opens it. */
+  const boxes = new Map();
+  function saw(task) {
+    // The same one while the list is drawn again: what he opened stays, and its pictures are not asked for twice.
+    if (boxes.has(task.id)) return boxes.get(task.id);
+    const list = el("div", { className: "dc-saw" }), box = el("details", { className: "dc-seen" }, el("summary", { textContent: t("dc.saw") }), list);
+    box.ontoggle = async () => {
+      if (!box.open || list.childElementCount) return;
+      try {
+        const { looks } = await call("seen.list", { taskId: task.id });
+        if (!looks.length) { list.append(el("p", { className: "pkm-muted", textContent: t("dc.saw.none") })); return; }
+        const save = el("button", { type: "button", className: "pkm-btn", textContent: t("dc.saw.save") });
+        save.onclick = async () => {
+          const restore = PKM.busy(save);
+          try { const { name, html } = await call("seen.page", { taskId: task.id }); saveFile(name, new Blob([html], { type: "text/html" })); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); }
+        };
+        list.append(el("p", { className: "pkm-muted", textContent: t("dc.saw.text") }), save, ...looks.map(l => {
+          const item = el("figure", {}, el("figcaption", { textContent: `${l.n} · ${l.window}`, dir: "auto" }));
+          if (l.picture) {
+            const img = el("img", { alt: t("dc.saw.alt", { n: l.n }), width: l.picture.width, height: l.picture.height, loading: "lazy" });
+            new IntersectionObserver((seen, eye) => { if (!seen.some(x => x.isIntersecting)) return; eye.disconnect(); void call("seen.picture", { taskId: task.id, n: l.n }).then(r => { img.src = `data:image/jpeg;base64,${r.data}`; }, () => img.remove()); }).observe(img);
+            item.append(img);
+          } else item.append(el("span", { className: "pkm-muted", textContent: t("dc.saw.words") }));
+          return item;
+        }));
+      } catch (error) { list.replaceChildren(el("p", { className: "pkm-error", textContent: words(error) })); }
+    };
+    boxes.set(task.id, box);
+    return box;
+  }
   function past(task) {
     const steps = (task.steps ?? []).filter(s => s.intent), said = task.result?.summary || (task.state === "done" ? "" : task.state === "denied" ? "" : task.reason ?? "");
     const lines = [el("span", { className: "dc-goal", textContent: nameOf(task), dir: "auto" }), el("span", { className: "pkm-muted", textContent: [stateText(task), rows(task), date(task.endedAt ?? task.createdAt)].filter(Boolean).join(" · ") })];
     const inside = [...(said ? [el("p", { textContent: said, dir: "auto" })] : []), ...(steps.length ? [el("ol", {}, ...steps.map(s => el("li", { textContent: s.intent })))] : [])];
+    // Tasks of before had no model, or kept nothing.
+    if (task.usage?.calls && Date.now() - task.createdAt < 3 * 86_400_000) inside.push(saw(task));
     const mark = icon(task.job?.items?.some(i => i.state === "check") ? "eye" : ICON[task.state] ?? "circle-outline");
     const turn = icon("chevron-right dc-turn");
     if (!inside.length) return el("div", { className: "dc-item" }, mark, el("div", {}, ...lines));
@@ -161,7 +200,7 @@
   };
   PKM.events(["desktop.hands.changed"], () => void refreshHands());
 
-  addEventListener("pkm:locale", () => { render(); renderHands(); });
+  addEventListener("pkm:locale", () => { boxes.clear(); render(); renderHands(); });
   PKM.onShow(() => { page = null; void refresh(); void refreshHands(); });
   void refresh();
   void refreshHands();

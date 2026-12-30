@@ -952,11 +952,10 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     let what = if region.is_none() { "none" } else { what };
     let region = region.unwrap_or(screen.bounds);
     if what == "window" || what == "area" && !lock(&shared.looked).whole {
-        // Windows of other programs that lie over it.
-        let pid = foreground.pid;
-        let all = desktop.windows();
-        let above = all.iter().position(|(_, w, _)| w.pid == pid).unwrap_or(0);
-        all[..above].iter().filter(|(_, w, _)| !w.own).filter_map(|(.., r)| region.intersect(*r)).for_each(|r| shot.black(inside(r)));
+        // Windows of others that lie over it, and what is seen between its own.
+        let all = desktop.pieces();
+        let group = front.map(|f| core::pieces::group(&all, f.id)).unwrap_or_default();
+        core::pieces::foreign(region, &all, &group).into_iter().for_each(|r| shot.black(inside(r)));
     }
     if matches!(what, "window" | "screen") {
         lock(&shared.looked).whole = what == "screen";
@@ -1641,6 +1640,7 @@ impl Desktop for SimBox {
     fn capture_until(&mut self, area: Rect, pause: u64, enough: &mut dyn FnMut(&frame::Bgra) -> bool) -> Result<frame::Bgra, String> { self.0.capture_until(area, pause, enough) }
     fn front(&self) -> Option<crate::core::Front> { self.0.front() }
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> { self.0.windows() }
+    fn pieces(&self) -> Vec<core::pieces::Piece> { self.0.pieces() }
     fn placed(&self, window: isize) -> Option<Placed> { self.0.placed(window) }
     fn set_place(&mut self, window: isize, to: Rect, size: bool) -> Result<Rect, String> { self.0.set_place(window, to, size) }
     fn set_maximized(&mut self, window: isize, on: bool) -> Result<(), String> { self.0.set_maximized(window, on) }
@@ -1711,6 +1711,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             }
         }
         "over" => sim.show_over(),
+        "viewer" => sim.show_viewer(p["part"].as_str().unwrap_or("")),
         "slow" => {
             let n = |k: &str| p[k].as_u64().unwrap_or(0);
             sim.delays = (n("picture"), n("million"), n("elements"));

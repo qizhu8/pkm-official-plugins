@@ -897,6 +897,15 @@
         "default": true
       },
       {
+        "key": "keepSeen",
+        "title": "Keep what the model saw for 3 days, so that you can look at it when a task went wrong. Only on this computer",
+        "titles": {
+          "zh-hans": "把模型看到的内容保留 3 天，任务出问题时你可以查看。只保存在这台电脑上"
+        },
+        "type": "boolean",
+        "default": true
+      },
+      {
         "key": "idleMinutes",
         "title": "Pause when you have not touched the mouse or keyboard for this long (minutes)",
         "titles": {
@@ -1232,12 +1241,12 @@
     }
   },
   "files": {
-    "bin/win32-x64/pkm-desktop-helper.exe": "83a755193e819f02801ca944b6ab2157bcf8cc047a877e642b28fbbfcd663c77",
-    "dist/index.js": "61992f7ec8c5f5784092b572e403e64bb7d4a21c72afc9cd1d0ab64e8a09992b",
-    "ui/app.js": "dcddc9a3ce3965d5b913c72bfb01b1ac5d88c83326020b19a0fb1fc5bcb2268d",
-    "ui/index.html": "839435c7a308964273201e82e5b1fb8df3870b6166f38a3cc1f933519b2c70f5",
-    "ui/locales/en.js": "c36cea854e3159d0954acebac7a7f9c1cc546744a60e375b8f042c86305bd5ac",
-    "ui/locales/zh-hans.js": "2ab950e76481adf940825856fefdd19393adb27ec1d71106c3bd4630f7c9ab3a",
+    "bin/win32-x64/pkm-desktop-helper.exe": "9f1fc144982d49254146230c56bc770597fbf524a79fe013c7cf16e9f5b1a893",
+    "dist/index.js": "e8a8ce01c7d4c92d7491bb361b845b639c7ca4245dceceb83f619f9b817930e0",
+    "ui/app.js": "b019fc689ebff124da62483b0d86e149b76f1dca84aef269c1142b3faa3e5e67",
+    "ui/index.html": "a7dbad48493329af8d949502590edbc233df22b88b4c880639afb97d08c354bd",
+    "ui/locales/en.js": "fc3ffab343a020ea5ff62a1804aefe11c80885d0f330a010bd8729fb45772b0d",
+    "ui/locales/zh-hans.js": "1aecdcab4950e90bef39e9afa2faaa6deef0843e6e167d915d47f39ef4dfb31d",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
