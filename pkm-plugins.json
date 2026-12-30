@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 75,
+  "sequence": 76,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,24 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.10.0-beta.8",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "71d3f6e9720101d49b709024cd6829b4bff9195fa338ec2fb4fd91f8954c1384",
+            "size": 520475,
+            "path": "artifacts/pkm.realbrowser-0.10.0-beta.8.tgz"
+          },
+          "manifestSha256": "6e0898fb1f5e7408cdf6a940adc5b50e70b36946d27918d5e55527b9e06a6d39",
+          "changelog": "- **Your pages come back when a window opens again.** On Windows only the last window's pages did: PKM closed the windows one by one, and the browser takes that for\n  your wish. PKM now ends the browser the way Windows does when you sign out, which saves all windows. Before it closes anything it waits until the browser has written\n  down what is open; afterwards it compares, and opens by its address what is missing. If something still does not come back, PKM says so and shows you the addresses.\n- As long as PKM has not seen on this computer that all pages come back, it says so *before* you choose. Private windows never come back; that is said too.\n- **The eye beside the address bar always shows its choices.** After an update it could stay an empty white square. They no longer depend on a part of the\n  browser that may be asleep, PKM hears your choice in two ways, and if it cannot answer, the menu says so and what to do.\n- *By hand only* did not stand in that menu any more after the browser had rested, and the eye could disappear altogether. Both are mended.\n- After an update of PKM with the browser open, the eye is renewed. Where that is not possible, one line on the browser's page tells you.\n- An open browser no longer holds up *Update all* (PKM 5.1.59). An agent at work, a download, a recording and a window that is just opening again do.",
+          "publishedAt": "2026-12-30T09:52:18.185Z"
+        },
         {
           "version": "0.10.0-beta.7",
           "channel": "prerelease",
@@ -1584,6 +1602,14 @@
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
         {
+          "version": "1.13.0-beta.10",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.realbrowser": "0.10.0-beta.8"
+          },
+          "changelog": "pkm.realbrowser 0.10.0-beta.8"
+        },
+        {
           "version": "1.13.0-beta.9",
           "channel": "prerelease",
           "plugins": {
@@ -2137,5 +2163,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T09:03:57.204Z"
+  "generatedAt": "2026-12-30T09:52:18.185Z"
 }
