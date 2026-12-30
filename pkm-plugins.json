@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 68,
+  "sequence": 70,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -635,6 +635,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "1.4.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.92.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "e72dfd6908f42f59a645d9d9bfc734d77c411e5b84d318a6df83ddfa98b647e6",
+            "size": 190254,
+            "path": "artifacts/pkm.retrieval-dense-1.4.0.tgz"
+          },
+          "manifestSha256": "74ad0d7947b7775a13792daa8beaae6394116132e3718e440cd5cbd9794df236",
+          "changelog": "- `alike` of `pkm.retrieval.backend` (read only): sections of different documents that mean about the same, from the index as it\n  is, without the model. PKM's clean-up of Skills uses it (PKM 5.1.59).",
+          "publishedAt": "2026-12-30T03:38:37.502Z"
+        },
+        {
           "version": "1.3.4",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -693,6 +710,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.3",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "e9fe62158d4cc6d858c01f1b5121332c98aec84077ab7362274689103e1e85a7",
+            "size": 1365728,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.3.tgz"
+          },
+          "manifestSha256": "8a2f1773fbdcef84641240ac3429c2c103d228a7e3c23b2868312ac181c1f495",
+          "changelog": "- **The test of mouse and keyboard no longer ends at once.** Its window handed Windows a text without a letter in it (an address that leads\n  nowhere) when it drew itself for the first time. That error was found and mended under Wine, which goes on after it; that it is what ended the\n  window on real Windows fits all that is known, and the next test there shows it.\n- If that window does not come up for another reason, PKM opens one inside its own program, so that you get your numbers all the same; the table\n  says so. When neither works, the page says in plain words what happened and what you can do. *Copy result* then has all that is known: how the\n  window's program ended, its last error lines, the build of Windows, your screens and their scaling, and the limits PKM put on its own program.\n- A test that came to nothing no longer takes the place of the last whole table.\n- **Desktop Control has its place in Tools**: say what to do on this computer, see what runs (allow, pause, stop) and what was done, the jobs\n  PKM knows how to do, and the test. You can move it like every other page; a layout of your own stays as it is. Its preferences are in\n  *Settings › General*, one click on the gear away. On a computer without Windows it says so and names your Windows computers that are online.",
+          "publishedAt": "2026-12-30T03:18:20.071Z"
+        },
         {
           "version": "0.7.0-beta.2",
           "channel": "prerelease",
@@ -1669,6 +1704,14 @@
       "description": "Search by meaning with a local embedding model (dense and hybrid search), and a ranking that learns from what you open, read and cite. Without this suite PKM searches by keywords (Exact + BM25, grep).",
       "versions": [
         {
+          "version": "1.3.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.4.0",
+            "pkm.retrieval-adaptive": "1.1.5"
+          },
+          "changelog": "pkm.retrieval-dense 1.4.0, pkm.retrieval-adaptive 1.1.5"
+        },
+        {
           "version": "1.2.0",
           "plugins": {
             "pkm.retrieval-dense": "1.3.4",
@@ -1699,6 +1742,14 @@
       "name": "Desktop Control (Preview)",
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
+        {
+          "version": "1.1.0-beta.4",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.3"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.3"
+        },
         {
           "version": "1.1.0-beta.3",
           "channel": "prerelease",
@@ -1956,5 +2007,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T02:36:42.253Z"
+  "generatedAt": "2026-12-30T03:38:37.502Z"
 }
