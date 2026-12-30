@@ -262,7 +262,7 @@ export class Steps {
   // ---- his buttons -----------------------------------------------------------------------------------------------------------
 
   /** Nothing is going on any more: what comes next belongs to something new. */
-  rest() { this.finish(); this.edits = null; }
+  rest() { this.finish(); this.edits = null; this.had.clear(); }
   remove(id: string) { const i = this.steps.findIndex(s => s.id === id); if (i >= 0) { const [s] = this.steps.splice(i, 1); if (this.open === s) this.open = null; if (this.entered?.step === s) this.entered = null; } }
   /** Names that stand in the window now, for words that were heard wrong. */
   names(): string[] { return [...new Set((this.now?.nodes ?? []).filter(n => !n.password && n.name && n.name.length <= 60).map(n => flat(n.name)))].slice(0, 400); }

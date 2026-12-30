@@ -17,6 +17,7 @@
         "multi": true
       },
       "pkm.desktop": 1,
+      "pkm.desktop.record": 1,
       "pkm.job.doer": {
         "major": 1,
         "multi": true
@@ -31,6 +32,14 @@
     "capabilities": {
       "pkm.process": 1,
       "pkm.model": 1,
+      "pkm.manuals": {
+        "major": 1,
+        "optional": true
+      },
+      "pkm.speech": {
+        "major": 1,
+        "optional": true
+      },
       "pkm.settings": {
         "major": 1,
         "optional": true
@@ -1459,7 +1468,7 @@
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
     "bin/win32-x64/pkm-desktop-helper.exe": "72863da1817cabe6a4a60c93f89f3c03140cd391434bb31bcc9a9b2315875a39",
-    "dist/index.js": "324e86893a18793e92a1810994f6970ceaa72dfae3728cccceea588df19a1210",
+    "dist/index.js": "d2c9b1011fea0fa7695191cb6e01bd98d7525458c7f763632681f14b27156ca0",
     "ui/app.js": "2770c4d8f0381f8f81543262c985125430b105816ca618b6b663a32646a25a72",
     "ui/index.html": "0609c61b0fe239735cb1f92e5747926f3812f95c831476a5389fed9f09e0e244",
     "ui/locales/en.js": "49a6f4c6325b2fc64330f368c5a8460de7205d70032fadaa39c998d08dab8772",

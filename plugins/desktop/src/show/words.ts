@@ -35,7 +35,8 @@ function named(t: Thing | undefined, w: Words, v: Shown): string {
   const field = /^(edit|document|combo box|spinner)$/.test(t.role);
   let out: string;
   if (t.like) out = w.row(v(t.like));
-  else if (t.name || t.near || t.called) out = w.q(v(t.name || t.near || t.called!));
+  else if (t.name || t.near) out = w.q(v(t.name || t.near!));
+  else if (t.called) out = `${w.q(t.called)}${t.place ? w.where(t.place.x, t.place.y) : ""}`;
   else if (t.beside) { const side = w.beside[t.beside.side], it = field ? w.field : t.role && t.role !== "text" ? w.this : w.place; out = w === L.zh ? `${it}（在“${t.beside.name}”的${side}）` : `${it} (${side} “${t.beside.name}”)`; }
   else out = `${field ? w.field : w.place}${t.place ? w.where(t.place.x, t.place.y) : ""}`;
   if (t.of && t.nth !== undefined) out = w.nth(out, t.nth + 1, t.of);

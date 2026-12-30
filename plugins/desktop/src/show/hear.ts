@@ -132,11 +132,13 @@ export class Talk {
       })().catch(error => { if (this.ended === null) this.fail(deafOf(error)); });
     });
     const said = await this.microphone.open(pcm => this.sound(pcm)).catch(() => "failed");
-    if (said !== "on") return this.fail(/NotAllowed|Security/.test(said) ? "denied" : /NotFound|NotReadable|Overconstrained/.test(said) ? "no-microphone" : said === "window" ? "window" : "failed");
+    if (said !== "on") return this.fail(/NotAllowed|Security|denied/i.test(said) ? "denied" : /NotFound|no-microphone/i.test(said) ? "no-microphone" : said === "window" ? "window" : "failed");
     if (this.ended !== null) return void this.microphone.close().catch(() => undefined);
     this.state = "on";
     this.on.changed();
   }
+  /** The microphone ended by itself: it was taken out, or Windows took it away. */
+  fails(said: string) { this.fail(/denied/i.test(said) ? "denied" : /no-microphone/i.test(said) ? "no-microphone" : "failed"); }
   private fail(why: Deaf) { if (this.state === "over") return; this.off(); this.on.deaf(why); }
 
   private sound(pcm: Buffer) {

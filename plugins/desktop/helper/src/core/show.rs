@@ -325,6 +325,8 @@ impl Show {
             self.next = u64::MAX;
             return;
         }
+        // What he wrote is told before how it looks now.
+        self.typed_over(d, out);
         let was = self.seen;
         let from = std::time::Instant::now();
         let done = self.settled || since > SETTLED_MS;
@@ -357,8 +359,11 @@ impl Show {
             self.paused = true;
         } else {
             self.paused = false;
-            self.did(now);
             self.pointer.1 = now;
+            self.did(now);
+            // How it is now: what he did meanwhile is no part of the next step.
+            self.look(d, now, true, out);
+            self.did(now);
         }
     }
     pub fn end(&mut self, d: &mut dyn Desktop, now: u64, out: &mut Vec<Value>) {

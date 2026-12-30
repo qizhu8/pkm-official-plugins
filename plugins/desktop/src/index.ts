@@ -32,6 +32,7 @@ import { forRow, rowKey } from "./routine.js";
 import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
+import { RECORD, Showing, showMethods } from "./show/index.js";
 import { forgetGuide, guides } from "./guide.js";
 import { checksOf, emptyBin, keepRun, looks, onePage, pathOf, picture, putBack, remove, runs, shareRun, stillThere, tidySeen } from "./seen.js";
 import { checksFor, type Check } from "./checks.js";
@@ -176,6 +177,11 @@ export function createPlugin(options: Options = {}) {
 
   const hands = new HandsTest(() => ctx, () => readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays })), lang, options.timing?.handsAskMs);
 
+  /** He shows PKM how something is done (src/show). It and a task never have the desktop at the same time. */
+  const showHost = { ctx: () => ctx, start: async () => (await readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays }))).link,
+    busy: () => current && !current.final ? words(lang).hands.busy : hands.now ? "you test mouse and keyboard just now" : null };
+  const showing = new Showing(showHost);
+
   const teams = new TeamsAccess(() => ctx, async () => {
     if (options.teams) return options.teams(ctx);
     const program = helperPath(ctx);
@@ -213,6 +219,7 @@ export function createPlugin(options: Options = {}) {
     const consent = asked.kind === "session" ? null : forJob ? forJob.consent : await Consent.of(ctx);
     if (current && !current.final) throw new Error(`another desktop task is ${current.state === "needs-grant" ? "waiting for your permission" : "running"} (${current.id}); stop it first`);
     if (hands.now) throw new Error("the user tests mouse and keyboard just now; try again in a minute");
+    if (showing.now) throw new Error("USER_RECORDS: the user shows PKM something on the desktop just now; try again when they are done");
     // The list of the job before makes room.
     ended?.closeList();
     const created = await ctx.executions.create({ kind: "desktop-task", input: { goal: goal.goal.slice(0, 200) }, start: true, leaseMs: LEASE_MS, title: each(l => words(l).running.task) } as never);
@@ -606,6 +613,7 @@ export function createPlugin(options: Options = {}) {
 
   return definePlugin({
     activate(context) {
+      queueMicrotask(() => { try { showing.sweep(); } catch (error) { context.log.warn(`recordings: ${(error as Error).message}`); } });
       ctx = context;
       // Tasks do not survive a restart of PKM, so neither do their requests.
       void ctx.call("pkm.attention", "clear", { prefix: NEEDS_PREFIX }, { deadlineMs: 5000 }).catch(() => undefined);
@@ -616,6 +624,7 @@ export function createPlugin(options: Options = {}) {
     },
     async deactivate() {
       await teams.stop();
+      await showing.gone("PKM ended");
       await hands.close();
       for (const t of [...tasks.values(), ...sessions.values()]) if (!t.final) await t.end("stopped", "PKM stopped Desktop Control").catch(() => undefined);
     },
@@ -903,7 +912,7 @@ export function createPlugin(options: Options = {}) {
         },
         "hands.test": (args: any, _c, info) => {
           needUser(info, args);
-          if (current && !current.final) throw new Error(words(lang).hands.busy);
+          if (current && !current.final || showing.now) throw new Error(words(lang).hands.busy);
           hands.begin(args?.picture === true ? { picture: true } : { ...(args?.limits === true ? { limits: true } : {}), ...(args?.everything === true ? { everything: true } : {}), ...(Number.isInteger(args?.seed) ? { seed: Number(args.seed) } : {}) });
           return { begun: true };
         },
@@ -922,6 +931,7 @@ export function createPlugin(options: Options = {}) {
           return { cleared: done.length };
         },
       },
+      [RECORD]: showMethods(showing, showHost, { user: (info, args) => needUser(info, args), page: pageOnly, possible: possibleHere }),
       // The user's answer in Needs You.
       [DOER]: {
         allow: (args: any, _c, info) => doer().allow(args, info),
@@ -1002,6 +1012,7 @@ export { Doer, rowIn, stepsOf, treeOfSteps } from "./doer.js";
 export { listedIn } from "./list.js";
 export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";
 export { Steps, derive, cutsOf } from "./show/steps.js";
+export { programName } from "./show/index.js";
 export { sentence, markdown, outcome, then as shownThen, asks as shownAsks } from "./show/words.js";
 export { TreeView } from "./tree.js";
 export { Talk } from "./talk.js";

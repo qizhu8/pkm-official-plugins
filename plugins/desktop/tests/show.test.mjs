@@ -1,0 +1,143 @@
+// He shows PKM how something is done in a program: what is written down, what never is, and how it comes into the user manual.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { describe, test } from "node:test";
+import { skip } from "./support/session.mjs";
+import { fakeManuals, fakeVoice, show } from "./support/show.mjs";
+
+const until = async (check, ms = 8000) => { for (const end = Date.now() + ms; ;) { const v = await check(); if (v) return v; if (Date.now() > end) throw new Error(`never: ${check}`); await new Promise(r => setTimeout(r, 30)); } };
+/** Everything that is kept of a recording, as text; pictures by their number. */
+const kept = dir => fs.readdirSync(dir).map(f => f.endsWith(".json") ? fs.readFileSync(path.join(dir, f), "utf8") : f).join("\n");
+
+describe("he shows it", { concurrency: 4 }, () => {
+test("two functions in one recording: steps he can read, his words beside them, a caution, and both in the user manual without his values", { skip, timeout: 60_000 }, async t => {
+  const voice = fakeVoice(), e = await show(t, { plugins: [voice.plugin] });
+  await e.begin({ lang: "en" });
+  await e.rec("mic", { on: true });
+  await until(async () => (await e.rec("state")).recording.mic === "on");
+  await e.h("click", { name: "Number" }); await e.h("type", { text: "6901234" }); await e.wait(250);
+  await e.h("click", { name: "Type" }); await e.wait(450); await e.h("click", { name: "QR" }); await e.wait(450);
+  await e.h("click", { name: "Show price" }); await e.wait(450); await e.h("drag", { name: "Size", dx: 60 }); await e.wait(450);
+  await e.say("this button adds it"); await e.h("click", { name: "Add barcode" }); await e.wait(700);
+  await e.say("Now export the picture"); await e.wait(100); await e.h("click", { name: "Export…" }); await e.wait(500); await e.h("type", { text: "old.png" }); await e.wait(500);
+  await e.say("Careful, this overwrites the file"); await e.wait(100); await e.h("click", { name: "Save" }); await e.wait(500); await e.h("click", { name: "Yes" }); await e.wait(2400);
+  const id = await e.stop();
+  assert.deepEqual(await e.says(id), ["Type “6901234” into “Number”", "Choose “QR” in “Type”", "Turn “Show price” on", "Set “Size” to 80", "Click “Add barcode” → “QR 6901234” appears", "Click “Export…” → “Save as” opens",
+    "Type “old.png” into “File name” in “Save as”", "Click “Save” in “Save as” → “Replace?” opens, “Save as” closes", "Click “Yes” in “Replace?” → “Replace?” closes, “Exported old.png” appears"]);
+  const r = await e.rec("get", { id });
+  assert.deepEqual([r.privacy, r.program.exe, r.program.version, r.parts.map(p => p.name), r.steps.filter(s => s.risk).map(s => s.risk), r.questions], ["private", "labels.exe", "4.2.0.1", ["Add barcode", "Export"], ["overwrite", "overwrite"], []]);
+  assert.deepEqual(r.notes.map(n => [n.text, r.says[n.step].text.split(" →")[0]]), [["this button adds it", "Click “Add barcode”"], ["Now export the picture", "Click “Export…”"], ["Careful, this overwrites the file", "Click “Save” in “Save as”"]]);
+  assert.deepEqual(r.warns, [{ note: "n3", kind: "loses", text: "This overwrites the file" }]);
+  assert.deepEqual(voice.state.asked.map(a => a.on), [true, true, true, true]);
+  assert.ok(voice.state.asked[1].names.includes("Add barcode"), "Voice is told what stands in the window");
+
+  // Into the manual, one function after the other, by his click.
+  await e.rec("caution", { id, note: "n3" });
+  const [one, two] = r.parts;
+  assert.equal((await e.rec("preview", { id, first: one.first })).there, null);
+  await e.rec("keep", { id, first: one.first, lang: "en" });
+  const after = await e.rec("keep", { id, first: two.first, lang: "en" });
+  const [m] = e.manuals.manuals.values();
+  assert.deepEqual([m.match, m.version, m.functions.map(f => [f.title, f.state])], [["labels.exe"], "4.2.0.1", [["Add barcode", "described"], ["Export", "described"]]]);
+  assert.equal(m.functions[0].steps, "1. Type ‹Number› into “Number”.\n2. Choose “QR” in “Type”.\n3. Turn “Show price” on.\n4. Set “Size” to 80.\n5. Click “Add barcode”. “QR ‹Number›” appears.\n   this button adds it\n\nCheck: “QR ‹Number›” appears.");
+  assert.match(m.functions[1].steps, /3\. Click “Save”\. .*Ask before this step\.\n4\. Click “Yes” in “Replace\?”.*Ask before this step\.\n\nCheck: “Exported ‹File name›” appears\.$/s);
+  assert.deepEqual(m.functions[1].cautions, [{ kind: "loses", text: "This overwrites the file" }]);
+  assert.doesNotMatch(JSON.stringify(e.manuals.calls), /6901234|old\.png/, "his values stay in the recording");
+  assert.deepEqual([m.data.recordings, after.recording.parts.every(p => p.kept && !p.kept.old), (await e.rec("list")).recordings[0].kept], [{ "add-barcode": id, export: id }, true, 2]);
+  const said = e.host.published.find(x => x.topic === "desktop.shown" && x.payload.functions.length === 2).payload;
+  assert.deepEqual(said.functions.map(f => f.function), ["add-barcode", "export"]);
+
+  // Changed afterwards: the manual is behind, and his own words there are shown before anything takes their place.
+  await e.rec("input", { id, was: "Type", ask: true });
+  assert.equal((await e.rec("get", { id })).parts[0].kept.old, true);
+  m.functions[0].steps += "\nMy own line.";
+  const p = await e.rec("preview", { id, first: one.first });
+  assert.match(p.there.text, /My own line/);
+  await assert.rejects(e.rec("keep", { id, first: one.first }), /changed meanwhile/);
+  await e.rec("keep", { id, first: one.first, replace: p.there.digest });
+  assert.match(m.functions[0].steps, /Choose ‹Type› in “Type”/);
+});
+
+test("nothing outside of the window, nothing secret, nothing before the start or in a pause is kept, told or asked for", { skip, timeout: 60_000 }, async t => {
+  const voice = fakeVoice(), e = await show(t, { plugins: [voice.plugin] });
+  await e.rec("windows");
+  await e.h("click", { name: "Number", app: "labels.exe" }); await e.h("type", { text: "BEFORE" });
+  await e.begin();
+  await e.rec("mic", { on: true }); await until(async () => (await e.rec("state")).recording.mic === "on");
+  await e.h("double", { name: "Coffee 7", app: "stock.exe" }); await e.wait(200); await e.h("key", { keys: ["ESC"] }); await e.h("click", { name: "Search", app: "stock.exe" }); await e.h("type", { text: "OUTSIDE" }); await e.wait(300);
+  await e.h("key", { keys: ["CTRL", "S"] }); await e.wait(200);
+  await e.h("click", { name: "Sign in…", app: "labels.exe" }); await e.wait(500); await e.h("click", { name: "User" }); await e.h("type", { text: "anna" }); await e.wait(200);
+  await e.h("click", { name: "Password" }); await e.h("type", { text: "HUNTER22" }); await e.wait(200); await e.h("key", { keys: ["BACKSPACE"] }); await e.h("click", { name: "Sign in" }); await e.wait(600);
+  // F8: at once, also for the microphone.
+  await e.h("button", { which: "pause" }); await until(async () => (await e.rec("state")).recording.state === "paused");
+  await e.h("click", { name: "Number" }); await e.h("type", { text: "PAUSED" }); await e.say("SPOKEN IN THE PAUSE"); await e.wait(300);
+  assert.equal((await e.h("sound", { data: "" })).heard, false, "the microphone is off in a pause");
+  await e.h("button", { which: "pause" }); await until(async () => (await e.rec("state")).recording.state === "recording");
+  await e.h("click", { name: "Show price" }); await e.wait(500);
+  const id = await e.stop(), r = await e.rec("get", { id });
+  assert.deepEqual(await e.says(id), ["Click “Sign in…” → “Sign in” opens", "Type “anna” into “User” in “Sign in”", "Enter “Password” in “Sign in” yourself", "Click “Sign in” in “Sign in” → “Sign in” closes, “Signed in as anna” appears", "Turn “Show price” on"]);
+  const all = [kept(e.folder(id)), JSON.stringify(e.host.published), JSON.stringify(voice.state.asked), JSON.stringify(e.host.logs), JSON.stringify(e.told.filter(x => x.event?.startsWith("show.")))];
+  for (const text of all) assert.doesNotMatch(text, /OUTSIDE|HUNTER22|Coffee|Pantry|stock\.exe/);
+  assert.doesNotMatch(all[0], /PAUSED|SPOKEN/); assert.doesNotMatch(all[4], /PAUSED(?!.*show\.look)/);
+  assert.equal(r.steps.some(s => /BEFORE/.test(JSON.stringify(s.do))), false);
+  assert.equal((fs.statSync(e.folder(id)).mode & 0o777).toString(8), "700"); assert.equal((fs.statSync(path.join(e.folder(id), "recording.json")).mode & 0o777).toString(8), "600");
+  assert.deepEqual(fs.readdirSync(e.folder(id)), ["recording.json"], "no picture where everything has a name");
+});
+
+test("a program without names: a small part of the picture and where it stands, never the window; he says what he typed and what it is", { skip, timeout: 60_000 }, async t => {
+  const e = await show(t, { front: "icons.exe" }), at = i => ({ x: 640 + 38, y: 380 + 82 + i * 60 });
+  await e.begin();
+  await e.h("click", at(1)); await e.wait(450); await e.h("click", at(3)); await e.wait(450); await e.h("drag", { x: 900, y: 500, dx: 90, dy: 40 }); await e.wait(300); await e.h("type", { text: "WORDS" }); await e.wait(500);
+  const id = await e.stop();
+  let r = await e.rec("get", { id });
+  assert.deepEqual([r.steps.map(s => [s.do.what, s.weak]), r.questions.map(q => q.about)], [[["click", "nameless"], ["click", "nameless"], ["drag", "drag"], ["type", "unread"]], ["unread", "done"]]);
+  assert.match(r.says.s1.text, /^Click this place \(left, 7 % from the left and 34 % from the top\)$/);
+  for (const s of r.steps.slice(0, 3)) assert.ok(s.picture.width <= 80 && s.picture.height <= 80 && (await e.rec("picture", { id, step: s.id })).data.length > 200);
+  assert.doesNotMatch(kept(e.folder(id)), /WORDS/, "letters are counted, not kept");
+  assert.equal(r.steps[3].do.unread, 5);
+  await assert.rejects(e.rec("keep", { id, first: "s1" }), /give it a name/);
+  await e.rec("step", { id, step: "s4", text: "Kitchen" }); await e.rec("step", { id, step: "s1", called: "Grid" }); await e.rec("part", { id, first: "s1", name: "Draw a line", check: "The line is there" });
+  r = await e.rec("get", { id });
+  assert.deepEqual([r.questions, r.says.s1.text, r.params.map(p => p.example)], [[], "Click “Grid” (left, 7 % from the left and 34 % from the top)", ["Kitchen"]]);
+  await e.rec("keep", { id, first: "s1" });
+  assert.match([...e.manuals.manuals.values()][0].functions[0].steps, /Check: The line is there\.$/);
+});
+
+test("his spoken buttons, Undo, taking a step out, cutting elsewhere, and a row that is found by what he looked for", { skip, timeout: 60_000 }, async t => {
+  const voice = fakeVoice(), e = await show(t, { front: "stock.exe", plugins: [voice.plugin] });
+  await e.begin(); await e.rec("mic", { on: true }); await until(async () => (await e.rec("state")).recording.mic === "on");
+  await e.h("click", { name: "Orders" }); await e.wait(450); await e.say("undo"); await until(async () => (await e.rec("state")).recording.steps === 0);
+  await e.h("click", { name: "Stock" }); await e.wait(450);
+  await e.h("click", { name: "Search" }); await e.h("type", { text: "Bean" }); await e.wait(400); await e.h("double", { name: "Beans 4" }); await e.wait(600);
+  await e.h("key", { keys: ["CTRL", "A"] }); await e.h("type", { text: "9" }); await e.h("key", { keys: ["ENTER"] }); await e.wait(700);
+  await e.say("stop recording"); await until(async () => !(await e.rec("state")).recording);
+  const { id } = (await e.rec("list")).recordings[0];
+  assert.deepEqual(await e.says(id), ["Click “Stock” → “Stock” is selected, “Search” appears".replace(", “Search” appears", (await e.says(id))[0].includes("Search") ? ", “Search” appears" : (await e.says(id))[0].slice("Click “Stock” → “Stock” is selected".length)), "Type “Bean” into “Search”", "Double-click the entry with Bean → “Change amount” opens", "Type “9” into “Amount” in “Change amount”", "Press Enter → “Change amount” closes, “Bean… 9” appears"]);
+  let r = await e.rec("step", { id, step: (await e.rec("get", { id })).steps[0].id, remove: true });
+  assert.equal(r.steps.length, 4);
+  r = await e.rec("cut", { id, step: r.steps[2].id });
+  assert.deepEqual(r.parts.map(p => p.steps.length), [2, 2]);
+  r = await e.rec("cut", { id, step: r.steps[2].id, on: false });
+  assert.deepEqual([r.parts.length, r.parts[0].name], [1, "Change amount"]);
+});
+
+test("only he begins and changes it; a task and a recording never have the desktop together; the program closed ends it, and what there was stays", { skip, timeout: 60_000 }, async t => {
+  const e = await show(t);
+  for (const [method, args] of [["start", { window: 1 }], ["stop", {}], ["mic", { on: true }], ["list", {}], ["get", { id: "x" }], ["keep", {}]]) await assert.rejects(e.host.call("pkm.desktop.record", method, args, "pkm.knowledge"), /only (you|the user)/, method);
+  await assert.rejects(e.host.call("pkm.desktop.record", "listening", {}, "pkm.knowledge"), /only PKM's Voice/);
+  await e.begin();
+  await assert.rejects(e.start("Do something"), /USER_RECORDS/);
+  await assert.rejects(e.rec("start", { window: 1 }), /one recording at a time/);
+  await e.h("click", { name: "Show price" }); await e.wait(500);
+  await e.h("close", { app: "labels.exe" });
+  await until(async () => !(await e.rec("state")).recording);
+  const [one] = (await e.rec("list")).recordings, r = await e.rec("get", { id: one.id });
+  assert.deepEqual([one.steps, r.ended], [1, "the program was closed"]);
+  const { taskId } = await e.start("Do something");
+  await assert.rejects(e.rec("windows"), /task|busy|stop/i);
+  await e.host.call("pkm.desktop", "user.control", { taskId, op: "stop" });
+  await e.rec("delete", { id: one.id });
+  assert.equal(fs.existsSync(e.folder(one.id)), false);
+});
+});

@@ -161,6 +161,12 @@ fn hand(shared: &Arc<Shared>, p: &Value) -> Result<Value, String> {
             told(Got::Key { vk, ctrl: has(keys::VK_CONTROL), alt: has(keys::VK_MENU), shift: has(keys::VK_SHIFT), win: has(keys::VK_LWIN) });
             Ok(json!({}))
         }
+        // He says something: a tenth of a second of sound, when the microphone is on.
+        "sound" => {
+            let on = lock(&shared.show.mic).is_some();
+            if on { shared.emit(json!({ "event": "show.sound", "data": p["data"] })); }
+            Ok(json!({ "heard": on }))
+        }
         "button" => { crate::show::button(shared, p["which"].as_str().unwrap_or("")); Ok(json!({})) }
         "close" => { if let Some(s) = lock(&shared.desktop).as_sim() { let app = p["app"].as_str().unwrap_or(""); s.windows.retain(|w| w.app != app) } Ok(json!({})) }
         "wait" => { std::thread::sleep(std::time::Duration::from_millis(p["ms"].as_u64().unwrap_or(0))); Ok(json!({})) }
