@@ -97,6 +97,15 @@
     .dc-care > li > .codicon { color: var(--pkm-warn); margin-top: 1px; }
     .dc-shot { width: min(100%, 420px); aspect-ratio: auto; }
     .dc-shot img { height: auto; min-height: 60px; }
+    .dc-trail { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--pkm-gap-s); }
+    .dc-trail > li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 2px var(--pkm-gap-s); align-items: start; }
+    .dc-trail > li.inner { margin-inline-start: 24px; }
+    .dc-trail > li > div { display: grid; gap: 3px; justify-items: start; min-width: 0; overflow-wrap: anywhere; }
+    .dc-trail > li.now > div > strong { font-weight: 600; } .dc-trail strong { font-weight: 400; }
+    .dc-trail > li.next > div > strong { color: var(--pkm-muted); }
+    .dc-how { all: unset; box-sizing: border-box; max-width: 100%; font-size: var(--pkm-fs-s); padding: 1px 7px; border-radius: var(--pkm-radius-s, 4px); background: var(--pkm-hover); overflow-wrap: anywhere; }
+    button.dc-how { cursor: pointer; } button.dc-how:hover { text-decoration: underline; } button.dc-how:focus-visible { outline: 1px solid var(--pkm-accent); }
+    .dc-wrote { border-inline-start: 3px solid var(--pkm-ok); padding-inline-start: 8px; } .dc-wrote.gone { text-decoration: line-through; color: var(--pkm-muted); } .dc-wrote.came { color: var(--pkm-ok); }
     /* He shows it. */
     .dc-show { display: grid; gap: 2px; }
     .dc-show > li { position: relative; padding: 5px 64px 5px 4px; border-radius: var(--pkm-radius-s); }
@@ -139,6 +148,12 @@
             <textarea id="goal" rows="2" maxlength="2000" dir="auto"></textarea>
             <div class="dc-row"><span class="pkm-muted" data-i18n="dc.ask.note"></span><button id="begin" class="pkm-btn primary" type="submit" data-i18n="dc.ask.start"></button></div>
           </form>
+          <form id="loop" class="dc-ask" hidden>
+            <h4 data-i18n="dc.loop.title"></h4>
+            <textarea id="loop-goal" rows="2" maxlength="2000" dir="auto"></textarea>
+            <div class="dc-row"><select id="loop-app" class="pkm-select"></select><select id="loop-limit" class="pkm-select"></select><button id="loop-begin" class="pkm-btn primary" type="submit" data-i18n="dc.ask.start"></button></div>
+            <span class="pkm-muted" data-i18n="dc.loop.note"></span>
+          </form>
           <p id="problem" class="pkm-error" role="alert" hidden></p>
           <div id="running" class="dc-items" hidden></div>
           <p id="empty" class="pkm-muted" data-i18n="dc.empty" hidden></p>
@@ -178,6 +193,7 @@
   </dialog>
   <script src="seen.js"></script>
   <script src="room.js"></script>
+  <script src="loop.js"></script>
   <script src="show.js"></script>
   <script src="learn.js"></script>
   <script src="app.js"></script>

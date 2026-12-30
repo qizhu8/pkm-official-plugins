@@ -24,7 +24,7 @@ import { Seen } from "./seen.js";
 import { closes, inWords as checksInWords, open as openChecks, stands, textsOf, type Check, typedIn } from "./checks.js";
 import { harmless } from "./tries.js";
 import { saysSame } from "./guide.js";
-import { summary as inOneLine } from "./bar.js";
+import { summary as inOneLine, withHow, type Shown } from "./bar.js";
 import { Trail, type TrailData } from "./trail.js";
 import { panel, result, PanelSender, type PanelPhase } from "./panel.js";
 import { canSay, chatAsks, clean, clearNeed, lineOf, moreWords, type MoreSpec, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
@@ -155,6 +155,8 @@ export interface TaskRecord {
   trail?: TrailData;
   /** In one line, when it is over: how many steps, how they were done, what it cost, what was written into manuals. */
   how?: string;
+  /** For the page: each step with how it was done. */
+  shown?: Record<Lang, Shown[]>;
   /** "Let me show you" leads somewhere. */
   teaches?: boolean;
   confirm: ConfirmView | null;
@@ -897,7 +899,7 @@ export class DesktopTask {
         return;
       }
     }
-    const shown = await this.link.request("card", { card: "ended", kind: "ended", copy: w.copy, copied: w.copied, caption: w.ask.feature, title: line, rows: [...(this.wentBack ? [w.wentBack] : []), ...(r.how ? [r.how] : []), ...(r.usage.calls ? [used(r, this.lang).line] : [])].map(text => ({ style: "note", text })),
+    const shown = await this.link.request("card", { card: "ended", kind: "ended", copy: w.copy, copied: w.copied, caption: w.ask.feature, title: line, rows: [...(this.wentBack ? [w.wentBack] : []), ...(r.usage.calls ? [used(r, this.lang).line] : []), ...(r.how ? [r.how] : [])].map(text => ({ style: "note", text })),
       buttons: [{ id: "ok", label: "OK" }] }, 3000).then(() => true, () => false);
     if (shown) await new Promise<void>(done => { const t = setTimeout(done, ms); const off = this.link.onEvent(e => { if (e.event === "exit" || e.event === "card" && e.card === "ended") { clearTimeout(t); off(); done(); } }); });
     await this.link.request("card.hide", { card: "*" }, 2000).catch(() => undefined);
@@ -2276,4 +2278,4 @@ export class DesktopTask {
 }
 
 /** A task as PKM's views get it: with what it used in words. */
-export const withUsed = (r: TaskRecord): TaskRecord => r.usage?.calls && r.source ? { ...r, used: { en: used(r, "en"), "zh-hans": used(r, "zh-hans") } } : r;
+export const withUsed = (r: TaskRecord): TaskRecord => ({ ...r, ...(r.usage?.calls && r.source ? { used: { en: used(r, "en"), "zh-hans": used(r, "zh-hans") } } : {}), ...(r.trail && !r.job ? { shown: { en: withHow(r, "en"), "zh-hans": withHow(r, "zh-hans") } } : {}) });

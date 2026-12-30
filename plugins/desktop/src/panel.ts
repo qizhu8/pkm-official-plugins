@@ -41,8 +41,10 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
   const { job } = record, at = job?.items.findIndex(i => i.state === "working") ?? -1;
   const over: PanelContent["steps"] = (job?.items ?? []).flatMap((i): PanelContent["steps"] => i.state === "done" ? [{ state: "done" as const, text: line(i.name + (i.got ? ` · ${job!.result ? `${job!.result} ` : ""}${i.got}` : "")) }] : i.state === "check" || i.state === "failed" || i.later && i.state === "open" ? [{ state: "failed" as const, text: line(`${i.name}${w.panelResult}${i.state === "check" ? w.panelCheck : i.note ?? w.panelNotDone}`) }] : []);
   const inner = at >= 0 && !!job && job.items.length > 1 ? { inner: true } : {};
+  // Nothing but the hand did it: no part of a manual, no Action.
+  const hand = job || !record.trail ? {} : { how: { kind: "hand" as const, text: w.trail.hand } };
   const steps: PanelContent["steps"] = record.steps.filter(s => !job || s.item === at).filter(s => s.status !== "running" && s.status !== "handoff").map(s => ({
-    state: s.status === "completed" ? "done" : "failed", text: line(s.status === "completed" || !s.error ? s.intent : `${s.intent}${w.panelResult}${s.error}`) + way(s, w) + (s.moved ? w.movedHere : ""), ...inner,
+    state: s.status === "completed" ? "done" : "failed", text: line(s.status === "completed" || !s.error ? s.intent : `${s.intent}${w.panelResult}${s.error}`) + way(s, w) + (s.moved ? w.movedHere : ""), ...inner, ...hand,
   }));
   // What is long over takes one line; all of it is on the task's page.
   if (!job && steps.length > 7) steps.splice(0, steps.length - 5, { state: "done", text: fill(w.panelBefore, { n: steps.length - 5 }) });
@@ -57,17 +59,17 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
     : record.state === "running" && record.waiting ? record.waiting
     : record.state === "running" ? running && `${running.intent}${way(running, w)}${running.moved ? w.movedHere : ""}` || (phase === "looking" ? w.panelLooking : w.panelChoosing)
     : w.panelYourTurn;
-  if (!job && record.trail) {
-    const t = trailPanel(record, lang, ms, line(now) || w.panelChoosing), asks = t.asks ? record.trail.asks : null;
-    return { op: "panel", stop: record.way === "browser" ? w.web.panelStop : w.panelStop, title: clean(record.goal, 1000), usage: head(record, ms, lang), trail: t, steps: withHow(record, lang),
-      tools: [...(asks?.buttons ?? []).map(b => ({ id: `ask:${b.id}`, label: b.label })), ...(record.teaches && !asks ? [{ id: "teach", label: w.trail.teach }] : [])] };
-  }
   const asks = !!record.request || record.state === "confirm" || record.state === "handoff" || record.reason === "user:looks" || !!watch?.waiting;
-  steps.push({ state: asks ? "waits" : "now", text: line(now) || w.panelChoosing, ...inner });
+  steps.push({ state: asks ? "waits" : "now", text: line(now) || w.panelChoosing, ...inner, ...(running && record.state === "running" && !asks ? hand : {}) });
   if (record.next?.trim()) steps.push({ state: "next", text: line(record.next), ...inner });
   // The rows that come next.
   if (job && job.only === undefined) steps.push(...job.items.slice(at + 1).filter(i => i.state === "open" && !i.later).slice(0, 4).map(i => ({ state: "next" as const, text: line(i.name) })));
-  return { op: "panel", ...(watch ? { tools: watch.tools(w.web.tools) } : {}), stop: record.way === "browser" ? w.web.panelStop : w.panelStop, ...(job && job.items.length > 1 ? { part: job.items.filter(i => i.state !== "open" && i.state !== "working").length / job.items.length } : {}), ...(job ? { short: `${progress(job, lang)}${at >= 0 ? ` · ${clean(job.items[at].name, 60)}` : ""}` } : {}), title: job ? `${job.title}: ${progress(job, lang)}` : clean(record.goal, 2000), ...(record.usage && !record.hands && !job?.steps ? { usage: head(record, ms, lang) } : {}), ...(record.sees && record.way !== "browser" ? { sees: record.sees.whole ? w.seesAll : fill(w.seesOnly, { app: record.sees.app }) } : {}), steps: [...over, ...steps] };
+  const base: PanelContent = { op: "panel", ...(watch ? { tools: watch.tools(w.web.tools) } : {}), stop: record.way === "browser" ? w.web.panelStop : w.panelStop, ...(job && job.items.length > 1 ? { part: job.items.filter(i => i.state !== "open" && i.state !== "working").length / job.items.length } : {}), ...(job ? { short: `${progress(job, lang)}${at >= 0 ? ` · ${clean(job.items[at].name, 60)}` : ""}` } : {}), title: job ? `${job.title}: ${progress(job, lang)}` : clean(record.goal, 2000), ...(record.usage && !record.hands && !job?.steps ? { usage: head(record, ms, lang) } : {}), ...(record.sees && record.way !== "browser" ? { sees: record.sees.whole ? w.seesAll : fill(w.seesOnly, { app: record.sees.app }) } : {}), steps: [...over, ...steps] };
+  if (job || !record.trail) return base;
+  // How each step is done. A task in parts shows them all from the start; else it is the list as it was, each step worked out.
+  const t = trailPanel(record, lang, ms, line(now) || w.panelChoosing, asks), parts = record.trail.steps.length > 0, question = record.trail.asks;
+  return { ...base, trail: t, steps: parts ? [...withHow(record, lang).map(({ ref: _, ...s }) => s), ...(asks ? [{ state: "waits" as const, text: line(now) }] : [])] : steps,
+    tools: [...base.tools ?? [], ...(question?.buttons ?? []).map(b => ({ id: `ask:${b.id}`, label: b.label })), ...(record.teaches && !question ? [{ id: "teach", label: w.trail.teach }] : [])] };
 }
 
 /** A job that is over: what came of each row, those that were left out first; it stays until the user closes it. */
