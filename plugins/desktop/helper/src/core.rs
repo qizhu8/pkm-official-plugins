@@ -3,6 +3,7 @@
 //! fake desktop (`sim`) implement `Desktop`.
 
 pub mod apart;
+pub mod canvas;
 pub mod engine;
 pub mod frame;
 pub mod guard;
@@ -26,6 +27,7 @@ pub mod reads;
 pub mod report;
 pub mod screens;
 pub mod sim;
+pub mod stretch;
 pub mod teams;
 pub mod teams_sim;
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -198,6 +200,10 @@ pub trait Desktop: Send + open::Shell {
     fn quietly(&mut self, way: &str, _window: isize, _points: &[Point], _at: Rect) -> Result<(), String> {
         Err(format!("{way} is not possible here"))
     }
+    /// A menu is open in the window in front: the next click would only close it.
+    fn in_menu(&self) -> bool {
+        false
+    }
     /// The keys and buttons that are down now, whoever pressed them.
     fn pressed(&self) -> Vec<String> {
         Vec::new()
@@ -211,6 +217,10 @@ pub trait Desktop: Send + open::Shell {
     fn find_windows(&self, app: &str) -> Vec<(isize, WindowInfo)>;
     /// The minimized windows of a program.
     fn small_windows(&self, _pid: u32) -> Vec<isize> {
+        Vec::new()
+    }
+    /// All windows that are made small, with a title.
+    fn minimized(&self) -> Vec<(isize, WindowInfo)> {
         Vec::new()
     }
     /// Shows a window above the others, also one that was made small. Nothing is activated.

@@ -410,7 +410,43 @@ ended with one down. Then two things for you: move the mouse, and press Esc twic
 What needs your pointer: anything that is drawn or dragged, and what has no name for Windows. Buttons and fields with a name work without it.
 Pen and touch of Windows' own making are tried in the test window; whether another program takes them is only known by trying it there.
 
-Not yet: after you took over, looking which of the last actions count and doing only the missing ones. The test measures how many these are.
+## Many steps from data
+
+For a caller that does the work itself: `desktop_task {goal, apps?, hands: true}` asks the user like every task and then waits for its caller. It
+ends with `desktop_task_stop {done: true}`, or after ten minutes in which nothing was done.
+
+| Tool | What it does |
+|---|---|
+| `look_around` | the screens as the user counts them, the windows on them, and what is in one of them, as text. `open`: a program, only when it is not open |
+| `capture` | a window, a screen or a part of it as a PNG file in full resolution. The answer has the path, never the picture |
+| `run_stretch` | many steps in one window, from the call or from a JSON file |
+| `read_back` | colours at places, buttons, fields and texts, or a part as a file |
+
+A window is named by its number or by `find: {app, title, screen}`; one that fits and is open is used. Places are pixels of the window as `capture`
+gives it. A stretch has `steps`, or `parts: [{id, setup, steps, seen}]`:
+
+```jsonc
+{ "undo": ["CTRL", "Z"], "parts": [
+  { "id": "outline", "setup": [{ "click": "Blue" }], "steps": [{ "path": [[40, 100], [54, 124], [68, 100]], "colour": "#1e3cdc", "width": 3 }] },
+  { "id": "form", "steps": [{ "set": "Name", "to": "Anna" }, { "click": "Add", "once": true, "seen": { "text": "1 entry" } }] } ] }
+```
+
+- A `path` with a `colour` is a line: it is looked for at up to 24 places. Without one it is a drag that moves something, and counts by what is `seen`.
+- About every second, after each part, and before and after a step with `once`, everything sent since is looked at in one capture that stays in the
+  helper (`core/stretch.rs`). Missing lines and fields are done again, slower, three times at most, then `not-proven`. Lines that were drawn over
+  it since are done again too, so that what was on top is on top.
+- **After the user took over:** the window has to be there in the same size; one that moved is followed, one that was scrolled is turned back.
+  What is different and is no trace of ours is the user's: later lines keep away from it. Each step since the last look is kept, done again or
+  (`unclear`) given back to the caller, who says `decide: "done"` or `"again"`. The end of a line that the first movement of a hand pulled along is
+  taken back with `undo` when nothing else changed in the window; else its place is told (`mark`).
+- What cannot be known: on paper that was empty nobody sees that it was scrolled, and a click without `seen` counts as done when it was sent more
+  than 150 ms before the hand came. Such steps are counted in `unproven`.
+- `within: [x, y, width, height]` is for a file nobody read: only lines and points inside of it, no key, text or name; `digest` is its SHA-256.
+- **Limits, in code:** 4 pictures and one more for every 20 steps done, 2 small copies, 6 stretches of fewer than 4 steps.
+- Before the first click on each name, and before Enter and Delete, the same review as for every task decides whether it sends, pays or deletes. A
+  yes is for this one time, and such a step is never done twice.
+- As an Action (`run_stretch` in the manifest) it reports to PKM's Workflows and keeps, for the run, which parts are certain. A part in which
+  something may be done only once and that was cut off by the end of PKM is `unclear`.
 
 ## When it does not start or ends
 

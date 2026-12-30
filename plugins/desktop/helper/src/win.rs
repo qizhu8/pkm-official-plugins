@@ -893,6 +893,14 @@ impl Desktop for WinDesktop {
         }
     }
 
+    fn in_menu(&self) -> bool {
+        unsafe {
+            let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+            let thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
+            GetGUIThreadInfo(thread, &mut info).is_ok() && (info.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE)).0 != 0
+        }
+    }
+
     fn pressed(&self) -> Vec<String> {
         down().iter().map(|h| match h {
             Held::Key(k) => format!("{k:?}"),
@@ -1049,6 +1057,10 @@ impl Desktop for WinDesktop {
             let _ = EnumWindows(Some(each), LPARAM(&mut search as *mut (u32, Vec<isize>) as isize));
         }
         search.1
+    }
+
+    fn minimized(&self) -> Vec<(isize, WindowInfo)> {
+        self.with_windows().into_iter().flat_map(|pid| self.small_windows(pid)).map(|id| (id, window_info(HWND(id as _)))).collect()
     }
 
     fn page_area(&self, window: isize) -> Option<Rect> {

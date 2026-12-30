@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.0-beta.4
+
+- **An agent can do the work itself, planned as a whole** (`desktop_task` with `hands: true`): it looks around in words, takes one picture as a
+  file for a program of its own, and gives many steps at once: lines, clicks, texts, fields, conditions. No model of PKM looks in between.
+  New tools: `look_around`, `capture`, `run_stretch`, `read_back`. You allow the task once, as before; sending, paying and deleting ask you each time.
+- **PKM knows what it did.** About every second it looks, on this computer, whether each step is there, and does what is missing again, slower.
+  What may happen only once is never repeated on doubt: then it stops and says so.
+- **When you take the mouse in the middle**, PKM waits, then looks before it goes on: is the window where it was, did you scroll, what did you
+  change? Only the last steps are checked and done again where needed. What you changed stays: nothing of it is painted over or undone, and the
+  agent is told. In the list you read at which step it stopped and how many it checks first.
+- A step, a picture, a step, a picture: refused. Pictures are few and never part of an answer; more come only with work that was done.
+- **As an Action** (*Do many steps in a window*, with the PKM that has it): says how far it is, stops at a safe point, goes on there, also after PKM
+  was ended in the middle.
+- Pictures an agent took are files on this computer; they are deleted after 3 days. Windows the task may not use are black in them.
+
 ## 0.7.0-beta.3
 
 - **The test of mouse and keyboard no longer ends at once.** Its window handed Windows a text without a letter in it (an address that leads

@@ -79,6 +79,8 @@ export interface TaskRecord {
   /** The plugin that asked for it (`tasks.start`); the goal and context are its words. */
   asker?: Asker;
   goal: string;
+  /** Whoever asked does it itself, with the tools of own.ts: no model of PKM. */
+  hands?: boolean;
   /** The items the goal is for, with what came of them. */
   job?: Job;
   /** It works in Real Browser now: the mouse and keyboard are the user's, and Esc twice does not stop it. */
@@ -183,6 +185,8 @@ export interface Timing {
   afterSubmitS?: number;
   /** How long the user has in the test of mouse and keyboard to do his part (hands.ts). */
   handsAskMs?: number;
+  /** A task whose caller does nothing ends after so long. */
+  ownIdleMs?: number;
   /** How long (s) a file may take to begin, and may stand still. */
   fileS?: number;
   /** After so long without a question of the job how it goes, its rows are not gone on with. */
@@ -238,6 +242,8 @@ export interface GrantAsk {
   apps?: string[];
   who?: string;
   model: string;
+  /** Whoever asks does it itself. */
+  hands?: boolean;
   settings: Pick<Settings, "grantMinutes" | "workMinutes" | "maxTokens" | "continueByItself">;
   displays?: Display[];
   /** Offer to allow the next tasks of the same one too. */
@@ -285,8 +291,8 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
       ...(right ? [text(fill(w.web.right, { right }))] : []), ...web, note(learn ? w.web.learns : w.web.noModel), ...(learn ? [note(fill(w.grantModel, { model: ask.model }))] : []), ...(ask.job.save ? [text(w.save.card)] : learn || steps?.some(s => s.do === "submit") ? [note(w.web.reviews)] : []), note(w.web.stop)] };
   }
   return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [
-    { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...web, apps, ...reads, ...screens, note(fill(w.grantModel, { model: ask.model })),
-    note(fill(ask.job && ask.job.only === undefined ? w.job.ends : w.grantEnds, { minutes: settings.workMinutes, tokens: number(settings.maxTokens, lang) })),
+    { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...web, apps, ...reads, ...screens, ...(ask.hands ? [note(w.ownCard), note(w.ownEnds)] : [note(fill(w.grantModel, { model: ask.model })),
+    note(fill(ask.job && ask.job.only === undefined ? w.job.ends : w.grantEnds, { minutes: settings.workMinutes, tokens: number(settings.maxTokens, lang) }))]),
     ...(ask.next ? [{ style: "check", id: "next", value: false, text: fill(w.grantNext, { who: ask.next.short, time: clock(ask.next.until, lang) }) }] : []), note(stopLine(ask.settings, w)), ...(ask.web ? [note(w.web.stopMixed)] : [])] };
 }
 
@@ -378,7 +384,7 @@ export class DesktopTask {
   constructor(
     private readonly ctx: PluginContext,
     readonly link: HelperLink,
-    goal: { goal: string; context?: string; apps?: string[]; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: TaskRecord["web"] },
+    goal: { goal: string; context?: string; apps?: string[]; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: TaskRecord["web"]; hands?: boolean },
     private readonly settings: Settings,
     private readonly lang: Lang,
     readonly timing: Timing,
@@ -388,7 +394,7 @@ export class DesktopTask {
     private readonly around: Around = {},
   ) {
     this.minute = timing.minuteMs ?? 60_000;
-    this.record = { id: randomUUID(), kind: goal.kind ?? "task", ...(around.who ? { who: { name: around.who.name, kind: around.who.kind } } : {}), continues: settings.continueByItself, usage: { ...NOTHING }, ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, ...(goal.job ? { job: goal.job } : {}), ...(goal.web ? { web: goal.web } : {}), context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
+    this.record = { id: randomUUID(), kind: goal.kind ?? "task", ...(around.who ? { who: { name: around.who.name, kind: around.who.kind } } : {}), continues: settings.continueByItself, usage: { ...NOTHING }, ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, ...(goal.hands ? { hands: true } : {}), ...(goal.job ? { job: goal.job } : {}), ...(goal.web ? { web: goal.web } : {}), context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
       steps: [], confirm: null, banner: null, steering: [], speed: settings.speed };
     this.blind = new Blind(ctx, link);
     this.panelSender = new PanelSender(({ op: _, ...content }) => link.request("panel", content, 1000));
@@ -447,7 +453,7 @@ export class DesktopTask {
     if (task) this.record.limits = { tokens: this.settings.maxTokens, minutes: this.settings.workMinutes, steps: this.settings.maxSteps };
     const nextUntil = Date.now() + this.settings.grantMinutes * this.minute;
     const next = task && this.around.who?.key && this.around.allowNext ? { short: this.around.who.short, until: nextUntil } : undefined;
-    const d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, minuteMs: this.minute });
+    const d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, hands: this.record.hands, job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, minuteMs: this.minute });
     if (!d.allow) {
       if (/^(user|approval):/.test(d.by)) this.around.refused?.();
       if (!this.final) await this.end("denied", d.by === "timeout" ? "you did not allow it within 5 minutes" : "you did not allow it");
@@ -1896,6 +1902,10 @@ export class DesktopTask {
     if (on) item.sending = true; else delete item.sending;
     this.changed(true);
   }
+  /** For own.ts: its words on the screen, a review as for every step, and that something changed. */
+  said_(key: "ownLook" | "ownWork" | "ownWaits", values: Record<string, string | number> = {}) { return fill(words(this.lang)[key], values); }
+  async mayI(v: Review): Promise<boolean> { return (await this.confirm(v, [], [])).decision === "proceed"; }
+  touch() { this.changed(); }
   /** Makes a step's record from outside of `act`. */
   begins(intent: string, action: string, inPage = true): StepRecord {
     const step = this.newStep(intent, [action]);

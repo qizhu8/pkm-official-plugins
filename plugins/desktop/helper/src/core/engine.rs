@@ -688,6 +688,12 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
                 results.push(r)
             }
             Err(halt) => {
+                // How this program gives up a drag, when the caller knows it: then letting go drops nothing.
+                let cancel = run.chord_of(&a["cancel"]).unwrap_or_default();
+                let cancelled = !run.held_buttons.is_empty() && !cancel.is_empty() && run.window_ok(&run.desktop.foreground()).is_ok();
+                for (k, down) in cancel.iter().filter(|_| cancelled).flat_map(|k| [(k, true), (k, false)]) {
+                    let _ = run.desktop.key(*k, down);
+                }
                 // key_down without key_up is intended across actions, but never across an early stop.
                 run.release();
                 (ctx.on_target)(None);
@@ -703,7 +709,7 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
                     }
                     Halt::Failed(e) => ("failed", Some(e.clone()), None, e),
                 };
-                results.push(json!({ "index": index, "type": kind, "status": "failed", "error": error, "sent": run.sent, "at": run.at }));
+                results.push(json!({ "index": index, "type": kind, "status": "failed", "error": error, "sent": run.sent, "at": run.at, "cancelled": cancelled }));
                 for (rest, b) in actions.iter().enumerate().skip(index + 1) {
                     results.push(json!({ "index": rest, "type": b["type"].as_str().unwrap_or("?"), "status": "skipped" }));
                 }

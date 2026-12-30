@@ -12,6 +12,7 @@
 //! It never ends silently: a panic becomes the error of the request (or an `error` event), a native crash one stderr line.
 
 mod core;
+mod own;
 #[cfg(windows)]
 mod crash;
 #[cfg(windows)]
@@ -320,6 +321,9 @@ pub struct Shared {
     /// The screen the agent works on, and the screens when it last looked.
     workplace: Mutex<(Workplace, Vec<Monitor>)>,
     backend: &'static str,
+    /// The steps from data that are being done or can go on, and whether they are to stop at the next safe point.
+    stretch: Mutex<Option<crate::core::stretch::Stretch>>,
+    stretch_stop: AtomicBool,
     /// What this computer takes (hands.rs).
     pace: Mutex<engine::Pace>,
     /// Why the user's own mouse and keyboard cannot be watched: they could not take over, so no session may start.
@@ -1402,6 +1406,17 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             let (level, why) = match what.verdict { Verdict::Yes => ("ok", None), Verdict::Review(why) => ("review", Some(why)), Verdict::No(why) => ("refused", Some(why)) };
             Ok(json!({ "level": level, "why": why, "app": what.app, "shown": what.shown }))
         }
+        "own.windows" => Ok(own::windows(shared)),
+        "own.look" => own::look(shared, p),
+        "stretch.load" => own::load(shared, p),
+        "stretch.go" => {
+            own::go(shared.clone(), id.clone(), p.clone());
+            return None;
+        }
+        "stretch.stop" => {
+            shared.stretch_stop.store(true, Ordering::SeqCst);
+            Ok(json!({ "stopping": true }))
+        }
         "hands.test" => {
             hands(shared.clone(), id.clone(), p.clone());
             return None;
@@ -1594,6 +1609,8 @@ impl Desktop for SimBox {
     }
     fn text(&mut self, t: &str) { self.0.text(t) }
     fn small_windows(&self, pid: u32) -> Vec<isize> { self.0.small_windows(pid) }
+    fn minimized(&self) -> Vec<(isize, WindowInfo)> { self.0.minimized() }
+    fn in_menu(&self) -> bool { self.0.in_menu() }
     fn put_above(&mut self, window: isize) { self.0.put_above(window) }
     fn put_behind(&mut self, window: isize) { self.0.put_behind(window) }
     fn find_windows(&self, app: &str) -> Vec<(isize, crate::core::WindowInfo)> { self.0.find_windows(app) }
@@ -1635,6 +1652,12 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         "steal-focus" => sim.steal_focus_after(p["after"].as_u64().unwrap_or(0) as usize),
         "file-dialogs" => sim.show_file_dialogs(),
         "answers" => sim.answers = Some(100),
+        // A program to draw and fill in (core/canvas.rs); a window made small; the user scrolls it, or picks another tool.
+        "canvas" => {
+            sim.show_canvas(p["x"].as_i64().unwrap_or(200) as i32, p["y"].as_i64().unwrap_or(100) as i32);
+        }
+        "small" => sim.make_small(p["app"].as_str().unwrap_or("")),
+        "scrolled" => sim.canvas.iter_mut().for_each(|c| c.scrolled = p["by"].as_i64().unwrap_or(0) as i32),
         "taskbar" => sim.show_taskbar(),
         "password" => sim.show_password_dialog(),
         "uac" => sim.show_uac(),
@@ -1803,7 +1826,7 @@ fn build(backend: &'static str) -> Result<Shared, String> {
         out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()),
         desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false),
-        mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, pace: Mutex::default(), unwatched: None,
+        mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), unwatched: None,
     };
     #[cfg(windows)]
     if backend == "win" {
