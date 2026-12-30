@@ -6,7 +6,7 @@
     "zh-hans": "手机通知"
   },
   "description": "Optional (Preview): PKM pushes what needs you to your phone through the Bark app (iPhone, iPad): approvals waiting, GitHub Sync failing, a plugin that crashed, a machine offline, jobs and PKM Chat tasks that finished or need you. Every producer is a source you control (on/off, level, group, quiet hours, devices): PKM's own (approvals — off by default — GitHub Sync, plugin health, Portal, Actions, agent job status, PKM Chat results you ask for, Desktop Control) and programs, agents and machines, which appear on first use and wait until you allow them. They notify you (or people you invite) with phone_notify / pkm.notify.phone, without seeing Bark, servers or keys. Keys stay in PKM's credential broker; your devices are shared with your own machines end to end encrypted over the Portal.",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -325,6 +325,105 @@
         "authority": "phone",
         "title": "Phone notifications: places in PKM a push opens"
       }
+    ],
+    "automations": [
+      {
+        "card": {
+          "name": "notify_me",
+          "title": {
+            "en": "Notify my phone",
+            "zh-hans": "通知我的手机"
+          },
+          "about": {
+            "en": "A push to your own phone, never to others.",
+            "zh-hans": "推送到您自己的手机，不会发给别人。"
+          },
+          "version": "1.0",
+          "when": "Use this to tell the user on his own phone that something is finished or needs him. One push for one event.",
+          "asks": [
+            "tell me on my phone",
+            "完成后通知我手机",
+            "push it to my iPhone"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "What happened, short",
+                "minLength": 1,
+                "title": "title",
+                "titles": {
+                  "zh-hans": "标题"
+                }
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 1500,
+                "description": "What he has to know or do",
+                "default": "",
+                "title": "text",
+                "titles": {
+                  "zh-hans": "正文"
+                }
+              },
+              "link": {
+                "type": "string",
+                "maxLength": 2000,
+                "description": "Opens when he taps it",
+                "default": "",
+                "title": "link",
+                "titles": {
+                  "zh-hans": "链接"
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "devices"
+            ],
+            "properties": {
+              "devices": {
+                "type": "integer",
+                "title": "devices",
+                "titles": {
+                  "zh-hans": "设备数"
+                }
+              }
+            }
+          },
+          "effects": [
+            "send"
+          ],
+          "again": "ask",
+          "runs": {
+            "longest": 60
+          },
+          "examples": [
+            {
+              "inputs": {
+                "title": "The report is ready"
+              },
+              "output": {
+                "devices": 1
+              }
+            }
+          ]
+        },
+        "calls": {
+          "capability": "pkm.notify.phone",
+          "method": "automations.notify_me",
+          "tool": "phone_notify"
+        }
+      }
     ]
   },
   "setup": {
@@ -423,7 +522,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "1a4b7e1717b5364e787ab62a85ea9ff03318117a6472d31a06555fb6c881bc7e",
+    "dist/index.js": "5b4462e1efca2844ade6ec2264edf648b90a7cdeefaa704b349c70f2ad6b0af4",
     "ui/app.js": "380719a7aebbb0b21f083fa71ed0c17742fd79296eeb9d02d92b158fc246280d",
     "ui/index.html": "491a339fabdc75d6d34d9dbeeb1a8693004acc05e61d07b4693190678a003a56",
     "ui/locales/en.js": "bca134265ed2c900d32dc4a90b8ca2191d38760d4dec73c6b53edb8f17862766",

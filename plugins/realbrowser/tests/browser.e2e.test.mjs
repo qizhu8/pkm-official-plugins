@@ -121,11 +121,11 @@ test("identities with proxy and country emulation, cookie isolation, and an agen
   assert.equal(json(await tool("read", { what: "text" })).url, "http://site.test/");
   assert.ok(!proxy.seen.includes("away.test:80"), "nothing was sent to the new site");
   await k.call("approvals.decide", { id: away.approvalId, decision: "deny" });
-  // A refused approval is no receipt: the page stays and the agent is asked to get a new approval.
-  const refusedSite = json(await tool("navigate", { url: "http://away.test/", approval: away.approvalId }));
-  assert.equal(refusedSite.status, "approval-required", JSON.stringify(refusedSite));
-  assert.notEqual(refusedSite.approvalId, away.approvalId);
-  assert.ok(refusedSite.reasons.some(r => /not an approved, unused receipt/.test(r)));
+  // The user's no holds (PKM 5.1.54): the same site is refused without a new question, and the page stays.
+  const refusedSite = await tool("navigate", { url: "http://away.test/", approval: away.approvalId });
+  assert.ok(refusedSite.isError);
+  assert.match(refusedSite.content[0].text, /policy-denied: the user denied this/);
+  assert.equal((await k.call("approvals.list", { state: "pending" })).approvals.length, 0, "nobody is asked again");
   assert.ok(!proxy.seen.includes("away.test:80"));
   await tool("navigate", { url: "http://site.test/upload.html" });
   json(await tool("upload", { selector: "#f", files: [{ name: "note.txt", base64: Buffer.from("from the agent").toString("base64") }] }));

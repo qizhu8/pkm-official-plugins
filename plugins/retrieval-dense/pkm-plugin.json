@@ -85,7 +85,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "74a8bc17278204c7ae8a781d28a1db38ee2983924c041046aa4835d55a79f6de",
+    "dist/index.js": "26806d4acbc442c72241d190a92021bd7e7d172cfe9d22d0ac733526df4afc6f",
     "ui/index.html": "f4d21db6fb9c328314a743b11d932ad14fb62673368d89fe187a7875d403d48e",
     "ui/locales/en.js": "1c35f91b52da6add1c710ebe71a8f280290feff64549409e91f04990b2342713",
     "ui/locales/zh-hans.js": "1d80bf090e3acce3c0d049452d11f65dc5fa51630b0e927f11abb909c23a52db",
