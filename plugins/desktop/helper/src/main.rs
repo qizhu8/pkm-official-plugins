@@ -15,6 +15,7 @@ mod core;
 #[cfg(any(test, feature = "fake"))]
 mod fake;
 mod own;
+mod paint;
 mod change;
 mod show;
 mod tries;
@@ -205,6 +206,8 @@ pub struct Shared {
     backend: &'static str,
     /// The steps from data that are being done or can go on, and whether they are to stop at the next safe point.
     stretch: Mutex<Option<crate::core::stretch::Stretch>>,
+    /// What is to be drawn (paint.rs).
+    pictures: Mutex<paint::Pictures>,
     stretch_stop: AtomicBool,
     /// What this computer takes (hands.rs).
     pace: Mutex<engine::Pace>,
@@ -1481,6 +1484,13 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             hands(shared.clone(), id.clone(), p.clone());
             return None;
         }
+        "paint.read" => paint::read(shared, p),
+        "paint.canvas" => paint::canvas(shared),
+        "paint.compare" => paint::compare(shared, p),
+        "paint.draw" => {
+            paint::draw(shared.clone(), id.clone(), p.clone());
+            return None;
+        }
         "ways" => Ok(shared.ways.told()),
         "act" => {
             act(shared.clone(), id.clone(), p.clone());
@@ -1726,7 +1736,7 @@ fn build(backend: &'static str) -> Result<Shared, String> {
         ways: ways.clone(), out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()), show: show::Stand::default(),
         desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false), unlisted: AtomicBool::new(false),
-        mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,
+        mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), pictures: Mutex::default(), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,
     };
     #[cfg(windows)]
     if backend == "win" {

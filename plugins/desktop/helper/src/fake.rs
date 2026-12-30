@@ -87,11 +87,11 @@ pub fn asked(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String>
             let mut desktop = lock(&shared.desktop);
             let (log, looks, captured, asked) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get(), s.captured.clone(), s.asked.borrow().clone())).unwrap_or_default();
             let windows: Vec<Value> = desktop.windows().into_iter().map(|(_, w, r)| json!({ "app": w.app, "at": [r.x, r.y, r.width, r.height] })).collect();
-            Ok(json!({ "tabs": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.tabs.clone()), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
+            Ok(json!({ "tabs": desktop.as_sim().and_then(|s| s.notes()), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
         }
         // How the list looks: every stroke of it, in units.
         // The colours at parts of Paint's paper: `at` as [[x, y], …] from 0 to 1.
-        "sim.paper" => Ok(json!(lock(&shared.desktop).as_sim().and_then(|s| s.basics.as_ref()).map(|b| p["at"].as_array().into_iter().flatten().map(|q| b.at(q[0].as_f64().unwrap_or(0.0), q[1].as_f64().unwrap_or(0.0))).collect::<Vec<_>>()))),
+        "sim.paper" => Ok(json!(lock(&shared.desktop).as_sim().and_then(|s| s.basics.as_ref()).map(|b| p["at"].as_array().into_iter().flatten().map(|q| b.at(q[0].as_f64().unwrap_or(0.0), q[1].as_f64().unwrap_or(0.0), p["near"].as_i64().unwrap_or(4) as i32)).collect::<Vec<_>>()))),
         "sim.ink" => Ok(shared.overlay.inks()),
         "sim.fault" => match p["kind"].as_str().unwrap_or("") {
             "exit" => {
@@ -313,6 +313,8 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
                 sim.dumb = p["dumb"] == true;
                 b.real.iter_mut().for_each(|r| r.boxes = p["boxes"] == true);
             }
+            // His Notepad is not open.
+            if p["alone"] == true { sim.windows.retain(|w| w.app != "Notepad.exe"); }
             // Open already: he works in it.
             if let Some(app) = p["starts"].as_str() { sim.basics_start(app); }
             // He left another colour in Paint.

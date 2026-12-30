@@ -16,7 +16,7 @@ const TWO = m => { const k = n => key(m, n); return say([red(k, "Draw the upper 
 async function learned(t, script, { credits = 20, lang, usage, goal = "two red lines", change, during } = {}) {
   let first = true;
   const env = await setup(t, [m => first ? (first = false, MANUAL(m)) : assert.fail(), ...script], { usage, lang }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
-  await call("learn.start", { app: "Paint", limit: 100 });
+  await call("learn.start", { app: "Paint", limit: 1 });
   await env.helper().request("sim.scene", { show: "basics" });
   await env.click("grant", "allow");
   for (let s; !["done", "failed", "stopped"].includes(s); await new Promise(r => setTimeout(r, 30))) s = (await call("learn.get")).session.state;
@@ -103,4 +103,26 @@ test("his hand in the middle: it waits, takes back the half part and goes on; St
   assert.deepEqual((await e.ink(BOTH)).filter(c => !isRed(c)), []);
   const stopped = await e.again("two red lines", undefined, async ({ call, until, taskId }) => { await until(taskId, x => x.trail?.steps[0]?.state === "now", 20_000); await call("tasks.stop", { taskId }); });
   assert.equal(stopped.r.state, "stopped");
+});
+
+const ACTION = (at, more = {}) => ({ name: more.name ?? "Draw the upper line", do: "colour/draw-in-red", at: [at], ...more }), parts = l => ({ text: JSON.stringify({ parts: l }) });
+test("what is proven is an Action by itself: the model only names it with its values; its runs are counted, and the step list names it", { skip, timeout: 90_000 }, async t => {
+  const e = await learned(t, [m => { assert.match(JSON.stringify(m), /colour\/draw-in-red: Draws in red\./); return parts([ACTION([[.1, .2], [.7, .2]]), ACTION([[.1, .7], [.7, .7]], { name: "Draw the lower line" })]); }, () => assert.fail("no other question")]);
+  assert.equal(e.r.state, "done", e.r.result?.summary);
+  assert.deepEqual((await e.ink(BOTH)).filter(c => !isRed(c)), []);
+  assert.deepEqual(e.steps.map(s => [s.how, s.name, s.ref.automation, typeof s.run]), [["action", "Draw in red", "mspaint.colour.draw-in-red", "string"], ["action", "Draw in red", "mspaint.colour.draw-in-red", "string"]]);
+  assert.match(e.r.how, /^2 steps: 2 Actions · /);
+  const fn = async () => (await e.call("learn.get")).manuals[0].functions.find(f => f.id === "colour/draw-in-red");
+  const [w] = (await fn()).does;
+  assert.deepEqual([w.name, w.kind, w.role, w.runs, w.ok, w.last, w.ms > 0], ["mspaint.colour.draw-in-red", "action", "main", 2, 2, "ok", true]);
+});
+test("an Action with another colour: the control is changed, and what comes out is checked for it", { skip, timeout: 90_000 }, async t => {
+  const e = await learned(t, [m => parts([ACTION([[.1, .2], [.7, .2]], { swap: { [key(m, "Red")]: key(m, "Indigo") }, colour: "blue" })]), () => assert.fail("no other question")], { goal: "one blue line" });
+  assert.equal(e.r.state, "done", e.r.result?.summary);
+  assert.deepEqual([...new Set(await e.ink(BOTH.slice(0, 3)))], ["63,72,204"]);
+});
+test("values that do not fit an Action are asked for once more, and never carried out", { skip, timeout: 90_000 }, async t => {
+  const e = await learned(t, [() => parts([{ name: "A line", do: "colour/draw-in-red", at: [[[.1, .2], [7, .2]]] }]), () => parts([{ name: "A line", do: "nobody/knows", at: [] }]), () => assert.fail("not a third time")], { goal: "one line" });
+  assert.deepEqual([e.r.state, e.r.result.summary], ["failed", "The model gave no parts that could be carried out."]);
+  assert.deepEqual((await e.ink(BOTH)).filter(c => c !== "255,255,255"), []);
 });
