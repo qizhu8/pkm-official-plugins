@@ -1569,7 +1569,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             }
             drop(s);
             let window = desktop.front().map(|f| f.rect).unwrap_or_default();
-            Ok(json!({ "window": [window.x, window.y, window.width, window.height], "texts": desktop.texts().map(|all| all.into_iter().map(|t| json!({ "role": t.role, "name": t.name, "rect": [t.rect.x, t.rect.y, t.rect.width, t.rect.height], "text": t.text, "look": t.look })).collect::<Vec<_>>()) }))
+            Ok(json!({ "window": [window.x, window.y, window.width, window.height], "texts": desktop.texts().map(|all| all.into_iter().map(|t| json!({ "role": t.role, "name": t.name, "rect": [t.rect.x, t.rect.y, t.rect.width, t.rect.height], "text": t.text, "look": t.look, "fixed": t.fixed })).collect::<Vec<_>>()) }))
         })(),
         // Where the paper of the drawing program in front is, and the colours at places of the screen.
         "paper" => (|| {

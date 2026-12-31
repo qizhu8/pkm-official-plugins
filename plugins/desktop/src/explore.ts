@@ -189,6 +189,8 @@ export class Explorer {
   /** Does it; when its window is lost, that is cleared first. */
   private async held<T>(act: () => Promise<T>): Promise<T> {
     for (let n = 0; ; n++) try { return await act(); } catch (error) {
+      // It led out of the program: noted, and back.
+      if (n < 4 && !this.task.final && /is not one of the apps allowed|did not bring .* to the front/.test((error as Error).message)) { this.note("led outside", { why: (error as Error).message }); await this.stage.comeBack(); continue; }
       if (n > 3 || this.task.final || error instanceof Interrupted || error instanceof Halt && !(error instanceof Lost) || error instanceof Limit) throw error;
       const need = error instanceof Lost ? error.need : await this.stage.gone() ? "closed" : null;
       if (!need) throw error;
@@ -293,12 +295,12 @@ export class Explorer {
         await this.held(() => strokes.makers(groups));
         done += made.size;
         await settle();
-        for (const t of todo.filter(t => !made.has(t))) { this.task.doing({ kind: "quick", n: ++done, of }); s.round = { n: 1, done, of }; await this.held(() => strokes.alone(t)); this.changed(); }
+        for (const t of todo.filter(t => !made.has(t))) { this.task.doing({ kind: "quick", n: ++done, of }); s.round = { n: 1, done, of }; await this.held(async () => { if (!strokes.marks.get(t.k)?.why) await strokes.alone(t); }); this.changed(); }
         await settle();
       } else for (const t of todo) {
         this.task.doing({ kind: "quick", n: ++done, of });
         s.round = { n: 1, done, of };
-        await this.held(async () => { for (let n = 0; ; n++) try { return void await (lines ? lines.alone(t) : sweep.number(t)); } catch (e) { if (!(e instanceof Interrupted) || n > 4 || !(await this.task.myTurn())) throw e; } });
+        await this.held(async () => { if ((hits.get(t.k) as { why?: string } | undefined)?.why) return; for (let n = 0; ; n++) try { return void await (lines ? lines.alone(t) : sweep.number(t)); } catch (e) { if (!(e instanceof Interrupted) || n > 4 || !(await this.task.myTurn())) throw e; } });
         await settle();
         this.changed();
       }
