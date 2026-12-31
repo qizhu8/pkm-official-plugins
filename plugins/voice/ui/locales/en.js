@@ -180,7 +180,7 @@ PKM.i18n.register("en", {
   "mt.say": "Say one sentence",
   "mt.again": "Once more",
   "mt.done": "Done",
-  "mt.talk": "Talk now…",
+  "mt.talk": "Talk now… For example: “I click Pencil and draw a line.”",
   "mt.reading": "One moment…",
   "mt.hear": "Hear it",
   "mt.close": "Close",

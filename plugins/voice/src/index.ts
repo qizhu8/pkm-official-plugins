@@ -8,6 +8,7 @@
  */
 import { definePlugin, isLocalUser, PkmCallError, SetupError, setupProvider, type CallInfo, type Localized, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { type ChatParams, modelError } from "@pkm/sdk/contracts/model";
+import { SAY, Trial, type Verdict as Tried } from "./trial.js";
 import { fromRecipe, speakText, transcribeAudio } from "./automations.js";
 import { Dictation, type Expect, expectOf } from "./dictation.js";
 import fs from "node:fs";
@@ -68,6 +69,7 @@ export interface Options { platform?: NodeJS.Platform; host?: (Voice & Player) |
 let options: Options = {};
 /** For tests. */
 export const useOptions = (o: Options) => { options = o; };
+export { Trial } from "./trial.js";
 export { fromRecipe, speakText, transcribeAudio } from "./automations.js";
 export { Aloud } from "./core/aloud.js";
 export { firstSentence, secret, toRead } from "./core/brief.js";
@@ -661,12 +663,13 @@ const RECORDERS: Record<string, string | undefined> = { "pkm.realbrowser": "pkm.
  * He shows Real Browser or Desktop Control a job and talks beside it: his click on the microphone in the bar of the recording is not a call, so that plugin says whether it is on
  * now. Only live sound becomes text for it; nothing is spoken, no agent is behind it, and it ends with that microphone.
  */
-async function besideRecording(ctx: PluginContext, call: CallInfo): Promise<{ names(): Promise<readonly unknown[]> } | null> {
+async function besideRecording(ctx: PluginContext, call: CallInfo, /** A test, before anything is recorded. */ test = false): Promise<{ names(): Promise<readonly unknown[]> } | null> {
   const records = RECORDERS[call.caller ?? ""];
   if (!records || !call.input || [call.origin, call.actor].some(who => /^(mcp|agent):/.test(who ?? ""))) return null;
-  const ask = (deadlineMs: number) => ctx.call<{ on?: boolean; names?: unknown[] }>(records, "listening", {}, { deadlineMs }).catch(() => null);
+  const ask = (deadlineMs: number) => ctx.call<{ on?: boolean; asked?: boolean; names?: unknown[] }>(records, "listening", {}, { deadlineMs }).catch(() => null);
   // What stands on the page at that moment, for words that were heard wrong. Only in memory, for this one sentence.
-  return (await ask(5000))?.on === true ? { names: async () => { const names = (await ask(800))?.names; return Array.isArray(names) ? names : []; } } : null;
+  const now = await ask(5000);
+  return now?.on === true || test && now?.asked === true ? { names: async () => { const names = (await ask(800))?.names; return Array.isArray(names) ? names : []; } } : null;
 }
 /**
  * His Yes in the bar of a recording: another of his computers listens from now on. The plugin that shows the question says that he just clicked; an agent cannot be behind it.
@@ -791,10 +794,19 @@ async function hearStream(s: Service, call: CallInfo, names?: () => Promise<read
   let writing: Promise<unknown> = Promise.resolve(), odd: Uint8Array | null = null, over: () => void = () => undefined, gone: () => void = () => undefined;
   const flushed = new Promise<void>(r => { over = r; }), lost = new Promise<"lost">(r => { gone = () => r("lost"); });
   const ear = engine.listen(e => { if (e.ev === "flushed") return over(); if (e.ev === "gone" && e.away) return gone(); if (e.ev === "final" && e.text) texts.push(e.text); writing = writing.then(() => call.stream!.write(`${JSON.stringify(e)}\n`)).catch(() => undefined); }, "free", ...(names ? [undefined, undefined, undefined, names] as const : []));
-  let sign = "";
+  // He talks into nothing, and should know it now: not one sound in the first six seconds, or none arrives any more. Later silence is no fault: a browser takes the hiss out.
+  let sign = "", told = false, since = Date.now(), before = 0;
+  const trial = new Trial();
+  const quiet = () => {
+    if (trial.size !== before) { before = trial.size; if (trial.mute === null) { since = Date.now(); told = false; } }
+    if (told || Date.now() - since < SILENT_MS) return;
+    told = true;
+    const v = new Trial(); if (trial.mute === "silent") v.add(Buffer.alloc(2));
+    writing = writing.then(() => call.stream!.write(`${JSON.stringify({ ev: "silent", ...v.verdict(null, "ready") })}\n`)).catch(() => undefined);
+  };
   const place = () => { const w = s.where() ?? { at: "here" as const }, now = `${w.at}|${"lines" in w ? JSON.stringify(w.lines) : ""}`; if (now === (sign || "here|")) return; sign = now; writing = writing.then(() => call.stream!.write(`${JSON.stringify({ ev: "where", ...w })}\n`)).catch(() => undefined); };
   place();
-  const watching = setInterval(place, 500);
+  const watching = setInterval(() => { place(); quiet(); }, 500);
   const ready = names && !engine.alone ? engine.engine.readWith(new Uint8Array(0), []).catch(() => undefined) : null;
   try {
     const input = call.input![Symbol.asyncIterator]();
@@ -802,7 +814,7 @@ async function hearStream(s: Service, call: CallInfo, names?: () => Promise<read
       const next = await Promise.race([input.next(), lost]);
       if (next === "lost") throw away();
       if (next.done) break;
-      const chunk = next.value, all: Uint8Array = odd ? Buffer.concat([odd, chunk]) : chunk, even = all.length & ~1; odd = even < all.length ? all.slice(even) : null; ear.push(all.subarray(0, even));
+      const chunk = next.value, all: Uint8Array = odd ? Buffer.concat([odd, chunk]) : chunk, even = all.length & ~1; odd = even < all.length ? all.slice(even) : null; ear.push(all.subarray(0, even)); trial.add(Buffer.from(all.buffer, all.byteOffset, even));
     }
     // Two seconds of silence end the last sentence.
     ear.push(new Uint8Array(64_000));
@@ -814,6 +826,44 @@ async function hearStream(s: Service, call: CallInfo, names?: () => Promise<read
     await writing;
     return { text: texts.join(" ") };
   } finally { clearInterval(watching); ear.close(); }
+}
+
+const SILENT_MS = 6000, TRY_MS = 15_000;
+/**
+ * The test of a microphone, with the very microphone and the very way that are used afterwards: sound in as for `transcribe`; out `{ ev: "say", text }` first, then
+ * `where`, `{ ev: "level", level }`, `partial`, and at the end `{ ev: "verdict", ok, broken?, trouble?, text, heard? }`. It ends with his first sentence, when the caller ends it, or after 15 s.
+ */
+async function tryMicrophone(s: Service, call: CallInfo): Promise<Tried> {
+  const write = (e: object) => call.stream!.write(`${JSON.stringify(e)}\n`).catch(() => undefined), trial = new Trial(), hearing = s.ear(), waiting: Uint8Array[] = [], input = call.input![Symbol.asyncIterator]();
+  let ears: "ready" | "away" | "none" = hearing ? "ready" : "none", ear: ReturnType<Hearing["listen"]> | null = null, over: () => void = () => undefined, said = false;
+  const enough = new Promise<"over">(r => { over = () => r("over"); }), timer = setTimeout(over, TRY_MS);
+  void write({ ev: "say", text: SAY });
+  void write({ ev: "where", ...(s.where() ?? { at: "here" }) });
+  const ready = hearing?.start().then(() => {
+    ear = hearing.listen(e => {
+      if (e.ev === "partial") void write(e);
+      else if (e.ev === "final" && e.text.trim()) { trial.understood(e.text, e.asrMs); said = true; over(); }
+      else if (e.ev === "flushed") over();
+      else if (e.ev === "gone") { ears = "away"; over(); }
+    }, "free");
+    for (const x of waiting.splice(0)) ear.push(x);
+  }).catch(() => { ears = "away"; });
+  try {
+    for (let odd: Uint8Array | null = null; ;) {
+      const next = await Promise.race([input.next(), enough]);
+      if (next === "over" || next.done) break;
+      const all: Uint8Array = odd ? Buffer.concat([odd, next.value]) : next.value, even = all.length & ~1, piece = Buffer.from(all.subarray(0, even));
+      odd = even < all.length ? all.slice(even) : null;
+      void write({ ev: "level", level: Math.round(trial.add(piece) * 100) / 100 });
+      if (ear) (ear as ReturnType<Hearing["listen"]>).push(piece); else if (ears === "ready") waiting.push(piece);
+    }
+    await ready;
+    // He ended it himself, perhaps in the middle of a sentence.
+    if (!said && ears === "ready" && !trial.mute && ear) { const last = setTimeout(over, 8000), done = new Promise<void>(r => { const was = over; over = () => { was(); r(); }; }); (ear as ReturnType<Hearing["listen"]>).push(new Uint8Array(32_000)); (ear as ReturnType<Hearing["listen"]>).flush(); await Promise.race([done, new Promise(r => setTimeout(r, 8000).unref?.())]); clearTimeout(last); }
+    const verdict = trial.verdict(s.where(), ears);
+    await write({ ev: "verdict", ...verdict });
+    return verdict;
+  } finally { clearTimeout(timer); (ear as ReturnType<Hearing["listen"]> | null)?.close(); }
 }
 
 /** A text as one sound, for whoever may have it (`started`, `stepOf`). It is only made here, never played. */
@@ -847,6 +897,22 @@ export default definePlugin({
         const wav = typeof a.base64 === "string" ? Buffer.from(a.base64, "base64") : a.blob ? await bytesIn(ctx.blobs.read(a.blob as never)) : null;
         if (!wav?.length || wav.length > 60e6) throw new PkmCallError("failed", "blob or base64: a WAV file of at most 60 MB", "invalid");
         try { return await s.transcribe(wav); } catch (error) { throw error instanceof PkmCallError ? error : new PkmCallError("failed", (error as Error).message, (error as { reason?: string }).reason === "server-gone" ? "server-gone" : "invalid"); }
+      },
+      /**
+       * He opened a page where he is about to talk (Desktop Control, Real Browser), or turned the microphone on: the models get ready, here or on his other computer. Nothing is
+       * heard. They end by themselves when he does not talk.
+       */
+      async warm(_p, ctx, call) {
+        if (!isLocalUser(call) && (!RECORDERS[call.caller ?? ""] || [call.origin, call.actor].some(who => /^(mcp|agent):/.test(who ?? "")))) throw new PkmCallError("rejected", "Only for a page the user opened to talk.", "not-asked");
+        const s = await serviceOf(ctx);
+        void s.ear()?.start().catch(() => undefined);
+        return {};
+      },
+      /** The test of a microphone: `tryMicrophone` above. Same callers as a stream of `transcribe`; before a recording `listening` answers `asked: true`. */
+      async try(_p, ctx, call) {
+        const s = await besideRecording(ctx, call, true) ? await serviceOf(ctx) : await started(ctx, call);
+        if (!call.input || !call.stream) throw new PkmCallError("failed", "a duplex call: 16 kHz mono 16-bit sound in", "invalid");
+        return tryMicrophone(s, call);
       },
       /** `{ text, done, known? }` → `{ text, fixed: [{ was, now }] }`: a sentence, and the names of what the user pressed beside it (`done`). One that he said and that was heard as something that sounds like it is put right; `known` are other names there, which stay. Only words are compared; no model, no sound. */
       put: async p => { const a = (p ?? {}) as Params, names = (v: unknown) => sayable(Array.isArray(v) ? v : []); return withDone(str(a.text, 2000), names(a.done).slice(0, 20), names(a.known)); },

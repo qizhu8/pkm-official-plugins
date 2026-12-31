@@ -38,6 +38,8 @@ export class Hearing {
   async start(): Promise<void> {
     void this.names.refresh();
     if (this.alone) { if (!this.far!.up) await this.far!.look(); if (!this.far!.up || !this.far!.can.ear) throw this.away(); }
+    // Its models need some seconds: they load while he takes a breath.
+    void this.far?.soonHeard();
      this.better?.start(); this.tidy?.start();
     return this.engine.start();
   }

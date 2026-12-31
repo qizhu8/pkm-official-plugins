@@ -2674,6 +2674,8 @@ function userApi() {
     "record.resume": u("record.resume", () => recorder.resume()),
     "record.undo": u("record.undo", () => recorder.undo()),
     "record.mic": u("record.mic", p => recorder.mic(p.on)),
+    /** `{ yes }`: his answer whether another computer of his may listen. */
+    "record.there": u("record.there", p => recorder.there(p.yes)),
     "record.stop": u("record.stop", () => recorder.stop()),
     "record.list": u("record.list", async () => ({ recordings: recorder.list() })),
     "record.get": u("record.get", async p => recorder.get(p.id)),
@@ -2765,7 +2767,7 @@ function recordApi() {
   return {
     status: m(() => recorder.status()),
     /** He turned the microphone on for his recording, by his own click: Voice may listen for it. */
-    listening: m(async () => ({ on: recorder.hears(), names: await recorder.names() })), note: m(p => recorder.addNote(p)),
+    listening: m(async () => ({ on: recorder.hears(), ...(recorder.asked() ? { asked: true } : {}), names: await recorder.names() })), note: m(p => recorder.addNote(p)),
     pause: m(() => recorder.pause()), resume: m(() => recorder.resume()), undo: m(() => recorder.undo()), drop: m(p => recorder.drop(p.at === undefined ? undefined : Number(p.at))), stop: m(() => recorder.stop()),
   };
 }

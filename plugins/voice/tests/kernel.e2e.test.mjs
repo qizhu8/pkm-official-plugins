@@ -42,7 +42,7 @@ test("a text he clicked is read in one PKM window, which shows it, pauses and st
   await page.evaluate(() => { location.hash = "#view=pkm.voice/voice"; location.reload(); });
   await page.waitForFunction(() => document.getElementById("connection")?.dataset.status === "connected");
   const view = page.frameLocator('iframe[data-view="pkm.voice/voice"]');
-  assert.match(await view.locator("body").innerText(), /speaks and listens only in a call/);
+  await view.getByText(/speaks and listens only in a call/).waitFor();
   assert.equal(await view.locator("#on, #try, #silence, #needs").count(), 0);
 
   if (!fs.existsSync(path.join(uiShell, "voice.js"))) return void t.diagnostic("this PKM's shell cannot speak yet (ui-shell/voice.js): only the page was tested");
