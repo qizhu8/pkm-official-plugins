@@ -934,6 +934,8 @@ export class DesktopTask {
     void this.end("stopped", reason);
   }
 
+  /** All of it is there, but something in it is not right: over, and its result says "partly". */
+  partly = false;
   async end(state: "done" | "failed" | "stopped" | "denied", reason: string, summary?: string) {
     this.watch?.end();
     this.knows();
@@ -962,7 +964,7 @@ export class DesktopTask {
     const line = inOneLine(this.record, this.lang, this.workedMs);
     if (line) this.record.how = line;
     this.setState(state, { reason, endedAt: Date.now(), confirm: null, banner: null, request: null,
-      result: state === "denied" ? undefined : { status: state === "done" ? job && job.only === undefined && job.items.some(i => i.state !== "done") ? "partly" : "done" : state === "stopped" ? "stopped" : "failed", summary: summary ?? reason } });
+      result: state === "denied" ? undefined : { status: state === "done" ? this.partly || job && job.only === undefined && job.items.some(i => i.state !== "done") ? "partly" : "done" : state === "stopped" ? "stopped" : "failed", summary: summary ?? reason } });
     await this.link.request("control", { action: "stop" }, 3000).catch(() => undefined);
     // Stopped in the middle of something: now nothing more is sent, and the count is whole.
     if (g && this.record.result) {
