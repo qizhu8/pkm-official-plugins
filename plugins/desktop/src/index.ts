@@ -42,10 +42,11 @@ import { DRAWS, draws, exe, meant as manualMeant, named, opened, ordinary } from
 import type { Other } from "./split.js";
 import { Loop } from "./loop.js";
 import { attempts, dropRuns, fromTask, keepRun as keepLearned, putBack as putAttemptBack, sessions as learnRuns, undoable } from "./attempts.js";
-import { copyOf, Explorer, modes, type Mode, type Session } from "./explore.js";
+import { purposeFrom, purposeOf, purposeSaid } from "./purpose.js";
+import { copyOf, copyOfHis, Explorer, modes, type Mode, type Session } from "./explore.js";
 import { knownTree, sayOf } from "./known.js";
 import { forgetOf as forgetWays } from "./route.js";
-import { careIs, type Danger, forget as forgetLearned, functionText, groups, idOf, manuals as learnedManuals, restart, tidy as tidyLearned } from "./store.js";
+import { careIs, type Danger, forget as forgetLearned, functionText, groups, idOf, manuals as learnedManuals, restart, setData, tidy as tidyLearned } from "./store.js";
 import { again, programName, proved, RECORD, Showing, showMethods } from "./show/index.js";
 import { handsOf } from "./show/hands.js";
 import { answered, byId, left, Lesson, MOST, toPractise } from "./show/guide.js";
@@ -84,7 +85,7 @@ import { readWays, type Way as Given } from "./ways.js";
 export { byNames, readWays, toolsFor, wayLine } from "./ways.js";
 export { mayKey, mayPress, wanted } from "./trial.js";
 export { askable, forgetOpen, hide, hideOpen, mask, masked as maskAll, veiled } from "./mask.js";
-export { asDepth, Depth, families, further, rootsOf, seenBefore } from "./depth.js";
+export { asDepth, Depth, families, further, nextCosts, rootsOf, seenBefore, timeLeft } from "./depth.js";
 export { cover, levels, nextOf, usable } from "./cover.js";
 export { Reading } from "./expect.js";
 export { judge } from "./judge.js";
@@ -597,7 +598,7 @@ export function createPlugin(options: Options = {}) {
     // One that was tried and of which nothing is known yet stands there too.
     for (const a of tried) if (a.app && a.kind !== "task" && !keys.has(a.app)) keys.set(a.app, a.program);
     if (run && !keys.has(idOf(run.app))) keys.set(idOf(run.app), run.title);
-    const trees = [...keys].map(([app, name]) => { const m = books.find(b => b.app === app) ?? null, t = told.find(x => idOf(x.app) === app) ?? null, its = tried.filter(a => a.app === app); return { ...knownTree(app, name, m, t, run && idOf(run.app) === app ? run : null), tried: its.length, learned: its.filter(a => a.kind !== "task").length, at: Math.max(m?.at ?? 0, t?.at ?? 0, its[0]?.at ?? 0), app: t?.app ?? app, version: m?.version ?? t?.version, names: m ? names(m) : [], ...(m?.data.program ? { program: m.data.program } : {}), mine: !!m, told: !!t }; }).sort((a, b) => b.at - a.at);
+    const trees = [...keys].map(([app, name]) => { const m = books.find(b => b.app === app) ?? null, t = told.find(x => idOf(x.app) === app) ?? null, its = tried.filter(a => a.app === app); return { ...knownTree(app, name, m, t, run && idOf(run.app) === app ? run : null, lang), tried: its.length, learned: its.filter(a => a.kind !== "task").length, at: Math.max(m?.at ?? 0, t?.at ?? 0, its[0]?.at ?? 0), app: t?.app ?? app, version: m?.version ?? t?.version, names: m ? names(m) : [], ...(m?.data.program ? { program: m.data.program } : {}), mine: !!m, told: !!t }; }).sort((a, b) => b.at - a.at);
     const dock = (await ctx.store.get<{ order: string[]; gone: string[] }>("dock").catch(() => null))?.value ?? { order: [], gone: [] };
     // A new one comes at the end and stays where it is, whatever is learned in the others.
     const fresh = trees.filter(r => r.mine && !dock.order.includes(r.id)).sort((a, b) => a.at - b.at).map(r => r.id);
@@ -1348,7 +1349,7 @@ export function createPlugin(options: Options = {}) {
           pageOnly(info);
           const s = learning?.session;
           return { possible: possibleHere(), modes: modes(), session: s ? { ...s, log: undefined, limit: s.limit / 1e9, spent: s.spent / 1e9 } : null,
-            manuals: (await (cleared ??= tidyLearned(ctx).catch(() => undefined)), await learnedManuals(ctx)).map(m => ({ app: m.app, name: m.name, names: namesOf(m), version: m.version, about: m.about, at: m.at, cautions: m.cautions, places: groups(m), functions: m.functions.map(({ machine: _m, tasks: _t, ...f }) => ({ ...f, text: functionText(m, { ...f } as never) })) })) };
+            manuals: (await (cleared ??= tidyLearned(ctx).catch(() => undefined)), await learnedManuals(ctx)).map(m => ({ app: m.app, name: m.name, names: namesOf(m), version: m.version, about: m.about, ...(purposeOf(m.data) ? { purpose: purposeSaid(purposeOf(m.data)!, lang) } : {}), at: m.at, cautions: m.cautions, places: groups(m), functions: m.functions.map(({ machine: _m, tasks: _t, ...f }) => ({ ...f, text: functionText(m, { ...f } as never) })) })) };
         },
         // The program chooser (ui/programs.js): only for his pages, never for an agent or a model.
         "programs.find": async (args: any, _c, info) => { pageOnly(info); return programs.find(String(args?.q ?? "").slice(0, 100)); },
@@ -1359,6 +1360,16 @@ export function createPlugin(options: Options = {}) {
         "programs.bind": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); const p = await programs.one(args?.program ?? {}), app = String(args?.app ?? idOf(p.exe)); if (idOf(p.exe) !== app) throw new Error(fill(words(lang).which.other, { name: p.name })); await programs.bind(app, p); void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined); return {}; },
         "programs.named": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); await programs.named(await programs.one(args?.program ?? {}), clean(args?.name, 80), args?.move === true); return {}; },
         "programs.names": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); await programs.setNames(String(args?.app ?? ""), (Array.isArray(args?.names) ? args.names : []).map(String), args?.move === true); return {}; },
+        "learn.purpose": async (args: any, _c, info) => {
+          pageOnly(info); needUser(info, args);
+          const app = clean(args?.app, 120), p = purposeFrom(String(args?.line ?? ""));
+          if (!app || !p) throw new Error("what is it for?");
+          await setData(ctx, app, { purpose: p });
+          if (learning?.session.app === app && !current?.final) learning.aims(p);
+          void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
+          return { purpose: purposeSaid(p, lang) };
+        },
+        "learn.his": (args: any, _c, info) => { pageOnly(info); const text = copyOfHis(String(args?.id ?? "")); if (text === null) throw new Error("the copy is gone"); return { text }; },
         "learn.copy": (_args: any, _c, info) => { pageOnly(info); if (!learning) throw new Error("nothing was learned yet"); return { text: copyOf(learning.session, ctx.manifest.version) }; },
         /** More or less than he said first, while it runs. */
         "learn.limit": async (args: any, _c, info) => { needUser(info, args); const n = Number(args?.limit); if (!learning || learning.session.endedAt) throw new Error("nothing is being learned now"); if (!(Number.isInteger(n) && n >= 1 && n <= 1_000_000)) throw new Error("limit: a whole number of credits, 1 or more"); learning.setLimit(n * 1e9); return { limit: n }; },
@@ -1519,6 +1530,7 @@ export { programName } from "./show/index.js";
 export { how as shownHow, sentence, markdown, outcome, then as shownThen, asks as shownAsks } from "./show/words.js";
 export { TreeView } from "./tree.js";
 export { Talk } from "./talk.js";
+export { firstOf, purposeFrom, purposeSaid } from "./purpose.js";
 export { doubtful, drifted, wroteIt } from "./evidence.js";
 export { answeredBy, bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";
 export { add, callUsage, estimateInput, pictureTokens, head, used } from "./usage.js";
