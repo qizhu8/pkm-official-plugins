@@ -235,6 +235,24 @@ mod tests {
         assert!(d.held().is_empty(), "no button stays down");
     }
 
+    /// Red until strokes() slows down with the program (690aad50); then without `ignore`.
+    #[test]
+    #[ignore]
+    fn a_program_that_falls_behind_leaves_no_line_that_nobody_drew() {
+        let part = [Part { way: "sketch".into(), at: [0.0, 0.0, 1.0, 1.0], turn: 0, seconds: 14, tools: None, sheet: None }];
+        // Quick while its pace is tried, slow from then on.
+        let [clean, late] = [None, Some((600, 2500))].map(|late| {
+            let (mut d, tools) = scene(5);
+            d.hears_late = late;
+            let (r, paper) = runs(&mut d, &tools, &photo(), &part, &Interrupt::default(), &|_, _| {});
+            assert!(r.is_ok());
+            // Ink on the white wall behind the cup and the apple.
+            let want = photo().scaled(paper.w, paper.h);
+            paper.px.iter().zip(&want.px).filter(|(is, w)| w.iter().all(|v| *v > 235) && is.iter().any(|v| *v < 200)).count()
+        });
+        assert!(late <= clean + 1200, "{late} px against {clean}");
+    }
+
     #[test]
     #[ignore]
     fn one_way_alone() {

@@ -102,6 +102,9 @@ pub struct SimDesktop {
     /// Where boards can be, and the one that is drawn on.
     boards: Vec<Rect>,
     pub easel: Option<super::easel::Easel>,
+    /// After so many strokes it takes so long (µs) until it hears that the button went up, and asks only then where the pointer is: a line to there.
+    pub hears_late: Option<(u32, u64)>,
+    let_go: Option<(std::time::Instant, Point)>,
     pub clipboard: Option<Vec<u8>>,
     /// So often a key that is held is let go when the button goes down: by somebody else, or (false) it only gets lost.
     pub lets_go: (u32, bool),
@@ -172,7 +175,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { folders: Vec::new(), packs: None, clipboard: None, programs: installed(), picture: None, monitors: vec![one], fixed: Vec::new(), opens_at: None, splash: false, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, solid: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, dumb: false, deep: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, solid: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, dumb: false, deep: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, hears_late: None, let_go: None, lets_go: (0, false), photo: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -535,6 +538,15 @@ impl SimDesktop {
     }
 }
 
+impl SimDesktop {
+    /// It hears now that the button went up a while ago; where the pointer has gone since, a line leads.
+    fn hears(&mut self, p: Point) {
+        let (Some((at, was)), Some((_, late)), now) = (self.let_go.take(), self.hears_late, self.now()) else { return };
+        if let Some(e) = self.easel.as_mut() {
+            e.up_at(if (at.elapsed().as_micros() as u64) < late { p } else { was }, now);
+        }
+    }
+}
 impl Desktop for SimDesktop {
     fn as_sim(&mut self) -> Option<&mut SimDesktop> {
         Some(self)
@@ -845,6 +857,7 @@ impl Desktop for SimDesktop {
         self.cursor = p;
         let now = self.now();
         self.moves += 1;
+        self.hears(p);
         // In no regular order, as it is in life.
         let merges = self.way.1 > 0 && (self.moves * 2_654_435_761) % (1 << 32) < (1u64 << 32) / self.way.1;
         if self.held_buttons.is_empty() || !merges && now - self.last_move >= self.loses.max(self.busy) {
@@ -896,7 +909,7 @@ impl Desktop for SimDesktop {
         self.reach(&format!("up:{name}"), 0, 0);
         let now = self.now();
         if let Some(e) = self.easel.as_mut() {
-            e.up_at(self.cursor, now);
+            if self.hears_late.is_some_and(|(n, _)| e.strokes >= n) { self.let_go = Some((std::time::Instant::now(), self.cursor)) } else { e.up_at(self.cursor, now) }
         }
         self.canvas_up();
         self.paper_up();
