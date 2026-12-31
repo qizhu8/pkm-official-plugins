@@ -37,7 +37,7 @@ for (const [lang, width] of [["en", 1000], ["zh-hans", 320]]) test(`the same lis
   // By right click: a task once more is only written into the box, he starts it himself.
   if (!await view.locator("#known-pages").isVisible()) await view.locator(".pkm-divider > button").click();
   await view.locator('#known-list [data-key="task:t1"]').click({ button: "right" });
-  assert.deepEqual((await view.locator(".pkm-context [role^=menuitem]").allInnerTexts()).map(x => x.trim()), en ? ["Open", "Copy result", "Again", "Delete"] : ["打开", "复制结果", "再来一次", "删除"]);
+  assert.deepEqual((await view.locator(".pkm-context [role^=menuitem]").allInnerTexts()).map(x => x.trim()), en ? ["Open", "Copy link", "Copy result", "Again", "Delete"] : ["打开", "复制链接", "复制结果", "再来一次", "删除"]);
   await view.locator(".pkm-context").getByText(en ? "Again" : "再来一次", { exact: true }).click();
   await page.waitForTimeout(300);
   assert.deepEqual([await tab(), await view.locator("#goal").inputValue(), (await e.calls("user\\.start")).length], ["tasks", "Crop the picture to 640 × 480", 0]);
@@ -101,6 +101,7 @@ test("a program that is not where it was: a sign at the dock, and one question w
   await first.click();
   await view.getByText("“<b>Label</b>” is not where it was. Which program is it now?").waitFor();
   assert.match(await view.locator("#app-head").innerText(), /Label/);
+  assert.ok(await view.locator("#learn-own").isHidden(), "nothing to begin before that is said");
   await e.picture("dock-gone");
   await view.locator("#learn-app").click(); await view.locator("#which-0").click();
   assert.match((await e.calls("programs\\.bind", 1))[0], /"app":"p2".*"id":"new"/);

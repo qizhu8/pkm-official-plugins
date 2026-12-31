@@ -38,5 +38,6 @@ export function report(r: Derived, says: Record<string, { text: string; after: s
       return [`- ${id} ${when(s.from)} ${w?.text ?? ""}${w?.after ? ` → ${w.after}` : ""}${s.weak ? ` [${s.weak}]` : ""}${s.risk ? ` [${s.risk}]` : ""}`, ...r.notes.filter(n => n.step === id).map(n => `    said ${when(n.from)}: ${n.text}`)];
     })]),
     ...r.notes.filter(n => !n.step).map(n => `said ${when(n.from)}, at no step: ${n.text}`), "", "questions:", JSON.stringify(r.questions), "steps:", ...r.steps.map(({ picture: _, ...s }) => JSON.stringify({ ...s, from: s.from - r.startedAt, to: s.to - r.startedAt })), "told by the helper:", ...traces.filter(x => !x.mic).map(x => JSON.stringify(x))];
-  return hide(lines.join("\n"));
+  // The title of a program's main window is mostly the name of a file or a person; the program itself stands above.
+  return hide(lines.join("\n")).replace(/"(window|windows)":("(?:[^"\\]|\\.)*"|\[[^\]]*\])/g, (_, key, v) => `"${key}":${v.replace(/"(?:[^"\\]|\\.)*[ ][-–—][ ](?:[^"\\]|\\.)*"/g, '"‹title›"')}`);
 }
