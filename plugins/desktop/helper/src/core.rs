@@ -301,6 +301,8 @@ pub trait Desktop: Send + open::Shell {
         Vec::new()
     }
     /// What a program says of itself: `{exe, product, version, maker}`.
+    /// Whether this process is what that program file started to show itself: a file that packs a viewer with a model.
+    fn kin(&self, _file: &str, _pid: u32) -> bool { false }
     fn about_file(&self, _path: &str) -> Option<serde_json::Value> { None }
     fn about(&self, _pid: u32) -> Option<serde_json::Value> {
         None

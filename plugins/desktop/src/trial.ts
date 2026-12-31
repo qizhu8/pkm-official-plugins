@@ -316,7 +316,8 @@ export class Stage {
   }
 
   /** A new window of the program, else an empty tab of its own, or why there is none: a document of his that is open is never touched. */
-  async open(app: string, ms = 15_000): Promise<void> {
+  async open(name: string, ms = 15_000): Promise<void> {
+    const app = this.task.opens?.[name.toLowerCase()] ?? name;
     this.tab = null; this.docs = undefined; this.asked = app; this.his = null; this.proven = false;
     const all = await this.windows(), before = this.before = new Set(all.map(w => w.window)), his = all.filter(w => w.app.toLowerCase() === app.toLowerCase()), tabbed = Date.now() + 2500;
     let asked = false;

@@ -32,6 +32,7 @@ const WORDS = {
 export interface ShowHost {
   ctx(): PluginContext; /** Of this plugin. */ version: string;
   /** A helper that reaches the desktop. */ start(): Promise<HelperLink>;
+  /** The program and its manual, when the file of this window is called quite differently: a viewer packed with one of his files. */ book?(exe: string, about: Record<string, string> | null): Promise<{ name: string; book: string } | null>;
   /** Why it cannot begin now: a task of PKM has the desktop, or a test. */ busy(): string | null;
 }
 /** Somebody would like to see how something is done: the explorer, when it is stuck. */
@@ -120,7 +121,8 @@ export class Showing {
       this.live = live;
       try {
         const r = await link.request<{ app: string; title: string; about: Record<string, string> | null; look: Look }>("show.begin", { window: p.window, bar: this.bar(live) }, 15_000);
-        rec.program = { exe: r.app, ...(r.about?.product ? { product: r.about.product } : {}), ...(r.about?.version ? { version: r.about.version } : {}), ...(r.about?.maker ? { maker: r.about.maker } : {}), window: r.title };
+        const other = await this.host.book?.(r.app, r.about).catch(() => null);
+        rec.program = { exe: r.app, ...(other ? { product: other.name, book: other.book } : r.about?.product ? { product: r.about.product } : {}), ...(r.about?.version ? { version: r.about.version } : {}), ...(r.about?.maker ? { maker: r.about.maker } : {}), window: r.title };
         steps.add(r.look);
         live.traces.push(trace(r.look, at));
       } catch (error) {

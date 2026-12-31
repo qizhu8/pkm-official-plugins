@@ -34,6 +34,8 @@ pub struct SimDesktop {
     /// What Windows' list of programs says.
     pub programs: Vec<super::programs::Program>,
     pub folders: Vec<(String, Vec<super::portable::Exe>)>,
+    /// A file that carries a viewer with a model: its name, the program whose window comes, and what both say they are.
+    pub packs: Option<(String, String, String)>,
     /// The file he picks when he is asked for a picture.
     pub picture: Option<String>,
     pub monitors: Vec<Monitor>,
@@ -160,7 +162,7 @@ impl SimDesktop {
         explorer.class = "CabinetWClass".into();
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
-        SimDesktop { folders: Vec::new(), clipboard: None, programs: installed(), picture: None, monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
+        SimDesktop { folders: Vec::new(), packs: None, clipboard: None, programs: installed(), picture: None, monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
             held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, dumb: false, deep: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
     }
 
@@ -772,9 +774,11 @@ impl Desktop for SimDesktop {
     fn clipboard_picture(&self) -> Option<Vec<u8>> { self.clipboard.clone() }
     fn program_file(&self) -> Option<super::programs::Program> { self.programs.iter().find(|p| p.id.starts_with("C:")).cloned() }
     /// The version stands in the name of its folder here: `FreeCAD_26.3`.
-    fn about_file(&self, path: &str) -> Option<Value> { let v = path.split('_').nth(1)?.split(['-', '\\']).next()?; Some(json!({ "path": path, "version": format!("{v}.0.0"), "maker": "Nobody" })) }
+    fn kin(&self, file: &str, pid: u32) -> bool { self.packs.as_ref().is_some_and(|(f, app, _)| file.to_lowercase().ends_with(&format!("\\{}", f.to_lowercase())) && Self::pid(app) == pid) }
+    fn about_file(&self, path: &str) -> Option<Value> { if let Some((_, _, says)) = self.packs.as_ref().filter(|(f, ..)| path.to_lowercase().ends_with(&f.to_lowercase())) { return Some(json!({ "path": path, "says": says, "product": says, "version": "3.0.0.0", "maker": "Viewer Inc" })); } let v = path.split('_').nth(1)?.split(['-', '\\']).next()?; Some(json!({ "path": path, "version": format!("{v}.0.0"), "maker": "Nobody" })) }
     fn about(&self, pid: u32) -> Option<Value> {
         let w = self.windows.iter().find(|w| Self::pid(&w.app) == pid)?;
+        if let Some((_, _, says)) = self.packs.as_ref().filter(|(_, app, _)| app.eq_ignore_ascii_case(&w.app)) { return Some(json!({ "exe": w.app, "says": says, "product": says, "version": "3.0.0.0", "maker": "Viewer Inc" })); }
         Some(json!({ "exe": w.app, "product": w.app.trim_end_matches(".exe"), "version": if self.version.is_empty() { "4.2.0.1" } else { self.version.as_str() }, "maker": "Nobody" }))
     }
 
@@ -1029,6 +1033,11 @@ impl Desktop for SimDesktop {
         let file = entry.as_deref().unwrap_or(file);
         let is_app = file.to_lowercase().ends_with(".exe");
         let app = if is_app { name(file) } else { self.handler_of(file) };
+        if let Some((f, inner, _)) = self.packs.clone().filter(|(f, ..)| f.eq_ignore_ascii_case(&app)) {
+            // It shows the model's name in its title.
+            if !self.basics_start(&inner) { self.windows.insert(0, win(&inner, &format!("{} - {inner}", f.trim_end_matches(".exe")), Rect { x: 120, y: 90, width: 900, height: 560 }, [255, 255, 255], vec![el("button", "Turn", 140, 120, 80, 30)])); }
+            return Ok(());
+        }
         if self.deep.is_some() && app.eq_ignore_ascii_case(super::deep::DEEP) {
             self.deep_window();
             return Ok(());

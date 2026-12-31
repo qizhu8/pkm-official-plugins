@@ -56,3 +56,19 @@ test("what was never tried, or tried in one way only, is no reason to ask him: i
     assert.deepEqual(r.items.map(i => [i.name, !!i.why]), [["Absolute value", true]]);
   }
 });
+
+test("he shows what reaches outside of the program: it is written down, and PKM never does it by itself to practise", { skip, timeout: 60_000 }, async t => {
+  const e = await show(t, { front: "mspaint.exe" }), dir = path.join(e.host.dataDir("pkm.desktop"), "user-manuals/mspaint/_data"), state = () => e.rec("state");
+  const until = async (check, what) => { for (const end = Date.now() + 20_000; ;) { const v = await check(); if (v) return v; if (Date.now() > end) throw new Error(`never: ${what} ${JSON.stringify(await state())}`); await new Promise(r => setTimeout(r, 30)); } };
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "desktop.json"), JSON.stringify({ app: "mspaint", name: "Paint", match: ["mspaint.exe"], at: 1, about: "", cautions: [], data: {}, functions: [{ id: "file/send", name: "Send by mail", area: "File", labels: [], sentence: "", steps: [], check: "", cautions: [], unknown: [], sources: [], by: "pkm", at: 1, state: "new", machine: { refused: true } }] }));
+  const before = e.helper(); await e.rec("left.show", { app: "mspaint.exe", ids: ["file/send"], lang: "en" });
+  await until(() => e.helper() !== before, "its helper"); await e.helper().request("sim.scene", { show: "basics", starts: "mspaint.exe" }); await e.click("grant", "allow");
+  await until(async () => (await state()).recording?.state === "recording", "it is recorded"); await e.wait(500);
+  await e.h("click", { name: "Pencil" }); await e.wait(500);
+  const did = async () => JSON.stringify((await e.helper().request("sim.state")).log).length, was = await did();
+  await e.h("button", { which: "stop" });
+  const { lesson } = await until(async () => { const s = await state(); return s.lesson?.phase === "over" && s; }, "it is over");
+  assert.deepEqual(lesson.items.map(i => [i.name, i.state]), [["Send by mail", "shown"]]);
+  assert.equal(await did(), was, "nothing was done after he had shown it");
+});

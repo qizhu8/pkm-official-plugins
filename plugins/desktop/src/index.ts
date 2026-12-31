@@ -22,7 +22,7 @@ import { Doer, DOER } from "./doer.js";
 import { Drawing, PICTURE_RECIPE } from "./drawing.js";
 import { readList } from "./list.js";
 import { copyOfRun, copyOfStart, copyOfTask, dropLogs, keepLog, results, Starts } from "./results.js";
-import { masked } from "./mask.js";
+import { veiling, masked } from "./mask.js";
 import { AUTHORITY, here, linkOf, LOCAL, nameOf, placeOf, readLink, readThere } from "./links.js";
 import { treeOf, type Concept } from "./concept.js";
 import { DEFAULTS, DesktopTask, FINAL, grantCard, withUsed, type Display, type Settings, type TaskRecord, type Timing } from "./desktop.js";
@@ -46,7 +46,7 @@ import { knownTree, sayOf } from "./known.js";
 import { careIs, type Danger, forget as forgetLearned, functionText, groups, idOf, manuals as learnedManuals, restart, tidy as tidyLearned } from "./store.js";
 import { again, programName, proved, RECORD, Showing, showMethods } from "./show/index.js";
 import { handsOf } from "./show/hands.js";
-import { answered, left, Lesson, MOST, toPractise } from "./show/guide.js";
+import { answered, byId, left, Lesson, MOST, toPractise } from "./show/guide.js";
 import { keepTask } from "./keep.js";
 import { Line } from "./line.js";
 import { doShown, showOne } from "./show/one.js";
@@ -77,7 +77,7 @@ export * as manualStore from "./store.js";
 import { readWays, type Way as Given } from "./ways.js";
 export { byNames, readWays, toolsFor, wayLine } from "./ways.js";
 export { mayKey, mayPress, wanted } from "./trial.js";
-export { mask, masked as maskAll } from "./mask.js";
+export { hide, mask, masked as maskAll, veiled } from "./mask.js";
 export { cover, levels, nextOf, usable } from "./cover.js";
 export { Reading } from "./expect.js";
 export { judge } from "./judge.js";
@@ -242,7 +242,7 @@ export function createPlugin(options: Options = {}) {
   const hands = new HandsTest(() => ctx, () => readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays })), lang, options.timing?.handsAskMs);
 
   /** He shows PKM how something is done (src/show). It and a task never have the desktop at the same time. */
-  const showHost = { ctx: () => ctx, get version() { return ctx.manifest.version; }, start: async () => (await readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays }))).link,
+  const showHost = { ctx: () => ctx, book: (exe: string, about: Record<string, string> | null) => programs.bookOf(exe, about), get version() { return ctx.manifest.version; }, start: async () => (await readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays }))).link,
     busy: () => current && !current.final && !(showing.forTask === current.id && current.state === "paused") ? words(lang).hands.busy : hands.now ? "you test mouse and keyboard just now" : null };
   const showing = new Showing(showHost), starts = new Starts(() => ctx);
   let cleared: Promise<void> | null = null;
@@ -346,6 +346,7 @@ export function createPlugin(options: Options = {}) {
     };
     task.entryOf = exe => programs.entry(exe, link);
     task.program = async name => {
+      if (task.opens?.[name.toLowerCase()]) return { exe: task.opens[name.toLowerCase()] };
       const limit = task.record.apps, all = (await programs.all(link).catch(() => [] as Program[])).filter(p => !p.never && (!limit?.length || limit.includes(p.exe.toLowerCase()))), hits = search(all, name).filter(p => limit?.length || fits(p, name) >= 80), exes = [...new Set(hits.map(p => p.exe.toLowerCase()))];
       if (exes.length === 1 || limit?.length && exes.length) { if (hits[0].id) await link.request("programs.use", { programs: { [exes[0]]: hits[0].id } }, 5000).catch(() => undefined); return { exe: exes[0] }; }
       return { why: exes.length ? `“${name}” can be ${hits.slice(0, 5).map(p => `${p.name} (${p.exe})`).join(", ")}: say which` : `no program called “${name}” is installed here${limit?.length ? `; this task may use ${limit.join(", ")}` : ""}` };
@@ -508,16 +509,17 @@ export function createPlugin(options: Options = {}) {
   async function owns(p: Program): Promise<void> {
     const other = await programs.taken(p);
     if (other) throw new Error(fill(words(lang).which.taken, { name: p.names?.[0] ?? p.name, other }));
-    await programs.bind(idOf(p.exe), p);
+    await programs.bind(p.book ?? idOf(p.exe), p);
   }
   /** A task from the User manual (loop.ts), inside a task of its own. */
   let working: Loop | null = null;
   async function workFromManual(args: any): Promise<{ taskId: string }> {
     const goal = clean(args?.goal, 2000), credits = Math.min(300, Math.max(1, Number(args?.credits) || 20)), minutes = Math.min(60, Math.max(1, Number(args?.minutes) || 10));
     if (!goal) throw new Error("what, and in which program?");
-    const s = await settings(), choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), program = await chosenBy(args), app = program.exe.toLowerCase(), title = program.names?.[0] ?? program.name;
+    const s = await settings(), choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), program = await chosenBy(args), file = program.exe.toLowerCase(), app = program.book ? `${program.book}.exe` : file, title = program.names?.[0] ?? program.name;
     await owns(program);
-    const task = await open({ goal: fill(words(lang).loop.goal, { app: title, goal, credits, minutes }), apps: [app], hands: true }, s, choice.label, undefined, false, undefined, undefined, program);
+    const task = await open({ goal: fill(words(lang).loop.goal, { app: title, goal, credits, minutes }), apps: [file], hands: true }, s, choice.label, undefined, false, undefined, undefined, program);
+    if (app !== file) task.opens = { [app]: file };
     const mine = working = new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal, limits: { nano: credits * 1e9, minutes } }, lang);
     void (async () => {
       try { if (await task.requestGrant(choice.label, choice.source, choice.direct)) await mine.run(); } catch (error) { await task.end("failed", (error as Error).message); }
@@ -535,9 +537,10 @@ export function createPlugin(options: Options = {}) {
     const look = args?.look === true, want = Array.isArray(args?.want) ? args.want.map(String).slice(0, 20) as string[] : [];
     if (!look && !(Number.isInteger(limit) && limit >= 1 && limit <= 1_000_000)) throw new Error("limit: a whole number of credits, 1 or more");
     if (!modes().includes(mode)) throw new Error("this way of learning is not there yet");
-    const s = await settings(), choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), program = await chosenBy(args), app = program.exe.toLowerCase(), title = program.names?.[0] ?? program.name;
+    const s = await settings(), choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), program = await chosenBy(args), file = program.exe.toLowerCase(), app = program.book ? `${program.book}.exe` : file, title = program.names?.[0] ?? program.name;
     await owns(program);
-    const task = await open({ goal: fill(look ? words(lang).learnLook : words(lang).learnGoal, { app: title, limit }), apps: [app], hands: true }, s, choice.label, undefined, false, undefined, undefined, program);
+    const task = await open({ goal: fill(look ? words(lang).learnLook : words(lang).learnGoal, { app: title, limit }), apps: [file], hands: true }, s, choice.label, undefined, false, undefined, undefined, program);
+    if (app !== file) task.opens = { [app]: file };
     if (args?.over === true) await restart(ctx, app);
     const mine = learning = new Explorer(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, title, limit: look ? 0 : limit * 1e9, mode, about: clean(args?.about, 300), want, look, ...(options.timing?.waitMs ? { waitMs: options.timing.waitMs } : {}) }, () => {
       keepLearning(mine.session, !!mine.session.endedAt);
@@ -548,7 +551,7 @@ export function createPlugin(options: Options = {}) {
     void (async () => {
       try { if (await task.requestGrant(choice.label, choice.source, choice.direct)) await mine.run(); else { mine.session.state = "stopped"; mine.session.why = task.record.reason; } } catch (error) { mine.session.state = "failed"; mine.session.why = (error as Error).message; await task.end("failed", (error as Error).message); }
       mine.session.endedAt ??= Date.now();
-      await programs.bind(idOf(app), program).catch(() => undefined);
+      await programs.bind(program.book ?? idOf(app), program).catch(() => undefined);
       keepLearning(mine.session, true);
       void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
     })();
@@ -650,7 +653,7 @@ export function createPlugin(options: Options = {}) {
     return { ...(lesson ? { lesson: lesson.guide } : {}), learning: !!s && !over, ...(over && !lesson ? { left: { app: s.app, title: s.title, ...await left(ctx, s.app, s).catch(() => ({ items: [], untried: 0 })), practise: (await toPractise(ctx, s.app).catch(() => [])).length } } : {}) };
   }
   async function showLeft(a: { app: string; ids: string[]; lang: Tongue }): Promise<void> {
-    const w = words(lang), s = learning?.session?.app === a.app ? learning.session : null, { items: all } = await left(ctx, a.app, s), show = all.filter(x => a.ids.includes(x.id)).slice(0, MOST), practise = a.ids.length ? [] : await toPractise(ctx, a.app);
+    const w = words(lang), s = learning?.session?.app === a.app ? learning.session : null, { items: all } = await left(ctx, a.app, s), show = [...all.filter(x => a.ids.includes(x.id)), ...await byId(ctx, a.app, a.ids.filter(id => !all.some(x => x.id === id)))].slice(0, MOST), practise = a.ids.length ? [] : await toPractise(ctx, a.app);
     if (!show.length && !practise.length) throw new Error("nothing is left to show");
     const program = await programs.one({ exe: a.app });
     const title = program.names?.[0] ?? program.name, task = await open({ goal: fill(show.length ? w.lessonGoal : w.practiseGoal, { app: title, n: show.length || practise.length }), apps: [program.exe.toLowerCase()], hands: true }, await settings(), "", undefined, false, undefined, undefined, program);
@@ -980,7 +983,7 @@ export function createPlugin(options: Options = {}) {
   return definePlugin({
     activate(context) {
       queueMicrotask(() => { try { showing.sweep(); } catch (error) { context.log.warn(`recordings: ${(error as Error).message}`); } });
-      ctx = context;
+      ctx = veiling(context); void programs.remember();
       // Tasks do not survive a restart of PKM, so neither do their requests.
       void ctx.call("pkm.attention", "clear", { prefix: NEEDS_PREFIX }, { deadlineMs: 5000 }).catch(() => undefined);
       void tidy(context).catch(() => undefined);
@@ -1471,7 +1474,7 @@ export function createPlugin(options: Options = {}) {
 export default createPlugin();
 
 export { panel, result, PanelSender } from "./panel.js";
-export { meant as meantProgram, search as findPrograms } from "./programs.js";
+export { akin, meant as meantProgram, search as findPrograms } from "./programs.js";
 export { digitsOf, follows, forgotten, promised, shaky } from "./split.js";
 export { filled, shownAs, worked } from "./sums.js";
 export { nameFor, recipeOf } from "./keep.js";
