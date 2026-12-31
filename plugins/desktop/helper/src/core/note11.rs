@@ -4,13 +4,27 @@ use super::sim::el;
 use super::{Element, Rect};
 
 pub struct Note {
-    zoom: i32,
-    wrap: bool,
+    pub zoom: i32,
+    pub wrap: bool,
     find: bool,
     open: &'static str,
 }
 impl Note {
     pub fn new() -> Self { Note { zoom: 100, wrap: true, find: false, open: "" } }
+    /// Its lines as they are seen, for the picture: wrapped or cut, as large as the zoom.
+    pub fn paint(&self, home: Rect, text: &str, paint: &mut dyn FnMut(Rect, [u8; 3])) {
+        let (cw, lh, across) = ((8 * self.zoom / 100).max(1), (18 * self.zoom / 100).max(3), 680);
+        let fit = (across / cw).max(1) as usize;
+        let mut y = home.y + 76;
+        for line in text.split('\n') {
+            let c: Vec<char> = line.chars().collect();
+            for part in if self.wrap && !c.is_empty() { c.chunks(fit).map(|p| p.len()).collect::<Vec<_>>() } else { vec![c.len().min(fit)] } {
+                if y + lh > home.y + 450 { return }
+                if part > 0 { paint(Rect { x: home.x + 8, y: y + 2, width: part as i32 * cw, height: lh - 5 }, [30; 3]) }
+                y += lh;
+            }
+        }
+    }
     pub fn add(&self, all: &mut Vec<Element>, w: Rect, text: &str) {
         let (x, y) = (w.x, w.y);
         let mut put = |role: &str, name: &str, id: &str, r: (i32, i32, i32, i32), state: Option<&'static str>, opens: bool| all.push(Element { automation_id: (!id.is_empty()).then(|| id.into()), state, opens, ..el(role, name, x + r.0, y + r.1, r.2, r.3) });
@@ -39,6 +53,7 @@ impl Note {
                 "Word wrap" => { self.wrap = !self.wrap; "" }
                 "Find" => { self.find = true; "" }
                 "Undo" => "undo",
+                "Cut" => "cut",
                 "Time/Date" => "time",
                 "Close" => "",
                 _ => "NEVER",

@@ -75,7 +75,7 @@ pub struct SimDesktop {
     /// Outlook says in a line that a mail went out, and with which number.
     pub answers: Option<u32>,
     /// All of the field is selected (Ctrl+A).
-    selected: bool,
+    pub(super) selected: bool,
     pub reads: super::reads::Reads,
     /// The windows that were asked for what is in them.
     pub asked: std::cell::RefCell<Vec<String>>,
@@ -900,7 +900,8 @@ impl Desktop for SimDesktop {
                     }
                 }
             }
-            self.selected = false;
+            // A menu leaves what is chosen in the text as it is.
+            if e.role != "menu item" { self.selected = false }
             self.focus = Some((self.windows[0].title.clone(), e.name.clone()));
             if let (Some(d), true) = (self.deep.as_mut(), self.windows[0].app == super::deep::DEEP) {
                 d.click(&e.name);
