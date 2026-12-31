@@ -14,11 +14,11 @@ const MM: Record<string, number> = { mm: 1, cm: 10, dm: 100, m: 1000, in: 25.4, 
 /** What a field shows instead of the number that was typed into it; null: it is that number, or no number at all. */
 export function unread(typed: string, shows: string): string | null {
   const want = only(typed), is = only(shows);
-  if (want === null || is === null || want === is) return null;
+  if (want === null || is === null) return null;
   const [a, b] = [typed, shows].map(s => /(%|°|["'′″]|\p{L}{1,4}[²³]?)\s*$/u.exec(s.trim())?.[1].toLowerCase() ?? "");
   // A program may show it in a unit of its own: 6 cm are 2.36″. Where the units cannot be compared nothing is claimed.
   if (a && b && a !== b) { const x = MM[a], y = MM[b], digits = /[.,](\d+)/.exec(shows)?.[1].length ?? 0; return x && y && Math.abs(Number(want) * x / y - Number(is)) > 0.6 * 10 ** -digits ? shows.trim() : null; }
-  return shows.trim();
+  return want === is ? null : shows.trim();
 }
 
 const SETS = /\b(set|sets|setting|change|resize|enter|type|make it|give it)\b|设|改成|改为|输入|调到|调成/i;
