@@ -72,7 +72,7 @@ test("a window that was seen is known again, also with a few other things in it;
 });
 test("the bar says the level first, in his language; with all levels only which one", () => {
   const said = (lang, more) => doingLine({ kind: "quick", n: 14, of: 60, at: Date.now(), ...more }, textOf(lang).trail);
-  assert.deepEqual([said("en", { level: 2, levels: 3 }), said("en", { level: 6 }), said("zh-hans", { level: 2, levels: 3 }), said("en", {}), said("en", { level: 2, levels: 3, left: 130_000 }), said("zh-hans", { left: 20_000 })], ["Level 2 of 3 · Quick round · 14 of 60", "Level 6 · Quick round · 14 of 60", "第 2 / 3 层 · 快速一轮 · 14 / 60", "Quick round · 14 of 60", "Level 2 of 3 · Quick round · 14 of 60 · ~2 min", "快速一轮 · 14 / 60 · 不到 1 分钟"]);
+  assert.deepEqual([said("en", { level: 2, levels: 3 }), said("en", { level: 6 }), said("zh-hans", { level: 2, levels: 3 }), said("en", {}), said("en", { level: 2, levels: 3, left: 130_000 }), said("zh-hans", { left: 20_000 }), said("en", { level: 1, levels: 3, what: "For drawing" })], ["Level 2 of 3 · 14 of 60", "Level 6 · 14 of 60", "第 2 / 3 层 · 14 / 60", "Quick round · 14 of 60", "Level 2 of 3 · 14 of 60 · ~2 min", "快速一轮 · 14 / 60 · 不到 1 分钟", "Level 1 of 3 · 14 of 60 · For drawing"]);
 });
 test("what the rest takes, and what the next level costs, are reckoned from this run and never from nothing", () => {
   assert.deepEqual([timeLeft(4, 60, 9000), timeLeft(10, 60, 20_000), timeLeft(60, 60, 9000)], [undefined, 100_000, undefined]);

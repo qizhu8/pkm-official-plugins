@@ -508,7 +508,7 @@ PKM.i18n.register("en", {
   "dc.tree.say.mayHarm": "Not tried: it may save, close or send something.",
   "dc.tree.say.notThere": "Not found in this version.",
   "dc.tree.say.notEmpty": "The new window was not empty, so PKM did nothing in it.",
-  "dc.tree.say.paused": "It waited 10 minutes for you.", "dc.learn.left": "Something PKM typed may still be in your text. Ctrl+Z there takes it back.",
+  "dc.tree.say.paused": "It waited 10 minutes for you.", "dc.learn.left": "Your text is not as it was before. PKM still has a copy of it.", "dc.learn.his": "Copy my text",
   "dc.learn.can": "Can:", "dc.learn.used": "{n} of {of} buttons used", "dc.learn.same": "Nothing new", "dc.learn.now": "now {n}", "dc.learn.open": "{n} buttons not tried yet", "dc.learn.open1": "1 button not tried yet", "dc.learn.comma": ", ", "dc.learn.all": "every button tried", "dc.learn.more": "and {n} more", "dc.learn.try": "Try it: {what}",
   "dc.tree.say.openAlready": "It is open already. Close it first: PKM only works in a window of its own.",
   "dc.tree.say.noWindow": "The program opened no window.",
@@ -554,5 +554,6 @@ PKM.i18n.register("en", {
   "dc.what.own": "Take a picture of anything on your screen. PKM draws it beside the original: as dots, as outlines that are filled, or as a pencil sketch. It is gone when you close the window, unless you click Keep.",
   "dc.what.pops": "Figures pop up, shorter each time, until PKM misses more than half of them.",
   "dc.what.packet": "Messages come in. PKM opens the red packet at once and touches nothing else.",
+  "dc.purpose.none": "What is it for?", "dc.purpose.edit": "Edit", "dc.purpose.tip": "What it is for, then what counts most: \"Draws pictures · draw, fill, turn\". What stands first is tried first.", "dc.purpose.ask": "What do you use {name} for?",
   "dc.loop.none": "Without a manual", "dc.loop.with": "Manual: {name}", "dc.loop.app": "User manual", "dc.loop.credits": "{n} credits"
 });

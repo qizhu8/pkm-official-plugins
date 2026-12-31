@@ -21,6 +21,8 @@
 - How deep: learning a program goes three levels in, five or all. After it one line says whether more opens below, with "Go deeper"; "Learn all of this"
   on an area or a function learns only that, down to its end. The bar says "Level 2 of 3" and about how long it still takes; beside "Go deeper" stands
   about what it costs.
+- **"Use this one"**, when you let PKM learn in a window with your text: it keeps your whole text in memory first, never takes back more than it typed, stops as soon as the text is yours again, and leaves alone what you type meanwhile. Should the text differ in the end, it says so, and *Copy my text* gives you yours. No sample text is put over your words any more.
+- **What a program is for, in one line under its name**: "Looks at 3D models · turn, measure, cut open". PKM proposes it while it learns and tries what stands first first; a click changes it, and your words stay.
 
 ## 0.7.0-beta.26
 
