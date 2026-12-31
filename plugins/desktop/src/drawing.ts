@@ -17,7 +17,7 @@ import { manual, idOf } from "./store.js";
 import { fill, type Lang, words } from "./text.js";
 
 interface RunOf { id: string; work: string; goesOn: boolean }
-interface Args { picture?: string; number?: number; program?: string; way?: typeof WAYS[number]; seconds?: number; repair?: number; goes_on?: boolean; more?: boolean; tools?: Tools; task?: string; $run?: RunOf }
+interface Args { picture?: string; number?: number; program?: string; way?: typeof WAYS[number]; seconds?: number; repair?: number; goes_on?: boolean; more?: boolean; /** Where the drawing is kept as a png. */ file?: string; tools?: Tools; task?: string; $run?: RunOf }
 export interface DrawingHost {
   ctx(): PluginContext; lang(): Lang;
   /** A helper for a moment, outside of any task. */ helper<T>(use: (link: HelperLink) => Promise<T>): Promise<T>;
@@ -78,6 +78,9 @@ export class Drawing {
     try {
       const picture = String(args.picture ?? "").trim(), program = clean(args.program, 120), name = clean(path.win32.basename(picture), 80);
       if (!picture) throw new Not("input", "which picture: the path of a file (read_picture finds one)");
+      const to = String(args.file ?? "").trim(), kept = path.join(ctx.dataDir, "drawings"), save = to || path.join(kept, `${randomUUID().slice(0, 16)}.png`);
+      if (to && !(/\.png$/i.test(to) && (path.win32.isAbsolute(to) || path.posix.isAbsolute(to)))) throw new Not("input", "file: the whole path of a .png");
+      if (!to) { await mkdir(kept, { recursive: true, mode: 0o700 }); await tidy(kept); }
       const before = run && this.works.get(run.work), alive = before && host.open()?.id === before.task ? host.open() : null;
       task = alive ?? (args.task ? host.find(args.task) : host.open());
       started = !!alive && before!.started;
@@ -101,12 +104,12 @@ export class Drawing {
         const app = program || (await task.inFront())?.window.app || "", step = task.begins(fill(what === "draw" ? w.draws : repair ? w.repairs : w.looks, { what: name }), what === "draw" ? "draw_picture" : "check_drawing", false);
         const paper = (await ctx.store.get<number[]>(`${PAPER}${idOf(app)}`).catch(() => null))?.value ?? undefined;
         const book = app ? await manual(host.ctx(), idOf(app)).catch(() => null) : null;
-        r = await task.timed("act", drawPicture(task, { picture, paper, way: args.way, seconds, tools: args.tools, goesOn: goesOn || what === "check", fresh: what === "draw" && !goesOn, only: what === "check" && !repair ? "compare" : undefined, signal: stop.signal }, book));
+        r = await task.timed("act", drawPicture(task, { picture, paper, way: args.way, seconds, tools: args.tools, goesOn: goesOn || what === "check", fresh: what === "draw" && !goesOn, only: what === "check" && !repair ? "compare" : undefined, save, signal: stop.signal }, book));
         task.stepEnds(step, r.ok ? undefined : r.why);
         await keepWidths(ctx, idOf(r.app ?? app), book, { ...toolsOf(book), ...args.tools }, r).catch(error => ctx.log.warn(`the widths: ${(error as Error).message}`));
         if (r.paper) await ctx.store.commit({ changes: [{ key: `${PAPER}${idOf(r.app ?? app)}`, value: r.paper }] }).catch(() => undefined);
       } finally { told?.(); }
-      const out = { like: r.like ?? r.lines ?? 0, most: r.most ?? 100, good: r.ok && goodEnough(r), bare: r.bare ?? 0, strokes: r.strokes ?? 0, seconds: Math.round(r.seconds ?? 0), way: r.way ?? "dots", program: r.app ?? program, $changed: r.strokes ? [program || r.app || name] : [] };
+      const out = { like: r.like ?? r.lines ?? 0, most: r.most ?? 100, good: r.ok && goodEnough(r), bare: r.bare ?? 0, strokes: r.strokes ?? 0, seconds: Math.round(r.seconds ?? 0), way: r.way ?? "dots", program: r.app ?? program, ...(r.file ? { drawing: r.file } : {}), $changed: [...(r.strokes ? [program || r.app || name] : []), ...(to && r.file ? [r.file] : [])] };
       if (r.stopped) return { ...out, $failed: { code: "stopped", message: "it was stopped; what stands on the paper stays" } };
       if (!r.ok) throw new Not(r.used ? "paper-used" : task.final ? "needs-ok" : "different", r.why ?? "it did not work", { ...out, ...(r.used ? { $next: [{ choice: "draw-over", with: { goes_on: true } }] } : {}) });
       if (run) { this.works.delete(run.work); await host.keep(run, false); }

@@ -117,9 +117,36 @@ pub fn read(shared: &Shared, p: &Value) -> Result<Value, String> {
         e.set_color(png::ColorType::Rgb);
         e.set_depth(png::BitDepth::Eight);
         e.write_header().and_then(|mut w| w.write_image_data(pic.px.as_flattened())).map_err(|e| e.to_string())?;
-        std::fs::write(to, out).map_err(|e| format!("the picture cannot be written: {e}"))?;
+        let at = if p["new"] == true { writes_new(to, &out)? } else { std::fs::write(to, &out).map(|()| to.to_string()).map_err(|e| format!("the picture cannot be written: {e}"))? };
+        // What is in the file now, not what was meant to be.
+        let there = std::fs::read(&at).map_err(|e| e.to_string()).and_then(|b| self::png(&b))?;
+        if (there.w, there.h) != (pic.w, pic.h) || there.px != pic.px {
+            return Err("the picture in the file is not the one that was written".into());
+        }
+        let mut r = lock(&shared.pictures).keep(pic);
+        r["file"] = json!(at);
+        return Ok(r);
     }
     Ok(lock(&shared.pictures).keep(pic))
+}
+
+/// Never over a file that is there: "sketch.png", else "sketch (2).png". Where it is.
+fn writes_new(to: &str, bytes: &[u8]) -> Result<String, String> {
+    use std::io::Write;
+    let path = std::path::Path::new(to);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("this folder cannot be made: {e}"))?;
+    }
+    let (name, kind) = (path.file_stem().unwrap_or_default().to_string_lossy(), path.extension().unwrap_or_default().to_string_lossy());
+    for n in 1..100 {
+        let at = if n == 1 { path.to_path_buf() } else { path.with_file_name(format!("{name} ({n}).{kind}")) };
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&at) {
+            Ok(mut f) => return f.write_all(bytes).map(|()| at.to_string_lossy().into_owned()).map_err(|e| format!("the picture cannot be written: {e}")),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("the picture cannot be written: {e}")),
+        }
+    }
+    Err("there are too many files of this name already".into())
 }
 
 /// The paper in the window in front: where it is, its colour, and the window. `on`: something was drawn on it, and an even part of a drawing looks like

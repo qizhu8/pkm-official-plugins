@@ -11,7 +11,7 @@ import { setup, skip } from "./support/session.mjs";
 const USER = { actor: "user:local", userAction: true }, kind = p => ({ text: JSON.stringify({ picture: p }) });
 /** By the list it is given, as a model would: `is(name)` says what a name is. */
 const tools = is => m => { const all = [...m.map(x => x.content).join("\n").matchAll(/^(k\d+) (.+?) "(.*?)"/gm)].map(([, k, role, name]) => ({ k, role, name, is: is(name, role) })), of = w => all.filter(x => x.is === w).map(x => x.k); assert.match(JSON.stringify(m), /drawing tools of a program/); return { text: JSON.stringify({ pens: of("pen"), sizes: of("size"), fill: of("fill"), not: of("not") }) }; };
-async function go(t, script, goal, { scene, button, app, name, seed = 3, own, tool, env: had } = {}) {
+async function go(t, script, goal, { scene, button, app, name, seed = 3, own, tool, limit = 60_000, env: had } = {}) {
   const env = had ?? await setup(t, script, { timing: { drawS: 10, showMs: 100 } }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
   const { taskId } = await call("user.start", { goal, ...(app ? { app } : {}) }), h = env.helper();
   let names; if (scene === "paint") await h.request("sim.scene", { show: "basics", real: true, ...(tool ? { tool } : {}) }); else ({ names } = await h.request("sim.scene", { show: "atelier", seed }));
@@ -20,7 +20,7 @@ async function go(t, script, goal, { scene, button, app, name, seed = 3, own, to
   const { card } = (await h.request("sim.state")).overlay, from = Date.now();
   await env.click("grant", button ?? "allow");
   const asks = own && await env.until(taskId, x => x.trail?.asks || x.endedAt, 20_000); if (asks) await call("trail.answer", { taskId, ask: asks.trail.asks.id, button: "give:file" });
-  const r = await env.until(taskId, x => x.endedAt, 110_000), first = (r.trail?.steps[0]?.at ?? 0) - from;
+  const r = await env.until(taskId, x => x.endedAt, limit), first = (r.trail?.steps[0]?.at ?? 0) - from;
   const log = JSON.parse((await call("loop.copy")).text), book = path.join(env.host.dataDir("pkm.desktop"), "user-manuals"), manual = fs.existsSync(book) ? fs.readdirSync(book).map(d => JSON.parse(fs.readFileSync(path.join(book, d, "_data/desktop.json"), "utf8")))[0] : null;
   if (process.env.LOG) console.error(JSON.stringify({ state: r.state, says: r.result?.summary ?? r.reason, first, all: Date.now() - from, calls: env.model.state.calls, log: log.map(l => ({ ...l, seen: undefined, said: l.said?.slice(0, 200) })) }).slice(0, 3500));
   return { ...env, call, r, card, first, all: Date.now() - from, log, manual, names, picture: log.find(l => l.what === "picture"), taskId };
@@ -55,7 +55,7 @@ describe("just enough for this task", { concurrency: 6 }, () => {
   });
   test("nothing said about how: four ways, each on a paper of its own that stays, and all of them beside the picture on the page", { skip, timeout: 120_000 }, async t => {
     const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-pic-")), "hills.png"); t.after(() => fs.rmSync(path.dirname(f), { recursive: true, force: true })); fs.writeFileSync(f, landscape(5).png);
-    const e = await go(t, [() => kind({ subject: "hills", from: "name", style: "any" }), tools((n, role) => n === "Size" && role === "slider" ? "size" : n === "Pencil" ? "pen" : n === "Fill" ? "fill" : "")], "In Paint: draw hills", { scene: "paint", button: "allow:own", own: f });
+    const e = await go(t, [() => kind({ subject: "hills", from: "name", style: "any" }), tools((n, role) => n === "Size" && role === "slider" ? "size" : n === "Pencil" ? "pen" : n === "Fill" ? "fill" : "")], "In Paint: draw hills", { scene: "paint", button: "allow:own", own: f, limit: 90_000 }); // four pictures of 10 s each, some in two rounds
     const drawn = e.log.filter(l => l.what === "picture");
     assert.deepEqual([e.r.state, drawn.map(d => d.way), e.r.trail.steps.map(s => s.state)], ["done", ["sketch", "dots", "outlines", "close"], ["done", "done", "done", "done"]], e.r.result?.summary ?? e.r.reason);
     assert.equal(e.model.state.calls, 2, "what was learned for the first is used by the others");

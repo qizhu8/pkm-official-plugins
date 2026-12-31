@@ -522,7 +522,7 @@ impl Run<'_, '_> {
         }
         let gaps: Vec<u64> = (0..3).map(|i| a["gapUs"][i].as_u64().or(a["gapUs"].as_u64()).unwrap_or(0).min(20_000)).collect();
         // After these the hand rests, however fast the rest goes: one that presses a colour and is on its way at once is taken for dragging that colour away.
-        let rests: Vec<usize> = a["rests"].as_array().into_iter().flatten().filter_map(|n| n.as_u64().map(|n| n as usize)).collect();
+        let rests: std::collections::HashMap<usize, u64> = a["rests"].as_array().into_iter().flatten().filter_map(|n| n.as_u64().map(|n| (n as usize, RESTS_US)).or_else(|| Some((n[0].as_u64()? as usize, n[1].as_u64()?)))).collect();
         let mut home = 0;
         self.at = 0;
         for (n, s) in all.iter().enumerate() {
@@ -552,7 +552,7 @@ impl Run<'_, '_> {
                 self.held_buttons.retain(|b| *b != Button::Left);
             }
             self.at = n + 1;
-            self.pause(if rests.contains(&n) { gap.max(RESTS_US) } else { gap })?;
+            self.pause(rests.get(&n).map_or(gap, |us| gap.max((*us).min(20_000))))?;
         }
         Ok(())
     }

@@ -14,6 +14,7 @@
  * One task at a time (the desktop is one). The helper runs per task, in a kernel execution.
  */
 import { asDepth } from "./depth.js";
+import { mkdir, stat } from "node:fs/promises";
 import { definePlugin, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { checkParamsV2, type ActionV2 } from "@pkm/sdk/contracts/computer-v2";
 import { appNames } from "./apps.js";

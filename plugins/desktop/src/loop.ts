@@ -17,7 +17,7 @@ import { type Block, type Look as Styled, ofManual, wordsOf, Writer } from "./do
 import { Enough, type Way } from "./enough.js";
 import { given, type Given, waysToGive } from "./give.js";
 import { type Beside, drawTogether, room } from "./four.js";
-import { drawPicture, type Drawn, keepWidths, PLACES, toolsOf, WAYS, type Width, widthsOf } from "./picture.js";
+import { drawPicture, type Drawn, goodEnough, keepWidths, PLACES, toolsOf, WAYS, type Width, widthsOf } from "./picture.js";
 import { keepMix, mixOf } from "./mix.js";
 import { fitting, runHis, type HisRun } from "./his.js";
 import { like, remap } from "./goon.js";
@@ -328,12 +328,12 @@ export class Loop {
         const tools = { ...got.tools, ...(pen && !got.tools.pen ? { pen } : {}) }, draws = (seconds: number, goesOn: boolean) => this.task.timed("act", drawPicture(this.task, { picture: this.file!, way, tools, manual: true, own: true, seconds, goesOn, ...(i && !goesOn ? { fresh: true } : {}) }, this.m));
         r = await draws(this.task.timing.drawS ?? DRAW_S, false);
         if (r.ok && r.widths?.length) { await keepWidths(this.ctx, this.o.app, this.m, tools, r).catch(() => undefined); this.m = this.take(await manual(this.ctx, this.o.app) ?? this.m); }
-        if (r.ok && r.like !== undefined && r.like < (r.most ?? 100) * .8 && !this.task.final) r = await draws(this.task.timing.drawS ?? MORE_S, true);
+        if (r.ok && !goodEnough(r) && !this.task.final) r = await draws(this.task.timing.drawS ?? MORE_S, true);
         }
       } catch (error) { if (this.task.final || error instanceof Limit) throw error; r = { ok: false, way, why: (error as Error).message }; }
       this.note("picture", { ...r });
       if (this.task.final) return null;
-      const like = r.like ?? Math.round(((r.bright ?? 0) + (r.lines ?? 0)) / 2), most = r.like === undefined ? 100 : r.most ?? 100, fine = r.ok && (r.like === undefined || like >= most * .8), full = r.like === undefined || most >= 100, of = r.ok ? fill(full ? this.w.like : this.w.likeOf, { like, most }) : clean(r.why, 300);
+      const like = r.like ?? Math.round(((r.bright ?? 0) + (r.lines ?? 0)) / 2), most = r.like === undefined ? 100 : r.most ?? 100, fine = r.ok && goodEnough(r), full = r.like === undefined || most >= 100, of = r.ok ? fill(full ? this.w.like : this.w.likeOf, { like, most }) : clean(r.why, 300);
       if (fine) good++;
       came.push(one ? r.ok ? fill(full ? this.w.drawnLike : this.w.drawn, { like, most, app: this.title }) : of : `${ways[way]}: ${of}`);
       trail.end(ids[i], fine ? { state: "done", saw: of } : { state: "failed", why: of });

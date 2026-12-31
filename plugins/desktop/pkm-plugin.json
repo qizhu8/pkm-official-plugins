@@ -1908,6 +1908,16 @@
               },
               "task": {
                 "type": "string"
+              },
+              "file": {
+                "type": "string",
+                "kind": "file",
+                "maxLength": 1000,
+                "title": "Keep the drawing as",
+                "titles": {
+                  "zh-hans": "画好后存为"
+                },
+                "description": "The whole path of a .png. Without it PKM keeps the drawing for a while."
               }
             }
           },
@@ -1949,6 +1959,11 @@
               },
               "summary": {
                 "type": "string"
+              },
+              "drawing": {
+                "type": "string",
+                "kind": "image",
+                "description": "What stands on the paper, as a png"
               }
             }
           },
@@ -2076,6 +2091,16 @@
               },
               "task": {
                 "type": "string"
+              },
+              "file": {
+                "type": "string",
+                "kind": "file",
+                "maxLength": 1000,
+                "title": "Keep the drawing as",
+                "titles": {
+                  "zh-hans": "画好后存为"
+                },
+                "description": "The whole path of a .png. Without it PKM keeps the drawing for a while."
               }
             }
           },
@@ -2117,6 +2142,11 @@
               },
               "summary": {
                 "type": "string"
+              },
+              "drawing": {
+                "type": "string",
+                "kind": "image",
+                "description": "What stands on the paper, as a png"
               }
             }
           },
@@ -2673,8 +2703,8 @@
   },
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
-    "bin/win32-x64/pkm-desktop-helper.exe": "3817b06f23bb84439556cf1fc5a84bf29791273c317e6a2c009134641a438dd5",
-    "dist/index.js": "18dac7b63eba37966b95ead3cfa5a3d4401ce7e6500bca3b95988e2c2ccddf1d",
+    "bin/win32-x64/pkm-desktop-helper.exe": "00259ea86ef669bf8065ec047ad9be57b8a8c61c6037be474ac7532dc631c7d1",
+    "dist/index.js": "c791b04d874b402b4cca819ba787c01563e353ef327ba93f4d205d474d945c4e",
     "ui/app.js": "e28189986218a866799532f8bbf9b4c443065baf02ddb836ca8e4d8a36bdcd73",
     "ui/dock.js": "b0fb806760484a8a7d48c8b8fd8129d2d20e19ad5ae8589ec2ee13452156c6cd",
     "ui/exams.js": "cb7a4c2522acdd7e3548ad9f067a434dbb5e76187982292de7a4889ba8ac3062",
