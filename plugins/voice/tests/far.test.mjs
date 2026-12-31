@@ -17,7 +17,7 @@ async function pair(t, { key, times } = {}) {
   const there = { text: "把 PKM 的 debug 端口改成 8123。", ms: 5, say: async (_text, on) => { for (let i = 0; i < 5; i++) { await wait(5); on(tone(200, 24_000), 24_000); } return null; } };
   const lend = new Lend(dir, {
     allowed: () => there.off !== true, can: async () => ({ ear: true, tidy: true, voice: { name: "Mia", languages: ["zh", "en"] }, card: true }),
-    better: () => ({ start: () => woken.push("ear"), read: async (pcm, first, ms, terms) => { heard.push({ pcm, first, ms, terms }); await wait(there.ms); return there.text ? { ...first, text: there.text, sure: 0 } : null; } }),
+    better: () => ({ ...(there.engine ? { engine: there.engine } : {}), start: () => woken.push("ear"), read: async (pcm, first, ms, terms) => { heard.push({ pcm, first, ms, terms }); await wait(there.ms); return there.text ? { ...first, text: there.text, sure: 0 } : null; } }),
     tidy: () => ({ start: () => woken.push("tidy"), clean: async (text, _ms, _terms, wishes) => { wrote.push({ text, wishes }); return text; } }),
     wakeVoice: () => woken.push("voice"), awake: () => woken.push("awake"), asleep: () => woken.push("asleep"), speak: (text, how, _group, on) => { there.how = how; return there.say(text, on); }, hush: g => hushed.push(g),
   });
@@ -67,8 +67,26 @@ test("no answer, or gone in the middle: this computer's text counts, the next se
   w.net.hang = false;
   await until("it again", () => w.far.up);
   assert.equal((await w.far.read(tone(500), { text: "three" }, [], "", 1500)).text, w.there.text);
-  assert.deepEqual(w.changes, [true, false, true]);
+  assert.deepEqual(w.changes.filter((up, i) => up !== w.changes[i - 1]), [true, false, true]);
   w.there.off = true; await until("the switch there", () => !w.far.up);
+});
+
+test("how long he waits before the first sentence: as that computer says, or about as long as usual when it is an older PKM", async t => {
+  const w = await pair(t, { times: { over: 80, rest: 200, keep: 10_000 } });
+  w.there.engine = { left: 2500 };
+  await w.far.soonHeard();
+  assert.ok(w.far.left > 2000 && w.far.left <= 2500, String(w.far.left));
+  w.there.engine.left = 0; await w.far.wake();
+  assert.equal(w.far.left, 0);
+  // An older one does not say it.
+  const old = await pair(t, { times: { over: 80, rest: 200, keep: 10_000 } });
+  old.far.need(1); await until("it is woken", () => old.far.left > 6000);
+  assert.ok((await old.far.hear(tone(1000), "", [], "", 1500, { live: false, answer: false })).text);
+  assert.equal(old.far.left, 0, "it has just read one");
+  old.far.need(-1); await wait(20); old.far.need(1); await wait(40);
+  assert.equal(old.far.left, 0, "its models are still there");
+  old.far.need(-1); await wait(120); old.far.need(1);
+  await until("they load again", () => old.far.left > 6000);
 });
 
 test("another key than at his click: nothing is sent", async t => {

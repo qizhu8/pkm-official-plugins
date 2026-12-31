@@ -135,9 +135,44 @@ test("no model here: he is asked once whether his other computer may listen, is 
   await (await p.bar()).press("Mic off");
   await until(async () => /Use it/.test((await p.bar()).text), "the question again");
   await (await p.bar()).press("Use it");
-  await until(async () => /Mic on → A6000-CG2/.test((await p.bar()).text), "the sign", 20_000);
+  await until(async () => /Getting ready… \d s, then talk/.test((await p.bar()).text), "when he can talk", 20_000);
+  await until(async () => /Mic on → A6000-CG2/.test((await p.bar()).text) && !/Getting ready/.test((await p.bar()).text), "the sign", 20_000);
   await shot("talk-there");
   assert.deepEqual([(await state()).mic, (await state()).place.name], ["on", "A6000-CG2"]);
+  await rb("record.stop");
+});
+
+test("he tests his microphone in the bar: what to say, how loud, what was heard, or what is wrong; nothing of it is in the recording", options, async t => {
+  const dir = fs.mkdtempSync(path.join(process.env.PKM_TEST_SCRATCH ?? process.env.TMPDIR ?? ".", "pkm-rb-sound-")), wav = path.join(dir, "mic.wav");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Speech at first, then nothing.
+  sound(wav, [[1000, 9000]], 60_000);
+  const p = await setup(t, { args: `--use-fake-device-for-media-stream --use-file-for-fake-audio-capture=${wav}%noloop` });
+  if (!p) return;
+  const { k, rb, w, site } = p, state = async () => (await rb("record.state")).recording, text = async () => (await p.bar())?.text ?? "", shots = process.env.PKM_SCREENSHOTS, shot = async name => { if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, `${name}.png`), Buffer.from((await p.eyes.send("Page.captureScreenshot", { format: "png" }, await p.eyes.session(p.me.tab))).data, "base64")); } };
+  await p.open(site.home);
+  await rb("record.start", { window: w.windowId, title: "x", lang: "en" });
+  await until(async () => /Test/.test(await text()), "the button");
+  await (await p.bar()).press("Test");
+  await until(async () => /✗ To talk here, install Voice/.test(await text()), "without Voice it says so");
+  await (await p.bar()).press("Done");
+  await fixture(k, p.scratch, "talker");
+  await (await p.bar()).press("Test");
+  await until(async () => /Say: “I click Pencil and draw a line”/.test(await text()), "what to say");
+  assert.equal(await pages(p), 1);
+  await until(async () => /“I click Pencil”/.test(await text()), "what is heard, at once");
+  await shot("mic-test");
+  await until(async () => /✓ Heard you well · A6000-CG2 · 0\.6 s/.test(await text()), "the result");
+  await until(async () => await pages(p) === 0, "the microphone is off again");
+  await shot("mic-test-good");
+  const known = (await state()).trying.microphones;
+  assert.ok(known.names.length > 1 && known.names.includes(known.now), JSON.stringify(known));
+  // Another one, and it stays the one for the recording.
+  await (await p.bar()).press(`Other microphone (${known.names.indexOf(known.now) + 1} of ${known.names.length})`);
+  await until(async () => { const m = (await state()).trying?.microphones; return m?.now && m.now !== known.now; }, "the other one", 15_000);
+  await (await p.bar()).press("Cancel");
+  await until(async () => /Mic off/.test(await text()) && await pages(p) === 0, "as before");
+  assert.deepEqual([(await state()).notes, (await state()).steps, (await state()).mic], [0, 0, "off"]);
   await rb("record.stop");
 });
 });

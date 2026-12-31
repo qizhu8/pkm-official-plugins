@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0-beta.15
+
+- **When the models of your other computer still have to load, PKM says how long**: "getting ready… 5 s", on the call page and in the bar of a recording. What you say before that is not lost, it only takes longer.
+- **A download is never begun again from nothing.** When it breaks off, or PKM ends, *Try again* fetches only the rest. When a virus scanner holds the new files, Voice waits about half a minute for it, and
+  what is downloaded stays.
+
 ## 0.4.0-beta.14
 
 - **Test your microphone where you use it.** Voice now tells other parts of PKM which link is broken: the microphone, this computer, the computer that listens, or the text. *Test the microphone* in Settings › Voice

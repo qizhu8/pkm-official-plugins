@@ -143,7 +143,7 @@ export class Frame {
   // ---- the user's microphone, while he talks beside his recording (hear.ts) ----
   private mic: { session: string; sound: (pcm: Buffer) => void; beat: NodeJS.Timeout } | null = null;
   /** "on", or the browser's word for why not. Its page is not a tab; it is there only as long as it listens. */
-  async listen(sound: (pcm: Buffer) => void): Promise<string> {
+  async listen(sound: (pcm: Buffer) => void, name = ""): Promise<string> {
     await this.quiet();
     if (this.off || this.older) return "window";
     const origin = `chrome-extension://${EXTENSION_ID}`, url = `${origin}/mic.html`;
@@ -157,7 +157,7 @@ export class Frame {
           await this.send("Runtime.addBinding", { name: "pkmSound" }, sessionId);
           const mic = this.mic = { session: sessionId, sound, beat: setInterval(() => void this.send("Runtime.evaluate", { expression: "pkmAlive()" }, sessionId, 3000).catch(() => undefined), 3000) };
           mic.beat.unref?.();
-          const r = await this.send("Runtime.evaluate", { expression: "pkmListen()", awaitPromise: true, returnByValue: true, userGesture: true }, sessionId, 20_000), said = String(r.result?.value ?? "failed");
+          const r = await this.send("Runtime.evaluate", { expression: `pkmListen(${JSON.stringify(name)})`, awaitPromise: true, returnByValue: true, userGesture: true }, sessionId, 20_000), said = String(r.result?.value ?? "failed");
           if (said !== "on") await this.quiet();
           return said;
         }
@@ -166,6 +166,11 @@ export class Frame {
       if (n > 40) throw new Error("the microphone's page did not open");
       await sleep(75);
     }
+  }
+  /** Those of this computer, while one of them is on. */
+  async microphones(): Promise<{ names: string[]; now: string }> {
+    const none = { names: [], now: "" }, r = this.mic && await this.send("Runtime.evaluate", { expression: "pkmMicrophones()", awaitPromise: true, returnByValue: true }, this.mic.session, 5000).catch(() => null);
+    return r?.result?.value ?? none;
   }
   async quiet(): Promise<void> {
     const mic = this.mic;
