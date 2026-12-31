@@ -9,7 +9,7 @@ use crate::core::hands::{sends, End, May};
 use crate::core::ink::Picture;
 use crate::core::paint::{self, of_screen, Click, Painting, Studio, Tools};
 use crate::core::report::{self, lock};
-use crate::core::{easel::Ink, now_ms, paper, parts, Desktop, Point, Rect};
+use crate::core::{easel::Ink, faults, now_ms, paper, parts, Desktop, Point, Rect};
 use crate::Shared;
 use base64::Engine;
 use serde_json::{json, Value};
@@ -337,11 +337,14 @@ fn draws(shared: &Shared, p: &Value) -> Result<Value, String> {
     }
     let window = desktop.front().map(|f| (f.id, f.rect));
     let mut painting = Painting { desktop: crate::core::paint::Lent::Own(desktop.as_mut()), act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at, last: None, inside: false, among: Vec::new() };
-    let done = painting.draw(&mut studio, way, &pic, p["seconds"].as_u64().unwrap_or(30).clamp(5, 3600), p["goesOn"] == true);
+    let sheet = |p: &mut Painting| p.desktop.with(|d| d.capture(canvas)).ok().map(|b| of_screen(&b));
+    let before = sheet(&mut painting);
+    let mut done = painting.draw(&mut studio, way, &pic, p["seconds"].as_u64().unwrap_or(30).clamp(5, 3600), p["goesOn"] == true);
     // Stopped between two looks more is on the paper than at the last one: by an old look it would seem to have moved.
     if matches!(done, Err(End::Stopped)) && painting.last.is_some() && painting.desktop.with(|d| d.front()).map(|f| (f.id, f.rect)) == window {
         let _ = painting.paper();
     }
+    if let (Ok(r), Some(now)) = (&mut done, sheet(&mut painting)) { strays(r, &now, before.as_ref(), at, canvas); }
     let last = painting.last.take();
     if let Some(t) = studio.1 { lock(&shared.pictures).takes = Some((canvas, t)); }
     drop(desktop);
@@ -379,7 +382,18 @@ pub fn compare(shared: &Shared, p: &Value) -> Result<Value, String> {
     let at = fitted(&pic, rect(&p["canvas"]).ok_or("where is the paper?")?);
     let seen = of_screen(&lock(&shared.desktop).capture(at)?);
     let pic = pic.scaled(at.width as usize, at.height as usize);
-    Ok(paint::judged(p["way"].as_str().unwrap_or("dots"), &pic, &seen, Known::read(&p["tools"]).ok().map(|k| k.0).as_ref(), None))
+    let mut r = paint::judged(p["way"].as_str().unwrap_or("dots"), &pic, &seen, Known::read(&p["tools"]).ok().map(|k| k.0).as_ref(), None);
+    faults::of(&pic, &seen, None).tell(&mut r);
+    let canvas = rect(&p["canvas"]).ok_or("where is the paper?")?;
+    if let Ok(b) = lock(&shared.desktop).capture(canvas) { strays(&mut r, &of_screen(&b), None, at, canvas); }
+    Ok(r)
+}
+/// Lines on the paper beside the picture, into the answer.
+fn strays(r: &mut Value, sheet: &Pic, before: Option<&Pic>, at: Rect, canvas: Rect) {
+    // A broad brush reaches over the edge of the picture by half of its width.
+    let brush = r["widths"].as_array().into_iter().flatten().filter_map(|w| w[2].as_i64()).max().unwrap_or(0) as i32;
+    let n = faults::beside(sheet, before, [at.x - canvas.x, at.y - canvas.y, at.width, at.height], (brush / 2 + 3).max(16)).len();
+    if n > 0 { r["extra"] = json!(r["extra"].as_u64().unwrap_or(0) + n as u64); r["wrong"] = json!(true); }
 }
 
 #[cfg(test)]

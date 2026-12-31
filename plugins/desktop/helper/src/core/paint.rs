@@ -882,14 +882,17 @@ impl<'a> Painting<'a> {
         let seen = self.paper()?;
         let mut r = judged(if short { "dots" } else { way }, pic, &seen, has.as_ref(), meant);
         if r["way"].is_string() { r["way"] = json!(way); }
-        // A line right across that nobody drew is no small thing, however little of the paper it is.
-        if unlike.1 > (self.at.width.max(self.at.height) / 7) as usize || unlike.0 > (self.at.width * self.at.height / 100) as usize { r["strange"] = json!([0, 0, self.at.width, self.at.height]); }
-        r["wrong"] = json!(unlike.0);
         if let Some(at) = strange { r["strange"] = json!([at.x, at.y, at.width, at.height]); }
         // Which of its pens drew, by where they are chosen, and how broad.
         if let Some(h) = &has {
             r["widths"] = h.pens.iter().filter_map(|(w, c)| c.last().map(|c| json!([c.at.x, c.at.y, w]))).collect();
         }
+        // On a paper that was drawn on before, what was sent now is not all of it.
+        let on = planned.as_ref().filter(|_| !goes_on).map(|(p, sent, _)| styles::meant(sent, &p.palette, &p.pens, (pic.w, pic.h)));
+        let mut faults = super::faults::of(pic, &seen, on.as_ref());
+        // Of a painting it is known by what was sent (`mends`); specks among its dots nobody sees, a line across it everybody.
+        if way != "sketch" && faults.extra.is_empty() && unlike.1 > (self.at.width.max(self.at.height) / 7) as usize { faults.extra.push([0, 0, self.at.width, self.at.height]); }
+        faults.tell(&mut r);
         for (k, v) in [("strokes", json!(count)), ("seconds", json!((took * 10.0).round() / 10.0)), ("wanted", json!(seconds)), ("perSecond", json!(rate.round())), ("gapUs", json!(takes.gaps()))] {
             r[k] = v;
         }

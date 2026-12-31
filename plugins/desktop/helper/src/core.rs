@@ -36,6 +36,7 @@ pub mod parts;
 pub mod turns;
 pub mod fingers;
 pub mod engine;
+pub mod faults;
 pub mod figures;
 pub mod frame;
 pub mod games;
