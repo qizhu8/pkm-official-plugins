@@ -146,6 +146,24 @@ export class Stage {
     }
     return false;
   }
+  /** Its own tab is emptied and closed when PKM is done; an empty one asks for no saving. Whatever is not certain stays as it is. */
+  async leaveTab() {
+    if (!this.tab || await this.inTab() !== "yes") return;
+    const all = (await this.tabs(this.tab.row)).length;
+    if (await this.text()) {
+      const doc = (await this.look()).find(t => t.role === "document");
+      if (!doc) return;
+      await this.send({ type: "click", x: doc.at[0], y: doc.at[1], space: "screen" });
+      await this.send({ type: "keypress", keys: ["CTRL", "A"] });
+      await this.send({ type: "keypress", keys: ["DELETE"] });
+      await new Promise(r => setTimeout(r, 200));
+    }
+    if (await this.text() || await this.inTab() !== "yes") return;
+    await this.send({ type: "keypress", keys: ["CTRL", "W"] });
+    await new Promise(r => setTimeout(r, 300));
+    this.say("its own tab is closed", { of: all, now: (await this.tabs(this.tab.row)).length });
+    this.tab = null;
+  }
   private text = async () => !!(await this.look()).find(t => t.role === "document" && t.value?.trim());
   /** Back to its own tab after a trial that left it; when it is gone, another empty one. */
   private async backToTab() {

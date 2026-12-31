@@ -93,7 +93,7 @@ export class Explorer {
       // Where everything is, is known now, whatever becomes of the trials.
       await learn(this.ctx, s.app, { name: s.title, match: [...new Set([s.app, this.stage.app])], ...v });
       await setData(this.ctx, s.app, { elements: masked(this.stage.things).map(({ at: _a, rect: _r, size: _s, value: _v, ...t }) => t), looked: { at: Date.now(), ...v, lang: Intl.DateTimeFormat().resolvedOptions().locale } });
-      if (s.mode === "with" && other) await other.begin(s, this.stage, this.frame()); else if (!s.look) { await this.own(paper); if (!this.task.final) await this.stage.normal().catch(() => undefined); }
+      if (s.mode === "with" && other) await other.begin(s, this.stage, this.frame()); else if (!s.look) { await this.own(paper); if (!this.task.final) await this.stage.normal().catch(() => undefined); if (!this.task.final) await this.stage.leaveTab().catch(() => undefined); }
       await this.sum();
       const proven = s.items.filter(i => i.state === "proven").length;
       s.endedAt = Date.now();

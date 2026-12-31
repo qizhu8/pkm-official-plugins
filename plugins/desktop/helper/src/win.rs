@@ -1216,6 +1216,9 @@ impl Desktop for WinDesktop {
     fn programs(&self) -> Vec<crate::core::programs::Program> { programs::list() }
     fn program_icon(&self, id: &str) -> Option<Bgra> { programs::icon(id) }
     fn picture_file(&self) -> Box<dyn FnOnce() -> Option<String> + Send> { Box::new(programs::picture) }
+    fn clipboard_picture(&self) -> Option<Vec<u8>> {
+        from_clipboard()
+    }
     fn program_file(&self) -> Option<crate::core::programs::Program> { programs::file() }
 
     fn root_at(&self, p: Point) -> isize {
@@ -2312,6 +2315,24 @@ fn clicked(hwnd: HWND, at: Point) {
 fn copy(hwnd: HWND, text: &str) -> Result<(), String> {
     // 13: CF_UNICODETEXT.
     to_clipboard(Some(hwnd), 13, &text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>())
+}
+/// The picture that was copied last, after the user clicked that it shall be taken from there.
+fn from_clipboard() -> Option<Vec<u8>> {
+    use windows::Win32::System::DataExchange::GetClipboardData;
+    use windows::Win32::System::Memory::GlobalSize;
+    unsafe {
+        OpenClipboard(None).ok()?;
+        // 8: CF_DIB; Windows makes one of whatever picture is there.
+        let got = GetClipboardData(8).ok().and_then(|h| {
+            let memory = windows::Win32::Foundation::HGLOBAL(h.0);
+            let (from, n) = (GlobalLock(memory) as *const u8, GlobalSize(memory));
+            let bytes = (!from.is_null() && n < 500_000_000).then(|| std::slice::from_raw_parts(from, n).to_vec());
+            let _ = GlobalUnlock(memory);
+            bytes
+        });
+        let _ = CloseClipboard();
+        got
+    }
 }
 fn to_clipboard(hwnd: Option<HWND>, format: u32, bytes: &[u8]) -> Result<(), String> {
     unsafe {

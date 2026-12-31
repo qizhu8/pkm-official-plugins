@@ -129,7 +129,7 @@ for (const [how, scene, his] of [["his text is open in it", {}, 1], ["it comes u
   assert.deepEqual([env.of.Write, env.of["Write again"]], ["proven", "proven"], JSON.stringify(env.s.items));
   assert.notEqual(env.of["Clear all"], "proven");
   const tabs = (await env.helper().request("sim.state")).tabs;
-  assert.equal(tabs.filter(([n, x]) => n === "mine.txt" && x === "my own words").length, his, JSON.stringify(tabs));
+  assert.deepEqual([tabs[0], tabs.filter(x => x[1]).length], [["mine.txt", "my own words"], his], `his is there, and nothing of PKM's is left: ${JSON.stringify(tabs)}`);
   assert.ok(!/mine\.txt|my own words/.test(asked + JSON.stringify(env.s) + (await env.call("learn.copy")).text), "neither its name nor its words are told to anybody");
 });
 

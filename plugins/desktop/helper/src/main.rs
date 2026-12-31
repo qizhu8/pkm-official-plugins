@@ -1508,6 +1508,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         "paint.read" => paint::read(shared, p),
         "paint.canvas" => paint::canvas(shared),
+        "paint.again" => paint::again(shared, p),
         "paint.tools" => paint::tools(shared, p),
         "paint.compare" => paint::compare(shared, p),
         "paint.draw" => {

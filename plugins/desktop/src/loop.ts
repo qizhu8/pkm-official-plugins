@@ -13,6 +13,7 @@ import { askAgain, read } from "./expect.js";
 import type { Chooser } from "./explore.js";
 import { clean } from "./request.js";
 import { complete, follows, forgotten, MANY, measured, promised, type Part, planOf, readParts, signs, splitQuestion } from "./split.js";
+import { given, type Given, waysToGive } from "./give.js";
 import { drawPicture, type Drawn } from "./picture.js";
 import { fitting, runHis, type HisRun } from "./his.js";
 import { remap } from "./goon.js";
@@ -48,7 +49,7 @@ export class Loop {
   private divided: Divided | null = null;
   /** His word on the doubt: on the card, or when he is asked later. */
   private word: string | null = null;
-  private file = "";
+  private file: Given["picture"] | null = null;
   private sketch = false;
   /** What was done, for the next time with the same words. */
   private readonly did: Part[] = [];
@@ -94,10 +95,19 @@ export class Loop {
     return { parts: d.needs ? [] : [...d.parts.map(p => p.plan.name), ...d.cannot], doubt: this.doubt(d) };
   }
   /** What he clicked on the card. */
-  async chose(word: string) { this.word = word; if (word === "picture") await this.pick(); }
-  private async pick() { const r = await this.task.link.request<{ path?: string }>("picture.pick", {}, 600_000); this.file = r.path ?? ""; if (!this.file) this.word = null; }
+  async chose(word: string) { this.word = word; }
+  private get others() { return [{ id: "sketch", label: this.w.sketch }, { id: "stop", label: this.w.drop }]; }
+  /** The picture he gives, or the word he said instead. */
+  private async picture(way: string): Promise<string> {
+    const what = this.divided?.needs ?? "", first = way === "own" ? await this.task.trail.ask(this.w.which, [...waysToGive("", this.lang).map((b, i) => ({ ...b, ...(i ? {} : { main: true }) })), ...this.others]) : way;
+    if (!first?.startsWith("give:")) return first ?? "stop";
+    const g = await given(this.ctx, this.task, first, what, this.lang, { more: this.others });
+    this.note("given", { way: first, what, ...(g && "picture" in g ? { title: g.title, source: g.source } : { said: g?.button ?? null }) });
+    if (g && "picture" in g) { this.file = g.picture; return "picture"; }
+    return g?.button ?? "stop";
+  }
   private doubt(d: Divided): Doubt | null {
-    const { w } = this, stop = { id: "stop", label: w.drop }, other = [{ id: "picture", label: w.give, main: true }, { id: "sketch", label: w.sketch }, stop];
+    const { w } = this, stop = { id: "stop", label: w.drop }, find = waysToGive(d.needs ?? "", this.lang).filter(b => b.id === "give:find"), other = [...find, { id: "own", label: w.own, ...(find.length ? {} : { main: true }) }, ...this.others];
     if (d.needs) return { text: fill(w.needs, { what: d.needs }), buttons: other };
     if (this.paper && d.parts.length > MANY) return { text: fill(w.many, { n: d.parts.length }), buttons: other };
     const all = d.parts.length + d.cannot.length, known = d.parts.filter(p => this.how(p).how !== "hand").length;
@@ -125,8 +135,8 @@ export class Loop {
         if (came === "done") { done++; this.did.push(part); } else left.push(part.plan.name);
         // Once, early: nobody waits for a picture that becomes something else.
         if (this.sketch && i === 1 && parts.length > 3) {
-          const why = await this.unlike(parts.slice(2).map(p => p.plan.name)), what = this.divided!.needs || this.o.goal, word = why && await this.task.trail.ask(fill(this.w.unlike, { what, why }), [{ id: "picture", label: this.w.give, main: true }, { id: "go", label: this.w.goOn }, { id: "stop", label: this.w.stop }]);
-          if (why && word !== "go") { if (word === "picture") await this.pick(); if (!this.file) throw new Halt(this.w.stopped); this.task.trail.drop(); return await this.byPicture(true); }
+          const why = await this.unlike(parts.slice(2).map(p => p.plan.name)), what = this.divided!.needs || this.o.goal, word = why && await this.task.trail.ask(fill(this.w.unlike, { what, why }), [{ id: "go", label: this.w.goOn, main: true }, { id: "own", label: this.w.own }, { id: "stop", label: this.w.stop }]);
+          if (why && word !== "go") { if (word === "own") await this.picture(word); if (!this.file) throw new Halt(this.w.stopped); this.task.trail.drop(); return await this.byPicture(true); }
         }
       }
       // He had the mouse in between: whether what was done before is still there.
@@ -156,8 +166,8 @@ export class Loop {
   private async byPicture(over = false): Promise<null> {
     if (over) await this.stage.open(this.o.app, 4000).catch(() => undefined);
     const { trail } = this.task, id = trail.begin({ words: this.w.drawIt, how: "hand" }), seconds = Math.min(240, this.o.limits.minutes * 60);
-    let r: Drawn = await this.task.timed("act", drawPicture(this.task, { picture: this.file, seconds: this.task.timing.drawS ?? DRAW_S }, this.m));
-    if (r.ok && r.like !== undefined && r.like < (r.most ?? 100) * .8 && !this.task.final) r = await this.task.timed("act", drawPicture(this.task, { picture: this.file, seconds, goesOn: true }, this.m));
+    let r: Drawn = await this.task.timed("act", drawPicture(this.task, { picture: this.file!, seconds: this.task.timing.drawS ?? DRAW_S }, this.m));
+    if (r.ok && r.like !== undefined && r.like < (r.most ?? 100) * .8 && !this.task.final) r = await this.task.timed("act", drawPicture(this.task, { picture: this.file!, seconds, goesOn: true }, this.m));
     this.note("picture", { ...r });
     if (this.task.final) return null;
     const says = r.ok ? fill(this.w.drawn, { like: r.like ?? 100, most: r.most ?? 100, app: this.title }) : clean(r.why, 300), good = r.ok && (r.like === undefined || r.like >= (r.most ?? 100) * .8);
@@ -240,9 +250,9 @@ export class Loop {
     const doubt = this.word ? null : this.doubt(d);
     if (doubt) {
       this.word = await this.task.trail.ask(doubt.text, doubt.buttons) ?? "stop";
-      if (this.word === "picture") await this.pick();
-      if (!this.word || this.word === "stop") throw new Halt(this.w.stopped);
     }
+    if (this.word === "own" || this.word?.startsWith("give:")) this.word = await this.picture(this.word);
+    if (this.word === "stop") throw new Halt(this.w.stopped);
     if (this.file) return [];
     if (this.word === "sketch") { this.sketch = true; const { needs } = d; d = this.divided = { ...await this.divide(), needs }; }
     this.missed = d.missed;
