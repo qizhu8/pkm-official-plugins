@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 103,
+  "sequence": 104,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,24 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.10.0-beta.17",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "c4e63ef80e3e431232473437db88b859ef209126609920a031d1478ae7d6b605",
+            "size": 617594,
+            "path": "artifacts/pkm.realbrowser-0.10.0-beta.17.tgz"
+          },
+          "manifestSha256": "d288789921a209980a5badfdab7c59d64b68d2b5583f65a858361a4b09e4e815",
+          "changelog": "- **A page that draws itself anew no longer loses the button** a desktop task is about to press. The same button is found again by its name and the words around it, and only when it is the only one like it: never the button of another row.",
+          "publishedAt": "2026-12-31T12:34:00.440Z"
+        },
         {
           "version": "0.10.0-beta.16",
           "channel": "prerelease",
@@ -833,6 +851,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "1.5.0",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.92.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "46295e718ff8a35b5dbb11aff9c9a5fcee2009bf8c1d093c74237e7c63ef0c1c",
+            "size": 190941,
+            "path": "artifacts/pkm.retrieval-dense-1.5.0.tgz"
+          },
+          "manifestSha256": "5a0057c500cdd6a6cafda3201e7eec9667656602be6762560bf06e65a048c6e2",
+          "changelog": "- `near` of `pkm.retrieval.backend` (read only): how near some short texts are to a question, without an index. PKM uses it to find\n  the user's Actions and Recipes when he says it in other words or another language. It never waits for the model to load.",
+          "publishedAt": "2026-12-31T12:34:00.440Z"
+        },
+        {
           "version": "1.4.0",
           "minKernel": "0.1.0",
           "pluginApi": 3,
@@ -908,6 +943,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.28",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "6bf5850d17fab198f1103b883d34ebe2a51255002300968f53d4c808feffed77",
+            "size": 2761091,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.28.tgz"
+          },
+          "manifestSha256": "e1d874bfe0ff7a68ce5604b3235d0e4670a981def2752303410cfce17e2603fb",
+          "changelog": "- **The mouse is careful with what is yours, too**: PKM neither draws, fills nor drags in a picture that was open before the task, not even with one click, unless your task names it or you said yes. An empty picture without a name is used at once. It knows your picture also when Windows hides the file ending. The same holds for a part in a CAD program: no key and no menu deletes or changes it for a mere question. In a viewer whose title names your file it asks once before it turns the view; your yes holds for the whole task, and after a no it neither drags nor clicks on the model and says so. Where the title names no file, as in MeshLab, it turns the view without asking. In a viewer, commands directly in a menu, such as *Rotate left*, are written down, not pressed; switches and the View menu are tried.\n- **Known gaps, please save your work before a task**: where a program tells neither its text nor a name, PKM cannot see that what is open is yours. A paint program that shows neither colours nor named tools is taken for a viewer: a single click there is not stopped. In some CAD programs dragging moves a part, and your yes to turning the view holds for that, too. A CAD command whose name says nothing of a change, such as *Pad*, and a value typed into a field of your part are not stopped; Ctrl+Z takes them back. Deleting a file inside a program's own Open or Save window is not stopped. None of this has been tried on Windows.\n- **A task you keep in Automation can be done with other values**: \"a disc 120 mm wide\" gets a field for the width, and a number PKM read in the program comes out as a number, a file as a file, so that other Actions can go on with it. With the same values it still needs no model. An Action opens its program itself. (Needs PKM 5.1.67.)\n- **Three new Actions for Automation**: make a part, a document or a picture in a program on your screen. What was made lies in a folder of its own among your documents.\n- **A drawing is handed on as a picture file**, never over one that is there, and a sketch of a part shows its holes.\n- **A drawing that lacks a part, or has a line nobody drew, is no longer called good**; it says what is wrong: “Not right: 6 small outlines are missing, 3 lines too many.” Several pictures that are all there are not called failed because of it.\n- **Several pictures drawn at once each get as much time as one alone**, and the bar says how many are being drawn and how long it takes.\n- **Colours of its own**: before PKM paints a picture it mixes up to 16 colours the picture needs, where the program has a dialog for that. How this is done there PKM finds out once and keeps as “Mix any colour” in the program's manual. In a program without room for more colours they take the place of those the picture does not need, only in a window PKM opened for the drawing; the palette in your own window stays as it is.",
+          "publishedAt": "2026-12-31T12:34:00.440Z"
+        },
         {
           "version": "0.7.0-beta.26",
           "channel": "prerelease",
@@ -2196,6 +2249,14 @@
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
         {
+          "version": "1.13.0-beta.19",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.realbrowser": "0.10.0-beta.17"
+          },
+          "changelog": "pkm.realbrowser 0.10.0-beta.17"
+        },
+        {
           "version": "1.13.0-beta.18",
           "channel": "prerelease",
           "plugins": {
@@ -2494,6 +2555,14 @@
       "description": "Search by meaning with a local embedding model (dense and hybrid search), and a ranking that learns from what you open, read and cite. Without this suite PKM searches by keywords (Exact + BM25, grep).",
       "versions": [
         {
+          "version": "1.4.0",
+          "plugins": {
+            "pkm.retrieval-dense": "1.5.0",
+            "pkm.retrieval-adaptive": "1.1.5"
+          },
+          "changelog": "pkm.retrieval-dense 1.5.0, pkm.retrieval-adaptive 1.1.5"
+        },
+        {
           "version": "1.3.0",
           "plugins": {
             "pkm.retrieval-dense": "1.4.0",
@@ -2532,6 +2601,14 @@
       "name": "Desktop Control (Preview)",
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
+        {
+          "version": "1.1.0-beta.27",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.28"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.28"
+        },
         {
           "version": "1.1.0-beta.26",
           "channel": "prerelease",
@@ -3021,5 +3098,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-31T04:41:04.669Z"
+  "generatedAt": "2026-12-31T12:34:00.440Z"
 }
