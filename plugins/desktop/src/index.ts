@@ -1336,7 +1336,11 @@ export function createPlugin(options: Options = {}) {
         "picture.recipe": async (args: any, _c, info) => {
           pageOnly(info); needUser(info, args);
           const { name } = PICTURE_RECIPE.card, { cards } = await ctx.call<{ cards: unknown[] }>("pkm.workflows", "automations.cards", { names: [name] }, { deadlineMs: 10_000 }).catch(() => ({ cards: [] }));
-          if (!cards?.some(c => (c as { name?: string }).name === name)) await ctx.call("pkm.workflows", "automations.save", { automation: PICTURE_RECIPE }, { deadlineMs: 30_000 });
+          if (!cards?.some(c => (c as { name?: string }).name === name)) {
+            // Automation keeps what does not fit together as a draft only: then there is nothing to open.
+            const r = await ctx.call<{ draft?: boolean; problems?: Array<{ text?: string }> }>("pkm.workflows", "automations.save", { automation: PICTURE_RECIPE }, { deadlineMs: 30_000 });
+            if (r?.draft) throw new Error(r.problems?.map(p => p.text).filter(Boolean).slice(0, 3).join("; ") || "Automation could not take this Recipe");
+          }
           return { name };
         },
         "picture.read": (args: any) => drawing.read(args ?? {}), "picture.draw": (args: any, _c, info) => drawing.draw(args ?? {}, args?.$run ? null : info), "picture.check": (args: any, _c, info) => drawing.check(args ?? {}, args?.$run ? null : info),
