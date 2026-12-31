@@ -13,7 +13,7 @@ const GOAL = "Work out 18 % of 2,450 and write it in Notepad with today's date";
 const FIRST = () => say([{ name: "Work out 18 % of 2,450", in: "Calculator", task: "2450 * 18 / 100", gives: "result" }, { name: "Write it with the date", do: "typing/type-text", text: ["18 % of 2,450 = {result}\n{date}"] }]);
 const SUM = (check = "=2450*18/100") => say([{ name: "2450 × 18 ÷ 100", steps: [{ enter: "2450" }, { press: k("Multiply by") }, { enter: "18" }, { press: k("Divide by") }, { enter: "100" }, { press: k("Equals") }], check: { text: check } }]);
 async function box(t, script) {
-  const env = await setup(t, script), dir = path.join(env.host.dataDir("pkm.desktop"), "user-manuals"), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
+  const env = await setup(t, script, { timing: { showMs: 50 } }), dir = path.join(env.host.dataDir("pkm.desktop"), "user-manuals"), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
   for (const [a, b] of Object.entries(BOOK)) { fs.mkdirSync(path.join(dir, a, "_data"), { recursive: true }); fs.writeFileSync(path.join(dir, a, "_data/desktop.json"), JSON.stringify(b)); }
   const run = async goal => {
     const { taskId } = await call("user.start", { goal });
