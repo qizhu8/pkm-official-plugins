@@ -1,0 +1,83 @@
+/**
+ * How deep a run goes into a program, and where it does not go on. Everything that asks "may this one be used, may it be opened?" asks here; the queue itself
+ * (trial.ts, explore.ts) only does it. A level is one opening away from the window: 1 what the window shows, 2 what a menu shows, 3 what opens from there.
+ */
+import { type Control, levels, usedBy } from "./cover.js";
+import { idOf, type Fn } from "./store.js";
+
+/** 3 is the usual one, then 5, then all; on the wire 0 is all. */
+export const DEPTHS = [3, 5, 0] as const;
+export type Levels = typeof DEPTHS[number];
+export const asDepth = (n: unknown): Levels => DEPTHS.find(d => d === Number(n)) ?? 3;
+/** What "Go deeper" does next; null: there is nothing deeper than all. */
+export const further = (n: Levels): Levels | null => n === 3 ? 5 : n === 5 ? 0 : null;
+const ALL = 20;
+/** So many tries in a row that brought nothing new close a branch. */
+export const DRY = 10;
+/** Of a list of things of one kind so many are tried. */
+const SAMPLE = 3, FAMILY = 7;
+
+/** A control as a run has it. `as`: one of a family of which others are tried; `out`: it leads out of the program; `opened`: what is behind it is known. */
+export interface Place extends Control { k: string; opened?: boolean; as?: string; out?: true }
+/** "Learn all of this": an area of the manual or one function, by its id there. */
+export interface Under { area?: string; fn?: string; name: string }
+
+/** What he meant with a branch, as controls: the ones it is made of, and everything that opens from them. */
+export function rootsOf(all: Place[], under: Under, functions: Fn[]): Set<string> {
+  const mine = functions.filter(f => under.fn ? f.id === under.fn : idOf(f.area) === under.area), used = usedBy(all, mine), up = new Set([...used].map(t => t.via));
+  // On the way to a function other menus are opened; those are not meant.
+  const roots = new Set([...used].filter(t => !up.has(t.k)).map(t => t.k));
+  if (under.area) for (const t of all) if (idOf(t.group ?? "") === under.area || idOf(t.name) === under.area) roots.add(t.k);
+  return roots;
+}
+
+const PLURAL = /^(list item|tree item|data item)$/;
+const shape = (t: Control) => /\d/.test(t.name) ? t.name.replace(/\d+([.,]\d+)*/g, "#") : "";
+/** Long lists of the same (fonts, sizes, files): the first, one in the middle and the last stand for all. Entries of a menu are never one family by their role alone. */
+export function families(all: Place[]): Map<string, string> {
+  const by = new Map<string, Place[]>(), out = new Map<string, string>();
+  for (const t of all) { const like = PLURAL.test(t.role) ? "*" : shape(t); if (like && t.k) { const key = `${t.via ?? ""}|${t.group ?? ""}|${t.role}|${like}`; by.set(key, [...by.get(key) ?? [], t]); } }
+  for (const f of by.values()) if (f.length >= FAMILY) { const keep = new Set([f[0], f[Math.floor(f.length / 2)], f.at(-1)!].slice(0, SAMPLE)); for (const t of f) if (!keep.has(t)) out.set(t.k, f[0].k); }
+  return out;
+}
+
+/** A window that was seen before, by what stands in it; how much of it is the same. */
+export function seenBefore(now: string[], states: Iterable<Set<string>>): Set<string> | null {
+  const mine = new Set(now);
+  for (const s of states) { const both = [...mine].filter(x => s.has(x)).length, any = mine.size + s.size - both; if (both === any || any >= 6 && both / any >= .85) return s; }
+  return null;
+}
+
+export class Depth {
+  private readonly dry = new Map<string, number>();
+  readonly closed = new Set<string>();
+  private inside: Set<string> | null = null;
+  private seen = -1;
+  private level: (t: Place) => number = () => 0;
+  /** `level`: the one it is at, for the bar. */
+  at = 1;
+  constructor(readonly of: Levels, private readonly all: () => Place[]) {}
+  /** Only what is in this branch from now on. */
+  only(roots: Set<string>) { this.inside = roots; }
+  get levels() { return this.of || ALL; }
+  private up(t: Place): Place[] { const out: Place[] = [], all = this.all(); for (let x: Place | undefined = t; x?.via && out.length < ALL; ) { x = all.find(y => y.k === x!.via); if (x) out.push(x); } return out; }
+  /** After more came into sight: which stand for others. */
+  look() { const all = this.all(); if (all.length === this.seen) return; this.seen = all.length; const near = levels(all); this.level = t => near(t); const as = families(all); for (const t of all) if (as.has(t.k) && !t.opened) t.as = as.get(t.k); }
+  private branch(t: Place) { return !this.inside || this.inside.has(t.k) || this.up(t).some(x => this.inside!.has(x.k)); }
+  private shut(t: Place) { return this.closed.has(t.k) || this.closed.size > 0 && this.up(t).some(x => this.closed.has(x.k)); }
+  /** It may be used. */
+  fits(t: Place): boolean { this.look(); return !t.as && this.level(t) < this.levels && this.branch(t) && !this.shut(t); }
+  /** What is behind it may be looked at. The way to a branch may be opened, too. */
+  opens(t: Place): boolean { this.look(); return !t.as && !t.out && this.level(t) + 1 < this.levels && !this.shut(t) && (this.branch(t) || !!this.inside && this.all().some(x => this.inside!.has(x.k) && this.up(x).includes(t))); }
+  /** What a try brought. Ten in a row with nothing new, and the opening they stand behind is left; the window itself never is. */
+  tried(k: string, news: boolean): string | null {
+    const t = this.all().find(x => x.k === k);
+    if (!t) return null;
+    for (const x of this.up(t)) { const n = news ? 0 : (this.dry.get(x.k) ?? 0) + 1; this.dry.set(x.k, n); if (n >= DRY && !this.closed.has(x.k)) { this.closed.add(x.k); return x.name; } }
+    return null;
+  }
+  /** Near enough to be asked for, tried or not. */
+  near(t: Place): boolean { this.look(); return this.level(t) < this.levels; }
+  /** Openings of the last level with something behind them, looked at in passing or not at all: what "Go deeper" is for. */
+  left(waiting: Place[]): number { this.look(); const all = this.all(), on = new Set(all.map(x => x.via)); return this.of ? all.filter(t => this.level(t) + 1 === this.levels && !t.as && !t.out && !this.shut(t) && (on.has(t.k) || waiting.includes(t))).length : 0; }
+}
