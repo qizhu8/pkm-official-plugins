@@ -10,7 +10,7 @@ use super::{Element, Point, Rect};
 pub struct Real {
     /// 1 to 40.
     pub size: i32,
-    opacity: i32,
+    pub opacity: i32,
     pub zoom: i32,
     /// The text tool leaves a box with its own bar and a sheet over the window; only Esc or a click takes it away.
     pub boxes: bool,

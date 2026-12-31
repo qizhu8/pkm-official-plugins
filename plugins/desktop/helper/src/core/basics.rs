@@ -468,6 +468,9 @@ impl Basics {
     fn dot(&mut self, q: Point) {
         let wide = match &self.real { Some(r) if self.tool != "Eraser" => r.width(&self.tool) / 2, Some(r) => r.size.max(12) / 2, None if self.tool == "Pencil" => 0, _ => 2 };
         let colour = if self.tool == "Eraser" { [255; 3] } else { self.colour };
+        // What shows through is nearly the paper itself.
+        let full = self.real.as_ref().filter(|_| self.tool == "Brushes").map_or(100, |r| r.opacity);
+        let colour = colour.map(|c| (255 - (255 - c as i32) * full / 100) as u8);
         for (dx, dy) in (-wide..=wide).flat_map(|dx| (-wide..=wide).map(move |dy| (dx, dy))) {
             let (x, y) = (q.x + dx, q.y + dy);
             if x >= 0 && y >= 0 && x < PAPER.width && y < PAPER.height {

@@ -17,6 +17,8 @@ export interface Width { name: string; to?: number; px: number }
 export interface Wish { /** Where the finished drawing is kept as a png, never over another file. */ save?: string; /** Its tools are what the manual says, not what somebody sees now. */ manual?: true; /** A file on this computer (png, jpeg), or one that the helper of this task has already. */ picture: string | { kept: number }; way?: typeof WAYS[number]; seconds?: number; tools?: Tools; /** With the colours that are there. */ plain?: true; /** PKM opened this window for the drawing: colours of its palette may give their places to others. In his own window none of his is taken. */ own?: true; /** What is on the paper stays; only what is missing is drawn. */ goesOn?: boolean; /** A paper with something on it is not touched. */ fresh?: boolean; /** Where the paper was in the window the last time, for `goesOn` in another task. */ paper?: number[]; /** Nothing is drawn. */ only?: "compare"; /** It ends at the next stroke. */ signal?: AbortSignal; seed?: number }
 export interface Drawn { ok: boolean; /** The drawing as a file. */ file?: string; why?: string; /** Somebody asked for the end. */ stopped?: true; /** There was something on the paper. */ used?: true; /** Where the paper is in the window, and the window's size. */ paper?: number[]; /** Of 100; a sketch has its brightness and its contours instead. */ like?: number; /** Colours of its own that stand in the palette now, how that is done there, and one of them. */ mixed?: number; mix?: Mix; proof?: string; /** The most that this program's colours allow. */ most?: number; bright?: number; lines?: number; /** Places that stayed bare. */ bare?: number; /** Something nobody drew lies on the paper and could not be drawn over. */ strange?: true; /** What a person would point at (core/faults.rs): small closed outlines that are missing, lines nobody meant, hardly any of the clear edges. */ wrong?: true; missing?: number; extra?: number; faint?: true; strokes?: number; seconds?: number; way?: string; colours?: number; pens?: number; /** How broad what is chosen for it draws, in px of the screen; one that draws nothing is not in it. */ widths?: Array<{ name: string; px: number }>; app?: string; /** The user took the mouse so often. */ taken?: number }
 
+/** A slider for how much shows through, in the languages of Windows programs. */
+export const isClear = (name: string) => /opacit|opazit|transparen|deckkraft|\balpha\b|непрозрачн|прозрачн|不透明|透明|투명|شفافية|عتامة/i.test(name);
 export const widthsOf = (pen?: string) => (pen ?? "").trim().toLowerCase();
 /** What was measured is kept with the manual: the next drawing takes it as it is. */
 export async function keepWidths(ctx: PluginContext, app: string, m: Manual | null, tools: Tools, d: Drawn): Promise<void> {
@@ -39,7 +41,7 @@ export function toolsOf(m: Manual | null): Tools {
   });
   // One that follows the hand, before one that makes a line or a frame of every stroke.
   // How broad a line is was proven with one tool, and a slider may be another one for the next tool: these two belong together.
-  const drawers = pressed(/^(draw|tool)$/).filter(p => p.press.length), size = pressed(/^size$/), pen = size.find(s => s.set.length && s.press.length)?.press[0] ?? (drawers.find(p => p.free) ?? drawers[0])?.press.at(-1), fill = pressed(/^fill$/).find(p => p.press.length)?.press.at(-1), sizes = [...new Set(size.flatMap(s => s.set.length ? s.set : s.press.slice(-1)))].filter(n => n !== pen);
+  const drawers = pressed(/^(draw|tool)$/).filter(p => p.press.length), size = pressed(/^size$/), pen = size.find(s => s.set.length && s.press.length)?.press[0] ?? (drawers.find(p => p.free) ?? drawers[0])?.press.at(-1), fill = pressed(/^fill$/).find(p => p.press.length)?.press.at(-1), sizes = [...new Set(size.flatMap(s => s.set.length ? s.set : s.press.slice(-1)))].filter(n => n !== pen && !isClear(n));
   const widths = (m?.data?.widths as Record<string, Width[]> | undefined)?.[widthsOf(pen)];
   return { ...(widths?.length ? { widths } : {}), ...(pen ? { pen } : {}), ...(sizes.length ? { sizes } : {}), ...(fill && fill !== pen ? { fill } : {}) };
 }
@@ -55,9 +57,16 @@ export async function findTools(task: DesktopTask, tools: Tools, manual: boolean
   let all = await named();
   const there = (name: string) => { const its = all.filter(e => e.name.trim().toLowerCase() === name.trim().toLowerCase()); return its.find(e => e.role === "slider") ?? its[0]; }, at = tools.pen ? there(tools.pen) : undefined;
   // How thick it draws is often shown only while a pen is chosen, and the bucket was used last.
-  if (at?.at && (tools.sizes ?? []).some(s => !there(s))) {
+  if (at?.at && (tools.sizes ?? []).some(s => !there(s) || isClear(s))) {
     const r = await link.request<{ status: string }>("act", { actions: [{ type: "click", x: at.at.x, y: at.at.y, space: "screen", verify: { name: at.name, role: at.role } }], speed: "fast" }, 20_000).catch(() => null);
     if (r?.status === "completed") { await new Promise(done => setTimeout(done, 250)); all = await named(); }
+  }
+  // How much shows through is no breadth: at its thin end nothing is seen of a stroke. It may stand there from before, so it is moved to full once.
+  const clear = (tools.sizes ?? []).filter(isClear);
+  if (clear.length) tools.sizes = tools.sizes!.filter(s => !isClear(s));
+  for (const e of all.filter(e => e.role === "slider" && isClear(e.name) && e.at)) {
+    const [w, h] = (e as { size?: [number, number] }).size ?? [0, 0], [x, y] = w >= h ? [e.at!.x + w / 2 - 3, e.at!.y] : [e.at!.x, e.at!.y - h / 2 + 3];
+    await link.request("act", { actions: [{ type: "click", x: Math.round(x), y: Math.round(y), space: "screen" }], speed: "fast" }, 20_000).catch(() => null);
   }
   // A manual may know more than this window shows now.
   if (manual) { if (tools.sizes) tools.sizes = tools.sizes.filter(there); if (tools.fill && !there(tools.fill)) delete tools.fill; }

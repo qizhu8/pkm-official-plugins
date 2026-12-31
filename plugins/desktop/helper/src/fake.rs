@@ -418,6 +418,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             sim.show_basics(p["loses"].as_str().and_then(|s| s.chars().next()), p["nameless"] == true);
             if let (Some(b), true) = (sim.basics.as_mut(), p["real"] == true) {
                 b.real = Some(crate::core::paint11::Real::new());
+                if let Some(n) = p["opacity"].as_i64() { b.real.as_mut().unwrap().opacity = n as i32 }
                 // What else is known of such programs: nothing at a point says its name; the text tool leaves its box and a sheet open.
                 sim.dumb = p["dumb"] == true;
                 b.real.iter_mut().for_each(|r| (r.boxes, r.gallery, r.dead) = (p["boxes"] == true, p["gallery"] == true, p["dead"] == true));

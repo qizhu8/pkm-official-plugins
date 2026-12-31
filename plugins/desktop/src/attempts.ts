@@ -74,6 +74,16 @@ export function attempts(all: { sessions: Session[]; recordings: Recorded[]; tas
     })].sort((a, b) => b.at - a.at);
 }
 
+/**
+ * A run that knew only what the program is called ("Calculator") belongs to the one program of that name PKM knows ("calculatorapp"), not in a row of its own.
+ * Two of the same name stay apart.
+ */
+export function oneRow(tried: Attempt[], books: Array<{ app: string; names: string[] }>): Attempt[] {
+  const mine = new Set(books.map(b => b.app)), to = new Map<string, string>();
+  for (const id of new Set(tried.map(a => a.app))) if (id && !mine.has(id)) { const its = books.filter(b => b.names.some(n => idOf(n) === id)); if (its.length === 1) to.set(id, its[0].app); }
+  return to.size ? tried.map(a => to.has(a.app) ? { ...a, app: to.get(a.app)! } : a) : tried;
+}
+
 // ---- deleted, and back again for some seconds ----
 
 const UNDO_MS = 10_000, gone = new Map<string, () => Promise<void>>();

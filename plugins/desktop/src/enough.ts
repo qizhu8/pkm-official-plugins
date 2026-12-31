@@ -6,7 +6,7 @@
 import type { PluginContext } from "@pkm/sdk";
 import type { ChatMessage } from "@pkm/sdk/contracts/model";
 import { lines } from "./expect.js";
-import { type Tools, toolsOf, type WAYS } from "./picture.js";
+import { type Tools, toolsOf, type WAYS, isClear } from "./picture.js";
 import { clean } from "./request.js";
 import { learn, type Manual, prove } from "./store.js";
 import type { Plan, Stage, Step, Thing } from "./trial.js";
@@ -30,7 +30,7 @@ export function readTools(text: string, things: Thing[]): { pens: Thing[]; sizes
   let v: any = {};
   try { v = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)); } catch { /* nothing said */ }
   const not = new Set((Array.isArray(v.not) ? v.not : []).map(String)), of = (l: unknown) => (Array.isArray(l) ? l : []).map(String).filter(k => !not.has(k)).flatMap(k => things.find(t => t.k === k) ?? []);
-  return { pens: of(v.pens).slice(0, 8), sizes: of(v.sizes).slice(0, 8), fill: of(v.fill).slice(0, 2) };
+  return { pens: of(v.pens).slice(0, 8), sizes: of(v.sizes).filter(t => !isClear(t.name)).slice(0, 8), fill: of(v.fill).slice(0, 2) };
 }
 
 const STROKE: Step = { drag: [[.15, .2], [.42, .3], [.3, .42]] }, FRAME: Step = { drag: [[.2, .2], [.4, .2], [.4, .4], [.2, .4], [.2, .2]] };
