@@ -561,7 +561,7 @@ export function createPlugin(options: Options = {}) {
   const keepLearning = (session: Session, now: boolean) => { if (now || Date.now() - learnSaved > 5000) { learnSaved = Date.now(); void keepLearned(ctx, session).catch(e => ctx.log.warn(`the learning run is not kept: ${(e as Error).message}`)); } };
   async function learnProgram(args: any): Promise<{ taskId: string; attempt: string }> {
     const limit = Number(args?.limit), mode: Mode = args?.mode === "with" ? "with" : "own";
-    const look = args?.look === true, want = Array.isArray(args?.want) ? args.want.map(String).slice(0, 20) as string[] : [], under = args?.under && (args.under.area || args.under.fn) ? { ...(args.under.fn ? { fn: clean(args.under.fn, 200) } : { area: clean(args.under.area, 200) }), name: clean(args.under.name, 120) } : undefined;
+    const look = args?.look === true, want = Array.isArray(args?.want) ? args.want.map(String).slice(0, 20) as string[] : [], under = args?.under && (args.under.area || args.under.fn) ? { ...(args.under.fn ? { fn: clean(args.under.fn, 200) } : { area: idOf(clean(args.under.area, 200)) }), name: clean(args.under.name, 120) } : undefined;
     if (!look && !(Number.isInteger(limit) && limit >= 1 && limit <= 1_000_000)) throw new Error("limit: a whole number of credits, 1 or more");
     if (!modes().includes(mode)) throw new Error("this way of learning is not there yet");
     const s = await settings(), choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), program = await chosenBy(args), file = program.exe.toLowerCase(), app = program.book ? `${program.book}.exe` : file, title = program.names?.[0] ?? program.name;

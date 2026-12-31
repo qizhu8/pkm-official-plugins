@@ -296,10 +296,13 @@ export class Text {
       const other = (r: Rows) => Math.abs(r.ink - look.ink) > look.ink * .03;
       let now: Thing[] = [], text: string | null = null, rows = look;
       for (const end = Date.now() + 350; ;) { stage.last = null; [now, text, rows] = [await stage.look(), await this.doc(), await this.rows()]; if (stage.up(now, t) && Date.now() < end) { await stage.rest(25); continue; } if (Date.now() > end || text !== this.want || rows.lines !== look.lines || rows.high !== look.high || other(rows) || news(now).some(x => !stage.covers(x, t))) break; await stage.rest(25); }
+      const came = t.state === undefined ? news(now).filter(x => old.get(sign(x)) === undefined && /button|menu item|list item|check box|radio/.test(x.role) && !stage.covers(x, t) && !stage.opens1(x, t)) : [];
+      if (came.length) stage.adopt(t, now);
       // A menu that stays open lies over the text: closed, before anything is measured.
       if (stage.up(now, t)) await stage.home();
       await stage.rest(40); stage.last = null; [now, text, rows] = [await stage.look(), await this.doc(), await this.rows()];
       for (const x of news(now)) { const o = old.get(sign(x)); if (stage.covers(x, t) || stage.opens1(x, t)) continue; if (o === undefined) { if (!(x.role === "text" && /\d/.test(x.name))) m.opened.push(x.name || x.role); } else if (sign(x) === sign(t) || !drifted(x.role, o, says(x))) m.told.push(`${o} → ${says(x)}`); }
+      if (!m.opened.length) m.opened.push(...came.map(x => x.name).filter(Boolean).slice(0, 6));
       if (text !== null && text !== this.want) m.text = text.length < this.want.length * .5 ? `${this.want.length} letters became ${text.length}` : `${text.length - this.want.length} letters more`;
       if (text === this.want && (rows.lines !== look.lines || rows.high !== look.high || Math.abs(rows.right - look.right) > 12 || other(rows))) m.rows = rows.lines === look.lines && rows.high === look.high ? "the lines run in another way" : `${look.lines} lines ${look.high} px high became ${rows.lines}, ${rows.high} px high`;
       if (!m.text && !m.rows && !m.told.length && !m.opened.length) m.none = true;

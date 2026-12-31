@@ -34,7 +34,7 @@ export interface Session {
   id: string; /** The version of Desktop Control. */ plugin?: string; app: string; title: string; mode: Mode; state: "asks" | "opens" | "looks" | "reads" | "thinks" | "tries" | "done" | "stopped" | "failed"; why?: string; startedAt: number; endedAt?: number; taskId: string;
   /** In nano credits, as everywhere. */ limit: number; spent: number; calls: number; /** The provider does not say what it cost. */ unpriced?: true; model?: string;
   /** 1 the quick round, 2 the closer look. */ round?: { n: number; done: number; of: number };
-  /** How many levels were asked for (0: all), the one it is at, what opens deeper than that, what was left after ten tries without news, and the branch it was for. */ depth?: { of: Levels; at: number; deeper?: number; next?: Levels; closed?: string[]; under?: Under; /** What the next level costs at least. */ next1?: Estimate };
+  /** How many levels were asked for (0: all), the one it is at, what opens deeper than that, what was left after ten tries without news, and the branch it was for. */ depth?: { of: Levels; at: number; deeper?: number; next?: Levels; closed?: string[]; /** Only written down: it could change what is open. */ kept?: number; under?: Under; /** What the next level costs at least. */ next1?: Estimate };
   /** What people have this program for: what is tried first. */ purpose?: Purpose;
   /** The one question that is open: he has to clear something. */ asks?: { id: string; text: string; buttons: Array<{ id: string; label: string; main?: boolean }> } | null;
   /** In a document of his that it was allowed to use something is left that was not there. */ changed?: true;
@@ -66,8 +66,9 @@ export class Explorer {
     this.stage.guarded = true;
     this.stage.say = (what, more) => this.note(what, more);
     this.about = o.about ?? "";
-    this.depth = new Depth(o.under ? 0 : asDepth(o.depth ?? 3), () => this.stage.things);
+    this.depth = new Depth(o.under ? 0 : asDepth(o.depth ?? 3), () => this.stage.things, () => !!this.stage.view);
     this.stage.may = t => this.depth.opens(t);
+    this.stage.keeps = t => this.depth.keeps(t);
     this.reader = new Reader(ctx, (what, more) => this.note(what, more), () => task.final, o.readMs);
     this.session = { id: randomUUID(), plugin: ctx.manifest.version, app: o.app, title: o.title, mode: o.mode ?? "own", state: "asks", startedAt: Date.now(), taskId: task.id, limit: o.limit, spent: 0, calls: 0, things: 0, before: 0, fresh: 0, confirmed: 0, depth: { of: this.depth.of, at: 1, ...(o.under ? { under: o.under } : {}) }, ...(o.look ? { look: true as const } : {}), items: [], log: [], model: model.label };
   }
@@ -233,7 +234,7 @@ export class Explorer {
   private async sum() {
     const s = this.session;
     this.note("looks", { ...this.stage.looks });
-    if (s.depth) { const n = this.depth.left(this.stage.folded), next = further(this.depth.of), closed = this.stage.things.filter(t => this.depth.closed.has(t.k)).map(t => t.name); Object.assign(s.depth, { deeper: n, ...(n && next !== null ? { next } : {}), ...(closed.length ? { closed } : {}) }); const next1 = n && next !== null && nextCosts(this.stage.things, n, { tried: Math.max(s.cover?.tried ?? 0, s.cover?.used ?? 0), ms: (s.endedAt ?? Date.now()) - s.startedAt, nano: s.spent }); if (next1) s.depth.next1 = next1; }
+    if (s.depth) { const n = this.depth.left(this.stage.folded), next = further(this.depth.of), closed = this.stage.things.filter(t => this.depth.closed.has(t.k)).map(t => t.name), kept = this.depth.kept(); Object.assign(s.depth, { deeper: n, ...(n && next !== null ? { next } : {}), ...(closed.length ? { closed } : {}), ...(kept ? { kept } : {}) }); const next1 = n && next !== null && nextCosts(this.stage.things, n, { tried: Math.max(s.cover?.tried ?? 0, s.cover?.used ?? 0), ms: (s.endedAt ?? Date.now()) - s.startedAt, nano: s.spent }); if (next1) s.depth.next1 = next1; }
     const all = (s.endedAt ?? Date.now()) - s.startedAt;
     s.time = { ...this.stage.time.told(all, this.alone), tries: s.items.reduce((n, i) => n + i.tries, 0), perMinute: Math.round(s.fresh / all * 600_000) / 10, papers: this.stage.papers, cleanings: this.stage.cleanings };
     if (s.fresh) s.each = s.spent / s.fresh / NANO;
@@ -367,7 +368,7 @@ export class Explorer {
     await Promise.all(asking);
     if (views) await this.held(() => views.homes(this.ofView(views, kindOf)));
     await settle(true);
-    if (views) await this.held(() => this.inView(views));
+    if (views && !this.o.under) await this.held(() => this.inView(views));
     if (lines) await this.held(() => lines.clean());
     if (strokes) { this.strokes = strokes; await this.held(() => strokes.clean().then(() => undefined)); }
     const now = await stage.look(), was = (stage.begin ?? []).filter(b => !/\d/.test(b.name)), other = was.filter(b => !now.some(x => x.role === b.role && x.name === b.name && x.state === b.state)).map(b => b.name);
