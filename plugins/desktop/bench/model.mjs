@@ -36,7 +36,10 @@ export async function copilot() {
         if (spent.nano + spent.dearest > most * 1e9) throw new Error("the credits of this run are used up");
         const from = Date.now(), r = await chat(params, ...with_), nano = r.usage?.copilotNanoAiu ?? 0;
         spent.nano += nano; spent.dearest = Math.max(spent.dearest, nano); spent.calls++;
-        said({ ms: Date.now() - from, credits: nano / 1e9, model: params.model, tools: (r.toolCalls ?? []).map(t => `${t.name} ${t.arguments}`), text: r.text ?? "", params });
+        // The pictures that went with it, as they were sent.
+        const store = with_.find(c => c?.blobs)?.blobs, last = params.messages.flatMap(m => Array.isArray(m.content) ? m.content : []).filter(p => p.type === "image");
+        const pictures = store ? await Promise.all(last.map(async p => ({ id: p.image.$blob, bytes: Buffer.from(await store.bytes(p.image)) }))).catch(() => []) : [];
+        said({ pictures, ms: Date.now() - from, credits: nano / 1e9, model: params.model, tools: (r.toolCalls ?? []).map(t => `${t.name} ${t.arguments}`), text: r.text ?? "", params });
         return r;
       } } } };
       return { plugin: { manifest, definition }, spent };
