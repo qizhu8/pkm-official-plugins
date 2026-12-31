@@ -300,6 +300,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             }
         }
         "copied" => sim.clipboard = p["dib"].as_str().and_then(|d| base64::Engine::decode(&base64::engine::general_purpose::STANDARD, d).ok()),
+        "rearranged" => sim.atelier_moves(p["dx"].as_i64().unwrap_or(0) as i32, p["dy"].as_i64().unwrap_or(0) as i32),
         "atelier" => return Ok(json!({ "names": sim.show_atelier(p["seed"].as_u64().unwrap_or(1)) })),
         "over" => sim.show_over(),
         "viewer" => sim.show_viewer(p["part"].as_str().unwrap_or("")),

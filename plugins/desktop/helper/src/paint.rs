@@ -22,6 +22,8 @@ const LARGE: usize = 2000;
 
 #[derive(Default)]
 pub struct Pictures {
+    /// What was on the paper at the last look, and where that was.
+    paper: Option<(Pic, Rect)>,
     n: u64,
     all: Vec<(u64, Pic)>,
 }
@@ -116,6 +118,17 @@ pub fn canvas(shared: &Shared) -> Result<Value, String> {
     Ok(json!({ "canvas": [front.rect.x + r.x, front.rect.y + r.y, r.width, r.height], "colour": colour, "window": front.id, "app": info.app, "at": [front.rect.x, front.rect.y, front.rect.width, front.rect.height] }))
 }
 
+/// `{canvas}`: where this paper is after the window rearranged itself, by what was drawn on it already.
+pub fn again(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let c = rect(&p["canvas"]).ok_or("where was the paper?")?;
+    let (was, at) = lock(&shared.pictures).paper.clone().ok_or("nothing was drawn yet")?;
+    let mut desktop = lock(&shared.desktop);
+    let w = desktop.front().ok_or("no window is in front")?.rect;
+    let b = of_screen(&desktop.capture(w)?);
+    let (dx, dy) = paint::moved(&was, &b, (at.x - w.x, at.y - w.y), 240).ok_or("the drawing is not in this window any more")?;
+    Ok(json!({ "canvas": [c.x + dx, c.y + dy, c.width, c.height], "moved": [dx, dy] }))
+}
+
 /// `{canvas}`: the colours this program offers, found by looking at its window.
 pub fn tools(shared: &Shared, p: &Value) -> Result<Value, String> {
     let c = rect(&p["canvas"]).ok_or("where is the paper?")?;
@@ -190,9 +203,13 @@ fn draws(shared: &Shared, p: &Value) -> Result<Value, String> {
     let act = |d: &mut dyn Desktop, a: &[Value], pace: Pace| sends(d, a, pace, &may, &shared.interrupt, &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), &Shared::exactly);
     let mut desktop = lock(&shared.desktop);
     let way = p["way"].as_str().unwrap_or("dots");
-    let mut painting = Painting { desktop: desktop.as_mut(), act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at };
+    let mut painting = Painting { desktop: desktop.as_mut(), act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at, last: None };
     let done = painting.draw(&mut studio, way, &pic, p["seconds"].as_u64().unwrap_or(30).clamp(5, 600), p["goesOn"] == true);
+    let last = painting.last.take();
     drop(desktop);
+    if let Some(seen) = last {
+        lock(&shared.pictures).paper = Some((seen, at));
+    }
     let place = json!([at.x, at.y, at.width, at.height]);
     match done {
         Ok(mut r) => { r["status"] = json!("done"); r["at"] = place; Ok(r) }
