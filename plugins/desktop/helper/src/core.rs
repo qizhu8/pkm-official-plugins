@@ -3,6 +3,8 @@
 //! fake desktop (`sim`) implement `Desktop`.
 
 pub mod rows;
+#[cfg(any(test, not(windows)))]
+pub mod solid;
 pub mod apart;
 pub mod art;
 #[cfg(any(test, feature = "fake"))]
@@ -23,8 +25,10 @@ pub mod paint11;
 #[cfg(any(test, feature = "fake"))]
 pub mod canvas;
 pub mod console;
+pub mod cover;
 pub mod drawings;
 pub mod easel;
+pub mod fingers;
 pub mod engine;
 pub mod figures;
 pub mod frame;
@@ -202,6 +206,17 @@ pub struct Text {
     pub look: Option<String>,
 }
 
+/// A piece of a text whose letters all look the same. None: it does not tell.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Run {
+    pub text: String,
+    pub size: Option<f64>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    /// "heading", "item", or what else its style is called.
+    pub style: Option<String>,
+}
+
 /// One node of a UI tree snapshot: an element and its parent's index.
 #[derive(Debug, Clone, Serialize)]
 pub struct Node {
@@ -300,6 +315,10 @@ pub trait Desktop: Send + open::Shell {
     fn texts(&self) -> Option<Vec<Text>> {
         None
     }
+    /// The largest text of the window in front, piece by piece as it looks. None: not asked, or it does not tell.
+    fn text_runs(&self) -> Option<Vec<Run>> {
+        None
+    }
     /// None: the window in front is no window of the task and was not asked.
     fn ui_tree(&self, max_nodes: usize, depth: usize) -> Option<Vec<Node>>;
     /// What is in these windows, the first one first (core/show.rs). Only those that may be asked.
@@ -336,6 +355,11 @@ pub trait Desktop: Send + open::Shell {
     /// (the one at `at` is invoked) or `field` (the one at `at` gets the text `hands::QUIET`).
     fn quietly(&mut self, way: &str, _window: isize, _points: &[Point], _at: Rect) -> Result<(), String> {
         Err(format!("{way} is not possible here"))
+    }
+    /// Several fingers of Windows' own making at the same moment, a step for all of them every `each` ms. One whose place is no longer in its window is lifted, and all of
+    /// them are when `stop` says so or anything goes wrong: none stays down.
+    fn fingers(&mut self, _all: &[fingers::Finger], _each: u64, _stop: &dyn Fn() -> bool) -> Result<fingers::Sent, String> {
+        Err("several fingers are not possible here".into())
     }
     /// A menu is open in the window in front: the next click would only close it.
     fn in_menu(&self) -> bool {

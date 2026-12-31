@@ -18,6 +18,7 @@ mod fake;
 mod own;
 mod paint;
 mod change;
+mod cover;
 mod show;
 mod tries;
 #[cfg(windows)]
@@ -148,6 +149,10 @@ struct Session {
     asked: bool,
     labels: Value,
     title: String,
+    /// The user's own words for the task: a file they name is no secret (core/cover.rs).
+    names: String,
+    /// Names that are always his.
+    hidden: Vec<String>,
 }
 
 /// The last looks of a task.
@@ -175,9 +180,15 @@ pub struct Shared {
     looked: Mutex<Looked>,
     /// The elements read last: when, of which window.
     read: Mutex<Option<(u64, isize, Vec<core::Node>)>>,
+    /// What programs say they are, by process.
+    pub(crate) said: Mutex<std::collections::HashMap<u32, Vec<String>>>,
+    /// The window whose names were covered last, where it was, and its elements: with a dialog in front of it nobody reads it again.
+    pub(crate) behind: Mutex<Option<(isize, Rect, Vec<core::Node>)>>,
     /// A program that is tried out, and its buttons that were learned.
     pub(crate) tries: Mutex<Option<tries::Tries>>,
     pub(crate) marks: Mutex<tries::Marks>,
+    /// How a view looked before something was tried in it.
+    pub(crate) view: Mutex<Option<crate::core::frame::Bgra>>,
     /// How the window was before the action.
     pub(crate) change: Mutex<Option<change::Before>>,
     /// The program's window the task looked at last: it comes to the front again after a question to the user.
@@ -706,7 +717,7 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
         let (size, at) = ([at.width, at.height], at.center());
         v["at"] = json!({ "x": at.x, "y": at.y });
         // Where a place inside of it matters, or where it ends: a slider, a button that is a list as well, a tab.
-        if n.element.opens || matches!(n.element.role.as_str(), "slider" | "thumb" | "tab item") {
+        if n.element.opens || matches!(n.element.role.as_str(), "slider" | "thumb" | "tab item" | "window") {
             v["size"] = json!(size);
         }
         if tree["places"] == true {
@@ -722,6 +733,13 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
     }
     let truncated = nodes.len() >= max;
     let mut out = json!({ "snapshot": format!("s{snapshot}"), "window": desktop.foreground().title, "nodes": nodes, "truncated": truncated });
+    if readable {
+        let mut names = crate::cover::found(shared, desktop, &asked).names;
+        names.extend(crate::cover::elsewhere(shared, desktop));
+        names.sort();
+        names.dedup();
+        if !names.is_empty() { out["private"] = json!(names); }
+    }
     if unread {
         out["unread"] = json!(true);
     }
@@ -894,13 +912,22 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     }
     let mut map = before;
     let mut picture = None;
+    let mut just = false;
     // `own`: only of a window of the task.
     let others = image["own"] == true && !desktop.may_ask_front();
     if what != "none" && !(what == "window" && (refused.is_some() || others)) {
-        let part = if region == area { shot } else { shot.crop(inside(region)).ok_or("the picture would be empty")? };
+        // Names of his files and documents are covered: what stands where, the elements say. They are read once, for the picture and for the words.
+        let want = p.get("uiTree").filter(|t| t.is_object());
+        let front_id = front.map(|f| f.id);
+        let kept = lock(&shared.read).take().filter(|(at, id, _)| want.is_none_or(|t| t["same"] == true) && now_ms().saturating_sub(*at) < 1500 && front_id == Some(*id));
+        let nodes = match kept { Some((.., nodes)) => nodes, None if here && refused.is_none() => desktop.ui_tree(want.and_then(|t| t["maxNodes"].as_u64()).unwrap_or(700).clamp(1, 1500) as usize, want.and_then(|t| t["depth"].as_u64()).unwrap_or(25).clamp(1, 60) as usize).unwrap_or_default(), None => Vec::new() };
+        crate::cover::hide(shared, desktop.as_ref(), &mut shot, area, &nodes);
+        if !nodes.is_empty() { *lock(&shared.read) = front_id.map(|id| (now_ms(), id, nodes)); just = true; }
+        took("cover", &mut part);
+        let shown = if region == area { shot } else { shot.crop(inside(region)).ok_or("the picture would be empty")? };
         // Models take images up to ~512 KiB (Copilot through VS Code): lower the quality, then the size, until it fits.
         let max_bytes = p["maxBytes"].as_u64().unwrap_or(480_000) as usize;
-        let (mut rgb, _) = frame::downscale(&part, max_edge);
+        let (mut rgb, _) = frame::downscale(&shown, max_edge);
         let mut jpeg = frame::encode_jpeg(&rgb, quality)?;
         let mut edge = max_edge;
         for q in [55u8, 45, 40, 40, 40] {
@@ -909,7 +936,7 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
             }
             if q == 40 {
                 edge = edge * 3 / 4;
-                (rgb, _) = frame::downscale(&part, edge.max(320));
+                (rgb, _) = frame::downscale(&shown, edge.max(320));
             }
             jpeg = frame::encode_jpeg(&rgb, q)?;
         }
@@ -946,7 +973,9 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     }
     if let Some(tree) = p.get("uiTree").filter(|t| !t.is_null() && **t != Value::Bool(false)) {
         part = std::time::Instant::now();
-        out["uiTree"] = tree_json(shared, desktop.as_ref(), tree, &map, here && refused.is_none());
+        let mut tree = tree.clone();
+        if just && tree.is_object() { tree["same"] = json!(true); }
+        out["uiTree"] = tree_json(shared, desktop.as_ref(), &tree, &map, here && refused.is_none());
         took("elements", &mut part);
     }
     out["ms"] = Value::Object(ms);
@@ -1025,7 +1054,10 @@ fn batch_sheet(shared: &Shared, p: &Value) -> Result<Value, String> {
     let all = lock(&shared.batch);
     let some: Vec<_> = all.iter().filter(|d| d.after.is_some() && (only.is_empty() || only.contains(&d.id))).take(40).collect();
     if some.is_empty() { return Err("there is no picture of these".into()); }
-    let cells: Vec<_> = some.iter().enumerate().map(|(i, d)| core::survey::Cell { n: i + 1, icon: d.before.clone().filter(|_| p["before"] == true), came: d.after.clone() }).collect();
+    let desktop = lock(&shared.desktop);
+    let nodes = desktop.ui_tree(700, 25).unwrap_or_default();
+    let covered = |d: &core::batch::Did, mut b: core::frame::Bgra| { if let Some(at) = d.see { crate::cover::hide(shared, desktop.as_ref(), &mut b, at, &nodes); } b };
+    let cells: Vec<_> = some.iter().enumerate().map(|(i, d)| core::survey::Cell { n: i + 1, icon: d.before.clone().filter(|_| p["before"] == true).map(|b| covered(d, b)), came: d.after.clone().map(|b| covered(d, b)) }).collect();
     let s = core::survey::sheet(&cells);
     let jpeg = core::frame::encode_jpeg(&s, 80)?;
     Ok(json!({ "ids": some.iter().map(|d| d.id.clone()).collect::<Vec<_>>(), "width": s.width, "height": s.height, "mime": "image/jpeg", "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, jpeg) }))
@@ -1123,7 +1155,9 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 }
             } else {
                 let mut desktop = lock(&shared.desktop);
-                engine::run(desktop.as_mut(), &actions, &ctx)
+                let o = engine::run(desktop.as_mut(), &actions, &ctx);
+                lock(&shared.still).unwatched();
+                o
             };
             shared.ways.opened(&actions, &outcome.results);
             json!({ "seen": seen, "status": outcome.status, "results": outcome.results, "reason": outcome.reason,
@@ -1192,6 +1226,8 @@ fn hands(shared: Arc<Shared>, id: Value, p: Value) {
         shared.emit(json!({ "id": id, "ok": false, "error": "busy, or no session" }));
         return;
     }
+    // Here and not later: a Stop that comes while it still waits for his hand counts.
+    shared.interrupt.clear();
     std::thread::spawn(move || {
         let stays: Mutex<Option<Stays>> = Mutex::new(None);
         let reply = report::guard(|| -> Result<Value, String> {
@@ -1215,11 +1251,12 @@ fn hands(shared: Arc<Shared>, id: Value, p: Value) {
             };
             // He just clicked "Test now": it begins when his hand is still.
             for _ in 0..100 {
-                if now_ms().saturating_sub(shared.last_touch.load(Ordering::SeqCst)) > 1000 {
+                if shared.interrupt.get() == Stop::Stop || now_ms().saturating_sub(shared.last_touch.load(Ordering::SeqCst)) > 1000 {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
+            if shared.interrupt.get() == Stop::Stop { return Ok(json!({ "at": now_ms(), "done": false, "why": "stopped", "list": [] })); }
             again();
             // He takes his own picture and looks at it in peace: PKM's list would lie over it. Moving the mouse stops the drawing.
             if p["picture"] == true {
@@ -1409,7 +1446,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 let mut s = lock(&shared.session);
                 *s = Session { active: true, paused: false, handed: false, blocked: strings(&p["blocked"]), allowed: strings(&p["allowed"]), only, consoles: strings(&p["consoles"]),
                     speed: p["speed"].as_str().and_then(Speed::parse), continues: p["continues"] != false, elsewhere: false, asked: false, state: String::new(), labels: p["labels"].clone(),
-                    title: p["title"].as_str().unwrap_or("").chars().take(120).collect() };
+                    title: p["title"].as_str().unwrap_or("").chars().take(120).collect(), names: p["title"].as_str().unwrap_or("").into(), hidden: strings(&p["hidden"]) };
             }
             crate::core::open::choose(&p["programs"], false);
             if p["places"].is_object() {
@@ -1547,6 +1584,21 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "tries.after" => tries::after(shared, p),
         "tries.back" => tries::back(shared, p),
         "pictures.copy" => tries::copy(shared, p),
+        // A view that says nothing of itself: `keep` how it looks now, `against`: how much of it is different since, and where the part in it is and was.
+        "view" => (|| {
+            let mut desktop = lock(&shared.desktop);
+            let info = desktop.foreground();
+            let s = lock(&shared.session);
+            if let Some(why) = policy::refusal(&info, &s.blocked, &s.allowed).or_else(|| policy::outside(&info, &s.only)) { return Err(why); }
+            drop(s);
+            let n = |i: usize| p["at"][i].as_i64().unwrap_or(0) as i32;
+            let shot = desktop.capture(Rect { x: n(0), y: n(1), width: n(2).max(1), height: n(3).max(1) })?;
+            let mut kept = lock(&shared.view);
+            let out = kept.as_ref().filter(|_| p["against"] == true).map(|k| crate::core::figures::seen(k, &shot));
+            let part = crate::core::figures::part(&shot);
+            if p["keep"] == true { *kept = Some(shot); }
+            Ok(json!({ "since": out, "part": part }))
+        })(),
         // How the text at this place looks: lines, their height, how far they reach.
         "rows" => (|| {
             let mut desktop = lock(&shared.desktop);
@@ -1570,6 +1622,17 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             drop(s);
             let window = desktop.front().map(|f| f.rect).unwrap_or_default();
             Ok(json!({ "window": [window.x, window.y, window.width, window.height], "texts": desktop.texts().map(|all| all.into_iter().map(|t| json!({ "role": t.role, "name": t.name, "rect": [t.rect.x, t.rect.y, t.rect.width, t.rect.height], "text": t.text, "look": t.look, "fixed": t.fixed })).collect::<Vec<_>>()) }))
+        })(),
+        // How the largest text looks, piece by piece.
+        "text.runs" => (|| {
+            let desktop = lock(&shared.desktop);
+            let info = desktop.foreground();
+            let s = lock(&shared.session);
+            if let Some(why) = policy::refusal(&info, &s.blocked, &s.allowed).or_else(|| policy::outside(&info, &s.only)) {
+                return Err(why);
+            }
+            drop(s);
+            Ok(json!({ "runs": desktop.text_runs() }))
         })(),
         // Where the paper of the drawing program in front is, and the colours at places of the screen.
         "paper" => (|| {
@@ -1941,7 +2004,7 @@ fn build(backend: &'static str) -> Result<Shared, String> {
     let ways = Arc::new(Ways::default());
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
         ways: ways.clone(), out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()), show: show::Stand::default(),
-        desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
+        desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), view: Mutex::default(), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), said: Mutex::default(), behind: Mutex::default(), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false), unlisted: AtomicBool::new(false),
         mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), hidden: AtomicU64::new(0), still: Mutex::default(), batch: Mutex::default(), pictures: Mutex::default(), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,
     };

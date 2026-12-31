@@ -30,7 +30,19 @@ export function jobPage(classify: typeof classifyElement, draw: typeof drawn) {
   const doc = Math.random().toString(36).slice(2, 7), byRef = new Map<string, WeakRef<Element>>(), refs = new WeakMap<Element, string>();
   let armed: { id: number; of: Element[]; state: "" | Click; until: number } | null = null, count = 0, changes = 0, seen = 0, woken: (() => void) | null = null, watching: AbortController | null = null;
   const refOf = (e: Element) => { let r = refs.get(e); if (!r) { r = `e${doc}${++count}`; refs.set(e, r); byRef.set(r, new WeakRef(e)); } return r; };
-  const at = (ref: string) => { const e = byRef.get(ref)?.deref(); return e?.isConnected ? e : null; };
+  /** What each one was when it was looked at, of those that were the only one of their kind: a page that draws itself anew has the same thing as another element. */
+  const known = new Map<string, { tag: string; name: string; sign: string }>();
+  const at = (ref: string): Element | null => {
+    const e = byRef.get(ref)?.deref(), was = known.get(ref);
+    if (e?.isConnected) return e;
+    if (!was) return null;
+    // Only one that is the same in every word, those around it too, and again the only one: never the button of another row.
+    const same = all(document).filter(x => x.tagName === was.tag && shown(x) && nameOf(x) === was.name && signOf(describe(x)) === was.sign);
+    if (same.length !== 1) return null;
+    byRef.set(ref, new WeakRef(same[0]));
+    return same[0];
+  };
+  const signOf = (d: JobElement) => JSON.stringify([d.role, d.name, d.type, d.field, d.near, d.in]);
   const flat = (t: string | null | undefined) => (t ?? "").replace(/\s+/g, " ").trim();
   const shown = (e: Element) => e.getClientRects().length > 0 && getComputedStyle(e).visibility === "visible";
   const textOf = (id: string | null, root: Document | ShadowRoot) => flat((id ?? "").split(/\s+/).filter(Boolean).map(i => (root.getElementById(i) as HTMLElement | null)?.innerText).join(" "));
@@ -282,6 +294,10 @@ export function jobPage(classify: typeof classifyElement, draw: typeof drawn) {
         listed.set(e, one);
         elements.push(one);
       }
+      const signs = new Map<string, number>(), told = [...listed].map(([e, one]) => { const sign = signOf(one); signs.set(sign, (signs.get(sign) ?? 0) + 1); return { e, one, sign }; });
+      known.clear();
+      // Without any word around it nobody could tell it from the one of another thing.
+      if (!more) for (const { e, one, sign } of told) if (signs.get(sign) === 1 && one.name && (one.near || one.field || one.in?.length)) known.set(one.ref, { tag: e.tagName, name: one.name, sign });
       const text = (document.body?.innerText ?? "").replace(/\n{2,}/g, "\n");
       return { url: location.href, title: document.title, elements, text: text.slice(0, 20_000), truncated: more || text.length > 20_000 };
     },

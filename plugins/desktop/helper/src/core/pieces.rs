@@ -83,7 +83,7 @@ pub fn area(group: &[Piece]) -> Rect {
 }
 
 /// `r` without `hole`.
-pub(super) fn without(r: Rect, hole: Rect) -> Vec<Rect> {
+pub fn without(r: Rect, hole: Rect) -> Vec<Rect> {
     let Some(h) = r.intersect(hole) else { return vec![r] };
     [Rect { height: h.y - r.y, ..r }, Rect { y: h.y + h.height, height: r.y + r.height - h.y - h.height, ..r },
         Rect { y: h.y, height: h.height, width: h.x - r.x, ..r }, Rect { x: h.x + h.width, y: h.y, width: r.x + r.width - h.x - h.width, height: h.height }]

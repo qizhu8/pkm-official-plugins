@@ -48,6 +48,10 @@ pub struct Easel {
     pub strokes: u32,
     /// And how many points after the first ones: fewer than were sent when the window was too slow for them.
     pub points: u32,
+    /// When a colour was let go (µs): the next press within a millisecond and a half drags it to its neighbour, as KolourPaint does.
+    pub touchy: Option<u64>,
+    pub dragged: u32,
+    ended: Option<(Point, u64)>,
     /// What changed since somebody looked.
     pub dirty: Option<Rect>,
 }
@@ -57,7 +61,7 @@ impl Easel {
         let all: Vec<Tool> = (0..palette.len()).map(Tool::Colour).chain((0..pens.len()).map(Tool::Pen)).chain([Tool::Bucket]).collect();
         let wide = (strip.width / all.len().max(1) as i32).min(strip.height * 2);
         let tools = all.into_iter().enumerate().map(|(i, t)| (Rect { x: strip.x + i as i32 * wide + 2, y: strip.y + 2, width: wide - 4, height: strip.height - 4 }, t)).collect();
-        Easel { board, tools, palette, pens, ink, paper: vec![[255; 3]; (board.width * board.height) as usize], colour: 0, tool: Tool::Pen(0), last: None, trying: None, under: Default::default(), strokes: 0, points: 0, dirty: None }
+        Easel { board, tools, palette, pens, ink, paper: vec![[255; 3]; (board.width * board.height) as usize], colour: 0, tool: Tool::Pen(0), last: None, trying: None, under: Default::default(), strokes: 0, points: 0, touchy: None, dragged: 0, ended: None, dirty: None }
     }
 
     fn on_paper(&self, p: Point) -> Point {
@@ -81,6 +85,30 @@ impl Easel {
                 self.line(q, q);
             }
         }
+    }
+    /// `down` in a program whose colours can be dragged.
+    pub fn down_at(&mut self, p: Point, now: u64) {
+        let on = |p: Point, all: &[(Rect, Tool)]| all.iter().find(|(r, _)| r.contains(p)).and_then(|(_, t)| if let Tool::Colour(c) = t { Some(*c) } else { None });
+        if let Some(t) = self.touchy {
+            if now < t + 1500 && self.ended.is_none() {
+                let (a, n) = (self.colour, self.palette.len());
+                self.palette.swap(a, (a + 1) % n);
+                self.dragged += 1;
+            }
+            // Two strokes that come faster than this are one for it.
+            if let (true, Some(from), false) = (self.board.contains(p), self.ended.filter(|e| now < e.1 + 700).map(|e| e.0), self.tool == Tool::Bucket) {
+                let to = self.on_paper(p);
+                self.line(from, to);
+            }
+            self.touchy = Some(if on(p, &self.tools).is_some() { now } else { 0 });
+        }
+        self.down(p);
+    }
+    pub fn up_at(&mut self, p: Point, now: u64) {
+        self.moved(p);
+        self.ended = self.last.map(|l| (l, now));
+        if let Some(t) = self.touchy.as_mut().filter(|t| **t > 0) { *t = now; }
+        self.up(p);
     }
     pub fn moved(&mut self, p: Point) {
         // On a colour nothing is drawn, but it counts: so the pace is tried.

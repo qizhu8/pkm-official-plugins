@@ -59,7 +59,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub mod board;
 pub mod pick;
 pub mod target;
-use windows::Win32::UI::Controls::{CreateSyntheticPointerDevice, DestroySyntheticPointerDevice, POINTER_FEEDBACK_NONE, POINTER_TYPE_INFO, POINTER_TYPE_INFO_0};
+use windows::Win32::UI::Controls::{CreateSyntheticPointerDevice, DestroySyntheticPointerDevice, HSYNTHETICPOINTERDEVICE, POINTER_FEEDBACK_NONE, POINTER_TYPE_INFO, POINTER_TYPE_INFO_0};
 use windows::Win32::UI::Input::Pointer::*;
 
 /// `dwExtraInfo` of every input event we send: tells ours from anyone else's.
@@ -676,6 +676,28 @@ fn contact(kind: POINTER_INPUT_TYPE, points: &[Point]) -> Result<(), String> {
     }
 }
 
+/// The fingers that are down. When this goes, whatever the reason, all of them are lifted and the device is given back.
+struct Down { device: HSYNTHETICPOINTERDEVICE, at: Vec<Option<Point>> }
+impl Down {
+    fn send(&self, some: &[(usize, Point, POINTER_FLAGS)]) -> Result<(), String> {
+        let all: Vec<POINTER_TYPE_INFO> = some.iter().map(|(id, p, flags)| {
+            let around = RECT { left: p.x - 2, top: p.y - 2, right: p.x + 2, bottom: p.y + 2 };
+            let pointer = POINTER_INFO { pointerType: PT_TOUCH, pointerId: *id as u32, pointerFlags: *flags, ptPixelLocation: POINT { x: p.x, y: p.y }, ..Default::default() };
+            POINTER_TYPE_INFO { r#type: PT_TOUCH, Anonymous: POINTER_TYPE_INFO_0 { touchInfo: POINTER_TOUCH_INFO { pointerInfo: pointer, touchMask: TOUCH_MASK_CONTACTAREA | TOUCH_MASK_PRESSURE, rcContact: around, rcContactRaw: around, pressure: 512, ..Default::default() } } }
+        }).collect();
+        if all.is_empty() { return Ok(()); }
+        unsafe { InjectSyntheticPointerInput(self.device, &all) }.map_err(|e| e.message())
+    }
+}
+impl Drop for Down {
+    fn drop(&mut self) {
+        let up: Vec<_> = self.at.iter().enumerate().filter_map(|(i, p)| p.map(|p| (i, p, POINTER_FLAG_UP))).collect();
+        // Refused together, one by one; and with the device Windows lifts whatever is left.
+        if self.send(&up).is_err() { for one in &up { let _ = self.send(std::slice::from_ref(one)); } }
+        unsafe { DestroySyntheticPointerDevice(self.device) };
+    }
+}
+
 #[derive(Default)]
 /// With the input method that is off for a moment, and the mode it had.
 pub struct WinDesktop(crate::core::reads::Reads, Option<(isize, isize)>);
@@ -1219,6 +1241,41 @@ impl Desktop for WinDesktop {
         }
     }
 
+    fn text_runs(&self) -> Option<Vec<crate::core::Run>> {
+        const MOST: usize = 2000;
+        let front = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) };
+        if !self.may_ask_front() || self.0.is_mute(&window_info(front)) {
+            return None;
+        }
+        unsafe {
+            let uia = uia()?;
+            let kind = |k: UIA_CONTROLTYPE_ID| uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(k.0)).ok();
+            let both = uia.CreateOrCondition(&kind(UIA_DocumentControlTypeId)?, &kind(UIA_EditControlTypeId)?).ok()?;
+            let all = uia.ElementFromHandle(front).ok()?.FindAll(TreeScope_Descendants, &both).ok()?;
+            let area = |e: &IUIAutomationElement| e.CurrentBoundingRectangle().map_or(0, |r| (r.right - r.left) as i64 * (r.bottom - r.top) as i64);
+            let e = (0..all.Length().ok()?.min(60)).filter_map(|i| all.GetElement(i).ok()).filter(|e| !e.CurrentIsPassword().map_or(true, |p| p.as_bool()) && !e.CurrentIsOffscreen().map_or(false, |o| o.as_bool())).max_by_key(area)?;
+            let whole = e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok()?.DocumentRange().ok()?;
+            let part = whole.Clone().ok()?;
+            part.MoveEndpointByRange(TextPatternRangeEndpoint_End, &whole, TextPatternRangeEndpoint_Start).ok()?;
+            let mut out: Vec<crate::core::Run> = Vec::new();
+            while out.len() < MOST && part.MoveEndpointByUnit(TextPatternRangeEndpoint_End, TextUnit_Format, 1).ok()? > 0 {
+                let is = |a| part.GetAttributeValue(a).ok().and_then(|v| said(&v));
+                // StyleId: 70001 to 70009 are headings, 70015 and 70016 lists; a bullet is told on its own by some.
+                let style = is(UIA_StyleIdAttributeId).and_then(|s| s.parse::<i32>().ok()).and_then(|n| match n { 70001..=70011 => Some("heading"), 70015 | 70016 => Some("item"), _ => None });
+                let bullet = is(UIA_BulletStyleAttributeId).and_then(|s| s.parse::<i32>().ok()).is_some_and(|n| n > 0);
+                out.push(crate::core::Run {
+                    text: part.GetText(20_000).map(|t| t.to_string().replace('\r', "\n")).unwrap_or_default(),
+                    size: is(UIA_FontSizeAttributeId).and_then(|s| s.parse().ok()),
+                    bold: is(UIA_FontWeightAttributeId).and_then(|s| s.parse::<f64>().ok()).map(|w| w >= 600.0),
+                    italic: is(UIA_IsItalicAttributeId).map(|s| matches!(s.to_lowercase().as_str(), "true" | "-1" | "1")),
+                    style: style.or(bullet.then_some("item")).map(String::from),
+                });
+                part.MoveEndpointByRange(TextPatternRangeEndpoint_Start, &part, TextPatternRangeEndpoint_End).ok()?;
+            }
+            Some(out)
+        }
+    }
+
     fn ui_tree(&self, max_nodes: usize, depth: usize) -> Option<Vec<Node>> {
         // The same window is asked about and read, also when another one comes to the front meanwhile.
         let front = unsafe { GetForegroundWindow() };
@@ -1406,6 +1463,36 @@ impl Desktop for WinDesktop {
             "field" => unsafe { element()?.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|p| p.SetValue(&windows::core::BSTR::from(crate::core::hands::QUIET))).map_err(|e| e.message()) },
             _ => Err(format!("unknown way {way}")),
         }
+    }
+
+    fn fingers(&mut self, all: &[crate::core::fingers::Finger], each: u64, stop: &dyn Fn() -> bool) -> Result<crate::core::fingers::Sent, String> {
+        let began = std::time::Instant::now();
+        let device = unsafe { CreateSyntheticPointerDevice(PT_TOUCH, all.len() as u32, POINTER_FEEDBACK_NONE) }.map_err(|e| format!("Windows gives none: {}", e.message()))?;
+        let mut down = Down { device, at: vec![None; all.len()] };
+        let mut sent = crate::core::fingers::Sent { points: vec![0; all.len()], ..Default::default() };
+        let on = POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT;
+        for k in 0..all.iter().map(|f| f.way.len()).max().unwrap_or(0) {
+            if stop() { sent.stopped = true; break; }
+            let next = began + Duration::from_millis(each * (k as u64 + 1));
+            // Every finger that is down has to be in each message; one that would leave its window goes up where it was.
+            let mut some = Vec::new();
+            for (i, f) in all.iter().enumerate() {
+                match (f.way.get(k), down.at[i]) {
+                    (Some(p), was) if (k == 0 || was.is_some()) && self.root_at(*p) == f.home => {
+                        some.push((i, *p, on | if k == 0 { POINTER_FLAG_DOWN } else { POINTER_FLAG_UPDATE }));
+                        down.at[i] = Some(*p);
+                        sent.points[i] = k + 1;
+                    }
+                    (_, Some(was)) => { some.push((i, was, POINTER_FLAG_UP)); down.at[i] = None; }
+                    _ => {}
+                }
+            }
+            down.send(&some)?;
+            std::thread::sleep(next.saturating_duration_since(std::time::Instant::now()));
+        }
+        drop(down);
+        sent.ms = began.elapsed().as_millis() as u64;
+        Ok(sent)
     }
 
     fn move_to(&mut self, p: Point) {

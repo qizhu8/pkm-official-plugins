@@ -178,11 +178,18 @@ pub fn look(shared: &Shared, p: &Value) -> Result<Value, String> {
         out["hash"] = json!(format!("{hash:016x}"));
         let same = p["unless"].as_str() == out["hash"].as_str();
         out["same"] = json!(same);
+        // The file may go to a model; the numbers above and the colours below are PKM's own.
+        let shown = if !same && (p["to"].is_string() || p["small"].is_string()) {
+            let mut b = Bgra { width: image.width, height: image.height, data: image.data.clone() };
+            let nodes = window.as_ref().map(|(id, _)| desktop.tree_in(&[*id], 700, 25)).or_else(|| desktop.ui_tree(700, 25)).unwrap_or_default();
+            crate::cover::hide(shared, desktop, &mut b, part, &nodes);
+            b
+        } else { Bgra { width: 0, height: 0, data: Vec::new() } };
         if let Some(to) = p["to"].as_str().filter(|_| !same) {
-            out["file"] = json!({ "path": to, "width": image.width, "height": image.height, "bytes": save(&image, to)? });
+            out["file"] = json!({ "path": to, "width": image.width, "height": image.height, "bytes": save(&shown, to)? });
         }
         if let Some(to) = p["small"].as_str().filter(|_| !same) {
-            let (small, factor) = frame::downscale(&image, 1024);
+            let (small, factor) = frame::downscale(&shown, 1024);
             let data = small.data.chunks_exact(3).flat_map(|c| [c[2], c[1], c[0], 255]).collect();
             let small = Bgra { width: small.width, height: small.height, data };
             save(&small, to)?;

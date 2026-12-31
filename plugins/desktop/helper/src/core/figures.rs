@@ -16,6 +16,26 @@ fn most(colours: &[Rgb]) -> Option<(Rgb, usize)> {
     colours.iter().map(|c| (*c, colours.iter().filter(|o| apart(*c, **o) < 60).count())).max_by_key(|c| c.1)
 }
 
+/// The box of what stands in a view, and how much it is: what differs from the ground at the edge of its line (a ground is even or runs from top to bottom).
+pub fn part(b: &Bgra) -> Value {
+    let (w, h) = (b.width, b.height);
+    let (mut n, mut x, mut y, mut sum) = (0usize, (w, 0), (h, 0), (0usize, 0usize));
+    for r in (0..h).step_by(2) {
+        let ground = at(b, r * w + 2);
+        for c in (0..w).step_by(2) {
+            if apart(at(b, r * w + c), ground) > 60 { n += 1; (x, y) = ((x.0.min(c), x.1.max(c)), (y.0.min(r), y.1.max(r))); sum = (sum.0 + c, sum.1 + r) }
+        }
+    }
+    if n == 0 { return Value::Null }
+    json!({ "box": [x.0, y.0, x.1 - x.0 + 1, y.1 - y.0 + 1], "ink": n * 4, "middle": [sum.0 / n, sum.1 / n] })
+}
+/// How much of a view is another picture now, from 0 to 1.
+pub fn seen(was: &Bgra, now: &Bgra) -> Value {
+    if (was.width, was.height) != (now.width, now.height) { return json!({ "part": 1.0, "was": part(was) }) }
+    let n = (0..was.width * was.height).filter(|k| apart(at(was, *k), at(now, *k)) > 40).count();
+    json!({ "part": (n as f64 / (was.width * was.height).max(1) as f64 * 10_000.0).round() / 10_000.0, "was": part(was) })
+}
+
 /// What became of the whole picture: the same, mirrored, turned. The part of the ink that lies elsewhere than it should then, for each; and how many points are new.
 pub fn relation(was: &Bgra, now: &Bgra, paper: Rgb) -> Value {
     let (w, h, nw, nh) = (was.width as i32, was.height as i32, now.width as i32, now.height as i32);

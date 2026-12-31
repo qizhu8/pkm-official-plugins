@@ -21,6 +21,9 @@ pub struct Mapping {
     pub height: i32,
 }
 
+/// KolourPaint took it for a drag in 5 of 6 runs without a pause or with half a millisecond, and in none of 15 from two on: four times that.
+const RESTS_US: u64 = 8000;
+
 impl Mapping {
     /// The screen pixel in the middle of what the picture's pixel shows; always inside the region for a pixel of the picture.
     pub fn to_screen(&self, x: f64, y: f64) -> Point {
@@ -483,6 +486,8 @@ impl Run<'_, '_> {
             return Err(Halt::Failed("strokes are lists of [x, y] on the screen".into()));
         }
         let gaps: Vec<u64> = (0..3).map(|i| a["gapUs"][i].as_u64().or(a["gapUs"].as_u64()).unwrap_or(0).min(20_000)).collect();
+        // After these the hand rests, however fast the rest goes: one that presses a colour and is on its way at once is taken for dragging that colour away.
+        let rests: Vec<usize> = a["rests"].as_array().into_iter().flatten().filter_map(|n| n.as_u64().map(|n| n as usize)).collect();
         let mut home = 0;
         self.at = 0;
         for (n, s) in all.iter().enumerate() {
@@ -512,7 +517,7 @@ impl Run<'_, '_> {
                 self.held_buttons.retain(|b| *b != Button::Left);
             }
             self.at = n + 1;
-            self.pause(gap)?;
+            self.pause(if rests.contains(&n) { gap.max(RESTS_US) } else { gap })?;
         }
         Ok(())
     }
@@ -633,17 +638,18 @@ impl Run<'_, '_> {
                 let screen: Vec<Point> = points.iter().map(|p| self.target(p)).collect::<Result<_, _>>()?;
                 self.move_to(screen[0])?;
                 self.pointer_ok(screen[0])?;
+                let b = match a["button"].as_str() { Some("right") => Button::Right, Some("middle") => Button::Middle, _ => Button::Left };
                 (self.ctx.on_act)(Act::Drag(screen.clone()), 0);
                 self.sent = true;
-                self.desktop.button(Button::Left, true);
-                self.held_buttons.push(Button::Left);
+                self.desktop.button(b, true);
+                self.held_buttons.push(b);
                 if let Err(halt) = self.drag_along(&screen[1..]) {
                     if !matches!(halt, Halt::Interrupted(_)) {
                         self.cancel_drag(screen[0]);
                     }
                     return Err(halt);
                 }
-                self.desktop.button(Button::Left, false);
+                self.desktop.button(b, false);
                 self.held_buttons.clear();
                 Ok(())
             }

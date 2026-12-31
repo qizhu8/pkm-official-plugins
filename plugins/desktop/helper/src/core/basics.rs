@@ -149,6 +149,7 @@ impl SimDesktop {
             if let Some(tab) = b.tabs.get_mut(at) {
                 tab.1 = t;
             }
+            if let (Some(n), Some(tab)) = (b.note.as_mut(), b.tabs.get(at)) { n.sync(at, &tab.1) }
         }
     }
 
@@ -297,6 +298,10 @@ impl SimDesktop {
         true
     }
     pub(super) fn basics_keys(&mut self, chord: &str) {
+        if chord == "ESC" && self.windows.first().is_some_and(|w| w.app == super::solid::SOLID) {
+            self.solid.iter_mut().for_each(|d| d.escape());
+            return self.solid_draw();
+        }
         if chord == "ESC" && self.windows.first().is_some_and(|w| w.app == super::deep::DEEP) {
             self.deep.iter_mut().for_each(|d| d.escape());
             return self.deep_draw();
@@ -429,6 +434,7 @@ impl SimDesktop {
     }
     pub(super) fn paper_paint(&self, app: &str, home: Rect, paint: &mut dyn FnMut(Rect, [u8; 3])) {
         if let Some(c) = self.basics.as_ref().filter(|_| app == CALC).and_then(|b| b.calc.as_ref()) { return c.paint(home, paint) }
+        if let Some(d) = self.solid.as_ref().filter(|_| app == super::solid::SOLID) { return d.paint(home, paint) }
         if let Some((n, t)) = self.basics.as_ref().filter(|_| app == NOTE).and_then(|b| b.note.as_ref().zip(b.tabs.get(b.tab))) { return n.paint(home, &t.1, paint) }
         let Some(b) = self.basics.as_ref().filter(|_| app == PAINT) else { return };
         paint(Rect { x: home.x, y: home.y + 150, width: home.width, height: home.height - 190 }, [205, 214, 226]);
@@ -456,6 +462,7 @@ impl SimDesktop {
 }
 
 impl Basics {
+    pub(super) fn runs(&self, text: &str) -> Option<Vec<super::Run>> { let mut n = self.note.clone().filter(|n| n.rich)?; n.sync(self.tab, text); Some(n.runs(text)) }
     pub(super) fn drawn(&self) -> bool { !self.history.is_empty() }
     pub(super) fn undo(&mut self) { self.real.iter_mut().for_each(|r| r.picked = None); if let Some(p) = self.history.pop() { self.future.push(std::mem::replace(&mut self.paper, p)) } }
     fn dot(&mut self, q: Point) {

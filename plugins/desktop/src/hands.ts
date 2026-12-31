@@ -10,10 +10,10 @@ import type { HelperLink } from "./link.js";
 import { overlayLabels, words, type Lang } from "./text.js";
 
 /** What he sees as one test each; `own`: the picture he takes himself. */
-const FREE = ["screens", "across", "text", "clicks", "basic", "signature", "slow", "quiet", "stop", "solids", "still", "pops", "packet"];
+const FREE = ["screens", "across", "text", "clicks", "basic", "signature", "slow", "quiet", "fingers", "stop", "solids", "still", "pops", "packet"];
 export const TESTS = [...FREE, "own"];
 /** How long each may take (s), set beforehand: over it he is told, also when it passed. None of them costs credits. */
-export const BUDGET: Record<string, number> = { screens: 10, across: 5, text: 15, clicks: 8, basic: 6, signature: 6, slow: 6, quiet: 8, stop: 30, solids: 15, still: 30, pops: 25, packet: 12 };
+export const BUDGET: Record<string, number> = { screens: 10, across: 5, text: 15, clicks: 8, basic: 6, signature: 6, slow: 6, quiet: 8, fingers: 12, stop: 30, solids: 15, still: 30, pops: 25, packet: 12 };
 /** The helper's parts of one of them, and back. */
 const PARTS: Record<string, string[]> = { stop: ["stop", "mouse", "esc"] };
 const testOf = (part: string) => part === "mouse" || part === "esc" ? "stop" : part === "long" ? "basic" : part;
@@ -39,6 +39,7 @@ function valueOf(id: string, t: Parts): [number | undefined, boolean] {
   if (id === "slow") return [n(t.slow?.perSecond), false];
   if (id === "pops") return [n(t.pops?.limit), true];
   if (id === "packet") return [n(t.packet?.click) === undefined || n(t.packet.open) === undefined ? undefined : t.packet.click + t.packet.open, true];
+  if (id === "fingers") return [n(t.fingers?.best), false];
   if (id === "stop") return [n(t.stop?.mouse?.noticed), true];
   return [undefined, true];
 }
@@ -66,7 +67,7 @@ function merged(old: Hands | null, run: Run): Hands {
 export class HandsTest {
   /** The window with the last result, which he has not closed yet. */
   private rests: HelperLink | null = null;
-  private running: { text: string; asked: string[]; seed?: number; link?: HelperLink; test?: string; n?: number; of?: number; ended: Record<string, boolean>; so?: Parts } | null = null;
+  private running: { text: string; asked: string[]; seed?: number; link?: HelperLink; /** He stopped it before its program had started. */ over?: boolean; test?: string; n?: number; of?: number; ended: Record<string, boolean>; so?: Parts } | null = null;
   private failed: string | null = null;
   /** The run that is going on, to its very end. */
   private whole: Promise<void> = Promise.resolve();
@@ -195,6 +196,7 @@ export class HandsTest {
     const { link, version } = await this.start(), w = words(this.lang).hands, running = this.running!;
     running.link = link;
     started(version);
+    if (running.over) { this.failed = this.says({ why: "stopped" }); await link.close().catch(() => undefined); return; }
     const off = link.onEvent(e => {
       if (e.event !== "hands") return;
       if (typeof e.text === "string") running.text = e.text;
@@ -245,5 +247,5 @@ export class HandsTest {
 
   /** Also the window with the last result. */
   async close() { await this.stop(); const { rests } = this; this.rests = null; await rests?.close().catch(() => undefined); }
-  async stop() { await this.running?.link?.request("control", { action: "stop" }, 3000).catch(() => undefined); }
+  async stop() { if (this.running && !this.running.link) this.running.over = true; await this.running?.link?.request("control", { action: "stop" }, 3000).catch(() => undefined); }
 }
