@@ -98,9 +98,9 @@ pub struct Test<'a> {
     pub touched: &'a dyn Fn() -> u64,
     /// The user took over and is gone again: forgotten, for the next part.
     pub again: &'a dyn Fn(),
-    pub sleep: &'a dyn Fn(u64),
-    pub now: &'a dyn Fn() -> u64,
-    pub pause: &'a dyn Fn(u64),
+    pub sleep: &'a (dyn Fn(u64) + Sync),
+    pub now: &'a (dyn Fn() -> u64 + Sync),
+    pub pause: &'a (dyn Fn(u64) + Sync),
     /// `{text}`: what it does now, for the page; with `test, n, of` when another one begins, and `ended, ok` when one is over.
     pub progress: &'a dyn Fn(Value),
     /// Lets a helper end with a key down and lets go of it as the plugin does: whether it was down, and still is.

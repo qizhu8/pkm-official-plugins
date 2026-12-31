@@ -551,7 +551,7 @@ export class Stage {
   }
 
   /** What is in the window now; names, never pictures. */
-  private async elements() { const at = performance.now(); try { return await this.task.elements(); } finally { this.time.count("elements", performance.now() - at); } }
+  async elements() { const at = performance.now(); try { return await this.task.elements(); } finally { this.time.count("elements", performance.now() - at); } }
   async look(): Promise<Thing[]> {
     // Asked again before anything was done: the same answer, without a second look.
     if (this.last && !this.last.old && Date.now() - this.last.at < 120) return this.last.things;

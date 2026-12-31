@@ -124,6 +124,7 @@ PKM.i18n.register("it", {
   "dc.hands.w.dots": "A punti",
   "dc.hands.w.outlines": "Contorni, poi riempiti",
   "dc.hands.w.sketch": "Schizzo a matita",
+  "dc.hands.w.close": "Il più simile possibile",
   "dc.hands.result": "Risultato",
   "dc.jobs.text": "Dopo un lavoro su una tabella PKM ricorda come si fa una riga: i nomi dei passi, dei pulsanti e dei campi, mai la tua tabella. La prossima tabella dello stesso tipo non richiede alcun modello. Resta solo su questo computer.",
   "dc.jobs.step": "{step}: {sign}",

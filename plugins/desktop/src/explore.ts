@@ -18,6 +18,7 @@ import { doubtful, related, signOf } from "./evidence.js";
 import { mask, masked } from "./mask.js";
 import { type Goal, type Named, namesOf, type Paper, readNames } from "./names.js";
 import { quick, Sweep, Text } from "./sweep.js";
+import { dragSaid } from "./drag.js";
 import { Strokes } from "./strokes.js";
 import { Viewer } from "./viewer.js";
 import { type By, change1, type Fn, idOf, learn, manual, prove, setData } from "./store.js";
@@ -325,6 +326,7 @@ export class Explorer {
           .filter(g => g.length > 2 && (g[0].role !== "button" || !!g[0].state)), made = new Set(groups.flat());
         await this.held(() => strokes.makers(groups));
         done += made.size;
+        if (!level) await this.held(() => strokes.learnSizes());
         await settle();
         for (const t of todo.filter(t => !made.has(t))) { this.task.doing({ kind: "quick", n: ++done, of, ...this.deepness }); s.round = { n: 1, done, of }; await safe(async () => { if (!strokes.marks.get(t.k)?.why) await strokes.alone(t); }, t.name); this.changed(); }
         await settle();
@@ -388,9 +390,10 @@ export class Explorer {
     // Nothing that tells: left to the closer look, which asks for a plan with what these controls need.
     if (!all.some(x => x.v.plan) || !yes.length && !no.length) { this.note("put aside", { name: n.name, of: all.map(x => ({ name: x.t.name, claim: n.of[x.t.k], ...x.h })) }); i.state = "expected"; this.session.items.splice(this.session.items.indexOf(i), 1); return; }
     const from = best ?? no[0] ?? all.find(x => x.v.plan)!, plan: Plan = { name: n.name, ...(n.zh ? { zh: n.zh } : {}), area: n.area, expect: n.sentence, ...from.v.plan! }, good = !!best && !no.length && yes.length >= all.length * .8;
-    const saw = (good ? yes : [...no, ...yes]).map(x => x.v.saw).filter(Boolean).slice(0, 4).join("; ");
+    const size = sweep instanceof Strokes && ks.length === 1 ? sweep.sizes.get(ks[0]) : undefined, saw = (good ? yes : [...no, ...yes]).map(x => x.v.saw).filter(Boolean).slice(0, 4).concat(size ? [size.kind === "line" ? `both ends within ${Math.max(1, Math.ceil(size.px))} px of where they should be` : `asked for ${size.asked.join(" × ")} px it became ${size.became.join(" × ")}`] : []).join("; ");
     if (good) for (const x of yes) this.asked.add(x.t.k);
-    await this.record(plan, i, { verdict: good ? "proven" : "not-seen", saw, before: "", back: "nothing to undo", ms: all.reduce((sum, x) => sum + (x.h?.ms ?? 0), 0), ...(good ? {} : { why: no.map(x => x.v.why).filter(Boolean).slice(0, 2).join("; ") || `only ${yes.length} of ${all.length} did what was expected`, say: { is: "nothing" as const } }) }, { kind: n.kind, elements: this.elementsOf(ks), ...(ks.length > 1 ? { tried: { n: yes.length, of: all.length } } : {}) });
+    await this.record(plan, i, { verdict: good ? "proven" : "not-seen", saw, before: "", back: "nothing to undo", ms: all.reduce((sum, x) => sum + (x.h?.ms ?? 0), 0), ...(good ? {} : { why: no.map(x => x.v.why).filter(Boolean).slice(0, 2).join("; ") || `only ${yes.length} of ${all.length} did what was expected`, say: { is: "nothing" as const } }) }, { kind: n.kind, elements: this.elementsOf(ks), ...(ks.length > 1 ? { tried: { n: yes.length, of: all.length } } : {}), ...(size ? { drag: size } : {}) });
+    if (size && good) await learn(this.ctx, this.session.app, { functions: [{ name: i.name, area: i.area, drag: dragSaid(size) }] });
   }
   private elementsOf(ks: string[]) { const all = this.stage.things, use = new Set(ks); for (const k of ks) for (let t = all.find(x => x.k === k); t?.via; t = all.find(x => x.k === t!.via)) use.add(t.via); return masked(all.filter(t => use.has(t.k)).map(({ at: _a, rect: _r, size: _s, value: _v, ...t }) => t)); }
   /** The plan of a function with today's numbers. */
