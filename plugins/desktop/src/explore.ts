@@ -20,6 +20,7 @@ import { Strokes } from "./strokes.js";
 import { type By, change1, type Fn, idOf, learn, manual, prove, setData } from "./store.js";
 import { Halt, Lost, type Need, needOf, reasonOf, Interrupted, type Plan, type Say, Stage, type Thing, type Tried } from "./trial.js";
 import { fill, words } from "./text.js";
+import { timeLine, type Timeline } from "./timeline.js";
 import { callUsage, estimateInput } from "./usage.js";
 
 export type Mode = "own" | "with";
@@ -31,7 +32,7 @@ export interface Session {
   /** The one question that is open: he has to clear something. */ asks?: { id: string; text: string; buttons: Array<{ id: string; label: string; main?: boolean }> } | null;
   /** In a document of his that it was allowed to use something is left that was not there. */ changed?: true;
   things: number; /** Proven when it began, and what this run added; `known`: the look of the last time was good. */ before: number; fresh: number; confirmed: number; known?: true; look?: true; /** Credits for each function proven for the first time. */ each?: number; /** Of all harmless controls, how many a proven function uses, how many were tried at all, and which nobody used. */ cover?: Cover & { tried: number }; /** A small task to try it with. */ example?: { en: string; zh?: string }; /** Where nothing was tried yet, for him to choose. */ next?: string[]; /** Two ways did not work: only when he says so. */ given?: number;
-  items: Item[]; /** What is needed to repair it: names, never pictures. */ log: Array<Record<string, unknown>>;
+  items: Item[]; /** What is needed to repair it: names, never pictures. */ log: Array<Record<string, unknown>>; /** Where the time went, in seconds. */ time?: ReturnType<Timeline["told"]> & Record<string, unknown>;
 }
 /** The other way: gets the same session and stage, and gives control back when he says "Go on by yourself". */
 export interface With { begin(s: Session, stage: Stage, frame: Frame): Promise<void> }
@@ -70,9 +71,19 @@ export class Explorer {
   /** He may change his mind while it runs; below what is spent already, it stops before the next function. */
   setLimit(nano: number) { this.session.limit = nano; this.note("limit", { credits: nano / NANO }); this.changed(); }
   /** The next call may cost as much as the dearest so far. */
-  private left() { return this.session.limit - this.session.spent > this.dearest; }
+  private left(more = 0) { return this.session.limit - this.session.spent - more * this.dearest > this.dearest; }
+  /** Calls whose price is not known yet. */
+  private readonly flying = new Set<Promise<unknown>>();
   private async think(messages: ChatMessage[], most: number, /** What has come so far. */ heard?: (text: string) => void, /** Naming and planning by a list: no long thinking before it. */ quick = false): Promise<string> {
+    // Side by side each would find the same money: one that may be too much waits for the price of those before it.
+    while (this.left() && !this.left(this.flying.size)) await Promise.race(this.flying);
     if (!this.left()) throw new Limit();
+    let landed = () => {};
+    const flight = new Promise<void>(done => { landed = done; });
+    this.flying.add(flight);
+    try { return await this.asked1(messages, most, heard, quick); } finally { this.flying.delete(flight); landed(); }
+  }
+  private async asked1(messages: ChatMessage[], most: number, heard: ((text: string) => void) | undefined, quick: boolean): Promise<string> {
     const stream = this.ctx.callStream<ChatResult>("pkm.model", "chat", { model: this.model.model, messages, tools: [], maxOutputTokens: most, ...(quick ? { reasoning: { effort: "low" as const } } : {}) }, { provider: this.model.provider, deadlineMs: 180_000 }), at = Date.now();
     const result = await this.task.timed("model", (async () => { for await (const c of readChatChunks(stream as AsyncIterable<Uint8Array>)) if (c.type === "text") heard?.(c.text); return stream.result; })());
     const u = callUsage(result, estimateInput(messages, []), false), cost = u.copilotNanoAiu ?? 0;
@@ -188,8 +199,8 @@ export class Explorer {
   private async sum() {
     const s = this.session;
     this.note("looks", { ...this.stage.looks });
-    const secs = (n: number) => Math.round(n / 100) / 10, all = (s.endedAt ?? Date.now()) - s.startedAt, c = this.stage.clock;
-    this.note("time in seconds", { all: secs(all), "only the model": secs(this.alone), ...Object.fromEntries(Object.entries(c).map(([k, v]) => [k, secs(v)])), rest: secs(all - this.alone - c.hands - c.elements - c.pictures - c.waits), tries: s.items.reduce((n, i) => n + i.tries, 0), "functions a minute": Math.round(s.fresh / all * 600_000) / 10, papers: this.stage.papers, cleanings: this.stage.cleanings });
+    const all = (s.endedAt ?? Date.now()) - s.startedAt;
+    s.time = { ...this.stage.time.told(all, this.alone), tries: s.items.reduce((n, i) => n + i.tries, 0), perMinute: Math.round(s.fresh / all * 600_000) / 10, papers: this.stage.papers, cleanings: this.stage.cleanings };
     if (s.fresh) s.each = s.spent / s.fresh / NANO;
     if (!this.stage.things.length) return;
     // What came into sight while it was tried belongs to the program, too.
@@ -364,7 +375,9 @@ export class Explorer {
       this.note("group", { controls: use.map(c => c.name) });
       // In small companies side by side: the answer to a long question is waited for as long as it is.
       const parts = Array.from({ length: Math.ceil(use.length / 5) }, (_, i) => use.slice(i * 5, i * 5 + 5));
-      await Promise.all(parts.map(part => this.batch(line, forControls(s.title, all(), paper, part, { tools: tools(now), have: now.map(f => f.name), about: this.about }), [], s.round ? new Set(part.map(c => c.k)) : undefined)));
+      const came = await Promise.allSettled(parts.map(part => this.batch(line, forControls(s.title, all(), paper, part, { tools: tools(now), have: now.map(f => f.name), about: this.about }), [], s.round ? new Set(part.map(c => c.k)) : undefined)));
+      // What the others brought is in the line before the limit ends the asking.
+      for (const c of came) if (c.status === "rejected") throw c.reason;
     }
     // What did not come out, once more, with what the program showed instead.
     while (!over() && (line.length || this.busy)) await line.change(400);
@@ -542,6 +555,6 @@ class Limit extends Error { constructor() { super("limit"); } }
 export function copyOf(session: Session, plugin: string): string {
   const s = masked(session);
   const n = (state: Item["state"]) => s.items.filter(i => i.state === state).length;
-  return [`PKM Desktop Control ${session.plugin ?? plugin}: learn ${s.title} (${s.app})`, `${s.state}${s.why ? ` (${s.why})` : ""}. ${n("proven")} of ${s.items.length} proven, ${n("partly")} not seen, ${n("absent")} not there, ${n("not-tried")} not tried, ${n("blocked")} could not be done. New ${s.fresh}, confirmed ${s.confirmed}, before ${s.before}${s.cover ? `. ${s.cover.used} of ${s.cover.of} buttons used, ${s.cover.tried} tried; by level ${s.cover.levels.map(l => `${l.used}/${l.of}`).join(", ")}` : ""}${s.each !== undefined ? `, ${s.each.toFixed(3)} credits for each new one` : ""}. ${(s.spent / NANO).toFixed(3)} of ${s.limit / NANO} credits${s.unpriced ? " (the source does not tell all)" : ""}, ${s.calls} calls, ${Math.round(((s.endedAt ?? Date.now()) - s.startedAt) / 1000)} s, ${s.things} controls, ${s.model}`,
+  return [`PKM Desktop Control ${session.plugin ?? plugin}: learn ${s.title} (${s.app})`, `${s.state}${s.why ? ` (${s.why})` : ""}. ${n("proven")} of ${s.items.length} proven, ${n("partly")} not seen, ${n("absent")} not there, ${n("not-tried")} not tried, ${n("blocked")} could not be done. New ${s.fresh}, confirmed ${s.confirmed}, before ${s.before}${s.cover ? `. ${s.cover.used} of ${s.cover.of} buttons used, ${s.cover.tried} tried; by level ${s.cover.levels.map(l => `${l.used}/${l.of}`).join(", ")}` : ""}${s.each !== undefined ? `, ${s.each.toFixed(3)} credits for each new one` : ""}. ${(s.spent / NANO).toFixed(3)} of ${s.limit / NANO} credits${s.unpriced ? " (the source does not tell all)" : ""}, ${s.calls} calls, ${Math.round(((s.endedAt ?? Date.now()) - s.startedAt) / 1000)} s, ${s.things} controls, ${s.model}`, ...(s.time ? [timeLine(s.time)] : []),
     ...s.items.map(i => `- [${i.state}] ${i.area} › ${i.name}: ${i.saw ?? ""}${i.why && i.why !== i.saw ? ` | ${i.why}` : ""}${i.ms ? ` (${i.ms} ms, ${i.tries}×)` : ""}`), "", JSON.stringify(s)].join("\n");
 }
