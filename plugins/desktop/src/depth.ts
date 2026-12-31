@@ -18,7 +18,7 @@ export const DRY = 10;
 const SAMPLE = 3, FAMILY = 7, MANY = 40;
 
 /** A control as a run has it. `as`: one of a family of which others are tried; `out`: it leads out of the program; `opened`: what is behind it is known. */
-export interface Place extends Control { k: string; opened?: boolean; as?: string; out?: true }
+export interface Place extends Control { k: string; opened?: boolean; as?: string; out?: true; /** What it opens was seen behind this one. */ same?: string }
 /** "Learn all of this": an area of the manual or one function, by its id there. */
 export interface Under { area?: string; fn?: string; name: string }
 
@@ -46,6 +46,18 @@ export function seenBefore(now: string[], states: Iterable<Set<string>>): Set<st
   const mine = new Set(now);
   for (const s of states) { const both = [...mine].filter(x => s.has(x)).length, any = mine.size + s.size - both; if (both === any || any >= 6 && both / any >= .85) return s; }
   return null;
+}
+
+/** How long the rest takes at the pace so far; nothing is said before five are done. */
+export const timeLeft = (done: number, of: number, ms: number): number | undefined => done >= 5 && of > done && ms > 0 ? Math.round(ms / done * (of - done)) : undefined;
+export interface Estimate { controls: number; ms: number; nano: number }
+/** What the next level costs at least, from this run: as many controls behind each opening as behind those that were opened, at the time and the price each took here. */
+export function nextCosts(all: Place[], deeper: number, run: { tried: number; ms: number; nano: number }): Estimate | null {
+  const kids = new Map<string, number>();
+  for (const t of all) if (t.via) kids.set(t.via, (kids.get(t.via) ?? 0) + 1);
+  if (!deeper || run.tried < 5 || !kids.size) return null;
+  const controls = Math.max(1, Math.round(deeper * [...kids.values()].reduce((a, b) => a + b, 0) / kids.size));
+  return { controls, ms: Math.round(run.ms / run.tried * controls), nano: Math.round(run.nano / run.tried * controls) };
 }
 
 export class Depth {

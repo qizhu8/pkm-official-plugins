@@ -9,7 +9,7 @@ import type { PluginContext } from "@pkm/sdk";
 import { type ChatMessage, type ChatResult, readChatChunks } from "@pkm/sdk/contracts/model";
 import type { DesktopTask } from "./desktop.js";
 import { type Control, type Cover, cover, levels, Line, nextOf, usable, usedBy } from "./cover.js";
-import { asDepth, Depth, further, type Levels, rootsOf, type Under } from "./depth.js";
+import { asDepth, Depth, type Estimate, further, nextCosts, timeLeft, type Levels, rootsOf, type Under } from "./depth.js";
 import { type Expected, forControls, goOn, question, read, Reading } from "./expect.js";
 import { knownOf, named, queue, remap, stepsOf, stored, type Try, untouched } from "./goon.js";
 import { about as partOf, type Claim, claims, type Page, Reader, whatItCan } from "./read.js";
@@ -34,8 +34,8 @@ export interface Session {
   id: string; /** The version of Desktop Control. */ plugin?: string; app: string; title: string; mode: Mode; state: "asks" | "opens" | "looks" | "reads" | "thinks" | "tries" | "done" | "stopped" | "failed"; why?: string; startedAt: number; endedAt?: number; taskId: string;
   /** In nano credits, as everywhere. */ limit: number; spent: number; calls: number; /** The provider does not say what it cost. */ unpriced?: true; model?: string;
   /** 1 the quick round, 2 the closer look. */ round?: { n: number; done: number; of: number };
+  /** How many levels were asked for (0: all), the one it is at, what opens deeper than that, what was left after ten tries without news, and the branch it was for. */ depth?: { of: Levels; at: number; deeper?: number; next?: Levels; closed?: string[]; under?: Under; /** What the next level costs at least. */ next1?: Estimate };
   /** What people have this program for: what is tried first. */ purpose?: Purpose;
-  /** How many levels were asked for (0: all), the one it is at, what opens deeper than that, what was left after ten tries without news, and the branch it was for. */ depth?: { of: Levels; at: number; deeper?: number; next?: Levels; closed?: string[]; under?: Under };
   /** The one question that is open: he has to clear something. */ asks?: { id: string; text: string; buttons: Array<{ id: string; label: string; main?: boolean }> } | null;
   /** In a document of his that it was allowed to use something is left that was not there. */ changed?: true;
   things: number; /** Proven when it began, and what this run added; `known`: the look of the last time was good. */ before: number; fresh: number; confirmed: number; known?: true; look?: true; /** Credits for each function proven for the first time. */ each?: number; /** Of all harmless controls, how many a proven function uses, how many were tried at all, and which nobody used. */ cover?: Cover & { tried: number }; /** A small task to try it with. */ example?: { en: string; zh?: string }; /** Where nothing was tried yet, for him to choose. */ next?: string[]; /** Two ways did not work: only when he says so. */ given?: number;
@@ -76,6 +76,9 @@ export class Explorer {
   /** The level it is at, on the page and in the bar. */
   private levelAt(n: number) { this.depth.at = Math.max(1, n); if (this.session.depth) this.session.depth.at = this.depth.at; }
   private get deepness() { return { level: this.depth.at, ...(this.depth.of ? { levels: this.depth.of } : {}) }; }
+  private paceAt = 0;
+  /** With how long the rest takes, at the pace of this round. */
+  private pace(done: number, of: number) { const left = timeLeft(done - 1, of, Date.now() - this.paceAt); return { ...this.deepness, ...(left ? { left } : {}) }; }
   private readonly reader: Reader;
   private reading: Promise<Page[]> | null = null;
   private product: { product?: string; maker?: string } = {};
@@ -230,7 +233,7 @@ export class Explorer {
   private async sum() {
     const s = this.session;
     this.note("looks", { ...this.stage.looks });
-    if (s.depth) { const n = this.depth.left(this.stage.folded), next = further(this.depth.of), closed = this.stage.things.filter(t => this.depth.closed.has(t.k)).map(t => t.name); Object.assign(s.depth, { deeper: n, ...(n && next !== null ? { next } : {}), ...(closed.length ? { closed } : {}) }); }
+    if (s.depth) { const n = this.depth.left(this.stage.folded), next = further(this.depth.of), closed = this.stage.things.filter(t => this.depth.closed.has(t.k)).map(t => t.name); Object.assign(s.depth, { deeper: n, ...(n && next !== null ? { next } : {}), ...(closed.length ? { closed } : {}) }); const next1 = n && next !== null && nextCosts(this.stage.things, n, { tried: Math.max(s.cover?.tried ?? 0, s.cover?.used ?? 0), ms: (s.endedAt ?? Date.now()) - s.startedAt, nano: s.spent }); if (next1) s.depth.next1 = next1; }
     const all = (s.endedAt ?? Date.now()) - s.startedAt;
     s.time = { ...this.stage.time.told(all, this.alone), tries: s.items.reduce((n, i) => n + i.tries, 0), perMinute: Math.round(s.fresh / all * 600_000) / 10, papers: this.stage.papers, cleanings: this.stage.cleanings };
     if (s.fresh) s.each = s.spent / s.fresh / NANO;
@@ -299,9 +302,10 @@ export class Explorer {
     if (views) await views.begin();
     const lines = kind === "text" ? new Text(stage, (w, m) => this.note(w, m)) : null;
     if (kind === "none" || lines && !(await lines.fill())) return;
-    const strokes = kind === "drawing" ? new Strokes(stage, (w, m) => this.note(w, m), n => { this.task.doing({ kind: "quick", n: done + n, of, ...this.deepness, ...this.aim() }); s.round = { n: 1, done: done + n, of }; this.changed(); }) : null, tool = strokes ?? lines ?? views ?? sweep, hits = (strokes ? strokes.marks : lines ? lines.marks : views ? views.marks : sweep.hits) as Map<string, unknown>;
+    const strokes = kind === "drawing" ? new Strokes(stage, (w, m) => this.note(w, m), n => { this.task.doing({ kind: "quick", n: done + n, of, ...this.aim(), ...this.pace(done + n, of) }); s.round = { n: 1, done: done + n, of }; this.changed(); }) : null, tool = strokes ?? lines ?? views ?? sweep, hits = (strokes ? strokes.marks : lines ? lines.marks : views ? views.marks : sweep.hits) as Map<string, unknown>;
     const names: Named[] = [], by = new Map<string, Thing>(), asking: Array<Promise<void>> = [], from = Date.now();
     let failed: unknown, done = 0, of = 0, first = true;
+    this.paceAt = Date.now();
     const settle = async (last = false) => {
       for (const n of [...names]) {
         const ks = Object.keys(n.of).filter(k => stage.things.some(t => t.k === k));
@@ -340,11 +344,12 @@ export class Explorer {
         done += made.size;
         if (!level) await this.held(() => strokes.learnSizes());
         await settle();
-        for (const left = todo.filter(t => !made.has(t)); left.length;) { const [t] = left.splice(this.wanted(left), 1); this.task.doing({ kind: "quick", n: ++done, of, ...this.deepness, ...this.aim() }); s.round = { n: 1, done, of }; await safe(async () => { if (!strokes.marks.get(t.k)?.why) await strokes.alone(t); }, t.name); this.changed(); }
+        for (const left = todo.filter(t => !made.has(t)); left.length;) { const [t] = left.splice(this.wanted(left), 1); this.task.doing({ kind: "quick", n: ++done, of, ...this.aim(), ...this.pace(done, of) }); s.round = { n: 1, done, of }; await safe(async () => { if (!strokes.marks.get(t.k)?.why) await strokes.alone(t); }, t.name); this.changed(); }
         await settle();
       } else for (const left = [...todo]; left.length;) {
         const [t] = left.splice(this.wanted(left), 1);
-        this.task.doing({ kind: "quick", n: ++done, of, ...this.deepness, ...this.aim() });
+        if (!this.depth.fits(t)) { done++; continue; }
+        this.task.doing({ kind: "quick", n: ++done, of, ...this.aim(), ...this.pace(done, of) });
         s.round = { n: 1, done, of };
         await safe(async () => { if ((hits.get(t.k) as { why?: string } | undefined)?.why) return; for (let n = 0; ; n++) try { return void await (views ? views.alone(t) : lines ? lines.alone(t) : sweep.number(t)); } catch (e) { if (!(e instanceof Interrupted) || n > 4 || !(await this.task.myTurn())) throw e; } }, t.name);
         this.news(t.k, !(hits.get(t.k) as { none?: true } | undefined)?.none);
@@ -393,7 +398,7 @@ export class Explorer {
     this.session.purpose = p; this.changed();
     await setData(this.ctx, this.session.app, { purpose: p }).catch(() => undefined);
   }
-  private aim() { const p = this.session.purpose; return p ? { what: purposeSaid({ ...p, goals: [] }, this.task.lang) } : {}; }
+  private aim() { const p = this.session.purpose; return p ? { what: purposeSaid(p, this.task.lang) } : {}; }
   /** He changed it while it runs. */
   aims(p: Purpose) { this.session.purpose = p; this.note("he said what it is for", { goals: p.goals.length }); this.changed(); }
   /** Which of these belongs to the first goal that still has one; else the first. */
@@ -429,6 +434,7 @@ export class Explorer {
   /** The trying side. `menus`: with nothing to try it opens the next menu instead of waiting. */
   private async work(line: Line<Plan>, menus = false) {
     try {
+      this.paceAt = Date.now();
       for (let n = 0, since = 0; ;) {
         if (this.session.spent > this.session.limit) throw new Limit();
         // Openings have their turn between the trials, too: one for three.
@@ -595,7 +601,7 @@ export class Explorer {
   private async one(plan: Plan): Promise<Tried> {
     const s = this.session, i = this.item(plan);
     i.state = "trying"; i.tries++;
-    this.task.doing({ kind: "try", what: this.task.lang !== "en" && i.zh || i.name, ...this.now, ...this.deepness });
+    this.task.doing({ kind: "try", what: this.task.lang !== "en" && i.zh || i.name, ...this.now, ...this.pace(this.now.n, this.now.of) });
     this.changed();
     const step = this.task.begins(`${s.title}: ${plan.name}`, "explore", false);
     let tried: Tried;

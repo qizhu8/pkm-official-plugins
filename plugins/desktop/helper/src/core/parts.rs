@@ -102,6 +102,17 @@ pub fn tile(desktop: &mut dyn Desktop, ids: &[isize]) -> Result<Value, String> {
     let (fits, are) = put(&(0..ids.len()).map(|i| two[i % 2]).collect::<Vec<_>>(), ids)?;
     Ok(told(if fits { 2 } else { 1 }, &are))
 }
+/// Whether `n` windows like this one have room beside each other, as `tile` would do it, and `sees`: it can still be drawn in there. It is where it was then.
+pub fn fits(desktop: &mut dyn Desktop, id: isize, n: usize, sees: &dyn Fn(&mut dyn Desktop, Rect) -> bool) -> Result<Value, String> {
+    let was = desktop.placed(id).ok_or("this window is gone")?;
+    let big = desktop.monitors().into_iter().map(|m| m.work).max_by_key(|w| w.width as i64 * w.height as i64).ok_or("no screen is on")?;
+    if was.maximized { desktop.set_maximized(id, false)?; }
+    let to = tiles(big, n)[0];
+    let is = desktop.set_place(id, to, true)?;
+    let fits = is.width <= to.width && is.height <= to.height && sees(desktop, is);
+    if was.maximized { desktop.set_maximized(id, true)?; } else { desktop.set_place(id, was.rect, true)?; }
+    Ok(json!({ "at_once": if fits { n } else { 1 } }))
+}
 fn cut(p: &Pic, r: Rect) -> Pic {
     let mut px = Vec::with_capacity((r.width * r.height) as usize);
     for y in r.y..r.y + r.height { let from = y as usize * p.w + r.x as usize; px.extend_from_slice(&p.px[from..from + r.width as usize]); }

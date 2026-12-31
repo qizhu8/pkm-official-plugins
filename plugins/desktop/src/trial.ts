@@ -14,7 +14,7 @@ import { clean } from "./request.js";
 import { kindOf } from "./safety.js";
 import { Timeline } from "./timeline.js";
 
-export interface Thing { /** One of a long list of the same; that one is tried for it. */ as?: string; /** It leads out of the program. */ out?: true; /** It says no name itself: its tip does, and this is its place in the window. */ rel?: [number, number]; /** The named group of the window it stands in. */ group?: string; k: string; role: string; name: string; id?: string; state?: string; value?: string; /** What has to be opened first. */ via?: string; /** It was opened, and what is behind it is written down. */ opened?: true; /** Something can be opened from it; `size` on the screen, where a place inside of it matters. */ opens?: true; size?: [number, number]; at: [number, number]; rect: number[] }
+export interface Thing { /** One of a long list of the same; that one is tried for it. */ as?: string; /** It leads out of the program. */ out?: true; /** What it opens was seen behind this one already. */ same?: string; /** It says no name itself: its tip does, and this is its place in the window. */ rel?: [number, number]; /** The named group of the window it stands in. */ group?: string; k: string; role: string; name: string; id?: string; state?: string; value?: string; /** What has to be opened first. */ via?: string; /** It was opened, and what is behind it is written down. */ opened?: true; /** Something can be opened from it; `size` on the screen, where a place inside of it matters. */ opens?: true; size?: [number, number]; at: [number, number]; rect: number[] }
 export type Spot = [number, number];
 /** Places are parts of the paper, from 0,0 at its upper left to 1,1. */
 export type Step = { press: string } | { key: string } | { drag: Spot[] } | { point: Spot } | { type: string } | { set: string; to: number } | { wait: number };
@@ -654,7 +654,7 @@ export class Stage {
   /** How deep an opening is from the window. */
   deep(t: Thing): number { let n = 0; for (let x: Thing | undefined = t; x?.via && n < 20; n++) x = this.things.find(y => y.k === x!.via); return n; }
   /** States that were seen: the same list behind another button is not explored twice. */
-  private readonly states = new Set<Set<string>>();
+  private readonly states = new Map<Set<string>, string>();
   /** Whether something of this level or a nearer one still waits to be opened. */
   waits(level: number) { return this.opening || this.folded.some(t => this.deep(t) <= level && this.may(t)); }
   /** How deep and where it goes in at all (depth.ts). */
@@ -673,9 +673,9 @@ export class Stage {
   }
   private async open1(t: Thing, all: Thing[]): Promise<boolean> {
     try {
-      const now = await this.unfold(t.via ? { ...await this.find(t.k), k: t.k, opens: t.opens } : t), news = now.filter(x => !this.covers(x, t) && !all.some(b => !b.via && this.like(b, x)) && !all.some(b => this.same(b, x) && b.via && (b.via === t.k || this.above(t).includes(b.via)))), sign = (x: Thing) => `${x.role}|${x.name}`, had = seenBefore(news.map(sign), this.states);
+      const now = await this.unfold(t.via ? { ...await this.find(t.k), k: t.k, opens: t.opens } : t), news = now.filter(x => !this.covers(x, t) && !all.some(b => !b.via && this.like(b, x)) && !all.some(b => this.same(b, x) && b.via && (b.via === t.k || this.above(t).includes(b.via)))), sign = (x: Thing) => `${x.role}|${x.name}`, had = seenBefore(news.map(sign), this.states.keys());
       // A window that was seen is one node, whatever leads to it; only what is new in it is added.
-      if (news.length) { if (!had) this.states.add(new Set(news.map(sign))); for (const x of news) if (!had?.has(sign(x))) { const made: Thing = { ...x, k: this.number(), via: t.k }; all.push(made); if (opener(made)) this.folded.push(made); } }
+      if (news.length) { if (had) { t.same = this.states.get(had); this.say("seen before", { opens: t.name, as: all.find(x => x.k === t.same)?.name }); } else this.states.set(new Set(news.map(sign)), t.k); for (const x of news) if (!had?.has(sign(x))) { const made: Thing = { ...x, k: this.number(), via: t.k }; all.push(made); if (opener(made)) this.folded.push(made); } }
     } catch (error) { if (error instanceof Halt || error instanceof Interrupted) throw error; }
     await this.home();
     // What Esc does not close is closed by the same button.
