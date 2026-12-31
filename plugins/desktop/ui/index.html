@@ -53,6 +53,11 @@
     .dc-large img { display: block; max-width: 100%; max-height: 78vh; margin: var(--pkm-gap-s) auto 0; }
     .dc-large p { margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .dc-large .dc-row { flex-wrap: nowrap; }
+    .dc-far { box-sizing: border-box; width: min(94vw, 860px); max-width: none; max-height: 92vh; padding: var(--pkm-gap-m); border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-l); background: var(--pkm-bg, Canvas); color: var(--pkm-fg); }
+    .dc-far::backdrop { background: var(--pkm-bg, Canvas); opacity: .7; }
+    .dc-far h3 { margin: 0; }
+    .dc-far-body { max-height: 66vh; overflow: auto; margin: var(--pkm-gap-s) 0; }
+    .dc-far pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--pkm-fs-s); }
     .dc-name { font-weight: 600; }
     .dc-goal { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
     .dc-measured { display: grid; grid-template-columns: minmax(8em, 14em) 1fr; gap: 6px var(--pkm-gap-m); margin: 0; overflow-wrap: anywhere; }
@@ -228,6 +233,7 @@
   <script src="hint.js"></script>
   <script src="show.js"></script>
   <script src="tip.js"></script>
+  <script src="links.js"></script>
   <script src="programs.js"></script>
   <script src="tree.js"></script>
   <script src="known.js"></script>

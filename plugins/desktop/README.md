@@ -637,6 +637,7 @@ overlay ended; it cannot use this desktop). Error lines name places in the code,
 | `desktop_task_seen {taskId, n?}` | What the model saw in a task of the same caller, when the user allowed it on the card: a list as text; with `n` one picture. |
 | `desktop_task_steer {taskId, message}` | Pass on what the user said; it also answers a question the task asked, when the status says `youMayAnswer`. |
 | `desktop_task_stop {taskId}` · `desktop_status` | Stop; whether it can run here (starts the helper and looks for a model), and what is missing. |
+| `desktop_results {id?, since?}` | What came of everything here: the newest 20 attempts, or with `id` the *Copy result* text of one. `id` may be a link (`pkm://desktop/<computer>/<kind>/<id>`: *Copy link* of an attempt, a program or a function; it holds no name), also of another computer that is yours on both sides. Read only, without accounts, paths, file names, typed text and pictures. From another computer: Portal Connections › Permissions › MCP tools. |
 
 A machine of the Portal network that may control this computer may start a task (the card asks you), and see, steer and stop
 the tasks it started.

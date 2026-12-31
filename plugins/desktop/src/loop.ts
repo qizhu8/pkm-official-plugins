@@ -46,6 +46,7 @@ export class Loop {
   /** The run of the Action that is done now. */
   private runs = "";
   readonly log: Array<Record<string, unknown>> = [];
+  get taskId() { return this.task.id; }
 
   constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { app: string; goal: string; limits: LoopLimits }, private readonly lang: Lang) { this.stage = new Stage(task); }
   private get w() { return words(this.lang).loop; }

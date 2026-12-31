@@ -50,11 +50,12 @@
     const over = (tasks ?? []).filter(x => FINAL.includes(x.state)), ids = new Set((tasks ?? []).map(x => x.id));
     return [...over.map(x => ({ id: x.id, title: nameOf(x), at: x.endedAt ?? x.createdAt, task: x })), ...runs.filter(r => !ids.has(r.task)).map(r => ({ id: r.task, title: r.title, at: r.at }))].sort((a, b) => b.at - a.at);
   }
+  const link = id => { const b = Tip.set(el("button", { type: "button", className: "pkm-btn icon" }, icon("link")), t("dc.tree.link")); b.setAttribute("aria-label", t("dc.tree.link")); b.onclick = () => void Links.item(`task:${id}`).run(); return b; };
   function one({ id, title, at, task }) {
     const steps = (task?.steps ?? []).filter(s => s.intent), said = task?.result?.summary || (!task || ["done", "denied"].includes(task.state) ? "" : task.reason ?? ""), pictures = Saw.view(id), run = runs.find(r => r.task === id);
     const trail = Loop.steps(task), list = trail ? trail : steps.length ? el("details", { className: "pkm-details" }, el("summary", { textContent: t("dc.steps", { n: steps.length }) }), el("ol", {}, ...steps.map(s => el("li", { textContent: s.intent })))) : null;
     return [
-      el("div", { className: "dc-head" }, el("div", {}, el("h3", { textContent: title, dir: "auto" }), el("span", { className: "pkm-muted", textContent: [task && stateText(task), task && rows(task), date(at), run && Saw.count(run)].filter(Boolean).join(" · ") })), ...Saw.buttons(id)),
+      el("div", { className: "dc-head" }, el("div", {}, el("h3", { textContent: title, dir: "auto" }), el("span", { className: "pkm-muted", textContent: [task && stateText(task), task && rows(task), date(at), run && Saw.count(run)].filter(Boolean).join(" · ") })), link(id), ...Saw.buttons(id)),
       // With pictures the results stand above them, check by check.
       ...(said && !pictures ? [el("p", { className: "dc-said", textContent: said, dir: "auto" })] : []), ...(pictures ? [pictures] : []), ...(list ? [list] : []),
     ];
@@ -206,6 +207,15 @@
   $("saw-tasks").onclick = away("run");
   Room.changed = render;
   // "I'll show it" (show.js): while he is at it, the rest of this tab waits.
+  /** A link was followed: the tab where it belongs, with that one open. */
+  Links.opens = async id => {
+    const [, kind, key] = /^(\w+):(.+)$/.exec(id) ?? [], to = kind === "room" ? "room" : kind === "task" && past().some(p => p.id === key) ? "tasks" : "apps";
+    document.querySelector(`#parts [data-value="${to}"]`).click();
+    if (to === "room") return Room.pick(key);
+    if (to === "tasks") { at.tasks = key; render(); return; }
+    await Known.refresh();
+    Known.pick(id);
+  };
   WithMe.mount($("with-me-here"), { button: $("with-me"), program: () => Chooser.sure(), changed: possible => show("with-me-here", possible), busy: on => { $("app").style.display = on ? "none" : ""; $("learn-own").classList.toggle("primary", !on); }, opens: id => { if (id) Known.pick(`rec:${id}`); else void Known.follow(); } });
   Known.mount({ changed: render, jobs: () => jobs ?? [], job, page: (app, p) => inside({ app }, p), undo: Saw.undo, task: x => one({ id: x.id, title: nameOf(x), at: x.endedAt ?? x.createdAt, task: x }),
     /** The same once more: he reads it and presses Start himself. */

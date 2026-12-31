@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **What came of everything can be read from elsewhere.** The tool `desktop_results` lists the newest attempts (programs learned, what you showed, tasks, Showroom runs) and gives the *Copy
+  result* text of one. It only reads; accounts, mail addresses, paths, file names and typed text are taken out, and there are no pictures. Another computer needs your permission in Portal
+  Connections, once.
+- **Copy link**: right-click an attempt or a task, a program or a function (or ⋯). The link says only which computer and which one, no name and no text. Clicked on this computer it opens that
+  run or that page; on another of your computers (both marked as yours, both with this version) it shows its text, read there. An agent takes the pasted link as it is.
+- *Copy result* is in the same menu for every kind of attempt, without accounts, paths, file names and typed text.
+- **A start that fails is no longer lost**: it is in that list with its reason, also when PKM ended before anything was written.
+- *Copy result* of something you showed no longer holds the title of the program's window.
+
 ## 0.7.0-beta.22
 
 - **Agent explores** and **I'll show it** are both always there, also while the Agent is at work and afterwards.

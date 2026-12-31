@@ -1028,6 +1028,40 @@
           "required": []
         },
         "readOnly": true
+      },
+      {
+        "name": "desktop_results",
+        "description": "What came of everything Desktop Control did on this computer: programs it learned, what the user showed it, tasks, Showroom runs, and starts that failed. Without arguments the newest 20, each {id, kind, program, result, at, version}; since: only those that began later; id: everything about that one, the same text as its Copy result; it also takes a link the user pastes (pkm://desktop/<computer>/…), of an attempt or a place in the User manuals. If you are not on the computer in the link, call this tool there: Portal's mcp_call with that <computer> as context_id. Accounts, mail addresses, paths, file names and typed text are taken out; no pictures.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "One id from the list, or a link pkm://desktop/… as it is"
+            },
+            "since": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "description": "A time such as 2026-01-31T18:00:00Z, or milliseconds"
+            }
+          },
+          "required": []
+        },
+        "readOnly": true
+      }
+    ],
+    "links": [
+      {
+        "authority": "desktop",
+        "title": "A run of Desktop Control, or a place in its User manuals",
+        "pattern": "pkm://desktop/<computer>/<kind>/<id>",
+        "invalidateOn": [
+          "desktop.learn.changed",
+          "desktop.show.changed",
+          "desktop.task.ended"
+        ]
       }
     ],
     "views": [
@@ -1671,14 +1705,15 @@
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
     "bin/win32-x64/pkm-desktop-helper.exe": "d5aa3afb40e336e35d6e8f3105b8efebe3a9952b6207ebcbe4647e6e8d781b18",
-    "dist/index.js": "f44ca2579c7fecf00634f9fe5f4f5773b0739f5ff09f892ff5354287571e9ac2",
-    "ui/app.js": "25eeb96800cc425073408e1c082173306d3ce23217fa4e2971ebb68e0e381b36",
-    "ui/index.html": "745cf8497c903acf07ce843d3e64ef875909ae044e5a5bee5b368cf0c6cdd684",
-    "ui/known.js": "424f4e2f0c0d3960f68db9a4bdbeacb6c5657522f3e3df61aa01d06d2351d425",
+    "dist/index.js": "815239e528544d61d6cbb688041678643129f59e9eedad59aaeffded7cbd5c17",
+    "ui/app.js": "7efaa3a03bd2c6b095f851663ab4d557ce6205d57bacda25b10944190b07f93d",
+    "ui/index.html": "b88a4b63fcaf3f3c2fe1113c39207f9aa2c73241028b997f142a8613e616d93b",
+    "ui/known.js": "78d7cd633bc9d44cfcb7dae871531ba5d9400dc70b5347e917b3451411968653",
     "ui/learn.js": "4e1673a0f3419ec945f14945fe5753ef83d7a34910a6ba13e93d53eaeab5454c",
+    "ui/links.js": "21dd304ce1137cc94bd05369f392fee7da1cb6650de896bffc53d08177227d5b",
     "ui/locales/ar.js": "984e5e4ccc510bd78ddf0f7eb2139bfa0f13ad7b8987c1def6293d83b2dc6e97",
     "ui/locales/de.js": "bae7941e883d0bf82cbb80ec72acb3dc2c5dd7e26f90b367e2a8904bfd48e882",
-    "ui/locales/en.js": "2b9d8470bf0d97b08037852333ac4e40019d1e8f599e622b8fe1513d12c770d0",
+    "ui/locales/en.js": "dcb3902582076b58a56d874f17452db653ee1d535dfb4bd5d11a9a1e16e84b0b",
     "ui/locales/es.js": "f7cdd085293c504c5398156829038b8df065552503d56ef92ef69b77c01fd476",
     "ui/locales/fr.js": "6191363384244d28f3553bedcb0c34ecf5522257eb096ceb9097b79d06a680ec",
     "ui/locales/it.js": "5646b4d1ab06a2868c0a3004a81d51cd986c1f57f6d43f41bd6e7955464388f6",
@@ -1686,7 +1721,7 @@
     "ui/locales/ko.js": "dfcdb2120d0002a228bfe19ad3b2b32a5d560fc16cc54b6314533e67adf59a70",
     "ui/locales/pt-br.js": "b4e6a8c936a40106cfe9dedcdfae18245c742d0b618b9a9a8a1f6c50bf2f4c17",
     "ui/locales/ru.js": "1e0c32c7cabcbfae59d069cd3e2ccf294a082cc2754e27a9d94fc9c5a290a550",
-    "ui/locales/zh-hans.js": "5b9ebde913c5dcea1a8e4898f1ce8d1bc74566ee0dfa0db5fb8778792ae50b61",
+    "ui/locales/zh-hans.js": "18d6e44c37ffe2a90aabcc1d6143300b0d274ff79fc593c4ccc9510391b3f55b",
     "ui/loop.js": "f1b6799e8b767f1919687c75259e02c21fd0227338fbae8dd05ff9f787a58423",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
