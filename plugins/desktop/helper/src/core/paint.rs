@@ -112,6 +112,8 @@ struct Held {
     on: Option<Pic>,
     /// How long it draws before it looks (s): less when the program is behind.
     turn: f64,
+    /// Before each far jump the last stroke has to be seen: a program that is behind draws a line to wherever the pointer is by then, whatever the pause.
+    calm: bool,
 }
 /// Whether this stroke may touch that place.
 fn near(s: &Stroke, x: i32, y: i32, wide: i32) -> bool {
@@ -124,6 +126,10 @@ fn near(s: &Stroke, x: i32, y: i32, wide: i32) -> bool {
         let k = ((px * dx + py * dy) / (dx * dx + dy * dy).max(1.0)).clamp(0.0, 1.0);
         (px - k * dx).hypot(py - k * dy) <= r
     })
+}
+/// Whether the hand goes farther than to a neighbour from the one to the other.
+fn far(a: &Stroke, b: &Stroke) -> bool {
+    a.points.last().zip(b.points.first()).is_some_and(|(a, b)| (a.0 - b.0).abs().max((a.1 - b.1).abs()) > JUMP)
 }
 /// What the pointer has to do for it, without choosing a colour.
 fn size(s: &Stroke) -> f64 {
@@ -177,7 +183,10 @@ impl Painting<'_> {
             let (was, on) = ((b.takes, b.known, b.rate), b.on.clone());
             b.takes = Takes { dot: b.takes.dot.map(slow), line: slow(b.takes.line), path: b.takes.path.map(slow) };
             b.known = b.takes;
-            self.strokes(b, &all, until)?;
+            b.calm = true;
+            let done = self.strokes(b, &all, until);
+            b.calm = false;
+            done?;
             (b.takes, b.known, b.rate) = was;
             // It was meant to be so before, too.
             b.on = on;
@@ -199,7 +208,7 @@ impl Painting<'_> {
         Ok((N as f64 * 1000.0 / ((self.now)() - from).max(1) as f64).clamp(100.0, 20_000.0))
     }
     fn hold(&self, tools: Tools, rate: f64, takes: Takes) -> Held {
-        Held { tools, colour: usize::MAX, pen: Some(usize::MAX), rate, takes, known: takes, clicked: Vec::new(), on: None, turn: 0.5 }
+        Held { tools, colour: usize::MAX, pen: Some(usize::MAX), rate, takes, known: takes, clicked: Vec::new(), on: None, turn: 0.5, calm: false }
     }
     /// Which clicks take this colour and this pen.
     fn choose(&self, b: &mut Held, s: &Stroke) -> Vec<Click> {
@@ -316,7 +325,7 @@ impl Painting<'_> {
             // now, not where it was when it was pressed. One that is behind draws a line to the palette then.
             while at < all.len() && at - first < 400 && sent < b.rate * time.min(b.turn) {
                 let s = &all[at];
-                if at > first && (s.colour != b.colour || s.pen != b.pen) { break; }
+                if at > first && (s.colour != b.colour || s.pen != b.pen || b.calm && far(&all[at - 1], s)) { break; }
                 at += 1;
                 sent += size(s);
                 for c in self.choose(b, s) {
@@ -577,9 +586,9 @@ impl Painting<'_> {
                             count += self.strokes(&mut b, &all, end)?;
                         }
                     }
-                    // All the time that is left goes where it is still off the most; after each part it is looked at again.
+                    // All the time that is left goes where it is still off the most; after each part it is looked at again. A tenth is for what has to be put right.
                     for _ in 0..40 {
-                        let left = end.saturating_sub(now());
+                        let left = part(0.9).saturating_sub(now());
                         if left < 500 { break; }
                         let all = styles::better(&lit, &self.paper()?, &palette, &p.pens, (b.rate * (left as f64 / 1000.0).min(6.0)) as usize);
                         if all.len() < 12 { break; }
@@ -588,7 +597,7 @@ impl Painting<'_> {
                 }
                 // A poster is known to the pixel: by that, not by what was on the paper after the bucket, where a wrong line may be already.
                 if sheet.is_some() { b.on = meant.clone(); }
-                unlike = self.mends(&mut b, (seconds * 100).max(1500))?;
+                unlike = self.mends(&mut b, end.saturating_sub(now()).max((seconds * 100).max(1500)))?;
                 takes = b.takes;
             }
             "outlines" | "dots" => {
@@ -673,7 +682,7 @@ impl Painting<'_> {
                     sent.extend_from_slice(&all[..more]);
                     layers.drain(..more.min(layers.len()));
                 }
-                if wipes { b.on = Some(styles::meant(&sent, &p.palette, &p.pens, (pic.w, pic.h))); unlike = self.mends(&mut b, (seconds * 100).max(1500))?; }
+                if wipes { b.on = Some(styles::meant(&sent, &p.palette, &p.pens, (pic.w, pic.h))); unlike = self.mends(&mut b, end.saturating_sub(now()).max((seconds * 100).max(1500)))?; }
                 count = sent.len();
                 takes = b.takes;
                 planned = Some((p, sent, right));
@@ -708,6 +717,7 @@ impl Painting<'_> {
         if r["way"].is_string() { r["way"] = json!(way); }
         // A line right across that nobody drew is no small thing, however little of the paper it is.
         if unlike > (self.at.width.max(self.at.height) / 4) as usize { r["strange"] = json!([0, 0, self.at.width, self.at.height]); }
+        r["wrong"] = json!(unlike);
         if let Some(at) = strange { r["strange"] = json!([at.x, at.y, at.width, at.height]); }
         // Which of its pens drew, by where they are chosen, and how broad.
         if let Some(h) = &has {

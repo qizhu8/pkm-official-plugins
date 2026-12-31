@@ -33,7 +33,9 @@ export function listedIn(line: string, part: string): boolean {
 
 export async function readList(task: DesktopTask, web: Web, url: string, says: string): Promise<Listed> {
   const lines: string[] = [], step = task.begins(says, "open");
-  const r = await web.open(url);
+  let r = await web.open(url);
+  // A page that was open already was not loaded: what stands there is how the list was then, and what was done since would seem to be missing.
+  if (r.status === "ok" && !web.loaded) r = await web.open(url);
   if (r.status === "site") throw new Error(`Real Browser does not let this task open ${r.site}`);
   /** As it is when nothing changes any more. */
   const still = async (): Promise<Page | null> => {

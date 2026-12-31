@@ -92,7 +92,7 @@ pub fn asked(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String>
             let mut desktop = lock(&shared.desktop);
             let (log, looks, captured, asked) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get(), s.captured.clone(), s.asked.borrow().clone())).unwrap_or_default();
             let windows: Vec<Value> = desktop.windows().into_iter().map(|(_, w, r)| json!({ "app": w.app, "at": [r.x, r.y, r.width, r.height] })).collect();
-            Ok(json!({ "entered": desktop.as_sim().and_then(|s| s.deep.as_ref()).map(|d| d.entered.clone()), "settings": desktop.as_sim().and_then(|s| s.basics.as_ref()).and_then(|b| b.note.as_ref()).map(|n| json!({ "zoom": n.zoom, "wrap": n.wrap })), "tabs": desktop.as_sim().and_then(|s| s.notes()), "runs": desktop.as_sim().and_then(|s| s.written()), "page": desktop.as_sim().and_then(|s| s.page()), "papers": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.papers.len() + 1), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
+            Ok(json!({ "entered": desktop.as_sim().and_then(|s| s.deep.as_ref()).map(|d| d.entered.clone()), "solid": desktop.as_sim().and_then(|s| s.solid.as_ref()).map(|d| json!({ "angle": d.angle, "zoom": d.zoom, "at": [d.at.0, d.at.1], "wire": d.wire, "cut": d.cut })), "settings": desktop.as_sim().and_then(|s| s.basics.as_ref()).and_then(|b| b.note.as_ref()).map(|n| json!({ "zoom": n.zoom, "wrap": n.wrap })), "tabs": desktop.as_sim().and_then(|s| s.notes()), "runs": desktop.as_sim().and_then(|s| s.written()), "page": desktop.as_sim().and_then(|s| s.page()), "papers": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.papers.len() + 1), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
         }
         // How the list looks: every stroke of it, in units.
         // The colours at parts of Paint's paper: `at` as [[x, y], …] from 0 to 1.
@@ -288,6 +288,7 @@ impl Desktop for SimBox {
     fn above(&self, p: Point) -> Vec<crate::core::Element> { self.0.above(p) }
     fn at_work(&self) -> bool { self.0.at_work() }
     fn clips(&self) -> u64 { self.0.clips() }
+    fn fingers(&mut self, all: &[crate::core::fingers::Finger], each: u64, stop: &dyn Fn() -> bool) -> Result<crate::core::fingers::Sent, String> { self.0.fingers(all, each, stop) }
     fn press_element(&mut self, at: Point, role: &str, name: &str, id: &str) -> Result<(), String> { self.stir(); self.0.press_element(at, role, name, id) }
     fn focused(&self) -> Option<crate::core::Element> { self.0.focused() }
     fn field_text(&self) -> Option<String> { self.0.field_text() }
@@ -401,7 +402,8 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         "things" => {
             let n = |v: &Value, i: usize| v[i].as_i64().unwrap_or(0) as i32;
             let things = p["things"].as_array().into_iter().flatten().map(|v| crate::core::Element { role: v[0].as_str().unwrap_or("").into(), name: v[1].as_str().unwrap_or("").into(), rect: Rect { x: n(v, 2), y: n(v, 3), width: n(v, 4), height: n(v, 5) }, enabled: true, value: v[6].as_i64().map(|k| "x".repeat(k as usize)), ..Default::default() }).collect();
-            sim.windows.insert(0, crate::core::sim::window(p["app"].as_str().unwrap_or("writer.exe"), p["title"].as_str().unwrap_or(""), Rect { x: 100, y: 50, width: 800, height: 600 }, things));
+            sim.windows.insert(0, crate::core::sim::window(p["app"].as_str().unwrap_or("writer.exe"), p["title"].as_str().unwrap_or(""), if p["at"].is_array() { Rect { x: n(&p["at"], 0), y: n(&p["at"], 1), width: n(&p["at"], 2), height: n(&p["at"], 3) } } else { Rect { x: 100, y: 50, width: 800, height: 600 } }, things));
+            if p["over"] == true && sim.windows.len() > 1 { sim.windows[0].owner = Some(crate::core::Owner { app: "writer.exe".into(), class: String::new() }); }
         }
         // Folders of portable programs: { "C:\\x": [["bin\\x.exe", size, has windows]] }.
         "folders" => sim.folders = p["folders"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.as_array().into_iter().flatten().map(|e| crate::core::portable::Exe { at: e[0].as_str().unwrap_or("").into(), size: e[1].as_u64().unwrap_or(0), windows: e[2] == true }).collect())).collect(),
@@ -433,6 +435,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             if let (Some(b), Some(w)) = (sim.basics.as_mut(), p["words"].as_str()) { b.tabs[0].1 = w.into(); sim.basics_draw() }
             if let (Some(b), true) = (sim.basics.as_mut(), p["inked"] == true) { b.inked = true }
             if let (Some(b), true) = (sim.basics.as_mut(), p["blank"] == true) { b.blank = true }
+            if p["solid"] == true { sim.solid = Some(crate::core::solid::Solid { named: p["named"] == true, ..Default::default() }) }
             if p["deep"] == true { sim.deep = Some(Default::default()) }
             // Open already: he works in it.
             if let Some(app) = p["starts"].as_str() { sim.basics_start(app); }

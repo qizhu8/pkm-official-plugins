@@ -321,9 +321,11 @@ Slack, browsers) notice that. VS Code may then show *Screen Reader Optimized* an
   (send, delete, pay, …); then only the active window, unless more is needed. Else it gets the names of the elements.
 - **Names of your files and documents are covered in every picture** before it leaves the helper (`helper/src/cover.rs`, rules in `core/cover.rs`): in the
   title, on tabs, in a status bar, in lists of files and of what was open last, and paths in fields. A name your task says stays. The window's title and
-  its elements tell where they stand; of other windows only the title is known. **Not covered**: what a program draws itself without telling it, and
+  its elements tell where they stand; of other windows only the title is known. A dialog in front of a name is not covered with it, and is
+  itself called by what it is for, unless its title has the name of a file. **Not covered**: what a program draws itself without telling it, and
   names inside a document's own text. While a program is learned these names are left out of the words for the model, too. In a task of yours the
-  list of elements still has them: PKM could not open or choose a file otherwise.
+  list of elements still has them: PKM could not open or choose a file otherwise. Never told: the file name of a viewer that is packed with your model,
+  and the title of a window that does not belong to the task.
 - **A question for the web** has the program, its maker and what a function is called: no names of files, people or documents, no paths, nothing in quotes.
 - Of a window PKM may not touch it gets neither contents nor a picture of its own.
 - The task record and audit keep words and numbers only: goal, intent of each step, action kinds and targets, review
@@ -727,7 +729,8 @@ Automation itself, Windows' own dialogs, PKM's overlay, and the user's hand.
 With a real model, in a minute: `node bench/real.mjs <program> explore` or `node bench/real.mjs <program> task "<sentence>"` (`--lanes n` for several at the
 same time; the top of that file has the rest). It works from this checkout's `dist/`, plays the user who allows and answers, and writes `result.txt`,
 `timeline.txt`, pictures of the screen and the saved files to `.scratch-real/`. The model is GitHub Copilot with its own sign-in on this computer
-(`bench/model.mjs`); no PKM has to run.
+(`bench/model.mjs`); no PKM has to run. `node bench/round.mjs <commit>` tests a commit in a checkout of its own on all of them, at most 25 credits, and adds
+one line to a table of all rounds with every single result (`bench/lines.mjs`); `--against <commit>` runs what looks worse twice more on both.
 
 **Run under Wine 9.22** (0.6.0, the shipped `win32-x64` program, white page, 100 %, by hand): the permission card, the task list as
 line and list, dragged to the left edge and scrolled, *Your turn*, Copy, PKM's pointer, the frame, the line on

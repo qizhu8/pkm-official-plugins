@@ -255,8 +255,12 @@ pub fn tip(shared: &Shared) -> Result<Value, String> {
     let desktop = lock(&shared.desktop);
     let all = desktop.pieces();
     let group = desktop.front().map(|f| pieces::group(&all, f.id)).unwrap_or_default();
-    let text = group.iter().filter(|p| p.tip).map(|p| desktop.text_of(p.id)).find(|t| !t.trim().is_empty())
-        .or_else(|| desktop.ui_tree(1500, 40).unwrap_or_default().into_iter().map(|n| n.element).filter(|e| e.role == "tool tip").map(|e| e.name).find(|n| !n.trim().is_empty()));
+    // What the tip's window itself has in it; the title of such a window is often only the program's name.
+    let ids: Vec<isize> = group.iter().filter(|p| p.tip).map(|p| p.id).collect();
+    let said = |all: Vec<crate::core::Node>| all.into_iter().map(|n| n.element).filter(|e| matches!(e.role.as_str(), "tool tip" | "text" | "document" | "window" | "pane")).map(|e| e.name).filter(|n| !n.trim().is_empty()).max_by_key(|n| n.chars().count());
+    let text = Some(&ids).filter(|i| !i.is_empty()).and_then(|i| said(desktop.tree_in(i, 60, 12)))
+        .or_else(|| desktop.ui_tree(1500, 40).unwrap_or_default().into_iter().map(|n| n.element).filter(|e| e.role == "tool tip").map(|e| e.name).find(|n| !n.trim().is_empty()))
+        .or_else(|| ids.iter().map(|id| desktop.text_of(*id)).find(|t| !t.trim().is_empty()));
     Ok(json!({ "tip": text.map(|t| t.trim().to_string()) }))
 }
 

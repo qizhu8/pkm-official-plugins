@@ -160,6 +160,17 @@ test("a look reads the tool's own list to its end: what is there with its number
   assert.deepEqual((await env2.until("l.9", env2.over)).rows.map(x => x.state), ["there", "unsure"]);
 });
 
+test("the list is read as it is now, also when it has been open since before: what was entered meanwhile is not missing", { skip, timeout: 60_000 }, async t => {
+  const env = await begin(t, LISTS);
+  Object.assign(env.browser, { open: {}, features: ["open"] });
+  // His tab shows the list of an hour ago.
+  await env.browser.own.evaluate(() => { for (const r of document.querySelectorAll("tr")) if (/north|hill/.test(r.innerText)) r.remove(); });
+  assert.doesNotMatch(await env.browser.own.evaluate(() => document.body.innerText), /north/);
+  await env.call("start", { job: "l", run: "l.1", title: "Lists", action: { id: "upload", name: "Upload", kind: "do", start, list: start, gives: ["task"] }, rows: rows("north", "hill"), mode: "look" });
+  await env.screen();
+  const r = await env.until("l.1", env.over);
+  assert.deepEqual(r.rows.map(x => [x.key, x.state, x.values?.task]), [["r1", "there", "51001"], ["r2", "there", "51060"]], JSON.stringify(r.rows));
+});
 test("a run nobody knows is gone; a row whose submit was begun comes back as not clear and is not begun again", { skip, timeout: 60_000 }, async t => {
   const env = await begin(t, PARCELS, FIRST), p = { job: "g", run: "g.1", title: "Lists", action: UPLOAD, rows: rows("north", "south"), mode: "do" };
   assert.deepEqual(await env.call("get", { run: "g.7" }), { state: "gone", rows: [] });

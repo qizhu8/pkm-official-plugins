@@ -71,7 +71,8 @@ pub fn look(shared: &Shared, p: &Value) -> Result<Value, String> {
         let front = desktop.front();
         let (title, new) = (desktop.foreground().title, desktop.pieces().iter().filter(|w| !w.tip && !before.windows.contains(&w.id)).count());
         if front.is_some_and(|f| f.main != before.main) || front.is_none() {
-            return Ok(json!({ "nothing": false, "window": "another", "title": title }));
+            // What another program shows is nobody's business.
+            return Ok(json!({ "nothing": false, "window": "another", "title": if shared.may(&desktop.foreground()) { title } else { String::new() } }));
         }
         let now = shoot(desktop.as_mut(), area)?;
         let here = places(&before.shot, &now, caret);

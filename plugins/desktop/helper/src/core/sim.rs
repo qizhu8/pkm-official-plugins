@@ -85,6 +85,8 @@ pub struct SimDesktop {
     /// What reached the window of the test of mouse and keyboard (hands.rs). That program loses a movement that comes sooner than
     /// `loses` µs (and `busy`, when it has that to do) after the one before.
     pub reached: Vec<super::hands::Got>,
+    /// So many fingers its window takes at once; more come to nothing.
+    pub hands: usize,
     pub loses: u64,
     /// As a real computer: how long each event takes on its way (µs), and one movement of how many Windows puts together with the next.
     pub way: (u64, u64),
@@ -124,6 +126,8 @@ pub struct SimDesktop {
     pub dumb: bool,
     /// States behind states (core/deep.rs).
     pub deep: Option<super::deep::Deep>,
+    /// A viewer of 3D parts (core/solid.rs).
+    pub solid: Option<super::solid::Solid>,
     /// Three that a user shows to PKM (core/littles.rs).
     pub littles: Option<super::littles::Littles>,
     /// A slow editor: so many characters may wait, and so many µs it needs for each. What comes when all places are taken is lost.
@@ -170,7 +174,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { folders: Vec::new(), packs: None, clipboard: None, programs: installed(), picture: None, monitors: vec![one], fixed: Vec::new(), opens_at: None, splash: false, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, dumb: false, deep: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
+            hands: 10, held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, solid: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, dumb: false, deep: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -369,7 +373,9 @@ impl SimDesktop {
         let focused = self.focus.clone();
         let mut nodes = vec![Node { element: Element { role: "window".into(), name: w.title.clone(), rect: w.rect, enabled: true, ..Default::default() }, parent: None }];
         let silent = w.app == super::basics::CALC && self.basics.as_ref().and_then(|b| b.calc.as_ref()).is_some_and(|c| c.silent());
-        for e in w.elements.iter().take(if silent { 0 } else { w.shown.unwrap_or(usize::MAX) }) {
+        // A tip comes by itself, some time after the pointer.
+        let live = self.solid.as_ref().filter(|_| w.app == super::solid::SOLID).map(|d| d.elements(w.rect));
+        for e in live.as_ref().unwrap_or(&w.elements).iter().take(if silent { 0 } else { w.shown.unwrap_or(usize::MAX) }) {
             let mut e = e.clone();
             e.focused = focused.as_ref().is_some_and(|(t, n)| *t == w.title && *n == e.name);
             if e.automation_id.as_deref() == Some("CalculatorResults") { if let Some(n) = self.basics.as_ref().and_then(|b| b.calc.as_ref()).and_then(|c| c.sci.as_ref()).and_then(|s| s.comes()) { e.name = format!("Display is {n}") } }
@@ -730,11 +736,31 @@ impl Desktop for SimDesktop {
         w.elements.iter().rev().filter(|e| e.rect.contains(p)).cloned().collect()
     }
 
+    fn fingers(&mut self, all: &[super::fingers::Finger], _each: u64, stop: &dyn Fn() -> bool) -> Result<super::fingers::Sent, String> {
+        use super::fingers::{flags, Sent};
+        let mut sent = Sent { points: vec![0; all.len()], ..Default::default() };
+        let mut down = vec![false; all.len()];
+        for k in 0..all.iter().map(|f| f.way.len()).max().unwrap_or(0) {
+            sent.stopped = stop();
+            for (i, f) in all.iter().enumerate().take(self.hands) {
+                let last = sent.stopped || k + 1 >= f.way.len();
+                if !(down[i] || k == 0) { continue; }
+                let p = f.way[k.min(f.way.len() - 1)];
+                self.reached.push(super::hands::Got { ms: super::now_ms(), kind: "touch".into(), x: p.x, y: p.y, flags: flags(i as u32 + 3, k == 0, last) });
+                (down[i], sent.points[i]) = (!last, k + 1);
+            }
+            sent.ms += 8;
+            if sent.stopped { break; }
+        }
+        Ok(sent)
+    }
     fn press_element(&mut self, at: Point, role: &str, name: &str, id: &str) -> Result<(), String> {
-        let e = self.top_at(at).map(|i| &self.windows[i]).and_then(|w| w.elements.iter().find(|e| e.role == role && if id.is_empty() { e.name == name } else { e.automation_id.as_deref() == Some(id) })).cloned().ok_or("it is not in the window")?;
+        let e = self.top_at(at).map(|i| &self.windows[i]).and_then(|w| w.elements.iter().find(|e| e.role == role && if name.is_empty() && id.is_empty() { e.rect.contains(at) } else if id.is_empty() { e.name == name } else { e.automation_id.as_deref() == Some(id) })).cloned().ok_or("it is not in the window")?;
         self.log.push(format!("by interface {}", e.name));
         let was = std::mem::replace(&mut self.cursor, e.rect.center());
         self.basics_click(&e.name);
+        let here = self.cursor;
+        self.solid_does(here, |d, p| d.click(p));
         self.cursor = was;
         Ok(())
     }
@@ -848,6 +874,7 @@ impl Desktop for SimDesktop {
             }
             self.canvas_move(p);
             self.paper_move(p);
+            self.solid_does(p, |d, p| d.hover(p));
         } else {
             self.reach("merged", 0, 0);
         }
@@ -870,6 +897,7 @@ impl Desktop for SimDesktop {
             self.held_buttons.push(b);
             self.canvas_down(self.cursor);
             self.paper_down(self.cursor);
+            self.solid_does(self.cursor, |d, p| d.down(b, p));
             self.viewer_down(self.cursor);
             let now = self.now();
             if let Some(e) = self.easel.as_mut() {
@@ -892,6 +920,8 @@ impl Desktop for SimDesktop {
         }
         self.canvas_up();
         self.paper_up();
+        let at = self.cursor;
+        self.solid_does(at, |d, p| { d.up(); if b == Button::Left { d.click(p) } });
         self.clicked = Some((self.cursor, self.now()));
         self.held_buttons.retain(|x| *x != b);
         self.log.push(format!("release in {}", self.window_at(self.cursor).app));
@@ -956,6 +986,8 @@ impl Desktop for SimDesktop {
         self.reach("wheel", dx, dy);
         self.canvas_wheel(dy);
         self.viewer_wheel(dy);
+        let at = self.cursor;
+        self.solid_does(at, |d, p| d.wheel(p, dy));
         self.log.push(format!("wheel {dx} {dy} in {}", self.window_at(self.cursor).app));
     }
 
@@ -1066,6 +1098,10 @@ impl Desktop for SimDesktop {
             self.deep_window();
             return Ok(());
         }
+        if self.solid.is_some() && app.eq_ignore_ascii_case(super::solid::SOLID) {
+            self.solid_window();
+            return Ok(());
+        }
         if self.basics_start(&app) {
             return Ok(());
         }
@@ -1110,7 +1146,7 @@ fn installed() -> Vec<super::programs::Program> {
     [("Microsoft.Paint_8wekyb3d8bbwe!App", "Paint", "mspaint.exe", ""), ("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Notepad", "Notepad.exe", ""), ("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "Calculator", "CalculatorApp.exe", ""),
         ("MSEdge", "Microsoft Edge", "msedge.exe", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"), ("Microsoft.Office.WINWORD.EXE.15", "Word", "WINWORD.EXE", r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE"),
         ("Microsoft.Office.EXCEL.EXE.15", "Excel", "EXCEL.EXE", r"C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE"), ("Microsoft.Windows.Explorer", "File Explorer", "explorer.exe", r"C:\Windows\explorer.exe"),
-        ("Microsoft.VisualStudioCode", "Visual Studio Code", "Code.exe", r"C:\Program Files\Microsoft VS Code\Code.exe"), ("Microsoft.Windows.RegistryEditor", "Registry Editor", "regedit.exe", r"C:\Windows\regedit.exe"), ("Made.Up.Deep", "Deep", "Deep.exe", r"C:\Program Files\Deep\Deep.exe")]
+        ("Microsoft.VisualStudioCode", "Visual Studio Code", "Code.exe", r"C:\Program Files\Microsoft VS Code\Code.exe"), ("Microsoft.Windows.RegistryEditor", "Registry Editor", "regedit.exe", r"C:\Windows\regedit.exe"), ("Made.Up.Deep", "Deep", "Deep.exe", r"C:\Program Files\Deep\Deep.exe"), ("Made.Up.Solid", "Solid", "Solid.exe", r"C:\Program Files\Solid\Solid.exe")]
         .map(|(id, name, exe, path)| super::programs::Program { id: id.into(), name: name.into(), exe: exe.into(), path: path.into(), store: path.is_empty() }).to_vec()
 }
 
@@ -1122,6 +1158,7 @@ impl super::open::Shell for SimDesktop {
             "explorer.exe" => r"C:\Windows\explorer.exe".into(),
             "calc.exe" => r"C:\Windows\System32\calc.exe".into(),
             "deep.exe" => r"C:\Program Files\Deep\Deep.exe".into(),
+            "solid.exe" => r"C:\Program Files\Solid\Solid.exe".into(),
             "mspaint.exe" => r"C:\Program Files\WindowsApps\Paint\mspaint.exe".into(),
             "code.exe" => r"C:\Program Files\Microsoft VS Code\Code.exe".into(),
             _ => return None,

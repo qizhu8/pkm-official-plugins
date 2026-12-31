@@ -3,6 +3,7 @@
  * nobody waits for one; what the controls are called and what is expected of them (names.ts) is compared afterwards. What shows nothing is put aside for
  * the closer look: that is no failure.
  */
+import { drifted } from "./evidence.js";
 import type { Named, Paper } from "./names.js";
 import { byInterface, Halt, Interrupted, mayPress, type Plan, type Stage, type Thing } from "./trial.js";
 import { agrees, formula, INPUTS, PAIR, type Read, shown } from "./value.js";
@@ -85,8 +86,8 @@ export class Sweep {
     for (const t of now) {
       if (t === d) continue;
       const x = old.get(sign(t)) ?? place(t);
-      if (!x) { if (/button|item|check box|radio|link/.test(t.role) && !this.stage.covers(t, t)) opened.push(t.name); continue; }
-      if (says(x) !== says(t)) told.push(`${says(x)} → ${says(t)}`);
+      if (!x) { if (/\p{L}{2}|\p{Script=Han}/u.test(t.name) && !this.stage.covers(t, t) && !/\d/.test(t.name)) opened.push(t.name); continue; }
+      if (says(x) !== says(t) && !drifted(t.role, says(x), says(t))) told.push(`${says(x)} → ${says(t)}`);
     }
     return { told, opened };
   }
@@ -239,15 +240,15 @@ export class Text {
   private place: number[] = [];
   private want = "";
   constructor(private readonly stage: Stage, private readonly say: (what: string, more?: Record<string, unknown>) => void) {}
-  private async doc() { const r = await this.stage.texts(), t = r.texts?.filter(t => t.role === "document" || t.role === "edit" && t.rect[3] > 60).sort((a, b) => b.rect[2] * b.rect[3] - a.rect[2] * a.rect[3])[0]; if (t) this.place = t.rect; return t ? (t.text ?? "").replace(/\r\n?/g, "\n") : null; }
+  private async doc() { const r = await this.stage.texts(), t = r.texts?.filter(t => !t.fixed && (t.role === "document" || t.role === "edit" && t.rect[3] > 60)).sort((a, b) => b.rect[2] * b.rect[3] - a.rect[2] * a.rect[3])[0]; if (t) this.place = t.rect; return t ? (t.text ?? "").replace(/\r\n?/g, "\n") : null; }
   private rows = () => this.stage.ask<Rows>("rows", { at: this.place });
   private key = (...keys: string[]) => ({ type: "keypress", keys });
   /** The sample into the page; true when it stands there. */
   async fill(): Promise<boolean> {
     const { stage } = this;
     if (await this.doc() === null) return false;
-    const d = (await stage.look()).find(t => t.role === "document");
-    if (d) await stage.click(d);
+    const [x, y, w, h] = this.place;
+    if (w) await stage.send({ type: "click", x: Math.round(x + w / 2), y: Math.round(y + h / 2), space: "screen" });
     await stage.send(this.key("CTRL", "A"), { type: "type", text: SAMPLE });
     await stage.rest(120);
     this.want = await this.doc() ?? "";
@@ -282,13 +283,21 @@ export class Text {
       // More lines than the window has: their number may stay, and what is written there is another part.
       const other = (r: Rows) => Math.abs(r.ink - look.ink) > look.ink * .03;
       let now: Thing[] = [], text: string | null = null, rows = look;
-      for (const end = Date.now() + 350; ;) { stage.last = null; [now, text, rows] = [await stage.look(), await this.doc(), await this.rows()]; if (Date.now() > end || text !== this.want || rows.lines !== look.lines || rows.high !== look.high || other(rows) || news(now).some(x => !stage.covers(x, t))) break; await stage.rest(25); }
+      for (const end = Date.now() + 350; ;) { stage.last = null; [now, text, rows] = [await stage.look(), await this.doc(), await this.rows()]; if (stage.up(now, t) && Date.now() < end) { await stage.rest(25); continue; } if (Date.now() > end || text !== this.want || rows.lines !== look.lines || rows.high !== look.high || other(rows) || news(now).some(x => !stage.covers(x, t))) break; await stage.rest(25); }
+      // A menu that stays open lies over the text: closed, before anything is measured.
+      if (stage.up(now, t)) await stage.home();
       await stage.rest(40); stage.last = null; [now, text, rows] = [await stage.look(), await this.doc(), await this.rows()];
-      for (const x of news(now)) { const o = old.get(sign(x)); if (stage.covers(x, t)) continue; if (o === undefined) m.opened.push(x.name || x.role); else m.told.push(`${o} → ${says(x)}`); }
+      for (const x of news(now)) { const o = old.get(sign(x)); if (stage.covers(x, t) || stage.opens1(x, t)) continue; if (o === undefined) { if (!(x.role === "text" && /\d/.test(x.name))) m.opened.push(x.name || x.role); } else if (sign(x) === sign(t) || !drifted(x.role, o, says(x))) m.told.push(`${o} → ${says(x)}`); }
       if (text !== null && text !== this.want) m.text = text.length < this.want.length * .5 ? `${this.want.length} letters became ${text.length}` : `${text.length - this.want.length} letters more`;
       if (text === this.want && (rows.lines !== look.lines || rows.high !== look.high || Math.abs(rows.right - look.right) > 12 || other(rows))) m.rows = rows.lines === look.lines && rows.high === look.high ? "the lines run in another way" : `${look.lines} lines ${look.high} px high became ${rows.lines}, ${rows.high} px high`;
       if (!m.text && !m.rows && !m.told.length && !m.opened.length) m.none = true;
       await this.back(t, was, look);
+      // The same lines in another shade: opening the menu alone may do that to what is selected.
+      if (m.rows === "the lines run in another way" && Math.abs(rows.right - look.right) <= 12 && t.via) {
+        await stage.send(this.key("CTRL", "A")); await stage.find(t.k); await stage.home(); await stage.rest(60); stage.last = null;
+        const bare = await this.rows();
+        if (Math.abs(bare.ink - rows.ink) <= look.ink * .03 || Math.abs(bare.ink - look.ink) > look.ink * .03) { delete m.rows; if (!m.text && !m.told.length && !m.opened.length) m.none = true; }
+      }
     } catch (error) {
       if (error instanceof Halt || error instanceof Interrupted) throw error;
       m.none = true; m.why = (error as Error).message;
