@@ -13,7 +13,7 @@ const STORED = fs.readFileSync(new URL("./fixtures/paint-2026-12-30.json", impor
 const TWO = () => parts([{ name: "Red rectangle", do: "shapes/draw-a-rectangle-shape", at: [[[.25, .2], [.75, .5]]], colour: "red", shape: "rectangle" }, { name: "Blue line below the rectangle", do: "shapes/draw-a-straight-line", at: [[[.25, .7], [.75, .7]]], colour: "blue", shape: "line" }]);
 const RED = "237,28,36", BLUE = "63,72,204", PLACES = [[.5, .2], [.25, .35], [.75, .35], [.5, .5], [.4, .7], [.6, .7]];
 async function go(t, script, goal, { start = "page", scene = {}, answer = "allow", pick, during, ...more } = {}) {
-  const env = await setup(t, script, { timing: { drawS: 12 } }), dir = path.join(env.host.dataDir("pkm.desktop"), "user-manuals/mspaint/_data");
+  const env = await setup(t, script, { timing: { drawS: Number(process.env.DRAW ?? 12) } }), dir = path.join(env.host.dataDir("pkm.desktop"), "user-manuals/mspaint/_data");
   fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "desktop.json"), STORED);
   const call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER), taskId = start === "page" ? (await call("user.start", { goal, ...more })).taskId : (await env.start(goal, more)).taskId;
   await env.helper().request("sim.scene", { show: "basics", real: true, ...scene });
@@ -64,7 +64,7 @@ describe("a program with proven functions", { concurrency: 14 }, () => {
     assert.equal(e.r.steps.length, 0);
   });
   test("he gives a picture: it is drawn from it, and what came of it is read from the paper", { skip, timeout: 60_000 }, async t => {
-    const e = await go(t, [() => ({ text: '{"needs": "picture", "subject": "Liberty"}' }), () => assert.fail("a second question")], LIBERTY, { answer: "allow:own", pick: photo(t, 7), during: async e => { const r = await e.until(e.taskId, x => x.trail?.asks || x.endedAt, 20_000); await e.call("trail.answer", { taskId: e.taskId, ask: r.trail.asks.id, button: "give:file" }); } });
+    const e = await go(t, [() => ({ text: '{"needs": "picture", "subject": "Liberty"}' }), () => assert.fail("a second question")], LIBERTY, { answer: "allow:own", pick: process.env.PICK ?? photo(t, 7), during: async e => { const r = await e.until(e.taskId, x => x.trail?.asks || x.endedAt, 20_000); await e.call("trail.answer", { taskId: e.taskId, ask: r.trail.asks.id, button: "give:file" }); } });
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
     assert.match(e.r.result.summary, /^The picture is drawn: \d+ of \d+ % possible with the colours of Paint\.$/);
     assert.equal(e.calls(), 1);
@@ -81,6 +81,25 @@ describe("a program with proven functions", { concurrency: 14 }, () => {
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
     assert.equal(e.r.result.summary, "All 4 parts are done. It is a simple sketch.");
     assert.deepEqual([e.calls(), e.r.trail.steps.map(s => s.words)], [3, ["The brown ground", "The red flag", "A blue coat", "A yellow dress"]]);
+  });
+  test("his proven Fill in another colour at another place, though the program calls it by an id that his manual does not know", { skip, timeout: 60_000 }, async t => {
+    const fill = (name, a, b, colour) => ({ name, do: "tools/fill-a-closed-shape", at: [[a, b], [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]], colour, shape: "rectangle" });
+    const e = await go(t, [() => parts([fill("A red box", [.25, .2], [.75, .5], "red"), fill("A blue box", [.3, .6], [.7, .8], "blue")]), () => assert.fail("a second question")], "In Paint: a red box and below it a blue one, both filled");
+    assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
+    assert.deepEqual(e.r.trail.steps.map(s => [s.state, s.turns]), [["done", []], ["done", []]]);
+    assert.deepEqual((await e.helper().request("sim.paper", { at: [[.6, .3], [.4, .65]] })).map(c => c.join()), [RED, BLUE]);
+  });
+  test("a slanted line: the handles of the line that is still chosen are no ink beside it", { skip, timeout: 60_000 }, async t => {
+    const line = (name, a, b) => ({ name, do: "shapes/draw-a-straight-line", at: [[a, b]], colour: "red", shape: "line" });
+    const e = await go(t, [() => parts([line("The left side of the roof", [.2, .5], [.375, .3]), line("The right side of the roof", [.375, .3], [.55, .5])])], "In Paint: a red roof");
+    assert.deepEqual([e.r.state, e.r.trail.steps.map(s => [s.state, s.turns])], ["done", [["done", []], ["done", []]]], e.r.result?.summary);
+  });
+  test("white over a colour is seen; white on white paper is not claimed", { skip, timeout: 60_000 }, async t => {
+    const fill = (name, a, b, colour) => ({ name, do: "tools/fill-a-closed-shape", at: [[a, b], [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]], colour });
+    const e = await go(t, [() => parts([fill("A blue sky", [.1, .1], [.9, .5], "blue"), fill("A white cloud", [.4, .2], [.6, .4], "white")])], "In Paint: a blue sky with a white cloud");
+    assert.deepEqual([e.r.state, e.r.trail.steps.map(s => [s.state, s.turns])], ["done", [["done", []], ["done", []]]], e.r.result?.summary);
+    const none = await go(t, [() => parts([fill("A white cloud", [.4, .2], [.6, .4], "white")]), () => ({ text: "{}" }), () => ({ name: "done", arguments: { status: "failed", summary: "no" } })], "In Paint: a white cloud");
+    assert.equal(none.r.state, "failed");
   });
   test("the parts stand on the card, and that most of them are not known; what comes before a part that cannot be done is done", { skip, timeout: 60_000 }, async t => {
     const [red] = JSON.parse(TWO().text).parts, no = name => ({ name, steps: [], look: [] });

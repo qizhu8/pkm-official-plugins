@@ -545,7 +545,16 @@ impl Overlay for Recorded {
             Ink::Line { text, rect: r, size, bold, color, center, .. } => json!({ "is": "line", "text": text, "at": [r.x, r.y, r.width, r.height], "size": size, "bold": bold, "color": color, "center": center }),
             _ => Value::Null,
         }).collect::<Vec<_>>() }));
-        json!({ "panel": one(Win::Panel), "strip": one(Win::Strip) })
+        json!({ "panel": one(Win::Panel), "strip": one(Win::Strip), "card": v.0.whereabouts()["card"].as_array().map(|at| {
+            use crate::core::overlay::{Draw, Style};
+            let n = |i: usize| at[i].as_i64().unwrap_or(0) as i32;
+            let r = |r: &crate::core::Rect| json!([r.x, r.y, r.width, r.height]);
+            json!({ "at": at, "scale": v.0.screen_of(Win::Card).scale, "ink": v.0.paint(Win::Card, n(2), n(3), crate::core::now_ms()).into_iter().map(|d| match d {
+                Draw::Fill(q, c) => json!({ "is": "round", "at": r(&q), "radius": 3, "color": c, "alpha": 1 }),
+                Draw::Ellipse(q, c) => json!({ "is": "round", "at": r(&q), "radius": q.width / 2, "color": c, "alpha": 1 }),
+                Draw::Text { text, rect: q, color, bold, style } => json!({ "is": "line", "text": text, "at": r(&q), "size": 15, "bold": bold, "color": color, "center": matches!(style, Style::Center) }),
+            }).collect::<Vec<_>>() })
+        }) })
     }
     fn snapshot(&self) -> Value {
         let mut s = lock(&self.state).clone();

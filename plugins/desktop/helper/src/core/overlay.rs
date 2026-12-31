@@ -1230,6 +1230,11 @@ impl View {
         self.panel.as_ref()?.trail.as_ref()
     }
 
+    /// With the steps open: what all of it is for.
+    fn goal(&self) -> Option<&str> {
+        self.trail().map(|t| t.goal.as_str()).filter(|g| !g.is_empty() && self.open() && !self.waits() && self.panel.as_ref().is_some_and(|p| p.steps.iter().any(|s| s.mark == Mark::Now)))
+    }
+
     /// The state and what PKM does now, for the one line; a side list has up to three lines for it.
     fn now_text(&self) -> String {
         if let Some(t) = self.trail() {
@@ -1273,7 +1278,9 @@ impl View {
         let title = p.map(|p| p.title.as_str()).filter(|t| !t.is_empty()).unwrap_or(&self.title);
         if let Some(t) = p.and_then(|p| p.trail.as_ref()) {
             let row = |text: String, bold, color| Row { x: 16, text, bold, color, ..Row::default() };
-            if self.floats() {
+            if let Some(g) = self.goal().filter(|_| self.floats()) {
+                out.extend(wrap(g, width - 40, 1).into_iter().map(|t| row(t, false, DIM)));
+            } else if self.floats() {
                 out.extend(wrap(&self.now_text(), width - 40, 2).into_iter().map(|t| row(t, true, if self.waits() { accent } else { WHITE })));
                 out.extend(t.how.clone().map(|b| Row { x: 16, badge: Some(b), ..Row::default() }));
             }
@@ -1622,11 +1629,13 @@ impl View {
                 out.push(Ink::Icon { icon: Icon::MouseMiddle, rect: rect(end - 16, 14, 16, 16), color: badge_color(Kind::Action) });
                 end -= 24;
             }
-            let words = self.now_text();
+            let goal = self.goal().map(str::to_string);
+            let how = t.how.as_ref().filter(|_| goal.is_none());
             // The words first; the way in what is left, at least half.
-            let room = (roomy(&words) * 17 / 15).min(if t.how.is_some() { (end - 26) * 55 / 100 } else { end - 26 });
-            out.push(line(words, rect(26, 2, room, HEAD - 4), 16, true, if self.waits() { text } else { WHITE }, false));
-            if let Some(b) = &t.how {
+            let words = goal.clone().unwrap_or_else(|| self.now_text());
+            let room = (roomy(&words) * 17 / 15).min(if how.is_some() { (end - 26) * 55 / 100 } else { end - 26 });
+            out.push(line(words, rect(26, 2, room, HEAD - 4), if goal.is_some() { 14 } else { 16 }, goal.is_none(), if goal.is_some() { DIM } else if self.waits() { text } else { WHITE }, false));
+            if let Some(b) = how {
                 badge_ink(&mut out, b, 26 + room + 6, 12, end - 32 - room);
             }
             if look == Look::Line {

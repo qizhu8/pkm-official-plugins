@@ -26,6 +26,9 @@ test("a learning run says from the first moment what it does", { skip, timeout: 
 test("each state in both languages; an ordinary task counts the seconds, too", () => {
   const r = doing => ({ state: "running", goal: "x", steps: [], usage: {}, trail: { steps: [], manual: [], asks: null }, ...(doing ? { doing: { at: Date.now(), ...doing } } : {}) }), now = (d, lang) => panel(r(d), "choosing", lang).trail;
   assert.deepEqual([now({ kind: "open", what: "Calculator" }, "en").now, now({ kind: "try", what: "平方根", n: 3, of: 12 }, "zh-hans").now, now({ kind: "think", at: Date.now() - 6500 }, "zh-hans").now], ["Opening Calculator", "正在试：平方根（3 / 12）", "正在想试什么 · 6 秒"]);
-  assert.equal(now({ kind: "look", n: 91 }, "en").how, undefined, "no badge: nothing is done yet");
+  const look = now({ kind: "look", n: 91 }, "en");
+  assert.deepEqual([look.now, look.sum, look.how], ["Looking at the buttons", "91 buttons found · 0:00", undefined]);
+  assert.deepEqual([1000, 4000].map(ms => now({ kind: "look", what: "View", at: Date.now() - ms }, "en").now), ["Looking at the buttons", "Opening the menu View"]);
   assert.equal(panel(r(), "choosing", "en", undefined, 0, Date.now() - 7200).trail.now, "Choosing the next step · 7 s");
+  for (const p of [panel(r({ kind: "look", n: 91 }), "looking", "en"), panel(r(), "looking", "en"), panel(r(), "choosing", "zh-hans")]) assert.ok(!p.steps.some(s => s.text === p.trail.now), "one text is there once");
 });
