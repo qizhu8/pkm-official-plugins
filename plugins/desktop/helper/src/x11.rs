@@ -477,6 +477,10 @@ impl Desktop for X11Desktop {
             return None;
         }
         let bus = self.bus()?;
+        // For the test alone: what stands in all windows, also behind an open question (bench/detect.mjs).
+        if std::env::var("PKM_X11_ALL").is_ok() {
+            return Some(all.iter().filter(|w| !w.popup).filter_map(|w| self.frame(&bus, w)).flat_map(|(f, by)| bus.texts(&f, by)).collect());
+        }
         self.frame(&bus, &front).map(|(f, by)| bus.texts(&f, by))
     }
     fn text_runs(&self) -> Option<Vec<crate::core::Run>> {
