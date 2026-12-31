@@ -1,6 +1,7 @@
 PKM.i18n.register("de", {
   "dc.answer": "In „Braucht Sie“ antworten",
   "dc.ask.placeholder": "Was soll ich auf diesem Computer tun?",
+  "dc.ask.note": "PKM fragt Sie vorher um Erlaubnis.",
   "dc.ask.start": "Starten",
     "dc.bad.screens": "Ein Klick oder ein Punkt kam nicht genau dort an, wo er sollte.",
   "dc.bad.across": "Unterwegs ging etwas verloren.",

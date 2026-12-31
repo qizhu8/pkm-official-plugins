@@ -8,7 +8,9 @@ import { TREES, PAGE, PAST, root, set, shown } from "./support/page.mjs";
 
 for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 300]]) test(`he says what to do, sees what runs and what was done (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
   const e = await shown(t, { lang, width }), { view, page } = e, en = lang === "en";
-  assert.match(await view.locator("#empty").innerText(), en ? /while you watch: fill in forms/ : /在你看着的时候/);
+  // One box and nothing to read: what PKM does here is for a closer look.
+  await view.locator("#ask-in button").hover();
+  assert.match(await view.locator("[role=tooltip]").innerText(), en ? /asks for your permission first\.\n.*while you watch: fill in forms/ : /在你看着的时候/);
   await e.picture("empty");
   await e.fits();
   const goal = view.getByPlaceholder(en ? "What shall I do on this computer?" : "要在这台电脑上做什么？"), begin = view.locator("#begin");
@@ -49,9 +51,9 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 300]]) t
   await now.getByRole("button", { name: en ? "Answer in Needs You" : "去“需要你”里回答" }).click();
   await set(e, () => { tasks[0].state = "done"; tasks[0].confirm = null; tasks[0].result = { summary: "Sorted." }; event("desktop.task.ended"); });
   await view.locator("#ask").waitFor();
-  const side = view.locator("#side .pkm-tree-item");
-  assert.equal(await side.count(), 8, "a new task, and seven that are over");
+  const side = view.locator('#known-list [data-key^="task:"]');
   await e.beside("p1");
+  assert.equal(await side.count(), 7, "all that are over");
   const past = view.locator("#one");
   assert.match(await past.innerText(), /<i>someone@example.com<\/i>[\s\S]*All three invoices are sent\./, "text, never markup");
   assert.equal(await view.locator("#ask").isVisible(), false);
@@ -85,7 +87,7 @@ for (const [lang, width] of [["en", 860], ["zh-hans", 860], ["zh-hans", 380]]) t
   const tile = view.locator(".dc-tile");
   // Somebody asks to see them: the task is shown at once.
   await tile.first().locator("img[src]").waitFor();
-  assert.equal(await view.locator("#side .active").getAttribute("data-key"), "r1");
+  assert.equal(await view.locator("#known-list .active").getAttribute("data-key"), "task:r1");
   const said = await view.locator(".dc-run-body").innerText();
   assert.ok(said.indexOf(say.r[0]) < said.indexOf(say.s[0]), "results first");
   assert.ok(said.includes(say.r[1]), "text, never markup");
@@ -123,20 +125,20 @@ for (const [lang, width] of [["en", 860], ["zh-hans", 860], ["zh-hans", 380]]) t
   await e.calls("seen\\.undo", 1);
   // Several tasks, chosen at the side.
   if (width > 600) {
-    await view.locator("#choose").click();
-    await view.locator('#side [data-key="r2"]').click();
+    await view.locator("#known-filter").click();
+    await view.locator(".pkm-context").getByText(en ? "Choose several" : "选多个", { exact: true }).click();
+    await view.locator('#known-list [data-key="task:r2"]').click();
     await e.picture("saw-tasks");
     await b(en ? "Delete tasks" : "删除任务").click();
-    assert.match((await e.calls("seen\\.delete", 2))[1], /"what":"run","tasks":\["r2"\]/);
-    await view.locator('#side [data-key="r2"]').waitFor({ state: "detached" });
+    assert.match((await e.calls("tried\\.delete", 1))[0], /"ids":\["task:r2"\]/);
     await b(en ? "Undo" : "撤销").click();
-    await e.calls("seen\\.undo", 2);
+    await e.calls("tried\\.undo", 1);
   }
   // All of them, but not what he keeps.
   await e.beside("now");
-  assert.match(await view.locator("#saw").innerText(), en ? /3 tasks · 5\.1 MB/ : /3 个任务 · 5\.1 MB/);
-  await b(en ? "Delete all pictures" : "删除全部截图").click();
-  assert.match((await e.calls("seen\\.delete", width > 600 ? 3 : 2)).at(-1), /"what":"pictures","tasks":\["r1","r2"\]/);
+  await view.locator("#ask-more").click();
+  await view.locator(".pkm-context").getByText(en ? /Delete all pictures \(3 tasks · 5\.1 MB\)/ : /删除全部截图 \(3 个任务 · 5\.1 MB\)/).click();
+  assert.match((await e.calls("seen\\.delete", 2)).at(-1), /"what":"pictures","tasks":\["r1","r2"\]/);
   assert.deepEqual(e.errors, []);
 });
 
@@ -146,7 +148,7 @@ for (const [lang, width] of [["en", 1000], ["zh-hans", 1000], ["en", 320]]) test
   await e.tab("apps");
   await app.locator(".dc-node").first().waitFor();
   await app.locator('[data-key="sheets/#data"]').click();
-  const all = await app.innerText();
+  const all = await view.locator("#apps").innerText();
   assert.match(all, en ? /Sheets[\s\S]*0 of 5[\s\S]*Loses data · Sorting one column alone mixes up the rows <b>for good<\/b>[\s\S]*Asks you/ : /0\/5[\s\S]*会丢数据/, "text, never markup");
   assert.ok(all.indexOf(en ? "Loses data" : "会丢数据") < all.indexOf("Sort a table"), "what to be careful about comes first");
   assert.doesNotMatch(all, /merged cells|dc\./);

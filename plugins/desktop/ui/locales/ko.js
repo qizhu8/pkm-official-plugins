@@ -1,6 +1,7 @@
 PKM.i18n.register("ko", {
   "dc.answer": "‘확인 필요’에서 답하기",
   "dc.ask.placeholder": "이 컴퓨터에서 무엇을 할까요?",
+  "dc.ask.note": "PKM이 먼저 허락을 구합니다.",
   "dc.ask.start": "시작",
     "dc.bad.screens": "클릭이나 점이 정확한 위치에 닿지 않았습니다.",
   "dc.bad.across": "가는 길에 무언가 빠졌습니다.",
