@@ -72,6 +72,7 @@ pub struct Acc {
     /// Its place among its parent's children; -1: not known.
     index: i32,
     value: Option<String>,
+    id: Option<String>,
 }
 
 impl Acc {
@@ -133,6 +134,42 @@ fn yes(m: Option<&Message>) -> bool {
 
 pub struct Bus(Connection);
 
+/// A Qt program that tells its own tree over a socket (tests/support/qt-eye.py): `qt:<pid>` stands for its name on the bus.
+mod eye {
+    use super::{Acc, Rect};
+    use serde_json::{json, Value};
+    use std::io::{BufRead, Write};
+    use std::os::unix::net::UnixStream;
+
+    pub fn here(pid: u32) -> Option<String> {
+        let file = format!("{}/qt-{pid}", std::env::var("PKM_X11_RUN").ok()?);
+        std::path::Path::new(&file).exists().then(|| format!("qt:{pid}"))
+    }
+    pub fn is(a: &Acc) -> bool {
+        a.at.0.starts_with("qt:")
+    }
+    pub fn ask(bus: &str, op: &str, at: &str, text: Option<&str>) -> Option<Value> {
+        let pid = bus.strip_prefix("qt:")?;
+        let mut s = UnixStream::connect(format!("{}/qt-{pid}", std::env::var("PKM_X11_RUN").ok()?)).ok()?;
+        s.set_read_timeout(Some(super::PATIENCE * 2)).ok()?;
+        writeln!(s, "{}", json!({ "op": op, "at": at, "text": text })).ok()?;
+        let mut line = String::new();
+        std::io::BufReader::new(s).read_line(&mut line).ok()?;
+        serde_json::from_str::<Value>(&line).ok()?.get("ok").cloned()
+    }
+    pub fn all(bus: &str, op: &str, at: &str) -> Vec<Acc> {
+        let list = ask(bus, op, at, None).unwrap_or_default();
+        list.as_array().into_iter().flatten().filter_map(|n| {
+            let r = |i: usize| n["rect"][i].as_i64().unwrap_or(0) as i32;
+            let text = |k: &str| n[k].as_str().map(str::to_string);
+            let role = if n["password"] == true { super::role::PASSWORD } else { n["role"].as_u64()? as u32 };
+            Some(Acc { at: (bus.into(), super::OwnedObjectPath::try_from(n["at"].as_str()?).ok()?), name: text("name").unwrap_or_default(), rect: Rect { x: r(0), y: r(1), width: r(2), height: r(3) }, role,
+                states: n["states"].as_array()?.iter().filter_map(|b| b.as_u64()).fold(0, |s, b| s | 1 << b), parent: n["parent"].as_u64().map(|p| p as usize), index: n["index"].as_i64().unwrap_or(-1) as i32,
+                value: text("value").filter(|v| !v.is_empty()).map(|v| v.chars().take(200).collect()), id: text("id").filter(|i| !i.is_empty()) })
+        }).collect()
+    }
+}
+
 impl Bus {
     /// The bus of the accessible programs, which this session's own bus names.
     pub fn open() -> Result<Bus, String> {
@@ -169,6 +206,9 @@ impl Bus {
 
     /// The windows a program says it shows. Whose process it is, the bus knows.
     pub fn frames(&self, pid: u32) -> Vec<Acc> {
+        if let Some(name) = eye::here(pid) {
+            return eye::all(&name, "frames", "/0");
+        }
         let known = |bus: &str, path: &str| -> Ref { (bus.into(), OwnedObjectPath::try_from(path).expect("a path")) };
         let registry = known("org.a11y.atspi.Registry", "/org/a11y/atspi/accessible/root");
         let bus = known("org.freedesktop.DBus", "/org/freedesktop/DBus");
@@ -201,7 +241,7 @@ impl Bus {
             let states = m[1].as_ref()?.body().deserialize::<Vec<u32>>().ok()?;
             let half = |i: usize| states.get(i).copied().unwrap_or(0) as u64;
             let of = |i: usize| m.get(i).and_then(Option::as_ref);
-            Some(Acc { at, role, states: half(0) | half(1) << 32, rect: rect(of(2)).unwrap_or_default(), name: text(of(3)), parent, index, value: None })
+            Some(Acc { at, role, states: half(0) | half(1) << 32, rect: rect(of(2)).unwrap_or_default(), name: text(of(3)), parent, index, value: None, id: None })
         }).collect()
     }
 
@@ -209,6 +249,9 @@ impl Bus {
     fn read(&self, root: &Acc, what: What, by: Point) -> Vec<Acc> {
         let until = Instant::now() + WINDOW;
         let shift = |mut a: Acc| { a.rect.x += by.x; a.rect.y += by.y; a };
+        if eye::is(root) {
+            return eye::all(&root.at.0, "read", root.at.1.as_str()).into_iter().map(shift).collect();
+        }
         let mut out = vec![shift(Acc { parent: None, ..root.clone() })];
         let mut clip: Vec<Option<Rect>> = vec![None];
         let mut level = vec![0usize];
@@ -294,6 +337,9 @@ impl Bus {
 
     /// The values of what can have one, and the names of fields that only have a label beside them.
     fn fill(&self, all: &mut [Acc], most: usize) {
+        if all.first().is_some_and(eye::is) {
+            return;
+        }
         let asked: Vec<(usize, &'static str)> = (0..all.len()).map(|i| (i, word(all, i))).filter(|(i, w)| matches!(*w, "edit" | "combo box" | "document" | "slider" | "spinner" | "progress bar") && all[*i].role != role::PASSWORD).take(most).collect();
         for (i, word) in asked {
             let a = &all[i];
@@ -347,8 +393,14 @@ impl Bus {
 
     pub fn focused(&self, root: &Acc, by: Point) -> Option<(Acc, Element)> {
         let all = self.read(root, What::Focus, by);
-        let found = all.iter().rev().find(|a| a.is(state::FOCUSED) && a.parent.is_some())?;
+        // A chosen tab says so, too, while the keyboard is elsewhere.
+        let has = |a: &&Acc| a.is(state::FOCUSED) && a.parent.is_some();
+        let found = all.iter().rev().find(|a| has(a) && a.role != role::PAGE_TAB).or_else(|| all.iter().rev().find(has))?;
         let parent = Acc { parent: None, ..all[found.parent?].clone() };
+        if eye::is(root) {
+            let pair = [parent, Acc { parent: Some(0), ..found.clone() }];
+            return Some((pair[1].clone(), told(&pair, 1)));
+        }
         let mut a = self.level(vec![(found.at.clone(), Some(0), found.index)], true).pop()?;
         a.rect.x += by.x;
         a.rect.y += by.y;
@@ -363,17 +415,23 @@ impl Bus {
         if a.role == role::PASSWORD {
             return None;
         }
+        if eye::is(a) {
+            return eye::ask(&a.at.0, "text", a.at.1.as_str(), None)?.as_str().map(str::to_string);
+        }
         self.ask(Ask(&a.at, TEXT, "GetText", Body::Range(0, -1)))?.body().deserialize().ok()
     }
 
-    /// Finds one by its kind and its name.
-    pub fn find(&self, root: &Acc, by: Point, kind: &str, name: &str) -> Option<(Acc, Element)> {
+    /// Finds one by its kind and its name or id.
+    pub fn find(&self, root: &Acc, by: Point, kind: &str, name: &str, id: &str) -> Option<(Acc, Element)> {
         let all = self.read(root, What::All, by);
-        (0..all.len()).map(|i| (i, told(&all, i))).find(|(_, e)| e.role == kind && e.name == name).map(|(i, e)| (all[i].clone(), e))
+        (0..all.len()).map(|i| (i, told(&all, i))).find(|(_, e)| e.role == kind && if id.is_empty() { e.name == name } else { e.automation_id.as_deref() == Some(id) }).map(|(i, e)| (all[i].clone(), e))
     }
 
     /// Uses it by its own interface, without the pointer.
     pub fn press(&self, a: &Acc) -> Result<(), String> {
+        if eye::is(a) {
+            return if eye::ask(&a.at.0, "press", a.at.1.as_str(), None) == Some(true.into()) { Ok(()) } else { Err("the program knows no way to use it by its name".into()) };
+        }
         // One by one: asked for all of them, programs with an older GTK end themselves.
         let n = number(self.ask(property(&a.at, ACTION, "NActions")).as_ref()).unwrap_or(0.0) as i32;
         let actions: Vec<String> = self.all(&(0..n.min(12)).map(|i| Ask(&a.at, ACTION, "GetName", Body::Number(i))).collect::<Vec<_>>()).iter().map(|m| m.as_ref().and_then(|m| m.body().deserialize().ok()).unwrap_or_default()).collect();
@@ -397,6 +455,9 @@ impl Bus {
 
     /// Writes into it; what stands there then. None: it is nothing to write in.
     pub fn write(&self, a: &Acc, words: &str) -> Option<Result<Option<String>, String>> {
+        if eye::is(a) {
+            return matches!(a.role, 11 | 15 | 51 | 52 | 61).then(|| Ok(eye::ask(&a.at.0, "write", a.at.1.as_str(), Some(words)).and_then(|v| v.as_str().map(str::to_string))));
+        }
         if let Some(m) = self.ask(Ask(&a.at, "org.a11y.atspi.EditableText", "SetTextContents", Body::Words(words))) {
             return Some(if yes(Some(&m)) { Ok(self.whole_text(a)) } else { Err("this field takes no text".into()) });
         }
@@ -471,8 +532,11 @@ fn told(all: &[Acc], i: usize) -> Element {
         _ if expands => Some(if a.is(state::EXPANDED) || submenu && a.is(state::SELECTED) { "expanded" } else { "collapsed" }),
         _ => None,
     };
+    // As a program that draws its bars itself: its buttons are there and say nothing.
+    static NAMELESS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("PKM_DESKTOP_X11_NAMELESS").is_ok());
+    let mute = *NAMELESS && matches!(role, "button" | "check box" | "radio button" | "tool bar");
     Element {
-        role: role.into(), name: a.name.chars().take(200).collect(), rect: a.rect, enabled: a.is(state::SENSITIVE) || a.is(state::ENABLED), focused: a.is(state::FOCUSED),
-        password: a.role == role::PASSWORD, value: a.value.clone(), state, automation_id: None, opens: expands || a.is(state::HAS_POPUP),
+        role: role.into(), name: if mute { String::new() } else { a.name.chars().take(200).collect() }, rect: a.rect, enabled: a.is(state::SENSITIVE) || a.is(state::ENABLED), focused: a.is(state::FOCUSED),
+        password: a.role == role::PASSWORD, value: a.value.clone(), state, automation_id: a.id.clone().filter(|_| !mute), opens: expands || a.is(state::HAS_POPUP),
     }
 }
