@@ -43,6 +43,7 @@ pub struct SimDesktop {
     pub fixed: Vec<String>,
     /// Where the next programs open their windows (None: near the upper left of the primary screen).
     pub opens_at: Option<Point>,
+    pub splash: bool,
     /// Windows change their size themselves when they come to a screen with another scale, as most programs do.
     pub own_size: bool,
     /// The tabs of the browser: address, name, whether it shows.
@@ -162,7 +163,7 @@ impl SimDesktop {
         explorer.class = "CabinetWClass".into();
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
-        SimDesktop { folders: Vec::new(), packs: None, clipboard: None, programs: installed(), picture: None, monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
+        SimDesktop { folders: Vec::new(), packs: None, clipboard: None, programs: installed(), picture: None, monitors: vec![one], fixed: Vec::new(), opens_at: None, splash: false, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
             held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, dumb: false, deep: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
     }
 
@@ -295,6 +296,8 @@ impl SimDesktop {
         self.windows.insert(0, win("Code.exe", "PKM - notes - Visual Studio Code", Rect { x: 0, y: 0, width: 1280, height: 760 }, [30, 30, 30], vec![el("edit", "Terminal", 10, 600, 900, 150)]));
     }
 
+    /// It shows a small picture of itself first; the program itself comes with `show_console`.
+    pub fn show_splash(&mut self) { self.windows.insert(0, win("cad.exe", "CAD", Rect { x: 400, y: 250, width: 480, height: 220 }, [40, 60, 90], Vec::new())); }
     /// A drawing program with a console in it.
     pub fn show_console(&mut self) {
         self.windows.insert(0, win("cad.exe", "Part - CAD", Rect { x: 100, y: 60, width: 900, height: 640 }, [240, 240, 240], vec![el("button", "Make a disc", 120, 100, 120, 30), el("edit", "Python Console", 120, 500, 800, 150)]));
@@ -1051,6 +1054,10 @@ impl Desktop for SimDesktop {
             return Ok(());
         }
         if self.basics_start(&app) {
+            return Ok(());
+        }
+        if self.splash {
+            self.show_splash();
             return Ok(());
         }
         let page = argument.map(|a| name(a.split("window ").last().unwrap_or(a))).unwrap_or_else(|| if is_app { "New".into() } else { name(file) });

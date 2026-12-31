@@ -432,7 +432,9 @@ export class Loop {
     // With a picture to go by there is nothing to divide.
     let d = this.divided ?? (this.file ? this.divided = { parts: [], cannot: [], look: [], odd: [], missed: [] } : await this.divide());
     // Not known is not the same as not there: looked at once, with what its buttons open.
-    if (d.cannot.length && !this.word && this.isOpen && await this.survey(d.look.slice(0, 4))) { this.note("looked again", { cannot: d.cannot }); d = await this.divide(); }
+    // Only behind those it named, and once more behind what came to light there; all of the window only when nobody goes on after this.
+    for (let n = 0; n < 2 && d.cannot.length && d.look.length && !this.word && this.isOpen; n++) { if (!(await this.survey(d.look.slice(0, 4), false))) break; this.note("looked again", { cannot: d.cannot, at: d.look }); d = await this.divide(); }
+    if (d.cannot.length && !this.o.auto && !this.word && this.isOpen && await this.survey(d.look.slice(0, 4))) { this.note("looked again", { cannot: d.cannot }); d = await this.divide(); }
     this.divided = d;
     const doubt = this.word ? null : this.doubt(d);
     if (doubt) {
