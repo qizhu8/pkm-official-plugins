@@ -25,6 +25,8 @@ pub mod canvas;
 pub mod console;
 pub mod drawings;
 pub mod easel;
+pub mod parts;
+pub mod turns;
 pub mod engine;
 pub mod figures;
 pub mod frame;

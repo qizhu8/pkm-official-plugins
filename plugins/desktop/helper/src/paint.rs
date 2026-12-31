@@ -9,7 +9,7 @@ use crate::core::hands::{sends, End, May};
 use crate::core::ink::Picture;
 use crate::core::paint::{self, of_screen, Click, Painting, Studio, Tools};
 use crate::core::report::{self, lock};
-use crate::core::{easel::Ink, now_ms, paper, Desktop, Point, Rect};
+use crate::core::{easel::Ink, now_ms, paper, parts, Desktop, Point, Rect};
 use crate::Shared;
 use base64::Engine;
 use serde_json::{json, Value};
@@ -211,7 +211,7 @@ impl Studio for Known {
     }
 }
 
-/// `{picture, canvas, way, seconds, tools, goesOn?}`; a pen without a width is measured first: on a thread of its own; the user can take the mouse at any moment. `goesOn`: what is there stays, and only
+/// `{picture, canvas, way, seconds, tools, goesOn?, parts?}` (`parts`: core/parts.rs, instead of one way for all of it); a pen without a width is measured first: on a thread of its own; the user can take the mouse at any moment. `goesOn`: what is there stays, and only
 /// what is still missing is drawn.
 pub fn draw(shared: Arc<Shared>, id: Value, p: Value) {
     if !lock(&shared.session).active || shared.busy.swap(true, Ordering::SeqCst) {
@@ -242,10 +242,22 @@ fn draws(shared: &Shared, p: &Value) -> Result<Value, String> {
     { let mut p = lock(&shared.pictures); (p.stop, p.drawing) = (false, true); }
     let mut desktop = lock(&shared.desktop);
     let way = p["way"].as_str().unwrap_or("dots");
-    let mut painting = Painting { desktop: desktop.as_mut(), act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at, last: None };
+    let parts: Vec<_> = p["parts"].as_array().into_iter().flatten().filter_map(|v| parts::Part::read(v, p["seconds"].as_u64().unwrap_or(30))).collect();
+    if !parts.is_empty() {
+        let act = |d: &mut dyn Desktop, a: &[Value], pace: Pace| sends(d, a, pace, &may, &shared.interrupt, &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), &Shared::exactly);
+        let room = parts::Room { act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at };
+        let done = studio.has().ok_or(End::Broken("which tools does this program have?".into())).and_then(|has| parts::draws(desktop.as_mut(), &room, &has, &pic, &parts, p["goesOn"] == true, &|_, v| shared.emit(json!({ "event": "part", "of": v }))));
+        let seen = desktop.capture(at).ok().map(|b| of_screen(&b));
+        drop(desktop);
+        return ends(shared, done, seen, at, canvas);
+    }
+    let mut painting = Painting { desktop: crate::core::paint::Lent::Own(desktop.as_mut()), act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at, last: None, inside: false };
     let done = painting.draw(&mut studio, way, &pic, p["seconds"].as_u64().unwrap_or(30).clamp(5, 3600), p["goesOn"] == true);
     let last = painting.last.take();
     drop(desktop);
+    ends(shared, done, last, at, canvas)
+}
+fn ends(shared: &Shared, done: Result<Value, End>, last: Option<Pic>, at: Rect, canvas: Rect) -> Result<Value, String> {
     let asked = { let mut p = lock(&shared.pictures); p.drawing = false; std::mem::take(&mut p.stop) };
     if asked && shared.interrupt.get() == Stop::Pause {
         shared.interrupt.clear();
