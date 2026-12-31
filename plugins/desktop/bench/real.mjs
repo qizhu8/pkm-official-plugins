@@ -88,6 +88,8 @@ async function lane(n, ai) {
         say("asks", `${cut(a.text, 300)} ${a.buttons.map(b => `[${b.label}]`).join(" ")} → ${b?.label}`);
         await picture(true); await call("trail.answer", { taskId: view.id, ask: a.id, button: b?.id });
       } else if (view.confirm && !asked.has(view.confirm.id)) { asked.add(view.confirm.id); say("asks", `review: ${cut(JSON.stringify(view.confirm), 300)} → ${ask === "stop" ? "Stop" : "Go on"}`); await call("user.confirm", { taskId: view.id, confirmId: view.confirm.id, decision: ask === "stop" ? "stop" : "proceed" }); }
+      // What the task may use is used up; at --credits it ends in any case.
+      else if (view.request?.type === "more" && ask !== "stop" && !asked.has(view.request.id)) { asked.add(view.request.id); say("asks", `${view.request.why} used up (${view.request.n}) → Keep going`); await call("user.answer", { taskId: view.id, requestId: view.request.id, action: "keep" }); }
       // Only he could do that, and he is not there.
       else if (view.request && !asked.has(view.request.id)) { asked.add(view.request.id); say("asks", `${cut(JSON.stringify(view.request), 400)} → nobody is there: Stop`); await picture(true); await call("user.control", { taskId: view.id, op: "stop" }); }
     }
