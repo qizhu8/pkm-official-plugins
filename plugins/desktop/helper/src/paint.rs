@@ -277,7 +277,7 @@ pub fn compare(shared: &Shared, p: &Value) -> Result<Value, String> {
     let at = fitted(&pic, rect(&p["canvas"]).ok_or("where is the paper?")?);
     let seen = of_screen(&lock(&shared.desktop).capture(at)?);
     let pic = pic.scaled(at.width as usize, at.height as usize);
-    Ok(paint::judged(p["way"].as_str().unwrap_or("dots"), &pic, &seen, Known::read(&p["tools"]).ok().map(|k| k.0).as_ref()))
+    Ok(paint::judged(p["way"].as_str().unwrap_or("dots"), &pic, &seen, Known::read(&p["tools"]).ok().map(|k| k.0).as_ref(), None))
 }
 
 #[cfg(test)]
