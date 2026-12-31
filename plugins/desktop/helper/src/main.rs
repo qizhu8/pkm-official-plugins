@@ -5,7 +5,8 @@
 //! It has no network access of its own and writes nothing to disk; frames exist only in memory and leave it as base64
 //! JPEG in the `observe` reply. The user always wins: physical input pauses the agent here, without asking PKM.
 //!
-//! `--backend sim` runs the scripted fake desktop (tests, Linux); `--backend win` (default on Windows) the real one.
+//! `--backend sim` runs the scripted fake desktop (tests, Linux); `--backend win` (default on Windows) the real one; `--backend x11`
+//! (feature `x11`, never shipped) real Linux programs on a virtual display.
 //! `--release` only lets go of modifier keys and mouse buttons that are down: the plugin runs it after a helper that was
 //! ended from outside in the middle of an action.
 //!
@@ -23,6 +24,8 @@ mod tries;
 mod crash;
 #[cfg(windows)]
 mod win;
+#[cfg(all(target_os = "linux", feature = "x11"))]
+mod x11;
 
 use crate::core::engine::{self, Mapping};
 use crate::core::frame;
@@ -1589,7 +1592,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             Ok(json!({ "ended": true, "putBack": back }))
         }
         #[cfg(any(test, feature = "fake"))]
-        op if op.starts_with("sim.") && shared.backend == "sim" => fake::asked(shared, op, p),
+        op if op.starts_with("sim.") && shared.backend != "win" => fake::asked(shared, op, p),
         "about" => show::about(shared, p),
         // What is at a point, from the inside to the outside, and which window: said when a press was refused.
         "under" => {
@@ -1721,6 +1724,8 @@ fn main() {
     let backend: &'static str = match arg("--backend").as_deref() {
         Some("sim") => "sim",
         Some("win") => "win",
+        #[cfg(all(target_os = "linux", feature = "x11"))]
+        Some("x11") => "x11",
         _ if cfg!(windows) => "win",
         _ => "sim",
     };
@@ -1812,6 +1817,10 @@ fn build(backend: &'static str) -> Result<Shared, String> {
     #[cfg(windows)]
     if backend == "win" {
         return win::build(common);
+    }
+    #[cfg(all(target_os = "linux", feature = "x11"))]
+    if backend == "x11" {
+        return x11::desktop(ways.clone()).map(|d| common(d, Box::new(fake::Recorded::default())));
     }
     #[cfg(any(test, feature = "fake"))]
     return Ok(common(fake::desktop(ways.clone()), Box::new(fake::Recorded::default())));
