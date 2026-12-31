@@ -31,6 +31,14 @@ pub fn found(shared: &Shared, desktop: &dyn Desktop, nodes: &[Node]) -> Found {
     let group = desktop.front().map(|f| pieces::group(&all, f.id)).unwrap_or_default();
     in_these(shared, desktop, &all, &group, nodes)
 }
+/// What the titles of all the other windows on the screens name: for the words, where nobody may tell it either.
+pub fn elsewhere(shared: &Shared, desktop: &dyn Desktop) -> Vec<String> {
+    let (all, monitors) = (desktop.pieces(), desktop.monitors());
+    let group = desktop.front().map(|f| pieces::group(&all, f.id)).unwrap_or_default();
+    let task = lock(&shared.session).names.clone();
+    let others: Vec<Titled> = all.iter().filter(|p| p.titled && !p.tip && !group.iter().any(|g| g.id == p.id)).map(|p| titled(shared, desktop, p, p.alone, &monitors)).collect();
+    cover::elsewhere(&others, &task)
+}
 fn in_these(shared: &Shared, desktop: &dyn Desktop, all: &[pieces::Piece], group: &[pieces::Piece], nodes: &[Node]) -> Found {
     let (task, hidden) = { let s = lock(&shared.session); (s.names.clone(), s.hidden.clone()) };
     let (monitors, front) = (desktop.monitors(), desktop.front().map(|f| f.id));

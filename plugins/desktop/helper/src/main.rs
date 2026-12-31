@@ -734,7 +734,10 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
     let truncated = nodes.len() >= max;
     let mut out = json!({ "snapshot": format!("s{snapshot}"), "window": desktop.foreground().title, "nodes": nodes, "truncated": truncated });
     if readable {
-        let names = crate::cover::found(shared, desktop, &asked).names;
+        let mut names = crate::cover::found(shared, desktop, &asked).names;
+        names.extend(crate::cover::elsewhere(shared, desktop));
+        names.sort();
+        names.dedup();
         if !names.is_empty() { out["private"] = json!(names); }
     }
     if unread {
