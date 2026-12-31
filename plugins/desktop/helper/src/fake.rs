@@ -397,7 +397,8 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         "things" => {
             let n = |v: &Value, i: usize| v[i].as_i64().unwrap_or(0) as i32;
             let things = p["things"].as_array().into_iter().flatten().map(|v| crate::core::Element { role: v[0].as_str().unwrap_or("").into(), name: v[1].as_str().unwrap_or("").into(), rect: Rect { x: n(v, 2), y: n(v, 3), width: n(v, 4), height: n(v, 5) }, enabled: true, value: v[6].as_i64().map(|k| "x".repeat(k as usize)), ..Default::default() }).collect();
-            sim.windows.insert(0, crate::core::sim::window(p["app"].as_str().unwrap_or("writer.exe"), p["title"].as_str().unwrap_or(""), Rect { x: 100, y: 50, width: 800, height: 600 }, things));
+            sim.windows.insert(0, crate::core::sim::window(p["app"].as_str().unwrap_or("writer.exe"), p["title"].as_str().unwrap_or(""), if p["at"].is_array() { Rect { x: n(&p["at"], 0), y: n(&p["at"], 1), width: n(&p["at"], 2), height: n(&p["at"], 3) } } else { Rect { x: 100, y: 50, width: 800, height: 600 } }, things));
+            if p["over"] == true && sim.windows.len() > 1 { sim.windows[0].owner = Some(crate::core::Owner { app: "writer.exe".into(), class: String::new() }); }
         }
         // Folders of portable programs: { "C:\\x": [["bin\\x.exe", size, has windows]] }.
         "folders" => sim.folders = p["folders"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.as_array().into_iter().flatten().map(|e| crate::core::portable::Exe { at: e[0].as_str().unwrap_or("").into(), size: e[1].as_u64().unwrap_or(0), windows: e[2] == true }).collect())).collect(),
