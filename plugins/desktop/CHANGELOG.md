@@ -2,29 +2,30 @@
 
 ## 0.7.0-beta.27
 
-- **It tells you only values it has read**: what is typed is read back from the field, and a field that shows another number is put right. A value nobody could read is marked “Not checked”. A step that is not written properly is refused, never half done.
-- **Names of your files are covered in every picture a model gets**: in the title, on tabs, in the status bar, in lists of files and of what was open last, and in fields with a path. A name you say in your task stays. While PKM learns a program, these names are left out of the words as well, and a question for the web has only the program, its maker and the function. The title of a window that does not belong to your task is never told.
-- **"Proven" says less, and is true.** What PKM typed itself, a row that was only selected along with something else, a dialog that merely opened, and one sign seen for two different functions no longer prove anything. Entries of your manuals that rested on such a sign are marked *check again*.
-- **Exploring no longer stops half way**: when a help window comes to the front, a dialog opens a moment late, or one button is gone, PKM goes back to the program and on with the next one. After each trial the window has to be as it was before; what was left in PKM's own page is deleted.
-- **In a paint program** the colour picker, zoom and crop no longer spoil what is tried after them.
-- **Switches in a menu** are read there, so that turning them on can be proven.
-- **Viewers without a page of their own** (3D parts): PKM asks once whether it may try the buttons on what is open. The pointer rests on icons without a name, and what the tip says is their name from then on. What a button or the mouse does to the view is measured in the picture; the view is brought back. No key that takes back, deletes, chooses everything or saves is ever sent there: what is open may be yours.
-- **A whole text, formatted**: “Write a manual of Notepad in Notepad, in sections, with formatting”, or a letter, a list, a report. PKM learns once, on the empty page, what makes a title, a heading, a list, bold and italic in that program,
-  writes with the program's own functions, and reads the page back: each paragraph is there once and looks as it should. An editor that cannot format gets plain sections. The manual of a program holds only what PKM has proven.
-- **A question gets an answer in words**: “Which buttons does this window have?” is looked at and told; nothing is opened for it and nothing is typed. And “do not open another one” binds: PKM works in the window that is there.
-- **Drawing keeps your program as it is**: a colour of its palette was sometimes dragged to another field or onto the paper while PKM drew quickly. It no longer is. A thin line that nobody drew can still be left in a pencil sketch.
-- **Mixed colours in every drawing program**, also in one with only a very thin and a very broad pen.
-- **The same task a second time goes by itself**: PKM keeps the steps that worked and repeats them without a model, each waiting for what came the first time. Where something is different a model does that one step. A flange in FreeCAD: 184 s and 3.4 credits at first, then 52 s and 0.07. *Find another way* on the card starts afresh. The steps, with what was typed, stay on this computer and are no part of the program's manual; what sends, deletes or pays asks you every time.
-- **It no longer gives up near a limit**: a model that heard “80 % of the tokens are used” stopped, though you would only have been asked whether to go on. Where credits are reported, they are the limit, not tokens.
-- It chooses the name and folder of a new file itself and tells you, instead of asking.
-- **PKM knows how large a shape becomes**: while it learns a paint program it tries out what each tool makes of where the mouse goes down and up, and then asks for a size it has not tried: "asked for 200 × 120 px it became 200 × 120". The rule stands in the manual, with how many px it may be off.
-- How deep: learning a program goes three levels in, five or all. After it one line says whether more opens below, with "Go deeper"; "Learn all of this"
-  on an area or a function learns only that, down to its end. The bar says "Level 2 of 3" and about how long it still takes; beside "Go deeper" stands
-  about what it costs.
-- **"Use this one"**, when you let PKM learn in a window with your text: it keeps your whole text in memory first, never takes back more than it typed, stops as soon as the text is yours again, and leaves alone what you type meanwhile. Should the text differ in the end, it says so, and *Copy my text* gives you yours. No sample text is put over your words any more.
-- **What a program is for, in one line under its name**: "Looks at 3D models · turn, measure, cut open". PKM proposes it while it learns and tries what stands first first; a click changes it, and your words stay.
-- **PKM examines itself**: after the quick round each page of a program gets one small task (“18 % of 2,450”), done with the manual only. PKM's program works out what is right and reads the window; an answer typed in by the model does not count. A sign in the tree says passed or not, with both numbers in the hover; *Test it* in the “…” asks again with other values. Where a program cannot check the result there is no exam, and it says so.
-- **Several ways of drawing at the same time**: in the Showroom, "One picture in four ways" lets four ways grow in one picture, and one click then draws the whole picture in the way you like. When a task draws a picture in several ways in a paint program, it opens four windows side by side and draws in all of them at once, if your screen has room for them; else one after the other. Not yet tried on Windows.
+**You can trust what it says and does**
+- **It tells you only values it has read.** What is typed is read back from the field; another number there is put right. A value nobody could read is marked “Not checked”.
+- **Names of your files are covered in every picture a model gets**: in the title, on tabs, in the status bar, in lists of files and in paths. A name you say in your task stays. While PKM learns a program these names are left out of the words, too, and a question for the web has only the program, its maker and the function. Windows that do not belong to your task are never named.
+- **What is open may be yours**: in a viewer PKM sends no key that takes back, deletes, chooses everything or saves. With *Use this one*, when PKM learns in a window with your text, it keeps a copy first, takes back only what it typed, and never puts sample text over your words. If your text is not as it was, it says so, and *Copy my text* gives it to you.
+- **“Proven” says less, and is true.** Something typed by PKM itself, a dialog that merely opened, or one sign for two functions proves nothing any more. Entries that rested on such a sign are marked *check again*.
+- **PKM examines itself**: each page of a program gets one small task (“18 % of 2,450”), done with the manual only. The program works out what is right; the tree shows passed or not, with both numbers in the hover. *Test it* in the “…” asks again.
+
+**It learns a program better**
+- **How deep**: three levels, five or all. Afterwards one line says whether more opens below, with *Go deeper*. *Learn all of this* on an area or a function goes down to its end. The bar says “Level 2 of 3” and about how long it still takes.
+- **What a program is for, in one line under its name**: “Looks at 3D models · turn, measure, cut open”. PKM proposes it and tries first what stands first; a click changes it.
+- **Viewers** (3D parts): PKM asks once whether it may try the buttons on what is open. Icons without a name get the one their tip says. What turning and zooming do is measured in the picture.
+- **It no longer stops half way** when a help window comes to the front, a dialog opens late, or a button is gone. Switches in menus are read, and the colour picker, zoom and crop no longer spoil what is tried after them.
+- **It knows how large a shape becomes** from where the mouse goes down and up, and proves it with a size it has not tried.
+
+**Tasks**
+- **The same task a second time goes by itself**, without a model: a flange in FreeCAD took 184 s and 3.4 credits, then 52 s and 0.07. Where something is different a model does that one step. What sends, deletes or pays asks you every time. *Find another way* on the card starts afresh. The steps, with what was typed, stay on this computer.
+- **A whole text, formatted**: “Write a manual of Notepad in Notepad, in sections, with formatting”, or a letter, a list, a report, written with the program's own functions and read back.
+- **A question gets an answer in words**: “Which buttons does this window have?” opens nothing and types nothing. “Do not open another one” binds.
+- It no longer gives up near a limit, and chooses the name and folder of a new file itself and tells you.
+
+**Drawing**
+- **Mixed colours in every drawing program**, also with only a very thin and a very broad pen. A colour of the palette is no longer dragged away.
+- **Several ways at the same time**: a task that draws a picture in several ways opens four windows side by side, if your screen has room. In the Showroom, *One picture in four ways* lets you choose, and one click draws the whole picture that way. Not yet tried on Windows.
+- **Known fault**: a thin line that nobody drew can be left across a picture, and it is still called done.
 
 ## 0.7.0-beta.26
 
