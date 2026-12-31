@@ -17,6 +17,7 @@
 - **The same task a second time goes by itself**: PKM keeps the steps that worked and repeats them without a model, each waiting for what came the first time. Where something is different a model does that one step. A flange in FreeCAD: 184 s and 3.4 credits at first, then 52 s and 0.07. *Find another way* on the card starts afresh.
 - **It no longer gives up near a limit**: a model that heard “80 % of the tokens are used” stopped, though you would only have been asked whether to go on. Where credits are reported, they are the limit, not tokens.
 - It chooses the name and folder of a new file itself and tells you, instead of asking.
+- **PKM knows how large a shape becomes**: while it learns a paint program it tries out what each tool makes of where the mouse goes down and up, and then asks for a size it has not tried: "asked for 200 × 120 px it became 200 × 120". The rule stands in the manual, with how many px it may be off.
 
 ## 0.7.0-beta.26
 
