@@ -166,3 +166,56 @@ test("without the kind manual in PKM it goes into the plugin's own manuals; what
   assert.doesNotMatch(copy, /6901234|Show price"[^\n]*look/, "not what he typed, nor the step he took back");
 });
 });
+
+test("another computer of his listens after one Yes; the bar says where; the microphone is tried the first time and after a recording that heard nothing", { skip, timeout: 60_000 }, async t => {
+  let bad = false;
+  const no = { ok: false, broken: "microphone", text: { en: "No sound comes from the microphone.", "zh-hans": "麦克风没有声音。" } }, voice = fakeVoice({ there: "A6000", verdict: () => bad ? no : null }), e = await show(t, { plugins: [voice.plugin] }), bar = async () => (await e.helper().request("sim.stage")).at(-1).bar;
+  const first = await e.rec("talk");
+  assert.deepEqual([first.offer.name, first.test, voice.state.warm], ["A6000", false, 0]);
+  assert.deepEqual(await e.rec("talk", { use: true }), { on: "A6000", test: true });
+  assert.equal(voice.state.warm, 1);
+  const test = async (word, lang = "en") => { await e.rec("mic.test", { lang }); await until(async () => (await e.rec("state")).test?.state === "says"); const { test } = await e.rec("state"); await e.say(word); await until(async () => (await e.rec("state")).test.state === "over"); return [test, (await e.rec("state")).test]; };
+  bad = true;
+  const [, broken] = await test("mumble", "zh-hans");
+  assert.deepEqual([broken.say, broken.verdict, (await e.rec("talk")).test], ["我点铅笔，然后画一条线", { ok: false, broken: "microphone", text: "麦克风没有声音。" }, true]);
+  bad = false;
+  const [says, over] = await test("I click Pencil");
+  assert.deepEqual([says.say, says.verdict, over.device, over.on, over.verdict.text], ["I click Pencil and draw a line", undefined, "Test microphone", "A6000", "Heard you well · A6000 · 0.6 s"]);
+  await e.rec("mic.tested");
+  assert.equal((await e.rec("state")).test, undefined);
+  assert.equal((await e.rec("talk")).test, false, "this microphone and this way are known to work");
+  await assert.rejects(e.host.call("pkm.desktop.record", "mic.test", {}, undefined, { actor: "mcp:external/copilot:1" }), /only/);
+  await e.begin({ talk: true });
+  await until(async () => (await e.rec("state")).recording.on === "A6000");
+  await until(async () => (await bar()).buttons[0].text === "Mic on → A6000");
+  assert.match((await bar()).buttons[0].title, /It is not kept\.\nLast sentence: 0\.6 s/);
+  await e.stop();
+});
+
+test("the offer in the bar, when he turns the microphone on there; no sound at all is said, with the way to Windows' settings", { skip, timeout: 60_000 }, async t => {
+  const voice = fakeVoice({ there: "A6000", silent: true }), e = await show(t, { plugins: [voice.plugin] }), bar = async () => (await e.helper().request("sim.stage")).at(-1).bar, does = async () => (await bar()).buttons.map(b => b.do);
+  await e.begin();
+  await e.h("button", { which: "mic" });
+  await until(async () => (await bar()).below);
+  assert.deepEqual([(await bar()).below, await does()], [["Listen on A6000? Your voice goes there.", "It is not kept."], ["use", "no", "stop"]]);
+  await e.h("button", { which: "no" });
+  await until(async () => !(await bar()).below);
+  assert.equal(voice.state.at, null, "No is no");
+  await e.h("button", { which: "mic" }); await until(async () => (await bar()).below);
+  await e.h("button", { which: "use" });
+  await until(async () => /No sound comes/.test((await bar()).more));
+  assert.deepEqual([voice.state.at, (await does()).slice(0, 2)], ["server", ["mic", "settings"]]);
+  await e.h("button", { which: "settings" });
+  await until(async () => JSON.stringify((await e.helper().request("sim.state")).log).includes("ms-settings:sound"));
+  await e.stop();
+});
+
+test("a Voice from before the test: it begins without one, and nothing is asked twice", { skip, timeout: 60_000 }, async t => {
+  const voice = fakeVoice({ older: true }), e = await show(t, { plugins: [voice.plugin] });
+  assert.equal((await e.rec("talk")).test, true);
+  await e.rec("mic.test"); await until(async () => (await e.rec("state")).test.state === "over");
+  assert.deepEqual([(await e.rec("state")).test.none, (await e.rec("state")).test.verdict], [true, undefined]);
+  await e.begin({ talk: true });
+  await until(async () => (await e.rec("state")).recording.mic === "on");
+  await e.stop();
+});

@@ -46,7 +46,7 @@ class Try {
   private left = LONGEST_TRY;
   private over: { keep: boolean } | null = null;
   private answer: object | null = null;
-  constructor(tools: CallTools, private readonly page: CallPage, log: (line: string) => void) {
+  constructor(tools: CallTools, private readonly page: CallPage, log: (line: string) => void, private readonly where: () => Where | null = () => null) {
     const ear = tools.ear();
     if (!ear) { this.tell({ reason: "no-ear" }); return; }
     ear.start().then(() => {
@@ -64,7 +64,7 @@ class Try {
   push(sound: Buffer) { if (this.over || (this.left -= sound.length) < 0) return; if (this.ear) this.ear.push(sound); else this.waiting.push(Buffer.from(sound)); }
   end(keep: boolean) { if (this.over) return; this.over = { keep }; if (!keep) this.close(); else if (this.answer) this.tell(this.answer); else this.ear?.hold(false); }
   /** The page waits for an answer only when the sentence is over. */
-  private tell(answer: object) { if (!this.over) this.answer = answer; else if (this.over.keep) this.page.send({ t: "tried", ...answer }); }
+  private tell(answer: object) { if (!this.over) this.answer = answer; else if (this.over.keep) { const w = this.where(); this.page.send({ t: "tried", ...answer, ...(w ? { at: w.at, name: w.name } : {}) }); } }
   private close() { this.ear?.close(); this.ear = null; this.waiting = []; }
 }
 
@@ -150,7 +150,7 @@ export class Calls {
         return;
       }
       // The sound from here to "tried" is one sentence to try the microphone with; without `keep` nobody waits for its text.
-      if (m.t === "try") { trying?.end(false); trying = this.active ? null : new Try(this.deps.tools(), page, line => this.ctx.log.warn(line)); return; }
+      if (m.t === "try") { trying?.end(false); trying = this.active ? null : new Try(this.deps.tools(), page, line => this.ctx.log.warn(line), () => this.deps.heard?.() ?? null); return; }
       if (m.t === "tried") { trying?.end(m.keep === true); trying = null; return; }
       if (this.socket === ws) void this.message(ticket, page, m).catch(error => { this.ctx.log.warn(`the call page: ${(error as Error).message}`); page.send({ t: "problem", reason: "other" }); });
     });

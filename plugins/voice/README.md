@@ -173,6 +173,12 @@ Only Real Browser and Desktop Control can, and their `record` capability must an
 stream of `transcribe` begins with `{ ev: "where", at, name, lines, ms? }` and repeats it at every change: show it beside the microphone. `at: "nowhere"`: that computer is away. If
 it stays away, the call fails with `server-gone`. `lines` and `text` are `{ en, "zh-hans" }`.
 
+Before he talks: `warm {}` gets the models ready when he opens a page where he will talk. `try` (duplex, the same sound in) is the test of a microphone, with the very microphone that is
+used afterwards. Out come `{ ev: "say", text }` (what he is asked to say), `where`, `{ ev: "level", level }` (0 to 1), `partial`, and at the end `{ ev: "verdict", ok, text, heard?, trouble?, broken? }`:
+`broken` is `microphone`, `computer`, `server` or `text`, and `text` says it in one sentence. It ends with his first sentence, or after 15 s. Before a recording, `listening` answers
+`asked: true` while the test runs. Whether the microphone may be opened at all is known only to whoever opens it. During `transcribe`, `{ ev: "silent", text }` says that not one sound came
+in the first six seconds, or that none arrives any more.
+
 Several speakers in one conversation: take ids from `voices` and give one as `voice` with each text. The list is fixed: an id is the same person in every
 sentence, after every start and update, on every computer. Changing between persons of one model loads nothing. The answer's `voice` says who really
 spoke: another one while the graphics card is busy (each person of a natural voice has a fixed stand-in among Matcha's), or when that person does not

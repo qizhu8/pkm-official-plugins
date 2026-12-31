@@ -3,7 +3,7 @@
  * Stop. In the world of trackpage.ts with a closed shadow root, so the page can neither press nor read it. Only real clicks count, and
  * agents have no way into a window that is being recorded (control.ts). It goes by itself when PKM no longer says that it is so.
  */
-export interface BarState { /** He talks: room for his words. */ wide?: boolean; state: "recording" | "paused"; words: string; more: string; buttons: Array<{ do: string; text: string; title: string; /** Lit: the microphone listens. */ on?: boolean }>; until: number; /** Places that would cover something in a frame of the page: only PKM can see into it. */ taken: number[] }
+export interface BarState { /** He talks: room for his words. */ wide?: boolean; /** A question to him: all of it can be read. */ asks?: boolean; state: "recording" | "paused"; words: string; more: string; buttons: Array<{ do: string; text: string; title: string; /** Lit: the microphone listens. */ on?: boolean }>; until: number; /** Places that would cover something in a frame of the page: only PKM can see into it. */ taken: number[] }
 
 export function recordBar() {
   const g = globalThis as any;
@@ -38,9 +38,10 @@ export function recordBar() {
   let at = 0;
   /** Where it covers nothing to click; where he put it, it stays. */
   const settle = () => {
-    if (!state || drag || !host.isConnected || !innerWidth || bar.matches(":hover")) return;
+    if (!state || drag || !host.isConnected || !innerWidth) return;
     const { width: w, height: h } = bar.getBoundingClientRect(), W = document.documentElement.clientWidth || innerWidth, H = innerHeight, inside = (p: [number, number]): [number, number] => [Math.max(8, Math.min(W - w - 8, p[0])), Math.max(8, Math.min(H - h - 8, p[1]))];
-    if (own && spot) { spot = inside(spot); place(); return; }
+    // Under his mouse it does not go away, but it may have grown.
+    if (spot && (own || bar.matches(":hover"))) { spot = inside(spot); place(); return; }
     if (spot && spot[0] + w < W && spot[1] + h < H && !state.taken.includes(at) && free(...spot, w, h)) return;
     const spots = spotsFor(w, h), good = spots.findIndex((p, i) => !state!.taken.includes(i) && free(...p, w, h));
     at = Math.max(0, good);
@@ -62,7 +63,9 @@ export function recordBar() {
     if (more.textContent !== state.more) more.textContent = state.more;
     more.style.display = state.more || state.wide ? "" : "none";
     // His words come and go: the bar keeps its size, so that it does not wander.
-    more.style.width = state.wide ? "250px" : "";
+    more.style.width = state.asks ? "340px" : state.wide ? "250px" : "";
+    more.style.whiteSpace = state.asks ? "pre-line" : "";
+    more.style.lineHeight = state.asks ? "18px" : "";
     const key = JSON.stringify(state.buttons);
     if (keys.dataset.k !== key) {
       keys.dataset.k = key;

@@ -146,7 +146,14 @@ fn lay(bar: &Value, here: bool, scale: f64) -> (Vec<Draw>, Vec<Button>, (i32, i3
         buttons.push(Button { what: b["do"].as_str().unwrap_or("").into(), text: text.into(), on, rect: r });
         x += w + s(5);
     }
-    let size = (x + s(5), high);
+    // What takes more words stands below: where his voice would go.
+    let mut size = (x + s(5), high);
+    for line in bar["below"].as_array().into_iter().flatten().filter_map(Value::as_str).take(3) {
+        let w = (width(line, false) + s(8)).min(s(760));
+        steps.push(Draw::Text { text: line.into(), rect: Rect { x: s(14), y: size.1, width: w, height: s(24) }, color: WHITE, bold: false, style: Style::Line });
+        size = (size.0.max(w + s(28)), size.1 + s(24));
+    }
+    if size.1 > high { size.1 += s(8) }
     steps.insert(0, Draw::Fill(Rect { x: 0, y: 0, width: size.0, height: size.1 }, back));
     (steps, buttons, size)
 }

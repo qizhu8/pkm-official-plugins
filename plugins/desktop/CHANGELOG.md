@@ -42,6 +42,10 @@
   that one again. You show it once, PKM practises it once at another place and checks it: then it is learned.
 - **Programs by the names you use**: a program is looked up in Windows' own list, with its icon. If the name fits none or several, PKM asks once and keeps your name for it. No list of
   program names is built in any more.
+- **It says beforehand what it cannot do.** The card shows the parts of the task before anything is done. A painting needs a picture to go by: PKM finds it by its name (free pictures on Wikimedia,
+  only after your click), takes yours, or draws a simple sketch; after two parts of a sketch it looks once and asks if it goes wrong. How good a picture became is measured on the paper.
+- **The bar never is silent.** Opening, *Looking at the buttons · 91 buttons found*, *Thinking what to try · 6 s*, *Trying: Square root (3 of 12)*: also while it learns a program. No line is there twice; with
+  the steps open the task stands on top.
 - **Every task uses what is proven, by itself.** Name a program whose manual has proven functions, or let PKM open it: its proven steps are taken first, in the box on the page, in PKM Chat and for
   agents. What the manual cannot do goes on as before, in the same task. "A red rectangle" is put together from *red* and *rectangle* without trying.
 - A manual keeps working after its program was looked at again: each step knows its button by what it is, not by a number. PKM never takes the window's own *Close* for a message to close.

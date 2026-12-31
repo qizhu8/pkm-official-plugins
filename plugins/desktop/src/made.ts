@@ -53,7 +53,8 @@ export function fit(p: Plan, v: Values): Plan | null {
   if (bad) return null;
   let check: Check = p.check;
   // Another control may give another colour: only what is said now is claimed.
-  if ("ink" in check) { const { colour, ...rest } = check, other = v.colour ?? (Object.keys(v.swap ?? {}).length ? undefined : colour); check = { ...rest, ...(/^(line|rectangle|ellipse|drag|area|point)$/.test(v.shape ?? "") ? { ink: v.shape as typeof check.ink } : {}), ...(other ? { colour: other } : {}) }; }
+  if ("ink" in check) { const { colour, ...rest } = check, other = v.colour ?? (Object.keys(v.swap ?? {}).length ? undefined : colour); check = { ...rest, // What fills is seen inside, whatever is filled.
+    ...(check.ink !== "area" && /^(line|rectangle|ellipse|drag|area|point)$/.test(v.shape ?? "") ? { ink: v.shape as typeof check.ink } : {}), ...(other ? { colour: other } : {}) }; }
   if ("text" in check && v.text?.length) check = { ...check, text: v.text.at(-1)! };
   const { before: _, ...plan } = p;
   return { ...plan, steps, check };

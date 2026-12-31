@@ -11,7 +11,8 @@ export interface Known { plan?: Plan; elements?: Array<Partial<Thing>>; measured
 export const knownOf = (f: Fn): Known => (f.machine ?? {}) as Known;
 export const stepsOf = (p: Plan) => JSON.stringify([p.before ?? [], p.steps, p.check]);
 
-const like = (a: Partial<Thing>, b: Partial<Thing>) => a.role === b.role && (a.id && b.id ? a.id === b.id : a.name === b.name);
+/** The same control: by its id where both have one, else by its name. */
+export const like = (a: Partial<Thing>, b: Partial<Thing>) => a.role === b.role && (a.id && b.id ? a.id === b.id : a.name === b.name);
 /** The plan with today's numbers of its controls; null when one of them is not there any more. */
 export function remap(plan: Plan, elements: Array<Partial<Thing>>, things: Thing[]): Plan | null {
   const byK = new Map(elements.map(e => [e.k, e])), to = new Map<string, string>();

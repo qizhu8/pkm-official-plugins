@@ -122,6 +122,12 @@ fn microphone(shared: &Arc<Shared>) -> Result<Box<dyn Mic>, String> {
     #[cfg(not(any(test, feature = "fake")))]
     Err("no-microphone".into())
 }
+/// The microphone Windows would take now, without opening it.
+fn device() -> String {
+    #[cfg(windows)]
+    if cfg!(not(feature = "fake")) { return crate::win::mic::device(); }
+    "Test microphone".into()
+}
 impl Mic for () { fn device(&self) -> String { "Test microphone".into() } }
 
 /// The fake desktop only notes it.
@@ -185,11 +191,15 @@ pub fn handle(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String
         }
         "bar" => { *lock(&shared.show.bar) = p["bar"].clone(); Ok(json!({})) }
         "pause" => { if p["on"] != false { shared.show.still.store(true, Ordering::SeqCst); *lock(&shared.show.mic) = None; } pause(shared, p["on"] != false); Ok(json!({})) }
+        // One of two pages of Windows' own settings, by his click; nothing else.
+        "settings" => { lock(&shared.desktop).start(if p["page"] == "sound" { "ms-settings:sound" } else { "ms-settings:privacy-microphone" }, None).map(|()| json!({})) }
+        "mic" if p["name"] == true => Ok(json!({ "device": device() })),
         "mic" => {
             // Off before a new one is on.
             *lock(&shared.show.mic) = None;
             if p["on"] == true {
-                if !shared.show.on.load(Ordering::SeqCst) { return Err("nothing is recorded now".into()); }
+                // `test`: before he shows something, whether he is heard.
+                if p["test"] != true && !shared.show.on.load(Ordering::SeqCst) { return Err("nothing is recorded now".into()); }
                 let mic = microphone(shared)?;
                 let device = mic.device();
                 *lock(&shared.show.mic) = Some(mic);

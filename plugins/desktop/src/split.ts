@@ -29,7 +29,7 @@ export function splitQuestion(goal: string, missed: string[], his: His[], m: Man
 {"name": what it does in ${language}, short, every name different, "do": id, "at": [for each drag or click its places], "text": [for each text], "swap": {"k12": "k13"} to press another control of the same kind instead (another colour or shape), "colour": "red", "shape": line|rectangle|ellipse: ALWAYS when the task names a colour or a shape}: leave out the rest that stays as it is. “In the colour chosen before” means: choose it, too, by a swap or by another function
 ${his.length ? `or {"name", "run": name of one of the user's own, "with": its inputs}\n` : ""}or, only when nothing there does it: {"name", "steps": [all of them, with choosing the colour], "check": one check with the colour, "learn": {"name": what this does in general, without the values of this task, e.g. "Draw a rectangle", "zh": the same in Chinese, "area": group, "does": one sentence}}
 or, when it cannot be done with these controls: {"name", "steps": [], "look": [at most 3 controls that might open what is missing]}
-${sketch ? `The user wants a SIMPLE SKETCH of it: at most ${SKETCH} parts, each one plain shape or line that shows a thing one can name ("The red flag"), large ones first, what lies in front last, together filling the paper and recognisable by outline, place and colour.\n` : paper ? `If the task asks for a picture that lines and plain shapes cannot show (a known painting, a photo, a portrait, a scene with people or animals), answer only {"needs": "picture", "subject": what it shows, in ${language}}. A house, a face, a flag, a diagram can be made of shapes.\n` : ""}Places are parts of the paper, 0,0 upper left to 1,1. Colours only by these words: ${Object.keys(HUES).join(", ")}.
+${sketch ? `The user wants a SIMPLE SKETCH of it: at most ${SKETCH} parts, each one plain shape or line that shows a thing one can name ("The red flag"), large ones first, what lies in front last, together filling the paper and recognisable by outline, place and colour. Things are filled with their colour, when something above fills a shape: one part for each, its places are the shape and a point inside that nothing drawn before touches.\n` : paper ? `If the task asks for a picture that lines and plain shapes cannot show (a known painting, a photo, a portrait, a scene with people or animals), answer only {"needs": "picture", "subject": its name or what it shows, at most 5 words, taken from the task, nothing added}. A house, a face, a flag, a diagram can be made of shapes.\n` : ""}Places are parts of the paper, 0,0 upper left to 1,1. Colours only by these words: ${Object.keys(HUES).join(", ")}.
 ${RULES}As few parts as the task needs, nothing that was not asked for. Use the places, numbers and words of the task exactly, never rounded or moved. Several lines of a text are one part: "\\n" between them.` }];
 }
 
@@ -71,7 +71,7 @@ export function readParts(text: string, m: Manual, his: His[] = []): { parts: Pa
   const out: ReturnType<typeof readParts> = { parts: [] as Part[], cannot: [] as string[], look: [] as string[], odd: [] as string[] };
   let v: any;
   try { v = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)); } catch (error) { out.odd.push(`no JSON: ${(error as Error).message}`); return out; }
-  if (v.needs === "picture") { out.needs = clean(v.subject, 80); return out; }
+  if (v.needs === "picture") { out.needs = clean(v.subject, 48); return out; }
   let chosen: Step[] = [];
   const all = Array.isArray(v.parts) ? v.parts : Array.isArray(v.functions) ? v.functions : [];
   for (const [i, p] of all.entries()) {
@@ -102,9 +102,9 @@ export function readParts(text: string, m: Manual, his: His[] = []): { parts: Pa
   }
   return out;
 }
-/** Places also come flat, for one drag alone. */
+/** Places also come flat: one drag alone, or a click among drags. */
 function values(p: any): Values {
-  const at = Array.isArray(p.at) ? p.at.length && typeof p.at[0]?.[0] === "number" ? [p.at] : p.at : undefined;
+  const spot = (v: any) => typeof v?.[0] === "number", all = Array.isArray(p.at) ? p.at.length && p.at.every(spot) ? [p.at] : p.at : undefined, at = all?.map((v: any) => spot(v) ? [v] : v);
   return { ...(at ? { at } : {}), ...(p.text !== undefined ? { text: (Array.isArray(p.text) ? p.text : [p.text]).map(String) } : {}), ...(p.swap && typeof p.swap === "object" ? { swap: Object.fromEntries(Object.entries(p.swap).map(([a, b]) => [String(a), String(b)])) } : {}), ...(typeof p.colour === "string" ? { colour: p.colour } : {}), ...(typeof p.shape === "string" ? { shape: p.shape === "oval" || p.shape === "circle" ? "ellipse" : p.shape } : {}) };
 }
 

@@ -90,7 +90,7 @@ test("the head stays while the steps go by: credits, model, pictures; old steps 
   await new Promise(r => setTimeout(r, 400));
   const p = await panel(env);
   assert.match(p.usage, /^2 of 20 credits · Fake vision · 1 of 40 pictures · 0:\d\d$/);
-  assert.deepEqual([p.title, p.steps[0].text, p.steps.length], ["Look at it", "15 earlier steps", 7]);
+  assert.deepEqual([p.title, p.steps[0].text, p.steps.length], ["Look at it", "15 earlier steps", 6]);
   await env.over();
 });
 
