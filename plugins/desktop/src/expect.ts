@@ -8,7 +8,7 @@ import { clean } from "./request.js";
 import { masked } from "./mask.js";
 
 const MOST_LINES = 260;
-export const lines = (things: Thing[]) => masked(things).filter(t => t.name && !/^(text|image|separator|thumb|title bar)$/.test(t.role) || t.value).slice(0, MOST_LINES).map(t => `${t.k} ${t.role} "${t.name}"${t.state ? ` [${t.state}]` : ""}${t.id ? ` #${t.id}` : ""}${t.value ? ` ="${clean(t.value, 40)}"` : ""}${t.via ? ` in ${t.via}` : ""}`).join("\n");
+export const lines = (things: Thing[]) => masked(things).filter(t => t.name && !/^(text|image|separator|thumb|title bar)$/.test(t.role) || t.value || t.role === "text" && !t.via && t.name.length < 60 && /\d/.test(t.name)).slice(0, MOST_LINES).map(t => `${t.k} ${t.role} "${t.name}"${t.state ? ` [${t.state}]` : ""}${t.id ? ` #${t.id}` : ""}${t.value ? ` ="${clean(t.value, 40)}"` : ""}${t.via ? ` in ${t.via}` : ""}`).join("\n");
 
 export const FORM = `Answer with JSON only: {"about": "one sentence: what this program is for", "functions": [ ... ]}.
 A function is one thing a user wants to do ("Draw a straight line"), never just a button. Each:

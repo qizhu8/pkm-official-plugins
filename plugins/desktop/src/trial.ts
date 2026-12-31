@@ -26,16 +26,20 @@ interface Paper { window: number[]; app: string; scale: number; paper: number[] 
 export class Halt extends Error {}
 
 /** On paper of its own much may be done that would be too much elsewhere (cut, format, clear). Never what goes out of the program, saves, opens, deletes, costs something, or changes settings. */
-const NEVER = /\b(save|export|import|print|scan|open|new|load|recent|close|exit|quit|log(ged)? ?(in|out|on|off)|sign(ed)? ?(in|out)|accounts?|profile|share|send|e-?mail|publish|upload|download|sync|connect|buy|order|upgrade|update|install|activate|licen[cs]e|restart|delete|remove|web ?site|online|store|feedback|rate|run|execute|macro|settings?|options|preferences|desktop background|wallpaper|copilot|cocreator|image creator|generative|generate|record|camera|microphone|minimi[sz]e|maximi[sz]e|restore|full ?screen)s?\b|保存|另存|导出|导入|打印|扫描|打开|新建|加载|最近|关闭|退出|登录|注销|账户|帐户|分享|共享|发送|邮件|发布|上传|下载|同步|连接|购买|升级|更新|安装|激活|许可|重启|删除|移除|网站|在线|商店|反馈|运行|执行|宏|设置|选项|首选项|桌面背景|壁纸|生成|录制|相机|麦克风|最小化|最大化|还原|全屏/i;
-export const mayPress = (name: string) => !!name.trim() && !NEVER.test(name) && kindOf(name) === null;
+const NEVER = /\b(save|export|import|print|scan|open|new|load|recent|close|exit|quit|log(ged)? ?(in|out|on|off)|sign(ed)? ?(in|out)|accounts?|profile|share|send|e-?mail|publish|upload|download|sync|connect|buy|order|upgrade|update|install|activate|licen[cs]e|restart|delete|remove|web ?site|online|store|feedback|rate|run|execute|macro|settings?|options|preferences|desktop background|wallpaper|copilot|cocreator|image creator|generative|generate|record|camera|microphone|minimi[sz]e|maximi[sz]e|restore|full ?screen|(keep|always) on top)s?\b|保存|另存|导出|导入|打印|扫描|打开|新建|加载|最近|关闭|退出|登录|注销|账户|帐户|分享|共享|发送|邮件|发布|上传|下载|同步|连接|购买|升级|更新|安装|激活|许可|重启|删除|移除|网站|在线|商店|反馈|运行|执行|宏|设置|选项|首选项|桌面背景|壁纸|生成|录制|相机|麦克风|最小化|最大化|还原|全屏|置顶|始终在最前/i;
+/** Words of NEVER that mean something harmless here: what opens a part of the window, and a calculator's memory. */
+const HARMLESS = /\b(open|close)(?= (the )?(navigation|history|memory|menu|pane|panel|side ?bar|flyout|list|drop-?down|more)\b)|\bstore(?=d?$)(?<=\bmemory store)|(打开|关闭)(?=导航|历史|内存|记忆|菜单|窗格|面板|列表|侧边)/gi;
+export const mayPress = (name: string) => !!name.trim() && !NEVER.test(name.replace(HARMLESS, "")) && kindOf(name) === null;
 
 /** Beside the names nobody presses here: keys that save, open, print, close, send, or belong to Windows. */
 const FORBIDDEN_KEYS = /WIN|^ALT\+F4$|^F(1[0-2]|[1-9])$|^CTRL\+(SHIFT\+)?(S|O|P|N|W|T|Q|F4|ENTER|DELETE)$|^ALT\+(ENTER|SPACE|TAB)$|^SHIFT\+DELETE$|^CTRL\+(ALT|SHIFT)\+(DELETE|ESC)$|PRINT/;
 const nameIn = (why: string): { name?: string } => { const m = why.match(/“([^”]+)”/) ?? why.match(/^stale-target: (.+?) is no longer/); return m ? { name: m[1] } : {}; };
 const stale = (e: unknown) => /^stale-target/.test((e as Error).message ?? "");
 export const reasonOf = (why: string) => /^stale-target/.test(why) ? "stale-target" : why.replace(/“[^”]*”/g, "…");
-export const chord = (k: string) => k.toUpperCase().replace(/\s+/g, "").replace(/CONTROL/, "CTRL").replace(/ESCAPE/, "ESC").split("+").filter(Boolean);
+export const chord = (k: string) => k.toUpperCase().replace(/\s+/g, "").replace(/\+\+$/, "+PLUS").replace(/\+[-−–]$/, "+MINUS").replace(/CONTROL/, "CTRL").replace(/ESCAPE/, "ESC").split("+").filter(Boolean);
 export const mayKey = (k: string) => { const c = chord(k); return c.length > 0 && c.length < 5 && !FORBIDDEN_KEYS.test(c.join("+")) && c.every(x => /^([A-Z0-9]|CTRL|ALT|SHIFT|ESC|ENTER|TAB|SPACE|BACKSPACE|DELETE|HOME|END|UP|DOWN|LEFT|RIGHT|PAGEUP|PAGEDOWN|PLUS|MINUS|EQUALS)$/.test(x)); };
+/** It opens a part of the window, but does not say so of itself. */
+const OPENS = /^((open|show|toggle) )?(the )?(navigation|menu|main menu|more|more options|application menu)( menu| pane| button)?$|^(打开|显示)?(导航|菜单|主菜单|更多|更多选项)(菜单|窗格)?$/i;
 const PRESSED_ONLY = /^(button|menu item|list item|image|group|pane|window)$/;
 const PRESSABLE = /button|menu item|list item|tab item|check box|radio button|combo box|tree item|hyperlink|app bar/;
 
@@ -74,6 +78,8 @@ export class Stage {
   /** The window made for this: nothing is done in another one. */
   window = 0;
   app = "";
+  /** His windows: there before ours was opened. */
+  private before = new Set<number | undefined>();
   /** What it looked like on the way, for Copy result. */
   log: Array<Record<string, unknown>> = [];
   constructor(readonly task: DesktopTask) {}
@@ -95,24 +101,46 @@ export class Stage {
   private async isPaper() {
     this.flat = false;
     const p = (await this.paper()).paper;
-    if (p) this.flat = (await this.look()).filter(t => PRESSABLE.test(t.role) && t.at[0] > p[0] && t.at[0] < p[0] + p[2] && t.at[1] > p[1] && t.at[1] < p[1] + p[3]).length > 1;
+    if (!p) return;
+    const on = (await this.look()).filter(t => t.at[0] > p[0] && t.at[0] < p[0] + p[2] && t.at[1] > p[1] && t.at[1] < p[1] + p[3]);
+    // Nor is one that has words the program itself names, or a field to write in: a display, an editor.
+    this.flat = on.filter(t => PRESSABLE.test(t.role)).length > 1 || on.some(t => /^(text|edit|document)$/.test(t.role) && (t.name.trim() || t.value !== undefined));
   }
 
   /** A new window of the program, or why there is none: a document of his that is open is never touched. */
   async open(app: string, ms = 15_000): Promise<void> {
-    const before = new Set((await this.windows()).map(w => w.window));
+    const before = this.before = new Set((await this.windows()).map(w => w.window));
     await this.send({ type: "open", app });
     for (const end = Date.now() + ms; ; await new Promise(r => setTimeout(r, 250))) {
       const now = await this.windows(), mine = now.find(w => !before.has(w.window) && (w.front || now.length === 1)) ?? (Date.now() > end - ms * .6 ? now.find(w => !before.has(w.window)) : undefined);
-      if (mine) { this.window = mine.window!; this.app = mine.app; await new Promise(r => setTimeout(r, 700)); return; }
+      if (mine) { this.window = mine.window!; this.app = mine.app; await this.settled(); return; }
       if (Date.now() > end) throw new Error(now.some(w => before.has(w.window)) ? "it opened no new window: it is open already. Close it first, so that PKM touches nothing of yours." : "it opened no window");
     }
+  }
+  /** Until the window stands still: its picture is there before it says what is in it, and what is judged then is judged wrongly. */
+  private async settled(ms = 8000) {
+    await new Promise(r => setTimeout(r, 400));
+    let was = -1, same = 0;
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 250))) {
+      await this.own();
+      const all = await this.look().catch(() => [] as Thing[]), n = all.length;
+      // The three buttons of a title bar are not its content.
+      same = n === was && all.filter(t => PRESSABLE.test(t.role) || /^(text|edit|document|slider)$/.test(t.role)).length > 4 ? same + 1 : 0;
+      was = n;
+      if (same >= 2) return;
+    }
+    this.say("not settled", { things: was });
   }
   /** `first`: a window just opened; whether it has paper at all is found out once. */
   async isEmpty(first = false): Promise<string | null> {
     if (first) await this.isPaper();
     const p = await this.paper();
-    if (p.paper) { const [x, y, w, h] = p.paper, grid = [.1, .3, .5, .7, .9].flatMap(i => [.1, .3, .5, .7, .9].map(j => [Math.round(x + w * i), Math.round(y + h * j)])), { at, colour } = await this.paper(grid); return at.some(c => far(c, colour) > INK) ? "there is something on the paper already" : null; }
+    if (p.paper) { const [x, y, w, h] = p.paper, grid = [.1, .3, .5, .7, .9].flatMap(i => [.1, .3, .5, .7, .9].map(j => [Math.round(x + w * i), Math.round(y + h * j)])), { at, colour } = await this.paper(grid); 
+      if (!at.some(c => far(c, colour) > INK)) return null;
+      // An even area with something on it is a paper only when the program has a canvas there; else it is just how this window looks.
+      if (!first || (this.things = await this.look(), this.canvases(p.paper).length)) return "there is something on the paper already";
+      this.flat = true;
+    }
     const text = (await this.look()).find(t => /^(document|edit)$/.test(t.role) && t.value?.trim());
     return text ? "there is text in it already" : null;
   }
@@ -178,7 +206,7 @@ export class Stage {
     const took = new Set<Thing>(), old: Thing[] = known ? before.map(o => { const t = o.via ? undefined : base.find(b => !took.has(b) && this.same(b, o as Thing)) ?? base.find(b => !took.has(b) && this.like(b, o as Thing)); if (t) took.add(t); return { ...o, ...t, k: o.k!, at: t?.at ?? [0, 0], rect: t?.rect ?? [] } as Thing; }) : [];
     const fresh: Thing[] = base.filter(t => !took.has(t)).map(t => ({ ...t, k: `k${++n}` })), all: Thing[] = [...old, ...fresh];
     this.things = all;
-    const opens = (known ? fresh : all).filter(t => t.opens || t.state === "collapsed" || t.role === "menu item").filter(t => mayPress(t.name) && !/^(system|系统)$/i.test(t.name)).slice(0, 25);
+    const opens = (known ? fresh : all).filter(t => t.opens || t.state === "collapsed" || t.role === "menu item" || t.role === "button" && OPENS.test(t.name)).filter(t => mayPress(t.name) && !/^(system|系统)$/i.test(t.name)).slice(0, 25);
     for (const t of opens) {
       said(all.length);
       try {
@@ -186,6 +214,9 @@ export class Stage {
         for (const x of now) if (!this.covers(x, t) && !base.some(b => this.same(b, x)) && !all.some(b => b.via === t.k && this.same(b, x))) all.push({ ...x, k: `k${++n}`, via: t.k });
       } catch (error) { if (error instanceof Halt || error instanceof Interrupted) throw error; }
       await this.home();
+      // What Esc does not close is closed by the same button.
+      const left = await this.look(), x = left.find(y => this.like(y, t));
+      if (x && left.some(y => all.some(b => b.via === t.k && this.same(b, y)))) await this.click(x).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; });
     }
     this.begin = await this.look();
     return all;
@@ -211,12 +242,21 @@ export class Stage {
   private covers = (x: Thing, t: Thing) => PRESSABLE.test(x.role) && /dismiss|overlay|scrim/i.test(x.id ?? "") && !this.same(x, t);
   /** Came with a tool that was chosen, and no Esc takes it away: it belongs to the window. */
   private readonly stays = new Set<string>();
+  /** The window made for this. A store app shows a first one for a moment, and then the real one; one that was there before is never taken. */
+  private async own() {
+    for (let i = 0; i < 12; i++) {
+      const all = await this.windows(), w = all.find(x => x.window === this.window) ?? all.find(x => x.app === this.app && !this.before.has(x.window));
+      if (w) { if (w.window !== this.window) { this.say("another window", { was: this.window, is: w.window }); this.window = w.window!; } return w; }
+      await new Promise(r => setTimeout(r, 250));
+    }
+    return null;
+  }
   /** Menus are closed, and the window made for this is the one in front. */
   async home() {
     let was = "";
     for (let i = 0; i < 3; i++) {
-      const w = (await this.windows()).find(x => x.window === this.window);
-      if (!w) throw new Halt("its window is gone");
+      const w = await this.own();
+      if (!w) throw new Halt("its window was closed");
       const sign = (x: Thing) => `${x.role}|${x.name}|${x.id ?? ""}`, now = await this.look(), more = now.filter(x => PRESSABLE.test(x.role) && !this.stays.has(sign(x)) && !this.things.some(b => !b.via && this.like(b, x))), is = more.map(sign).join("\n");
       if (w.front !== false && !more.length) return;
       if (w.front !== false && is === was) { more.forEach(x => this.stays.add(sign(x))); return; }
@@ -304,10 +344,20 @@ export class Stage {
   }
   /** What each slider showed before this trial moved it: a tool has sizes of its own, so it goes back while that tool is still chosen. */
   private readonly slid = new Map<string, number>();
+  /** A program without paper starts each trial with what it said at first: a calculator with 0, an editor empty. */
+  private async plain(begin: Thing[]): Promise<void> {
+    const says = (all: Thing[]) => all.filter(t => /^(text|edit|document)$/.test(t.role) && !t.via).map(t => `${t.id ?? t.role}:${t.role === "text" ? t.name : t.value ?? ""}`), want = says(begin), same = async () => { const now = new Set(says(await this.look())); return want.every(w => now.has(w)); };
+    if (await same()) return;
+    await this.send({ type: "keypress", keys: ["ESC"] });
+    await new Promise(r => setTimeout(r, 120));
+    for (let n = 0; n < 12; n++) { if (await same()) return; await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await new Promise(r => setTimeout(r, 120)); }
+    this.say("not as at the start", { was: want.slice(0, 6), is: says(await this.look()).slice(0, 6) });
+  }
   private begin: Thing[] | null = null;
   /** Tool, colour and sizes as they were at the start: what one trial chose must not draw in the next one. Said when it did not work. */
   async normal(): Promise<void> {
-    if (this.flat || !this.begin) return;
+    if (!this.begin) return;
+    if (this.flat) return this.plain(this.begin);
     const held = (t: Thing) => /^(on|selected)$/.test(t.state ?? ""), near = (a: Thing, b: Thing) => Math.abs(a.at[0] - b.at[0]) + Math.abs(a.at[1] - b.at[1]) < 6, key = (x: Thing) => this.things.find(t => !t.via && this.same(t, x)) ?? this.things.find(t => !t.via && this.like(t, x));
     const press = async (t: Thing | undefined) => { if (t && mayPress(t.name)) await this.press(t.k).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; }); };
     let now = await this.look();
@@ -401,7 +451,9 @@ export class Stage {
 
   private async numbers(k: string): Promise<Map<string, number>> {
     const t = this.thing(k), out = new Map<string, number>(), via = t.via ? this.thing(t.via) : undefined;
-    for (const x of await this.look()) if (x.name === t.name && !PRESSED_ONLY.test(x.role) || this.like(x, t) || via && this.like(x, via)) { const m = `${x.value ?? ""} ${x.value === undefined ? x.name : ""}`.replace(/(\d)[,\u00a0](?=\d{3})/g, "$1").match(/-?\d+(?:[.,]\d+)?/); if (m) out.set(`${x.role}|${x.name}|${x.id ?? ""}`, Number(m[0].replace(",", "."))); }
+    // A line that shows the number as its name has another one now; it stands where it stood.
+    const there = (x: Thing) => x.role === "text" && t.role === "text" && t.rect.length > 0 && Math.abs(x.at[1] - t.at[1]) < 4 && Math.abs(x.at[0] - t.at[0]) < 12;
+    for (const x of await this.look()) if (x.name === t.name && !PRESSED_ONLY.test(x.role) || this.like(x, t) || there(x) || via && this.like(x, via)) { const m = `${x.value ?? ""} ${x.value === undefined ? x.name : ""}`.replace(/(\d)[,\u00a0](?=\d{3})/g, "$1").match(/-?\d+(?:[.,]\d+)?/); if (m) out.set(there(x) ? "there" : `${x.role}|${x.name}|${x.id ?? ""}`, Number(m[0].replace(",", "."))); }
     return out;
   }
 
@@ -456,11 +508,12 @@ export class Stage {
     const on = way.length > 1 ? wanted("drag", way).ink : way, r = await this.paper(on.map(s => this.spot(p, s)), { figures: "new" });
     return judge(plan.check, way, [p.paper[2], p.paper[3]], r.figures ?? [], r.at.map(c => far(c, r.colour) > INK ? c : null));
   }
-  private async inks(): Promise<number> { await this.aside(); return ((await this.paper([], { figures: "new" })).figures ?? []).reduce((n, f) => n + f.ink, 0); }
+  /** How much of what was made is there: ink on a paper; without one, letters in its fields. */
+  private async inks(): Promise<number> { if (this.flat) { const n = (all: Thing[]) => all.filter(t => /^(edit|document)$/.test(t.role)).reduce((sum, t) => sum + (t.value?.length ?? 0), 0); return Math.max(0, n(await this.look()) - n(this.begin ?? [])); } await this.aside(); return ((await this.paper([], { figures: "new" })).figures ?? []).reduce((n, f) => n + f.ink, 0); }
   private async result(plan: Plan, start: Start): Promise<Judged> {
     if ("ink" in plan.check) return this.came(plan);
     // Of what was drawn hardly anything is left.
-    if ("gone" in plan.check) { const n = await this.inks(), was = start.ink ?? 0; return { yes: was > 0 && n <= was * .1, saw: `${n} of ${was} pixels of it are left`, measured: { left: n, was } }; }
+    if ("gone" in plan.check) { const n = await this.inks(), was = start.ink ?? 0; return { yes: was > 0 && n <= was * .1, saw: `${n} of ${was} ${this.flat ? "letters" : "pixels"} of it are left`, measured: { left: n, was } }; }
     return this.is(plan, start);
   }
   /** A press that nothing in the program confirms: neither is it chosen now, nor does anything say its name, nor could the result come from what was chosen before. */
@@ -515,7 +568,7 @@ export class Stage {
       if (last) {
         // First that it is there, then that it is gone.
         for (const end = Date.now() + 1200; !(start.ink = await this.inks()) && Date.now() < end;) await new Promise(x => setTimeout(x, 200));
-        before = `${start.ink} pixels were drawn`;
+        before = `${start.ink} ${this.flat ? "letters" : "pixels"} were there`;
         if (!start.ink) return done({ verdict: "not-seen", say: { is: "nothing" }, why: "nothing was drawn that could go", saw: "nothing new on the paper", before, back: await this.back(plan, start) });
         await this.step(last);
       }
