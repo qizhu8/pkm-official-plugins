@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { act, setup, skip } from "./support/session.mjs";
 
 const call = (name, args) => () => ({ name, arguments: args }), finish = call("done", { status: "done", summary: "Finished." });
@@ -21,6 +21,7 @@ const elements = seen => [...seen.matchAll(/^e\d+ btn "([^"]+)"/gm)].map(m => m[
 /** Numbers of the buttons without a name, from the text of the survey. */
 const nameless = text => [...text.matchAll(/^(\d+) \(no name\)/gm)].map(m => m[1]);
 
+describe("a program is tried out", { concurrency: 2 }, () => {
 test("a new program is tried out in one go: two calls of the model, nothing harmful is pressed, and all is as before", { skip, timeout: 120_000 }, async t => {
   let asked = null, came = "";
   const told = m => m.findLast(x => x.role === "tool").content;
@@ -71,4 +72,5 @@ test("an agent finds out what a drag, the wheel and a key do; what cannot be und
   const no = await tool({ tries: [{ do: "click", at: [44 + 6 * 69, 604] }] });
   assert.match(no.results[0].not ?? JSON.stringify([no, (await state(env)).pressed]), /“Save” may change/);
   assert.ok(!(await state(env)).pressed.some(p => HARM.includes(p)));
+});
 });

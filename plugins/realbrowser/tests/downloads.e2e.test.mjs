@@ -15,7 +15,7 @@ const options = { skip: !engine.executable && engine.reason, timeout: 60_000 };
 const CSV = "name,score\nada,1\n\neve,2\n";
 const PAGE = `<!doctype html><title>Results</title><a href="/file/result.csv">Get</a> <button onclick="window.open('/file/result.csv')">Get in a tab</button>
   <button onclick="setTimeout(() => { const a = document.createElement('a'); a.href = window.URL.createObjectURL(new Blob(['a\\tb\\n1\\t2\\n'])); a.download = 'export.tsv'; a.click(); }, 700)">Export</button>
-  <a href="/file/empty.csv">Empty</a> <a href="/file/login.csv">Login</a> <a href="/file/setup.exe">Setup</a> <a href="http://localhost:PORT/file/result.csv">Storage</a> <a href="/file/slow.csv">Slow</a>`;
+  <a href="/file/empty.csv">Empty</a> <a href="/file/login.csv">Login</a> <a href="/file/setup.exe">Setup</a> <a href="http://localhost:PORT/file/result.csv">Storage</a> <a href="/file/slow.csv">Slow</a> <a href="/file/never.csv">Never</a>`;
 
 async function open(t, env = {}, headless = true) {
   const scratch = scratchDir("pkm-rb-down-"), open = new Set(), server = http.createServer((q, r) => {
@@ -23,6 +23,7 @@ async function open(t, env = {}, headless = true) {
     r.setHeader("content-type", name ? "application/octet-stream" : "text/html; charset=utf-8");
     if (q.url.startsWith("/tasks")) return r.end(TASKS);
     if (q.url === "/plain.csv") { r.setHeader("content-type", "text/csv"); return r.end(CSV); }
+    if (name === "never.csv") { open.asked = true; return; }
     if (!name) return r.end(PAGE.replace("PORT", server.address().port));
     r.setHeader("content-disposition", `attachment; filename="${name}"`);
     if (name === "slow.csv") { r.setHeader("content-length", "2000000"); r.write("x".repeat(1000)); open.add(r); return; }
@@ -76,6 +77,13 @@ test("each row's file is saved under its name, checked, and never over another; 
   assert.equal((await get(tab, "Get", "old.csv", { overwrite: true })).state, "saved");
 
   assert.deepEqual([(await get(tab, "Empty", "e")).kind, (await get(tab, "Login", "l")).kind, (await get(tab, "Setup", "s")).kind, (await get(tab, "Get", "t.pdf")).kind], ["empty", "web-page", "program", "type"]);
+  // A server that does not answer keeps the page from answering, too: once the file is given up, the page is free at once.
+  const never = await job("expect", { tab, folder, name: "never" }), pressed = p.press(tab, "Never").catch(() => undefined);
+  await until(() => p.open.asked, "it was asked for");
+  await job("drop", { expect: never.expect });
+  const from = Date.now();
+  assert.equal((await job("see", { tab })).status, "ok"); assert.ok(Date.now() - from < 5000, `${Date.now() - from} ms`);
+  await pressed;
   assert.deepEqual((await p.press(tab, "Storage")).status, "site");
   assert.deepEqual(there(), ["ada – group 1.csv", "eve.csv", "made.tsv", "old 2.csv", "old.csv"], "and nothing half done");
 

@@ -1,6 +1,6 @@
 /**
  * The tool's own list, read to its end: every page of it, as long as there is a next one. What is not read to its end says nothing
- * about what is missing in it. Nothing is changed; the only thing that is pressed is "next".
+ * about what is missing in it. Nothing is changed; the only thing that is pressed is "next" of a list, never that of a form.
  */
 import type { DesktopTask } from "./desktop.js";
 import { flat, isElement, nameOf, type Element, type Page } from "./routine.js";
@@ -16,6 +16,8 @@ export function linesOf(page: Page): string[] {
   return [...rows, ...text.filter(l => !rows.some(r => r.includes(l) || l.includes(r)))];
 }
 export const nextOf = (page: Page): Element | undefined => page.elements.find(e => ["button", "link"].includes(e.role) && !e.disabled && NEXT.test(nameOf(e).trim()));
+/** "Next" of a form with several steps, not of a list: there is something to type in, and no row. */
+export const ofForm = (page: Page) => page.elements.some(e => ["textbox", "spinbutton"].includes(e.role) && !/search|filter|page|搜索|查找|筛选|页/i.test(nameOf(e))) && !page.elements.some(e => (e.in ?? []).some(a => ["row", "listitem"].includes(a.role)));
 /** "1–50 of 213": there is more, also when no button is found for it. */
 export const more = (text: string) => [...text.matchAll(/(\d[\d,.]*)\s*[-–—]\s*(\d[\d,.]*)\s*(?:of|\/|，?共)\s*(\d[\d,.]*)/gi)].some(m => { const [, to, all] = [m[1], m[2], m[3]].map(n => Number(n.replace(/[,.]/g, ""))); return to < all; });
 
@@ -45,7 +47,7 @@ export async function readList(task: DesktopTask, web: Web, url: string, says: s
     if (page.truncated) whole = false;
     const next = nextOf(page);
     if (!next) { if (more(page.text)) whole = false; break; }
-    if (n >= PAGES) { whole = false; break; }
+    if (n >= PAGES || ofForm(page)) { whole = false; break; }
     const before = page.text, ref = isElement(next) ? next.ref : "";
     const did = await task.inPage(b => b.do([{ type: "click", ref }]));
     if (!did || did.status !== "ok") { whole = false; break; }
