@@ -1,0 +1,55 @@
+// "Draw my screen" in a program of which nothing is known: learned is only what this needs, then it is drawn. On a made-up drawing program with random
+// places and nonsense names, and on a fake Paint of Windows 11, both with an empty manual.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, test } from "node:test";
+import { landscape } from "./support/hills.mjs";
+import { setup, skip } from "./support/session.mjs";
+
+const USER = { actor: "user:local", userAction: true }, kind = p => ({ text: JSON.stringify({ picture: p }) });
+/** By the list it is given, as a model would: `is(name)` says what a name is. */
+const tools = is => m => { const all = [...m.map(x => x.content).join("\n").matchAll(/^(k\d+) (.+?) "(.*?)"/gm)].map(([, k, role, name]) => ({ k, role, name, is: is(name, role) })), of = w => all.filter(x => x.is === w).map(x => x.k); assert.match(JSON.stringify(m), /drawing tools of a program/); return { text: JSON.stringify({ pens: of("pen"), sizes: of("size"), not: of("not") }) }; };
+async function go(t, script, goal, { scene, button, app, name, seed = 3, own, tool, env: had } = {}) {
+  const env = had ?? await setup(t, script, { timing: { drawS: 10, showMs: 100 } }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
+  const { taskId } = await call("user.start", { goal, ...(app ? { app } : {}) }), h = env.helper();
+  let names; if (scene === "paint") await h.request("sim.scene", { show: "basics", real: true, ...(tool ? { tool } : {}) }); else ({ names } = await h.request("sim.scene", { show: "atelier", seed }));
+  if (own) await h.request("sim.scene", { show: "pick", path: own });
+  for (const end = Date.now() + 5000; Date.now() < end && (await h.request("sim.state")).overlay?.card?.card !== "grant";) await new Promise(r => setTimeout(r, 20));
+  const { card } = (await h.request("sim.state")).overlay, from = Date.now();
+  await env.click("grant", button ?? "allow");
+  const asks = own && await env.until(taskId, x => x.trail?.asks || x.endedAt, 20_000); if (asks) await call("trail.answer", { taskId, ask: asks.trail.asks.id, button: "give:file" });
+  const r = await env.until(taskId, x => x.endedAt, 60_000), first = (r.trail?.steps[0]?.at ?? 0) - from;
+  const log = JSON.parse((await call("loop.copy")).text), book = path.join(env.host.dataDir("pkm.desktop"), "user-manuals"), manual = fs.existsSync(book) ? fs.readdirSync(book).map(d => JSON.parse(fs.readFileSync(path.join(book, d, "_data/desktop.json"), "utf8")))[0] : null;
+  if (process.env.LOG) console.error(JSON.stringify({ state: r.state, says: r.result?.summary ?? r.reason, first, all: Date.now() - from, calls: env.model.state.calls, log: log.map(l => ({ ...l, seen: undefined, said: l.said?.slice(0, 200) })) }).slice(0, 3500));
+  return { ...env, call, r, card, first, all: Date.now() - from, log, manual, names, picture: log.find(l => l.what === "picture"), taskId };
+}
+describe("just enough for this task", { concurrency: 6 }, () => {
+  test("my screen, in a program with nonsense names: one look, one stroke, one question, and it is drawn", { skip, timeout: 90_000 }, async t => {
+    let e; const pens = new Set(["Quill", "Reed", "Bristle", "Sponge", "Feather", "Roller"]);
+    e = await go(t, [() => kind({ subject: "my screen", from: "screen", style: "photo" }), tools(n => pens.has(n) ? "pen" : n === "Flood" ? "not" : "")], "In Daub: draw my screen", { button: "allow:screen", scene: "atelier" });
+    assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
+    assert.match(JSON.stringify(e.card), /I draw your screen as it is now.*I don't know Daub yet/si);
+    assert.deepEqual([e.model.state.calls, e.picture.pens], [2, 4]);
+    assert.ok(e.first > 0 && e.first < 12_000, `drawing began after ${e.first} ms`);
+    assert.deepEqual(e.manual.functions.map(f => [f.role, f.state]), [["draw", "proven"], ...Array(4).fill(["size", "proven"])]);
+  });
+  test("the tool that is chosen draws nothing: the pens it is told are tried, one after the other", { skip, timeout: 90_000 }, async t => {
+    // Paint shows how thick a line is only once a pen is chosen: then it is looked for once more.
+    const which = tools(n => ["Eraser", "Pencil"].includes(n) ? "pen" : n === "Size" ? "size" : "");
+    const e = await go(t, [() => kind({ subject: "my screen", from: "screen", style: "photo" }), which, which], "In Paint: draw my screen", { scene: "paint", button: "allow:screen", tool: "Fill" });
+    assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
+    assert.deepEqual(e.manual.functions.filter(f => f.state === "proven").map(f => f.name), ["Draw with Pencil", "How thick a line is"]);
+  });
+  test("Paint with an empty manual, and a picture from a file: no question to a model but one for the tools; known the next time", { skip, timeout: 90_000 }, async t => {
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-pic-")), "hills.png"); t.after(() => fs.rmSync(path.dirname(f), { recursive: true, force: true })); fs.writeFileSync(f, landscape(5).png);
+    const o = { scene: "paint", button: "allow:own", own: f }, goal = "In Paint: draw hills";
+    const e = await go(t, [() => kind({ subject: "hills", from: "name", style: "photo" }), tools((n, role) => n === "Size" && role === "slider" ? "size" : n === "Pencil" ? "pen" : ""), m => { assert.match(JSON.stringify(m), /How thick a line is|draw-with-the-pointer/); return { text: '{"needs": "picture", "subject": "hills", "from": "name"}' }; }], goal, o);
+    assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
+    assert.deepEqual([e.model.state.calls, e.manual.functions.map(f => [f.name, f.role, f.state])], [2, [["Draw with the pointer", "draw", "proven"], ["How thick a line is", "size", "proven"]]]);
+    const two = await go(t, [], goal, { ...o, env: e });
+    assert.deepEqual([two.r.state, two.model.state.calls, two.picture.pens, two.log.find(l => l.what === "enough").learned], ["done", 3, e.picture.pens, []], two.r.result?.summary);
+    assert.ok(two.first < 6000, `known: drawing began after ${two.first} ms`);
+  });
+});
