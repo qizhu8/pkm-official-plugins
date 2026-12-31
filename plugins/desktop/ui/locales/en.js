@@ -455,7 +455,7 @@ PKM.i18n.register("en", {
   "dc.tree.fold": "Fold all",
   "dc.tree.reading": "One moment …",
   "dc.tree.nothingTried": "It ended before anything was tried.",
-  "dc.tree.deleted": "Deleted.",
+  "dc.tree.deleted": "Deleted.", "dc.tree.runsGo": "Its {n} attempts go with it. You can take that back for ten seconds.",
   "dc.tree.count": "{tried} of {of} tried · {proven} proven",
   "dc.tree.spent": "{n} of {of} credits",
   "dc.tree.of": "{n} of {of}",
