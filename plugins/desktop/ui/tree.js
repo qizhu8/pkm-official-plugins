@@ -15,7 +15,7 @@ const Tree = (() => {
 
   /** One piece for each stage: proven full, said half, open empty. */
   function bar(n) {
-    if (!n.stages?.length) return null;
+    if (!n.stages?.length || n.apart) return null;
     const words = n.stages.map(s => `${t(`dc.tree.stage.${s.stage}`)}: ${t(`dc.tree.is.${s.state}`)}`).join("\n"), b = el("span", { className: "dc-seg" }, ...n.stages.map(s => el("i", { className: s.state })));
     b.setAttribute("role", "img"); b.setAttribute("aria-label", words);
     return b;
@@ -27,7 +27,7 @@ const Tree = (() => {
   /** Everything else about it, for a closer look. */
   function hint(n) {
     const open = nextOpen(n), about = n.kind === "app" ? [n.done.of ? t("dc.tree.provenOf", { n: n.done.proven, of: n.done.of }) : "", !n.done.proven && n.learned ? t(n.learned === 1 ? "dc.tree.triedOnce" : "dc.tree.triedTimes", { n: n.learned }) : "", n.seen ? t("dc.tree.found", { n: n.seen }) : "", n.version ? t("dc.manual.version", { v: n.version }) : ""]
-      : n.stages?.length ? [n.again ? t("dc.manual.is.again") : t("dc.tree.of", { n: n.done.proven, of: n.done.of }) + (open ? ` · ${t(open.state === "open" ? "dc.tree.open" : "dc.tree.toProve", { stage: t(`dc.tree.stage.${open.stage}`).toLowerCase() })}` : "")] : [];
+      : n.apart ? [] : n.stages?.length ? [n.again ? t("dc.manual.is.again") : t("dc.tree.of", { n: n.done.proven, of: n.done.of }) + (open ? ` · ${t(open.state === "open" ? "dc.tree.open" : "dc.tree.toProve", { stage: t(`dc.tree.stage.${open.stage}`).toLowerCase() })}` : "")] : [];
     return [...about, n.apart ? [t(`dc.tree.apart.${n.apart.is}`), n.apart.said ? `“${n.apart.said}”` : ""].filter(Boolean).join(" ") : "", n.run?.say ? say(n.run.say) : "", n.autos ? t("dc.tree.autos", { n: n.autos }) : ""].filter(Boolean).join("\n");
   }
   const RUN = { trying: ["loading codicon-modifier-spin", ""], added: ["add", "dc-ok"], changed: ["edit", "dc-ok"], tried: ["question", "dc-warn"], next: ["circle-outline", "pkm-muted"] };
