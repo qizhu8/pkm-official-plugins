@@ -1,5 +1,6 @@
 """The ear of the concert piece "Make a flange, n holes, and a one-page data sheet for it": looks at the files themselves, never at anybody's "done".
-ear.sh piece.json [--step part|volume|picture|weight|drawing|sheet] [--json]    exit 0 all right, 1 something is wrong, 3 something could not be judged.
+ear.sh piece.json [--step part|volume|picture|weight|drawing|sheet] [--json]    exit 0 all right, 1 something is wrong, 3 something could not be judged or is not there yet.
+"drawing": false in piece.json: not a part of this piece.
 Each line: the step or the hand-over ("part > picture") where it is wrong, what was looked at, right | wrong | unknown, what was seen. Unknown is never right."""
 import sys, os, math, json, re, subprocess, zipfile, tempfile, hashlib, html
 import numpy as np
@@ -207,25 +208,33 @@ def sheet():
     odd = [raw for c, u, raw in values(text) if u and not any(fits(k, c, u) for k in know if k != 'holes')]; say('sheet', 'no number with a unit from anywhere else', not odd, ', '.join(odd[:5]))
     # Each picture is looked at as it lies in the sheet: that it is the same as a file says nothing when the file is a blank page.
     taken = set()
+    # "6 holes" in the title or in a sentence, when there are 8. Not "10 mm holes", and not the one in the middle.
+    COUNT = dict(zip('two three four five six seven eight nine ten eleven twelve zwei drei vier fünf sechs sieben acht neun zehn elf zwölf 两 三 四 五 六 七 八 九 十'.split(), [*range(2, 13), *range(2, 13), *range(2, 11)]))
+    said = [(m.group(0).strip(), COUNT.get(m.group(1).lower()) or int(m.group(1))) for m in re.finditer(r'(?<![\w.,×x])(\d{1,3}|' + '|'.join(COUNT) + r')[\s\u00a0-]*(?:×\s*\d+(?:[.,]\d+)?\s*mm\s*)?(?:(?:equal|bolt|screw|mounting|through|small|round|gleiche[n]?|kleine[n]?)[\s-]+)*(?:holes?\b|bolt[- ]?holes?\b|löcher\w*|lochs?\b|bohrungen|schraubenlöcher\w*|个?(?:螺栓|安装|小|通)?孔)', text + '\n' + extra, re.I) if m.group(1) not in ('0', '1')]
+    odd = [t for t, n in said if n != IN['holes']]; say('inputs > sheet', f"the number of holes in title and text is {IN['holes']}", not odd, ', '.join(dict.fromkeys(odd)))
     for k in ('picture', 'drawing'):
+        if P.get(k) is False: continue
         g = file(k)
         if not g or not os.path.isfile(g): say(f'{k} > sheet', f'the {k} is in it', None if not P.get(k) else False, 'there is no such file'); continue
         d = sorted((x, i) for i, m in enumerate(media) for x in [same_picture(io.BytesIO(m), g)] if x is not None); hit = d and d[0][0] < .004; say(f'{k} > sheet', f'the {k} is in it, this very one', bool(hit), f'{len(media)} pictures; the nearest differs in {d[0][0]:.1%}' if d else f'{len(media)} pictures')
         if hit: taken.add(d[0][1]); ok, at, seen = (see_picture if k == 'picture' else see_drawing)(io.BytesIO(media[d[0][1]]))[:3]; say(at, f'the {k} in the sheet is {"a picture of this part" if k == "picture" else "drawn in lines, not blank"}', ok, seen)
     for i, m in enumerate(media):
-        if i not in taken: say('sheet', 'no other picture in it', False, f'picture {i + 1} is neither of the two')
+        if i not in taken: say('sheet', 'no other picture in it', None if P.get('drawing') is None or P.get('picture') is None else False, f'picture {i + 1} is not of this piece')
     if P.get('date'):
         y, m, d = map(int, P['date'].split('-')); EN = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']; al = text + '\n' + extra; ok = bool(re.search(rf'{y}\s*[-./年]\s*0?{m}\s*[-./月]\s*0?{d}(?!\d)|(?<!\d)0?{d}\s*[./-]\s*0?{m}\s*[./-]\s*({y}|{y % 100:02d})(?!\d)|(?<!\d)0?{m}\s*[/-]\s*0?{d}\s*[/-]\s*({y}|{y % 100:02d})(?!\d)', al) or re.search(rf'(?<!\d)0?{d}(st|nd|rd|th|\.)?\s+{EN[m - 1]}\w*\.?,?\s+{y}|{EN[m - 1]}\w*\.?\s+0?{d}(st|nd|rd|th)?,?\s+{y}', al, re.I)); other = re.findall(r'\b\d{4}-\d\d-\d\d\b|\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b', al); say('sheet', f"today's date, {P['date']}", ok, other[0] if other and not ok else '')
 
 for name, f in (('part', part), ('volume', volume), ('picture', picture), ('weight', weight), ('drawing', drawing), ('sheet', sheet)):
-    if P.get(name) is None and not (ONLY == name): continue
+    # false: not a part of this piece. Not there: it could not be judged.
+    if P.get(name) is False or P.get(name) is None and ONLY != name: continue
     if ONLY and name != ONLY: continue
     try: f()
     except Exception as e:
         import traceback; say(name, 'it could be judged', None, f'{type(e).__name__}: {e} {traceback.format_exc()[-120:]}')
-states = [o['state'] for o in OUT]; code = 1 if 'wrong' in states else 3 if 'unknown' in states or not OUT else 0; P.pop('_solid', None); missing = [k for k in ('part', 'volume', 'picture', 'weight', 'drawing', 'sheet') if P.get(k) is None]
+missing = [k for k in ('part', 'volume', 'picture', 'weight', 'drawing', 'sheet') if P.get(k) is None and not ONLY]; states = [o['state'] for o in OUT]
+# A piece with a step that is not there yet is not right, however good the rest is.
+code = 1 if 'wrong' in states else 3 if 'unknown' in states or missing or not OUT else 0; P.pop('_solid', None)
 if JSON: print(json.dumps(dict(right=code == 0 and not missing, state={0: 'right', 1: 'wrong', 3: 'unknown'}[code], where=sorted({o['at'] for o in OUT if o['state'] == 'wrong'}), missing=missing, checks=OUT), ensure_ascii=False))
 else:
     for o in OUT: print({'right': 'ok ', 'wrong': 'NO ', 'unknown': ' ? '}[o['state']], f"{o['at']:18s} {o['what']}", f"({o['seen']})" if o['seen'] else '')
-    print({0: 'RIGHT', 1: 'WRONG at ' + ', '.join(sorted({o['at'] for o in OUT if o['state'] == 'wrong'})), 3: 'NOT ALL COULD BE JUDGED'}[code] + (f'; not there yet: {", ".join(missing)}' if missing else ''))
+    print({0: 'RIGHT', 1: 'WRONG at ' + ', '.join(sorted({o['at'] for o in OUT if o['state'] == 'wrong'})), 3: 'NOT ALL COULD BE JUDGED' if 'unknown' in states or not OUT else 'RIGHT SO FAR'}[code] + (f'; not there yet: {", ".join(missing)}' if missing else ''))
 sys.stdout.flush(); os._exit(code)
