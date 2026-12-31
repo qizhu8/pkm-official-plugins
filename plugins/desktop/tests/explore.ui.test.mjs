@@ -91,12 +91,15 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   await page.evaluate(() => { window.started = { attempt: "learn:s" }; });
   await app.getByRole("button", { name: en ? "Go deeper" : "继续往下学" }).click();
   assert.match((await e.calls("learn\\.start", 2))[1], /"depth":5/);
-  await page.evaluate(([b, c, n]) => { c["learn:s"].can = n; window.tries = b; window.runsOf = c; event("desktop.learn.changed"); }, [list(done), one({ ...done, depth: { of: 0, at: 6, deeper: 0 } }, PAINT), over1["learn:s"].can]);
+  await page.evaluate(([b, c, n]) => { c["learn:s"].can = n; window.tries = b; window.runsOf = c; event("desktop.learn.changed"); }, [list(done), one({ ...done, depth: { of: 0, at: 6, deeper: 0, kept: 258 } }, PAINT), over1["learn:s"].can]);
   await app.getByText(en ? "Nothing opens deeper than this." : "下面没有更深的了。").waitFor();
   assert.equal(await app.getByRole("button", { name: en ? "Go deeper" : "继续往下学" }).count(), 0);
   // A branch, from its line in the tree.
   const area = app.locator(".dc-node.area", { hasText: en ? "Tools" : "Tools" }).first();
   await area.hover();
+  const kept = view.locator(".dc-below > span").first();
+  assert.match(await kept.textContent(), en ? /258 only listed/ : /258 个只记下了名字/);
+  assert.match(await kept.getAttribute("data-tip") ?? await kept.getAttribute("title") ?? await kept.getAttribute("aria-label") ?? "", en ? /did not press/ : /没有按/);
   await e.picture("depth-3-branch");
   await area.getByRole("button", { name: en ? "Learn all of this" : "把这里全部学完" }).click();
   assert.match((await e.calls("learn\\.start", 3))[2], /"under":\{"area":"tools","name":"Tools"\}/);
