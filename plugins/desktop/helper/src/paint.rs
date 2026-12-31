@@ -143,6 +143,23 @@ pub fn canvas(shared: &Shared, p: &Value) -> Result<Value, String> {
     Ok(json!({ "used": other * 4000 / (r.width * r.height).max(1) as usize, "canvas": [front.rect.x + r.x, front.rect.y + r.y, r.width, r.height], "colour": colour, "window": front.id, "app": info.app, "at": [front.rect.x, front.rect.y, front.rect.width, front.rect.height] }))
 }
 
+/// `{windows: [ids]}`: side by side, without a gap and without one over another (core/parts.rs).
+pub fn tile(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let ids: Vec<isize> = p["windows"].as_array().into_iter().flatten().filter_map(|w| w.as_i64().map(|w| w as isize)).collect();
+    parts::tile(lock(&shared.desktop).as_mut(), &ids)
+}
+/// `{window}`: its paper and its colours, wherever it stands.
+pub fn sheet(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let id = p["window"].as_i64().ok_or("which window?")? as isize;
+    let mut desktop = lock(&shared.desktop);
+    let at = desktop.placed(id).ok_or("this window is gone")?.rect;
+    let b = desktop.capture(at)?;
+    let (r, colour) = paper::find(&b).ok_or("no paper is seen in this window")?;
+    let all = paper::palette(&b, r);
+    Ok(json!({ "window": id, "canvas": [at.x + r.x, at.y + r.y, r.width, r.height], "colour": colour, "at": [at.x, at.y, at.width, at.height],
+        "colours": all.iter().map(|(rgb, r)| { let m = r.center(); json!({ "rgb": rgb, "clicks": [[at.x + m.x, at.y + m.y]] }) }).collect::<Vec<_>>() }))
+}
+
 /// Where the paper is after the window rearranged itself, by what was drawn on it already.
 pub fn again(shared: &Shared) -> Result<Value, String> {
     let (c, by) = moved(shared)?;
@@ -242,7 +259,12 @@ fn draws(shared: &Shared, p: &Value) -> Result<Value, String> {
     { let mut p = lock(&shared.pictures); (p.stop, p.drawing) = (false, true); }
     let mut desktop = lock(&shared.desktop);
     let way = p["way"].as_str().unwrap_or("dots");
-    let parts: Vec<_> = p["parts"].as_array().into_iter().flatten().filter_map(|v| parts::Part::read(v, p["seconds"].as_u64().unwrap_or(30))).collect();
+    let parts: Vec<_> = p["parts"].as_array().into_iter().flatten().filter_map(|v| {
+        let mut part = parts::Part::read(v, p["seconds"].as_u64().unwrap_or(30))?;
+        // In a window of its own, with the tools of that window.
+        if let (Some(window), Some(paper)) = (v["window"].as_i64(), rect(&v["canvas"])) { part.sheet = Some(parts::Sheet { window: window as isize, at: fitted(&pic, paper), tools: Known::read(&v["tools"]).ok()?.0 }); }
+        Some(part)
+    }).collect();
     if !parts.is_empty() {
         let act = |d: &mut dyn Desktop, a: &[Value], pace: Pace| sends(d, a, pace, &may, &shared.interrupt, &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), &Shared::exactly);
         let room = parts::Room { act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at };
@@ -251,7 +273,7 @@ fn draws(shared: &Shared, p: &Value) -> Result<Value, String> {
         drop(desktop);
         return ends(shared, done, seen, at, canvas);
     }
-    let mut painting = Painting { desktop: crate::core::paint::Lent::Own(desktop.as_mut()), act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at, last: None, inside: false };
+    let mut painting = Painting { desktop: crate::core::paint::Lent::Own(desktop.as_mut()), act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at, last: None, inside: false, among: Vec::new() };
     let done = painting.draw(&mut studio, way, &pic, p["seconds"].as_u64().unwrap_or(30).clamp(5, 3600), p["goesOn"] == true);
     let last = painting.last.take();
     drop(desktop);

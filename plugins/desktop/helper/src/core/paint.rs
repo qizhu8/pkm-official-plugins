@@ -33,6 +33,10 @@ pub struct Tools {
 }
 fn spot(c: &[Click]) -> [i32; 2] { c.last().map_or([i32::MIN; 2], |c| [c.at.x, c.at.y]) }
 impl Tools {
+    /// The same tools of a window that stands elsewhere.
+    pub fn goes(&mut self, dx: i32, dy: i32) {
+        for c in self.colours.iter_mut().flat_map(|c| &mut c.1).chain(self.pens.iter_mut().flat_map(|p| &mut p.1)).chain(self.fill.iter_mut().flatten()) { (c.at.x, c.at.y) = (c.at.x + dx, c.at.y + dy); }
+    }
     fn tool(&self, s: &Stroke) -> Tool { (spot(&self.colours[s.colour].1), s.pen.map_or([i32::MIN; 2], |p| spot(&self.pens[p].1))) }
     /// How long a turn is: many times as long as it takes to choose the tool anew (ms).
     fn piece(&self, s: &Stroke) -> u64 {
@@ -46,6 +50,8 @@ impl Tools {
         for p in &mut s.points { *p = (to(p.0, w), to(p.1, h)); }
     }
 }
+/// A turn in a window of its own is at least so long (ms): coming to the front costs time each time.
+const WINDOW: u64 = 350;
 /// How a program takes strokes: the pause (µs) after a dot, after a line, and after each point of a longer one, so that all of it is drawn.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Takes {
@@ -131,6 +137,8 @@ pub struct Painting<'a> {
     pub last: Option<Pic>,
     /// It is a part of a paper: what is beside it belongs to others.
     pub inside: bool,
+    /// Drawing goes on in these windows at the same time; this one first, with its place when the drawing began. None: only here.
+    pub among: Vec<(isize, Rect)>,
 }
 struct Held {
     tools: Tools,
@@ -213,17 +221,65 @@ impl<'a> Painting<'a> {
         }
         out
     }
+    /// With other windows beside it: before each turn its own window has to be free where it draws, and is followed when it was moved. True: it is.
+    fn free(&mut self, b: &mut Held, s: &Stroke) -> bool {
+        let Some((home, was)) = self.among.first().copied() else { return true };
+        let Some(is) = self.desktop.with(|d| d.placed(home)).filter(|p| !p.minimized) else { return false };
+        let (dx, dy) = (is.rect.x - was.x, is.rect.y - was.y);
+        if (is.rect.width, is.rect.height) != (was.width, was.height) { return false; }
+        if (dx, dy) != (0, 0) {
+            (self.at.x, self.at.y) = (self.at.x + dx, self.at.y + dy);
+            b.tools.goes(dx, dy);
+            b.clicked.clear();
+            self.among[0].1 = is.rect;
+        }
+        let on = |p: &(i32, i32)| Point { x: self.at.x + p.0, y: self.at.y + p.1 };
+        let mut places = vec![on(&s.points[0]), on(s.points.last().expect("it has points"))];
+        places.extend(b.tools.colours[s.colour].1.iter().chain(s.pen.iter().flat_map(|p| &b.tools.pens[*p].1)).map(|c| c.at));
+        self.desktop.with(|d| places.iter().all(|p| d.root_at(*p) == home))
+    }
+    /// The first press in a window that is not in front may do no more than bring it there, and what follows is torn: a line from where the pen was last. So the tool
+    /// it holds is clicked once more, which changes nothing, and the drawing begins when the window has come.
+    fn comes(&mut self, b: &mut Held, home: isize) -> Is<()> {
+        if self.desktop.with(|d| d.front()).is_some_and(|f| f.id == home) { return Ok(()); }
+        let n = b.pen.filter(|n| *n < b.tools.pens.len()).unwrap_or(0);
+        for c in b.tools.pens[n].1.clone() {
+            self.send(vec![vec![[c.at.x, c.at.y]]], [0; 3])?;
+            (self.sleep)(c.wait);
+        }
+        b.pen = if b.tools.pens[n].1.is_empty() { b.pen } else { Some(n) };
+        for _ in 0..40 {
+            if self.desktop.with(|d| d.front()).is_none_or(|f| f.id == home) { break; }
+            (self.sleep)(5);
+        }
+        (self.sleep)(15);
+        Ok(())
+    }
+    /// Its window is covered or away: only this drawing rests, the others go on. It waits for a minute.
+    fn waits(&mut self, b: &mut Held, s: &Stroke) -> Is<Option<Turn<'a>>> {
+        const AWAY: u64 = 60_000;
+        for _ in 0..AWAY / 200 {
+            let turn = self.turn(Some(b.tools.tool(s)));
+            if self.free(b, s) { return Ok(turn); }
+            drop(turn);
+            // The others may be done, and his Stop is heard only by whoever moves the mouse.
+            self.acts(&[json!({ "type": "wait", "ms": 1 })], Pace::default())?;
+            (self.sleep)(200);
+            if let Lent::Shared(_, l) = &self.desktop { l.lost(200) }
+        }
+        Err(End::Broken("covered: its window was covered or closed, and did not come back".into()))
+    }
     /// Something of the program came before its window, such as a question or a list of colours: away with it, or it swallows everything that follows.
     fn alone(&mut self, home: isize) -> Is<()> {
         for _ in 0..3 {
-            if self.desktop.with(|d| d.front()).is_none_or(|f| f.id == home) {
+            if self.desktop.with(|d| d.front()).is_none_or(|f| f.id == home || self.among.iter().any(|w| w.0 == f.id)) {
                 return Ok(());
             }
             let _turn = self.turn(None);
             self.acts(&[json!({ "type": "keypress", "keys": ["ESC"] })], Pace::default())?;
             (self.sleep)(250);
         }
-        if self.desktop.with(|d| d.front()).is_none_or(|f| f.id == home) { Ok(()) } else { Err(End::Broken("another window came before the drawing and does not go away".into())) }
+        if self.desktop.with(|d| d.front()).is_none_or(|f| f.id == home || self.among.iter().any(|w| w.0 == f.id)) { Ok(()) } else { Err(End::Broken("another window came before the drawing and does not go away".into())) }
     }
     /// How this program takes strokes: some of each kind at one pace after the other, on the paper that is covered afterwards, until all of it is seen there.
     fn learns(&mut self, b: &mut Held, p: &art::Painter, pic: &Pic) -> Is<Takes> {
@@ -300,15 +356,17 @@ impl<'a> Painting<'a> {
         let (home, mut missed) = ({ let c = self.at.center(); self.desktop.with(|d| d.root_at(c)) }, 0u32);
         let (mut row, mut fine, known) = (0, 0, b.known.gaps());
         while at < all.len() {
-            let turn = self.turn(Some(b.tools.tool(&all[at])));
-            if turn.as_ref().is_some_and(|t| t.changed) {
+            let turn = self.waits(b, &all[at])?;
+            // A window of its own keeps its tool.
+            if self.among.is_empty() && turn.as_ref().is_some_and(|t| t.changed) {
                 // Another one had the mouse: what is chosen there now is its tool, unless both need the same.
                 let (c, p) = turn.as_ref().and_then(|t| t.held).unwrap_or(([i32::MIN; 2], [i32::MIN; 2]));
                 b.colour = b.tools.colours.iter().position(|k| spot(&k.1) == c).unwrap_or(usize::MAX);
                 b.pen = b.tools.pens.iter().position(|k| spot(&k.1) == p).map_or(Some(usize::MAX), Some);
                 b.clicked.clear();
             }
-            let most = turn.as_ref().map_or(0.5, |_| b.tools.piece(&all[at]) as f64 / 1000.0);
+            if !self.among.is_empty() && turn.as_ref().is_some_and(|t| t.changed) { self.comes(b, home)?; }
+            let most = turn.as_ref().map_or(0.5, |_| b.tools.piece(&all[at]).max(if self.among.is_empty() { 0 } else { WINDOW }) as f64 / 1000.0);
             let from = (self.now)();
             let time = until.saturating_sub(from) as f64 / 1000.0;
             if time <= 0.0 {

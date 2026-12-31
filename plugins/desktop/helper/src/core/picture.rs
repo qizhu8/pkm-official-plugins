@@ -303,7 +303,7 @@ impl Test<'_> {
         let (may, interrupt, sleep, pause) = (super::hands::May::only(&self.app), self.interrupt, self.sleep, self.pause);
         let act = |d: &mut dyn Desktop, a: &[Value], pace: Pace| super::hands::sends(d, a, pace, &may, interrupt, sleep, pause);
         let mut easel = Easel { target: self.target, board: i, name };
-        let r = Painting { desktop: super::paint::Lent::Own(self.desktop), act: &act, sleep, now: self.now, seed: self.seed, at, last: None, inside: false }.draw(&mut easel, way, pic, seconds, false)?;
+        let r = Painting { desktop: super::paint::Lent::Own(self.desktop), act: &act, sleep, now: self.now, seed: self.seed, at, last: None, inside: false, among: Vec::new() }.draw(&mut easel, way, pic, seconds, false)?;
         let short = self.words_of(if way == "sketch" { "sketchLike" } else { "like" }, &r);
         self.asks(json!({ "op": "named", "board": i, "name": format!("{} · {short}", self.way(way)) }))?;
         Ok(r)
