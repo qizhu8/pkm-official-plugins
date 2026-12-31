@@ -8,9 +8,7 @@ const Dock = (() => {
   function draw(bar, { items, chosen, adding, pick, add, order, menu }) {
     const ids = items.map(i => i.id), move = (id, to) => { const next = ids.filter(x => x !== id); next.splice(Math.max(0, Math.min(to, next.length)), 0, id); if (next.join() !== ids.join()) order(next); };
     const tile = i => {
-      const face = el("span", { className: "dc-face" }, el("span", { className: "dc-letter", textContent: [...i.name][0]?.toUpperCase() ?? "?" })), b = el("button", { type: "button", className: `dc-app${i.id === chosen ? " on" : ""}`, tabIndex: -1 }, face, i.open ? el("i", { className: "dc-open" }) : null, i.asks || i.gone ? icon("warning") : null);
-      const entry = i.program?.id || i.program?.path;
-      if (entry) void Chooser.icon(entry).then(data => { if (data) face.replaceChildren(el("img", { src: `data:image/png;base64,${data}`, alt: "", draggable: false })); });
+      const face = el("span", { className: "dc-face" }, Chooser.face(i.program, i.name)), b = el("button", { type: "button", className: `dc-app${i.id === chosen ? " on" : ""}`, tabIndex: -1 }, face, i.open ? el("i", { className: "dc-open" }) : null, i.asks || i.gone ? icon("warning") : null);
       b.style.setProperty("--part", `${i.of ? Math.round(100 * i.proven / i.of) : 0}%`);
       const said = [i.name, i.of ? t("dc.tree.provenOf", { n: i.proven, of: i.of }) : t("dc.tree.untold"), i.open ? t("dc.dock.open") : "", i.gone ? t("dc.dock.gone") : i.asks ? t("dc.tree.state.asks") : ""].filter(Boolean);
       Tip.set(b, said[0], said.slice(1).join(" · ")); b.setAttribute("aria-label", said.join(", ")); b.setAttribute("aria-pressed", String(i.id === chosen)); b.dataset.key = i.id;

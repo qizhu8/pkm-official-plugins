@@ -28,6 +28,7 @@ pub mod guard;
 pub mod hands;
 pub mod held;
 #[cfg_attr(not(windows), allow(dead_code))]
+pub mod icons;
 pub mod ink;
 pub mod keys;
 #[cfg(any(test, feature = "fake"))]

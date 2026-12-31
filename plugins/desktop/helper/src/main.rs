@@ -1273,6 +1273,14 @@ fn digest_of(file: &std::path::Path) -> Option<String> {
     Some(format!("{size:x}-{:016x}{:016x}", a.finish(), b.finish()))
 }
 
+/// The icons that this shows are there before it is drawn. Gives back the one of the bar.
+fn icons_of(shared: &Arc<Shared>, p: &Value) -> Value {
+    let rows = p["rows"].as_array().into_iter().flatten();
+    let all: Vec<String> = [&p["icon"]].into_iter().chain(rows.flat_map(|r| r["icons"].as_array().into_iter().flatten().chain(r["items"].as_array().into_iter().flatten().map(|i| &i["icon"])))).filter_map(|v| v.as_str().map(str::to_string)).collect();
+    if !all.is_empty() { core::icons::load(&all, |id| shared.desktop.try_lock().ok().map(|d| d.program_icon(id))); }
+    p["icon"].clone()
+}
+
 fn open_program(shared: &Arc<Shared>, p: &Value) -> Result<Value, String> {
     let (id, blocked, allowed) = (p["entry"].as_str().unwrap_or(""), strings(&p["blocked"]), strings(&p["allowed"]));
     let mut desktop = lock(&shared.desktop);
@@ -1349,7 +1357,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         // After `off` a late one must not bring the panel back.
         "panel" if !shared.shown.load(Ordering::SeqCst) => Err("the panel belongs to a session, and none is shown now".into()),
-        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "sees": p["sees"], "steps": p["steps"], "tools": p["tools"], "part": p["part"], "short": p["short"], "copy": p["copy"], "trail": p["trail"] })).map(|()| json!({ "shown": true })),
+        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "sees": p["sees"], "steps": p["steps"], "tools": p["tools"], "part": p["part"], "short": p["short"], "copy": p["copy"], "trail": p["trail"], "icon": icons_of(shared, p) })).map(|()| json!({ "shown": true })),
         // What the page looks like now, for the list on this screen; it is kept nowhere.
         "panel.picture" if !shared.shown.load(Ordering::SeqCst) => Err("the list belongs to a session, and none is shown now".into()),
         "panel.picture" => match p["data"].as_str() {
@@ -1365,6 +1373,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             if let Ok(desktop) = shared.desktop.try_lock() {
                 shared.arrange(desktop.as_ref());
             }
+            icons_of(shared, p);
             shared.overlay.card(p).map(|()| json!({ "shown": true }))
         }
         "check" => shared.overlay.check(p).map(|()| json!({ "drawn": true })),

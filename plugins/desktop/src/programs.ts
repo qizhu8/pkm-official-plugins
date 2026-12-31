@@ -122,13 +122,14 @@ export class Programs {
     }
     const all = this.installed.all.map(p => ({ ...p })), { windows } = await l.request<{ windows: Array<{ id: number; app: string; title: string; elevated: boolean }> }>("show.windows", {}, 10_000).catch(() => ({ windows: [] }));
     for (const w of windows) {
-      const a = await l.request<{ id?: string; path?: string; product?: string; version?: string; maker?: string } | null>("about", { window: w.id }, 5000).catch(() => null);
+      const a = await l.request<{ id?: string; path?: string; product?: string; /** What its file calls it. */ says?: string; version?: string; maker?: string } | null>("about", { window: w.id }, 5000).catch(() => null);
       // The process says best which it is. Two files of the same name in two places are two programs.
       const its = (x: Program) => a?.id && x.id === a.id || x.exe.toLowerCase() === w.app.toLowerCase() && (!a?.path || !x.path || same(a.path, x.path));
-      let p = all.find(x => x.window === undefined && !!a?.id && x.id === a.id) ?? all.find(x => x.window === undefined && its(x));
-      if (all.some(x => x.window !== undefined && its(x))) p = undefined;
+      // Another window of one that is there already.
+      if (all.some(x => x.window !== undefined && its(x))) continue;
+      const p = all.find(x => x.window === undefined && !!a?.id && x.id === a.id) ?? all.find(x => x.window === undefined && its(x));
       const more = { window: w.id, title: w.title, ...(a?.version ? { version: a.version } : {}), ...(a?.maker ? { maker: a.maker } : {}), ...(w.elevated ? { never: "admin" as const } : {}) };
-      if (p) Object.assign(p, more); else all.push({ id: "", name: a?.product && !/\.exe$/i.test(a.product) ? a.product : w.title || w.app.replace(/\.exe$/i, ""), exe: w.app, path: a?.path ?? "", store: false, ...more, ...(neverOf(w.app, blocked, allowed, w.elevated)) });
+      if (p) Object.assign(p, more); else all.push({ id: "", name: [a?.says, a?.product].find(n => n && !/\.exe$/i.test(n)) || w.title || w.app.replace(/\.exe$/i, ""), exe: w.app, path: a?.path ?? "", store: false, ...more, ...(neverOf(w.app, blocked, allowed, w.elevated)) });
     }
     for (const m of books) {
       const real = m.functions.filter(f => f.state !== "absent"), names = namesOf(m), its = all.filter(p => isOf(m, p));
@@ -138,7 +139,8 @@ export class Programs {
   }
   /** For the page: the first of what fits. With no match the nearest ones, said so. */
   async find(q: string, most = 60): Promise<{ programs: Program[]; more: number; nearest?: true }> {
-    const all = await this.all(), hits = search(all, q);
+    // What PKM does not work in is there only for whoever asks for it by name.
+    const all = await this.all(), hits = search(all, q).filter(p => q.trim() || !p.never);
     if (hits.length || !q.trim()) return { programs: hits.slice(0, most), more: Math.max(0, hits.length - most) };
     const want = low(q), near = all.filter(p => !p.never).map(p => ({ p, d: Math.min(...[p.name, ...(p.names ?? []), stem(p.exe)].map(n => typos(want, low(n).slice(0, want.length + 2), 9))) })).sort((a, b) => a.d - b.d).slice(0, 3).filter(x => x.d <= Math.max(3, want.length / 2));
     return { programs: near.map(x => x.p), more: 0, nearest: true };
@@ -162,13 +164,15 @@ export class Programs {
   }
   /** Each manual with its program as it is now: open, or gone from its place. A manual that has none yet gets the only program of that file name; with two of
    *  that name he is asked. */
-  async mine(): Promise<Record<string, { program?: Kept; open: boolean; gone?: true }>> {
+  async mine(also: string[] = []): Promise<Record<string, { program?: Kept; open: boolean; gone?: true }>> {
     const all = await this.all(), out: Record<string, { program?: Kept; open: boolean; gone?: true }> = {};
     for (const m of await manuals(this.host.ctx())) {
       const k = keptOf(m), its = all.filter(p => isOf(m, p)), bound = !!(k?.id || k?.path), known = its.filter(p => p.id || p.path);
       if (!bound && known.length === 1) await this.bind(m.app, known[0]);
       out[m.app] = { ...(bound ? { program: k! } : known.length === 1 ? { program: kept(known[0]) } : {}), open: its.some(p => p.window !== undefined), ...(all.length && (bound ? !its.length : known.length > 1) ? { gone: true as const } : {}) };
     }
+    // Programs without a manual, for their icons: the only one of that file name.
+    for (const id of also) if (!out[id]) { const its = all.filter(p => idOf(p.exe) === id && (p.id || p.path)); if (its.length === 1) out[id] = { program: kept(its[0]), open: its[0].window !== undefined }; }
     return out;
   }
   /** This manual is of this program from now on: his choice. */

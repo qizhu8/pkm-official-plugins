@@ -275,7 +275,7 @@ export function createPlugin(options: Options = {}) {
       const timer = setInterval(() => { if (task.final) over(null); }, 300), late = setTimeout(() => over(null), 5 * 60_000);
       const over = (p: Program | null) => { off(); clearInterval(timer); clearTimeout(late); resolve(p); };
     });
-    await link.request("card", { ...g, card: "which", title: fill(w.which.title, { name }), rows: [...(ask.length > 1 ? [{ style: "choice", id: "program", text: w.which.one, value: "0", items: ask.map((p, i) => ({ id: String(i), label: label(p) })) }] : [{ style: "text", text: label(ask[0]) }]), { style: "note", text: fill(w.which.note, { name }) }],
+    await link.request("card", { ...g, card: "which", title: fill(w.which.title, { name }), rows: [...(ask.length > 1 ? [{ style: "choice", id: "program", text: w.which.one, value: "0", items: ask.map((p, i) => ({ id: String(i), label: label(p), ...(p.id ? { icon: p.id } : {}) })) }] : [{ style: "text", text: label(ask[0]), ...(ask[0].id ? { icons: [ask[0].id] } : {}) }]), { style: "note", text: fill(w.which.note, { name }) }],
       buttons: [{ id: "yes", label: ask.length > 1 ? w.which.this : w.which.yes, primary: true }, { id: "no", label: w.which.no }] });
     const p = await said;
     await link.request("card.hide", { card: "which" }).catch(() => undefined);
@@ -332,6 +332,7 @@ export function createPlugin(options: Options = {}) {
       }
       task.record.apps = [...new Set(got.map(p => p.exe.toLowerCase()))];
       task.record.appNames = Object.fromEntries(got.map(p => [p.exe.toLowerCase(), p.names?.[0] ?? p.name]));
+      task.record.appEntries = Object.fromEntries(got.flatMap(p => p.id || p.path ? [[p.exe.toLowerCase(), p.id || p.path]] : []));
       task.programs = Object.fromEntries(got.filter(p => p.id).map(p => [p.exe.toLowerCase(), p.id]));
       return null;
     };
@@ -1246,7 +1247,7 @@ export function createPlugin(options: Options = {}) {
         "programs.fresh": async (_args: any, _c, info) => { pageOnly(info); programs.again(); return {}; },
         "programs.icon": async (args: any, _c, info) => { pageOnly(info); return { data: await programs.icon(String(args?.id ?? "")) }; },
         "programs.file": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); return { program: await programs.file() }; },
-        "programs.mine": async (_args: any, _c, info) => { pageOnly(info); return programs.mine(); },
+        "programs.mine": async (args: any, _c, info) => { pageOnly(info); return programs.mine((Array.isArray(args?.also) ? args.also : []).map(String).slice(0, 500)); },
         "programs.bind": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); const p = await programs.one(args?.program ?? {}), app = String(args?.app ?? ""); if (idOf(p.exe) !== app) throw new Error(fill(words(lang).which.other, { name: p.name })); await programs.bind(app, p); void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined); return {}; },
         "programs.named": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); await programs.named(await programs.one(args?.program ?? {}), clean(args?.name, 80), args?.move === true); return {}; },
         "programs.names": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); await programs.setNames(String(args?.app ?? ""), (Array.isArray(args?.names) ? args.names : []).map(String), args?.move === true); return {}; },

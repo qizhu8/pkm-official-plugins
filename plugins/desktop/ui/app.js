@@ -110,7 +110,7 @@
     if (into.dataset.of === (r?.id ?? "") && into.dataset.lang === lang && into.childElementCount) return;
     into.dataset.of = r?.id ?? ""; into.dataset.lang = lang;
     if (!r) { const i = Tip.set(el("button", { type: "button", className: "pkm-btn icon" }, icon("info")), t("dc.ask.note"), t("dc.empty")); i.setAttribute("aria-label", t("dc.ask.note")); into.replaceChildren(i); return; }
-    const x = el("button", { type: "button" }, icon("close")), chip = Tip.set(el("span", { className: "pkm-chip dc-chip" }, icon("book"), el("span", { textContent: r.name, dir: "auto" }), x), t("dc.ask.manual", { name: r.name }), t("dc.loop.note"));
+    const x = el("button", { type: "button" }, icon("close")), chip = Tip.set(el("span", { className: "pkm-chip dc-chip" }, Chooser.face(Known.real(r.id), r.name), el("span", { textContent: r.name, dir: "auto" }), x), t("dc.ask.manual", { name: r.name }), t("dc.loop.note"));
     x.setAttribute("aria-label", t("dc.ask.without", { name: r.name }));
     x.onclick = () => { not = r.id; inApp = null; render(); $("goal").focus(); };
     const most = el("input", { id: "ask-most", className: "pkm-input", type: "number", min: 1, max: 300, step: 1, value: "20" });

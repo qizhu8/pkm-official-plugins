@@ -106,6 +106,7 @@ export interface TaskRecord {
   apps?: string[];
   /** What they are called: file name → the name he knows. */
   appNames?: Record<string, string>;
+  /** What Windows starts them by: for their icons. */ appEntries?: Record<string, string>;
   state: TaskState;
   reason?: string;
   createdAt: number;
@@ -301,6 +302,7 @@ const summarize = (a: Action): string => {
 export interface GrantAsk {
   /** What the programs of the limit are called: file name → name. */
   names?: Record<string, string>;
+  /** What Windows starts them by: for their icons. */ entries?: Record<string, string>;
   kind: "task" | "session";
   goal: string;
   web?: TaskRecord["web"];
@@ -344,9 +346,11 @@ const sessionTimes = (minutes: number) => [...new Set([minutes, 15, 60, 120])].f
 export function grantCard(lang: Lang, ask: GrantAsk) {
   const w = words(lang), { settings } = ask, now = ask.now ?? Date.now(), minute = ask.minuteMs ?? 60_000;
   const text = (t: string) => ({ style: "text", text: t }), note = (t: string) => ({ style: "note", text: t });
+  const withIcons = (icons: string[], t: string) => ({ ...text(t), ...(icons.length ? { icons } : {}) });
   const screens = (ask.displays?.length ?? 0) > 1 ? [{ style: "choice", id: "screen", text: w.grantScreen, value: "auto", items: [{ id: "auto", label: w.grantScreenAuto },
     ...ask.displays!.map(d => ({ id: String(d.number), label: `${d.number}${w.places[d.place] ? ` (${w.places[d.place]})` : ""}` }))] }] : [];
-  const apps = text(ask.apps?.length ? fill(w.grantAppsOnly, { apps: ask.apps.map(a => { const n = ask.names?.[a]; return n && n.toLowerCase() !== a.replace(/\.exe$/, "") ? `${n} (${a})` : a; }).join(", ") }) : w.grantApps);
+  const icons = ask.apps?.flatMap(a => ask.entries?.[a] ?? []) ?? [];
+  const apps = withIcons(icons, ask.apps?.length ? fill(w.grantAppsOnly, { apps: ask.apps.map(a => { const n = ask.names?.[a]; return n && n.toLowerCase() !== a.replace(/\.exe$/, "") ? `${n} (${a})` : a; }).join(", ") }) : w.grantApps);
   const noticing = ask.apps?.filter(a => WEB_APPS.test(a)) ?? [];
   const reads = noticing.length ? [note(fill(w.grantReader, { apps: noticing.join(", ") }) + (noticing.some(a => /^code/i.test(a)) ? w.grantReaderCode : ""))] : [];
   const doubt = ask.ahead?.doubt, parts = ask.ahead?.parts ?? [];
@@ -579,7 +583,7 @@ export class DesktopTask {
     if (task) this.record.limits = { tokens: this.settings.maxTokens, minutes: this.settings.workMinutes, steps: this.settings.maxSteps, ...this.shownLimits() };
     const nextUntil = Date.now() + this.settings.grantMinutes * this.minute;
     const next = task && this.around.who?.key && this.around.allowNext ? { short: this.around.who.short, until: nextUntil } : undefined;
-    const d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, ...(this.record.appNames ? { names: this.record.appNames } : {}), hands: this.record.hands, ways: this.record.ways?.only, most: this.record.most, ...(task && this.ahead ? { ahead: this.ahead } : {}), direct, job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, ...(task && this.around.who?.key && this.settings.keepSeen !== false ? { shows: this.around.who.short } : {}), minuteMs: this.minute });
+    const d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, ...(this.record.appNames ? { names: this.record.appNames } : {}), ...(this.record.appEntries ? { entries: this.record.appEntries } : {}), hands: this.record.hands, ways: this.record.ways?.only, most: this.record.most, ...(task && this.ahead ? { ahead: this.ahead } : {}), direct, job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, ...(task && this.around.who?.key && this.settings.keepSeen !== false ? { shows: this.around.who.short } : {}), minuteMs: this.minute });
     if (!d.allow) {
       if (/^(user|approval):/.test(d.by)) this.around.refused?.();
       if (!this.final) await this.end("denied", d.by === "timeout" ? "you did not allow it within 5 minutes" : "you did not allow it");

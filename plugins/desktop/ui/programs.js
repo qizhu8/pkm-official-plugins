@@ -5,10 +5,10 @@
   const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children.filter(Boolean)); return e; };
   const mark = (name, cls = "") => el("span", { className: `codicon codicon-${name} ${cls}`, ariaHidden: "true" }), icons = new Map(), called = p => p.names?.[0] ?? p.name;
   const icon = id => { if (!icons.has(id)) icons.set(id, call("programs.icon", { id }).then(r => r.data, () => null)); return icons.get(id); };
-  const picture = p => {
-    const at = el("span", { className: "dc-icon", ariaHidden: "true" }, mark("window"));
-    if (!p.id) return at;
-    void icon(p.id).then(data => { if (data) at.replaceChildren(el("img", { src: `data:image/png;base64,${data}`, alt: "", width: 16, height: 16 })); });
+  /** The sign of a program, the same everywhere: its icon as Windows has it; without one its first letter. */
+  const face = (p, name = p ? called(p) : "") => {
+    const at = el("span", { className: "dc-icon", ariaHidden: "true" }, el("span", { className: "dc-letter", textContent: [...name.trim()][0]?.toUpperCase() ?? "?" })), entry = p?.id || p?.path;
+    if (entry) void icon(entry).then(data => { if (data) at.replaceChildren(el("img", { src: `data:image/png;base64,${data}`, alt: "", draggable: false })); });
     return at;
   };
   let input = null, box = null, list = null, note = null, chosen = null, found = [], at = -1, asked = 0, soon = null, quiet = false, missing = null, changed = () => undefined;
@@ -31,7 +31,7 @@
     found = r.programs;
     list.replaceChildren(...(r.nearest ? [el("li", { className: "dc-say", textContent: found.length ? t("dc.which.nearest", { name: input.value }) : t("dc.which.none", { name: input.value }) })] : []), ...found.flatMap((p, i) => {
       const more = [p.never ? t(`dc.which.never.${p.never}`) : "", p.manual?.of ? t("dc.which.known", p.manual) : "", p.window !== undefined ? p.title || t("dc.which.open.head") : "", p.maker ?? "", p.store ? t("dc.which.store") : "", p.path || p.exe].filter(Boolean).join("\n");
-      const li = el("li", { id: `which-${i}`, className: `${p.never ? "never" : ""}${p.window !== undefined ? " open" : ""}` }, picture(p), el("span", {}, el("strong", { textContent: called(p), dir: "auto" }), twice(p) ? el("span", { className: "dc-small", textContent: p.path || p.exe, dir: "auto" }) : null), p.never ? mark("circle-slash") : p.manual?.of ? el("span", { className: "dc-small", textContent: `${p.manual.proven}/${p.manual.of}` }) : null);
+      const li = el("li", { id: `which-${i}`, className: `${p.never ? "never" : ""}${p.window !== undefined ? " open" : ""}` }, face(p), el("span", {}, el("strong", { textContent: called(p), dir: "auto" }), twice(p) ? el("span", { className: "dc-small", textContent: p.path.split(/[\\/]/).at(-2) || p.exe, dir: "auto" }) : null), p.never ? mark("circle-slash") : p.manual?.of ? el("span", { className: "dc-small", textContent: `${p.manual.proven}/${p.manual.of}` }) : null);
       Tip.set(li, more);
       li.setAttribute("role", "option"); li.setAttribute("aria-disabled", String(!!p.never));
       li.onpointerdown = e => { e.preventDefault(); pick(p); };
@@ -85,7 +85,9 @@
     if (!best) { say(t("dc.which.none", { name })); input.focus(); return null; }
     // The question gives the cursor back to the field: the list stays closed then.
     quiet = true;
-    const yes = await PKM.confirm({ title: t("dc.which.mean", { name, program: called(best) }), message: best.maker || best.path || best.exe, ok: t("dc.which.yes"), cancel: t("dc.which.other") });
+    const asked = PKM.confirm({ title: t("dc.which.mean", { name, program: called(best) }), message: best.maker || best.path || best.exe, ok: t("dc.which.yes"), cancel: t("dc.which.other") });
+    document.querySelector(".pkm-dialog h3")?.prepend(face(best), " ");
+    const yes = await asked;
     setTimeout(() => { quiet = false; if (!yes) void ask(); });
     if (yes) {
       await call("programs.named", { program: best.id ? { id: best.id } : { window: best.window }, name, move: true });
@@ -130,5 +132,5 @@
     if (missing?.app === app) return;
     missing = { app, then }; chosen = null; input.value = ""; say(t("dc.which.gone", { name }));
   }
-  window.Chooser = { mount, lost, sure, names, called, icon, take, get chosen() { return chosen; }, get id() { return chosen && (chosen.id ? { id: chosen.id } : { window: chosen.window }); } };
+  window.Chooser = { mount, lost, face, sure, names, called, icon, take, get chosen() { return chosen; }, get id() { return chosen && (chosen.id ? { id: chosen.id } : { window: chosen.window }); } };
 })();

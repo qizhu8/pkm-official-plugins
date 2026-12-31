@@ -543,6 +543,7 @@ impl Overlay for Recorded {
         let one = |win: Win| v.0.ink(win).map(|(at, inks, scale)| json!({ "at": [at.x, at.y, at.width, at.height], "scale": scale, "ink": inks.iter().map(|i| match i {
             Ink::Round { rect: r, radius, color, alpha } => json!({ "is": "round", "at": [r.x, r.y, r.width, r.height], "radius": radius, "color": color, "alpha": alpha }),
             Ink::Icon { icon, rect: r, color } => json!({ "is": "icon", "icon": format!("{icon:?}"), "at": [r.x, r.y, r.width, r.height], "color": color }),
+            Ink::Logo { rect: r, .. } => json!({ "is": "logo", "at": [r.x, r.y, r.width, r.height] }),
             Ink::Line { text, rect: r, size, bold, color, center, .. } => json!({ "is": "line", "text": text, "at": [r.x, r.y, r.width, r.height], "size": size, "bold": bold, "color": color, "center": center }),
             _ => Value::Null,
         }).collect::<Vec<_>>() }));
