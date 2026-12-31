@@ -418,6 +418,9 @@ impl Painting<'_> {
         let end = from + seconds * 1000 - 500;
         let part = |of: f64| from + ((end - from) as f64 * of) as u64;
         let most = |rate: f64| (rate * end.saturating_sub(now()) as f64 / 1000.0 * 0.9) as usize;
+        let mut meant = None;
+        // A poster needs its time: in a few seconds the areas alone, by the nearest colours, are more of a picture.
+        let short = way == "outlines" && seconds < 15;
         let mut has = studio.has();
         if let Some(h) = &mut has {
             self.measures(h)?;
@@ -429,7 +432,7 @@ impl Painting<'_> {
         let takes;
         match way {
             // With the colours and pens of a program: colours mixed by dots, or a poster with a line around its forms (styles.rs).
-            "outlines" | "dots" if has.is_some() => {
+            "outlines" | "dots" if has.is_some() && !short => {
                 let h = has.as_ref().expect("just looked");
                 let palette: Vec<Rgb> = h.colours.iter().map(|c| c.0).collect();
                 let lit = if way == "outlines" { styles::lit(pic, 1.6, 0.45) } else { styles::lit(pic, 1.25, 0.45) };
@@ -437,14 +440,19 @@ impl Painting<'_> {
                 // What is painted with broad pens first: the poster itself, or the ground on which the dots lie.
                 let under = sheet.as_ref().map_or_else(|| lit.blurred((pic.w.max(pic.h) / 90).max(2)), |s| s.flat.clone());
                 let p = art::Painter::new(&under, palette.clone(), Vec::new(), Some(h.pens.iter().map(|p| p.0).collect()));
+                let plain = art::Painter::new(pic, palette.clone(), Vec::new(), Some(p.pens.clone()));
                 let tools = studio.tools(self.desktop, &p.palette, &p.pens, Ink::Smooth).map_err(End::Broken)?;
                 let mut b = self.hold(tools, rate, studio.takes().unwrap_or(Takes::CAREFUL));
                 if !goes_on { self.covers(&mut b, &p, &under)?; }
-                if studio.takes().is_none() {
+                // Never on a picture that stays: what it tries there would lie over it. It goes on at the careful pace then.
+                if studio.takes().is_none() && !goes_on {
                     b.takes = self.learns(&mut b, &p, &under)?;
                     b.known = b.takes;
-                    if !goes_on { self.covers(&mut b, &p, &under)?; }
+                    self.covers(&mut b, &p, &under)?;
                 }
+                // The shares are of the time in which it draws, not of what measuring and computing took.
+                let drawing = now().min(end);
+                let part = |of: f64| drawing + ((end - drawing) as f64 * of) as u64;
                 if let Some(s) = &sheet {
                     if !goes_on && h.fill.is_some() {
                         let a = art::outlines(&under, &p, most(b.rate));
@@ -456,8 +464,14 @@ impl Painting<'_> {
                     }
                     // The borders are smooth already where the bucket was; the time is for the lines.
                     count += self.paints(&mut b, &p, &under, part(0.62))?;
-                    let lines = b.takes.fits(&s.lines(pic, &palette, &p.pens, styles::INNER));
+                    let own = s.lines(pic, &palette, &p.pens, styles::INNER);
+                    let mut whole = s.flat.clone();
+                    styles::draws(&mut whole, &palette, &p.pens, &own);
+                    meant = Some(whole);
+                    let lines = b.takes.fits(&own);
                     count += self.strokes(&mut b, &lines, end)?;
+                } else if !styles::mixing(pic, &lit, &plain, &self.paper()?, most(b.rate)) {
+                    count += self.paints(&mut b, &plain, pic, end)?;
                 } else {
                     if !goes_on { count += self.paints(&mut b, &p, &under, part(0.18))?; }
                     for d in styles::dots(&lit, &p, most(b.rate)) {
@@ -490,12 +504,10 @@ impl Painting<'_> {
                 if !goes_on {
                     self.covers(&mut b, &p, pic)?;
                 }
-                if studio.takes().is_none() {
+                if studio.takes().is_none() && !goes_on {
                     b.takes = self.learns(&mut b, &p, pic)?;
                     b.known = b.takes;
-                    if !goes_on {
-                        self.covers(&mut b, &p, pic)?;
-                    }
+                    self.covers(&mut b, &p, pic)?;
                 }
                 if lines {
                     let a = art::outlines(pic, &p, most(b.rate));
@@ -563,7 +575,8 @@ impl Painting<'_> {
         }
         let took = (now() - from) as f64 / 1000.0;
         let seen = self.paper()?;
-        let mut r = judged(way, pic, &seen, has.as_ref());
+        let mut r = judged(if short { "dots" } else { way }, pic, &seen, has.as_ref(), meant);
+        if r["way"].is_string() { r["way"] = json!(way); }
         // Which of its pens drew, by where they are chosen, and how broad.
         if let Some(h) = &has {
             r["widths"] = h.pens.iter().filter_map(|(w, c)| c.last().map(|c| json!([c.at.x, c.at.y, w]))).collect();
@@ -629,13 +642,13 @@ pub fn compare(way: &str, pic: &Pic, seen: &Pic) -> Value {
 }
 
 /// The same with what this program has: how much is possible with its colours. A poster leaves colours out on purpose: it is as good as it is the poster it should be.
-pub fn judged(way: &str, pic: &Pic, seen: &Pic, has: Option<&Tools>) -> Value {
+pub fn judged(way: &str, pic: &Pic, seen: &Pic, has: Option<&Tools>, meant: Option<Pic>) -> Value {
     let mut r = compare(way, pic, seen);
     let (Some(h), true) = (has, r["like"].is_number()) else { return r };
     let palette: Vec<Rgb> = h.colours.iter().map(|c| c.0).collect();
     if way == "outlines" {
         let pens: Vec<i32> = h.pens.iter().map(|p| p.0.max(1)).collect();
-        (r["like"], r["most"]) = (json!(art::likeness(&styles::sheet(pic, &palette, &pens, styles::INNER), seen).round()), json!(100));
+        (r["like"], r["most"]) = (json!(art::likeness(&meant.unwrap_or_else(|| styles::sheet(pic, &palette, &pens, styles::INNER)), seen).round()), json!(100));
     } else {
         r["most"] = json!(best(pic, &palette));
     }

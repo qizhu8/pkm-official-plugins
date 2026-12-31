@@ -51,6 +51,7 @@ export class Explorer {
   private dearest = 0;
   constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { app: string; title: string; limit: number; mode?: Mode; about?: string; /** Functions he asked for by a click: also one that was given up. */ want?: string[]; /** Only look, try nothing: no credits. */ look?: boolean; /** Look into its maker's pages and others on the web, through Real Browser. */ read?: boolean; readMs?: number; /** Without the quick round (tests of the closer look). */ sweep?: boolean; /** How many openings deep: 1, what the window shows. */ levels?: number; /** How long he is waited for. */ waitMs?: number }, private readonly changed: () => void) {
     this.stage = new Stage(task);
+    if ((o.mode ?? "own") === "own") this.stage.pace = "brisk";
     this.stage.guarded = true;
     this.stage.say = (what, more) => this.note(what, more);
     this.about = o.about ?? "";
@@ -415,7 +416,7 @@ export class Explorer {
       line.push(...plans);
       this.changed();
     };
-    const text = await this.think(messages, 8000, more => { const e = reading.feed(more); if (e.plans.length || e.bare.length) turn = turn.then(() => put(e)); }, true);
+    const text = await this.think(messages, about ? 2500 + 600 * about.size : 8000, more => { const e = reading.feed(more); if (e.plans.length || e.bare.length) turn = turn.then(() => put(e)); }, true);
     await turn;
     const said = read(text);
     if (said.about) this.says = said.about;
