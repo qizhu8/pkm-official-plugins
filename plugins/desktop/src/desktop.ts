@@ -185,6 +185,8 @@ export interface TaskRecord {
   model?: string;
   speed: string;
   result?: { status: "done" | "partly" | "failed" | "stopped"; summary: string };
+  /** What it brought, by the name of the part, as it was read in the program. */
+  values?: Record<string, string>;
 }
 
 export interface Settings {
@@ -1517,11 +1519,11 @@ export class DesktopTask {
   }
 
   /** `ownAgent`: PKM's own loop, which may use `open` and works without pictures; then a review waits for one. */
-  async act(actions: Action[], intent: string, expect?: Expectation[], next?: string, ownAgent = false, of: { step?: StepRecord; more?: boolean; said?: string[]; /** The user said yes to exactly this, with its values. */ reviewed?: boolean } = {}): Promise<Acted> {
+  async act(actions: Action[], intent: string, expect?: Expectation[], next?: string, ownAgent = false, of: { step?: StepRecord; more?: boolean; said?: string[]; /** The user said yes to exactly this, with its values. */ reviewed?: boolean; /** An Action of PKM opens the program it works in. */ opens?: true } = {}): Promise<Acted> {
     this.record.next = next?.trim() ? withoutTyped(next, Array.isArray(actions) ? actions : []) : undefined;
     const frame = this.frame;
     const bounds = frame ? { width: frame.width, height: frame.height } : undefined;
-    const known = ownAgent && Array.isArray(actions) ? actions.filter(a => a?.type !== "open") : actions;
+    const known = (ownAgent || of.opens) && Array.isArray(actions) ? actions.filter(a => a?.type !== "open") : actions;
     // Places on the screen itself (the known way) are not those of a picture.
     const placed = Array.isArray(known) && known.some(a => (a as { space?: string })?.space === "screen");
     const problems = Array.isArray(known) && !known.length && actions.length ? [] : checkParamsV2("act", { sessionId: this.id, actions: known, intent }, placed ? undefined : bounds);

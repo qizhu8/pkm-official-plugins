@@ -275,7 +275,9 @@ export class Loop {
       if (this.o.auto && !this.sketch && !this.task.final && (open.length || this.missed.length || this.task.record.checks?.some(c => !c.proof))) return this.rest(parts.filter(p => this.did.includes(p) && !left.includes(p.plan.name)).map(p => p.plan.name), open);
       // With one of his own in it the same words may mean something new the next time.
       if (!left.length && !this.missed.length && !this.sketch && !this.byHim && !parts.some(p => p.his || this.by.get(p)?.byHim)) { await this.keepParts(); if (!this.o.auto?.inner) this.task.record.keeps = true; }
-      const says = `${left.length ? fill(this.w.left, { done, all, left: left.join(", ") }) : all === 1 ? this.w.doneOne : fill(this.w.done, { all })}${this.missed.length ? ` ${fill(this.w.look, { what: this.missed.join(", ") })}` : ""}${this.sketch ? `${left.length ? "." : ""} ${this.w.bySketch}` : ""}`;
+      // What a sum came to is what was wanted: it is said, and stands in the result as a value for whoever goes on with it.
+      for (const p of parts) if (this.did.includes(p) && !p.gives && !p.other && !this.by.has(p)) { const c = p.plan.check, v = "text" in c && /^-?[\d.]+$/.test(c.text) ? await this.stage.reads(c.text, c.in).catch(() => null) ?? c.text : null; if (v !== null) this.facts.push(`${p.plan.name}: ${v}`), this.task.record.values = { ...this.task.record.values, [p.plan.name]: v }; }
+      const says = `${left.length ? fill(this.w.left, { done, all, left: left.join(", ") }) : all === 1 ? this.w.doneOne : fill(this.w.done, { all })}${this.missed.length ? ` ${fill(this.w.look, { what: this.missed.join(", ") })}` : ""}${this.sketch ? `${left.length ? "." : ""} ${this.w.bySketch}` : ""}${this.facts.length ? ` ${this.facts.join("; ")}` : ""}`;
       if (!this.task.final) await this.task.end(left.length || this.missed.length ? "failed" : "done", says, says);
       return null;
     } catch (error) {
