@@ -4,6 +4,7 @@
  *
  * What may change, open, save, send or delete something is never pressed here, whatever the plan says.
  */
+import { drifted } from "./evidence.js";
 import type { DesktopTask } from "./desktop.js";
 import { type Fresh, judge, type Judged } from "./judge.js";
 import { title } from "./mask.js";
@@ -11,12 +12,12 @@ import { clean } from "./request.js";
 import { kindOf } from "./safety.js";
 import { Timeline } from "./timeline.js";
 
-export interface Thing { /** The named group of the window it stands in. */ group?: string; k: string; role: string; name: string; id?: string; state?: string; value?: string; /** What has to be opened first. */ via?: string; /** It was opened, and what is behind it is written down. */ opened?: true; /** Something can be opened from it; `size` on the screen, where a place inside of it matters. */ opens?: true; size?: [number, number]; at: [number, number]; rect: number[] }
+export interface Thing { /** It says no name itself: its tip does, and this is its place in the window. */ rel?: [number, number]; /** The named group of the window it stands in. */ group?: string; k: string; role: string; name: string; id?: string; state?: string; value?: string; /** What has to be opened first. */ via?: string; /** It was opened, and what is behind it is written down. */ opened?: true; /** Something can be opened from it; `size` on the screen, where a place inside of it matters. */ opens?: true; size?: [number, number]; at: [number, number]; rect: number[] }
 export type Spot = [number, number];
 /** Places are parts of the paper, from 0,0 at its upper left to 1,1. */
 export type Step = { press: string } | { key: string } | { drag: Spot[] } | { point: Spot } | { type: string } | { set: string; to: number } | { wait: number };
 export type Shape = "drag" | "line" | "rectangle" | "ellipse" | "point" | "area" | "shape";
-export type Check = { ink: Shape; colour?: string; filled?: boolean; /** So many px broad the line is wished. */ broad?: number } | { gone: true } | { picture: string } | { selected: string } | { text: string; in?: string } | { size: true } | { opens: string } | { width: "more" | "less" } | { value: string; is: "more" | "less" } | { changes: string };
+export type Check = { ink: Shape; colour?: string; filled?: boolean; /** So many px broad the line is wished. */ broad?: number } | { gone: true } | { view: true } | { picture: string } | { selected: string } | { text: string; in?: string } | { size: true } | { opens: string } | { width: "more" | "less" } | { value: string; is: "more" | "less" } | { changes: string };
 export interface Plan { name: string; zh?: string; area: string; role?: string; expect: string; before?: Step[]; steps: Step[]; check: Check; undo?: Step[]; cautions?: Array<{ kind?: string; text: string }>; from?: string }
 /** `blocked`: it could not even be done, which says nothing about the function. */
 export type Verdict = "proven" | "partly" | "not-seen" | "not-tried" | "blocked" | "stopped";
@@ -26,11 +27,13 @@ export interface Tried { verdict: Verdict; say?: Say; saw: string; why?: string;
 interface Paper { window: number[]; app: string; scale: number; paper: number[] | null; colour: number[] | null; at: Array<number[] | null>; figures?: Fresh[] | null }
 export class Halt extends Error {}
 /** Something is in the way that he can clear: he is asked, and it waits (explore.ts). */
-export type Need = "text" | "paper" | "none" | "closed" | "stuck" | "further" | "unsure";
+export type Need = "text" | "paper" | "none" | "closed" | "stuck" | "further" | "unsure" | "view";
 export class Lost extends Halt { constructor(readonly need: Need, message: string) { super(message); } }
 const TEXT = "there is text in it already", DRAWN = "there is something on the paper already";
 const UNSURE = "it does not say whether something is in it";
-export const needOf = (full: string): Need => full === TEXT ? "text" : full === UNSURE ? "unsure" : "paper";
+/** Something is open in it that says nothing of itself: a part, a map. */
+const VIEW = "something is open in it";
+export const needOf = (full: string): Need => full === TEXT ? "text" : full === VIEW ? "view" : full === UNSURE ? "unsure" : "paper";
 /** A field or a text of the window in front, whole; `text` absent: it does not tell. */
 interface Text { role: string; name: string; rect: number[]; text?: string | null; look?: string | null; /** Nobody can write in it. */ fixed?: boolean | null }
 
@@ -83,7 +86,7 @@ export function wanted(shape: Shape, way: Spot[], filled = false): { ink: Spot[]
 }
 
 /** A press by the program's own interface; nobody waits after it but who looks for what it did. `size`: for the frame around it. */
-export const byInterface = (t: Thing): Record<string, unknown> => ({ type: "press_element", x: t.at[0], y: t.at[1], space: "screen", role: t.role, name: t.name, id: t.id ?? "", ...(t.size ? { size: t.size } : {}), waitMs: 0 });
+export const byInterface = (t: Thing): Record<string, unknown> => ({ type: "press_element", x: t.at[0], y: t.at[1], space: "screen", role: t.role, name: t.rel ? "" : t.name, id: t.id ?? "", ...(t.size ? { size: t.size } : {}), waitMs: 0 });
 const placed = (t: Thing) => `${t.role}|${t.name}|${t.id ?? ""}|${t.state ?? ""}|${t.at.join()}`;
 interface Start { there?: Thing[]; told?: string; size?: number[]; width?: number; number?: number; numbers?: Map<string, number>; /** Pixels that were drawn before they had to go. */ ink?: number; texts: string[] }
 
@@ -113,7 +116,7 @@ export class Stage {
   pace: "fast" | "brisk" = "fast";
   /** Pressed by the program's own interface in this run already, and it did what a press does: no way for the mouse. */
   readonly easy = new Set<string>();
-  async send(...actions: Array<Record<string, unknown>>) {
+  async send(...actions: Array<Record<string, unknown>>): Promise<void> {
     if (!(await this.task.myTurn())) throw new Halt("the task is over");
     // His other texts stand in the same window: nothing is typed or pressed while one of them is in front.
     if (this.tab && !this.toTab && actions.some(a => a.type !== "move" && a.type !== "wait") && /^(away|gone)$/.test(await this.inTab())) throw new Error("another tab is in front");
@@ -124,8 +127,17 @@ export class Stage {
     if (this.his !== null) for (const a of actions) if (a.type === "type") this.typed.push(String(a.text ?? ""));
     const at = performance.now(), r = await this.task.acts<{ status: string; reason?: string; results?: Array<{ error?: string }> }>({ actions, speed: this.pace }, 60_000, this.asksConsole).finally(() => this.time.count("hands", performance.now() - at));
     if (r.status === "interrupted" || r.status === "paused") throw new Interrupted("you took the mouse or the keyboard");
-    if (r.status !== "completed") throw new Error(r.results?.map(x => x.error).find(Boolean) ?? r.reason ?? r.status);
+    if (r.status !== "completed") {
+      const why = r.results?.map(x => x.error).find(Boolean) ?? r.reason ?? r.status, done = Math.max(0, r.results?.findIndex(x => x.error) ?? 0);
+      // Something it pressed opened another program, which is in front now: nothing was done there. Its own window comes back, and it is done there.
+      if (/is not one of the apps allowed/.test(why) && !this.returning && !actions.some(a => a.type === "open")) {
+        this.returning = true;
+        try { this.say("led outside", { why }); await this.comeBack(); return await this.send(...actions.slice(done)); } finally { this.returning = false; }
+      }
+      throw new Error(why);
+    }
   }
+  private returning = false;
   async windows() { return (await this.ask<{ windows: Array<{ window?: number; app: string; title?: string; front?: boolean; minimized?: boolean }> }>("own.windows", {}, 15_000)).windows.filter(w => w.window !== undefined); }
   /** Where the paper was before anything was on it: a line over all of it, or a fill, makes two of it to the eye. It goes along with its window. */
   private kept: { window: number[]; paper: number[]; colour: number[] | null } | null = null;
@@ -222,10 +234,51 @@ export class Stage {
     [this.window, this.app, this.tab, this.docs] = was; this.last = null;
     return false;
   }
+  /** A page to write in, by the list of all texts: one without a name is in no list of controls. */
+  hasPage = async () => ((await this.texts()).texts ?? []).some(t => !t.fixed && (t.role === "document" || t.role === "edit" && t.rect[3] > 60));
   /** Something it pressed opened another program (its help, a web page): that one is left as it is, and PKM's window comes to the front again. */
   async comeBack() { await this.ask("act", { actions: [{ type: "focus_app", app: this.app }], speed: "fast" }, 20_000).catch(() => undefined); await this.rest(300); this.last = null; }
   /** Its window is not there any more. */
   gone = async () => !(await this.own());
+  /** The place of a view that says nothing of itself, in a program without a page of its own. */
+  view: number[] | null = null;
+  /** He has said that its view may be tried. */
+  mayView = false;
+  /** Names of what is drawn without one, from their tips: by kind and place in the window. */
+  private readonly tipped: Array<{ role: string; rel: [number, number]; name: string; keys?: string }> = [];
+  /**
+   * Icons that say no name: the pointer rests on each, and what its tip says is its name from then on. Nothing is pressed. Known ones are not asked again.
+   */
+  async tips(said: (n: number, of: number) => void = () => undefined, most = 70): Promise<number> {
+    const all = await this.elements(), home = this.corner(all), named = all.filter(n => n.at && n.name?.trim() && PRESSABLE.test(n.role)), known = (n: (typeof all)[number]) => !!this.tipOf(n, home);
+    const some = all.filter(n => n.at && !n.name?.trim() && PRESSABLE.test(n.role) && !known(n) && !named.some(m => Math.abs(m.at!.x - n.at!.x) < 5 && Math.abs(m.at!.y - n.at!.y) < 5)).slice(0, most);
+    if (some.length < 2) return 0;
+    let was = "", got = 0, none = 0, slow = 0;
+    for (const [i, n] of some.entries()) {
+      said(i + 1, some.length);
+      await this.send({ type: "move", x: n.at!.x, y: n.at!.y, space: "screen" });
+      const from = Date.now(), most = got > 1 ? Math.min(1600, Math.max(700, slow * 2)) : 1600;
+      let tip = "", old = false;
+      while (!tip && Date.now() - from < most) { await this.rest(40); const t = (await this.ask<{ tip?: string | null }>("tries.tip", {}, 5000).catch(() => ({ tip: null }))).tip?.split("\n")[0].trim() ?? ""; if (t && t !== was) tip = t; else if (t) { old = true; if (Date.now() - from > 900) tip = t; } else old = false; }
+      // The tip of the one before stays for a moment; when it stays for good, both have the same.
+      if (!tip) { if (++none > 7 && !got) break; continue; }
+      if (!old || tip !== was) slow = Math.max(slow, Date.now() - from);
+      was = tip; got++;
+      const keys = /\s*[([]([^()[\]]{1,18})[)\]]\s*$/.exec(tip), name = clean(keys && tip.length > keys[0].length ? tip.slice(0, keys.index) : tip, 80);
+      const twins = this.tipped.filter(o => o.name.replace(/ \d+$/, "") === name).length;
+      this.tipped.push({ role: n.role, rel: [n.at!.x - home[0], n.at!.y - home[1]], name: twins ? `${name} ${twins + 1}` : name, ...(keys ? { keys: keys[1] } : {}) });
+    }
+    this.last = null;
+    this.say("names from tips", { asked: some.length, got, ms: slow });
+    return got;
+  }
+  /** Names of an earlier run, by their places. */
+  know(elements: Array<Partial<Thing>>) { for (const t of elements) if (t.rel && t.role && t.name && !this.tipped.some(o => o.role === t.role && o.rel.join() === t.rel!.join())) this.tipped.push({ role: t.role, rel: t.rel, name: t.name }); }
+  private corner(all: Array<{ role: string; at?: { x: number; y: number }; size?: unknown }>): [number, number] { const w = all.find(n => n.role === "window" && n.at), s = w?.size as [number, number] | undefined; return w ? [w.at!.x - (s?.[0] ?? 0) / 2, w.at!.y - (s?.[1] ?? 0) / 2] : [0, 0]; }
+  private tipOf(n: { role: string; at?: { x: number; y: number } }, home: [number, number]) {
+    const x = n.at!.x - home[0], y = n.at!.y - home[1], near = (r: number[]) => Math.abs(r[0] - x) < 5 && Math.abs(r[1] - y) < 5;
+    return this.tipped.find(t => t.role === n.role && near(t.rel)) ?? this.things.find((t): t is Thing & { rel: [number, number] } => !!t.rel && t.role === n.role && near(t.rel));
+  }
   /** For a run that tries things out: nothing is changed before `prove`. */
   guarded = false;
   private proven = false;
@@ -237,7 +290,7 @@ export class Stage {
    * nothing of itself is not known. Null: proven. No model is asked, and no word of it leaves this function.
    */
   async prove(): Promise<string | null> {
-    this.proven = false;
+    this.proven = false; this.view = null;
     // Many programs draw their tool under the pointer.
     await this.aside(true).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; });
     const full = await this.isEmpty(true), got = await this.texts(), own = !this.before.has(this.window);
@@ -256,22 +309,38 @@ export class Stage {
       if (editors.some(t => t.text?.trim())) return TEXT;
       // An even area that is a field of the program is no paper: a display, an editor.
       // A pad of digits stands for a number, whatever even area is above it.
-      if (new Set(all.filter(n => /button/.test(n.role)).map(n => n.name?.trim()).filter(n => /^\d$/.test(n ?? ""))).size > 7) this.flat = true;
+      const pad = new Set(all.filter(n => /button/.test(n.role)).map(n => n.name?.trim()).filter(n => /^\d$/.test(n ?? ""))).size > 7;
+      if (pad) this.flat = true;
       const p0 = this.flat ? null : (await this.paper()).paper;
       if (p0 && editors.some(t => t.rect[2] > p0[2] * .8 && t.rect[3] > p0[3] * .5 && t.rect[2] < p0[2] * 1.4)) this.flat = true;
       if (editors.some(t => typeof t.text !== "string")) return UNSURE;
       // A small field of a new window has what the program itself put there (a font, a size); in one that was there before it may be his.
       if (!own && left.length) return TEXT;
+      const parents = new Set(all.map(n => n.parent));
+      dumb = all.filter(n => (/^(pane|custom|image|group)$/.test(n.role) || n.role === "window" && !!n.parent) && !parents.has(n.id) && !!n.on && n.on.width * n.on.height > whole * .25);
+      const told = dumb.map(n => n.on as unknown as { x: number; y: number; width: number; height: number }).sort((a, b) => b.width * b.height - a.width * a.height)[0], big = told ?? (own && !pad && !editors.length ? await this.hole(all as never, window) : undefined), q1 = this.flat ? null : await this.paper(), p1 = q1?.paper && (q1.colour?.every(c => c > 247) || q1.paper[2] * q1.paper[3] > big?.width * big?.height * .4) ? q1.paper : null;
+      // A large view, and no paper in it.
+      if (own && big && !pad && !editors.length && !(p1 && p1[0] >= big.x - 4 && p1[1] >= big.y - 4 && p1[0] + p1[2] <= big.x + big.width + 4 && p1[1] + p1[3] <= big.y + big.height + 4)) { this.flat = true; this.view = [big.x, big.y, big.width, big.height]; return this.mayView ? null : VIEW; }
       if (!this.flat) {
         const p = await this.ask<Paper & { ink?: number | null }>("paper", { points: [], ink: true }).catch(() => null);
         if (p?.paper) { this.say("paper", { ink: p.ink }); return typeof p.ink === "number" ? p.ink ? DRAWN : null : UNSURE; }
       }
-      const parents = new Set(all.map(n => n.parent)); dumb = all.filter(n => /^(pane|custom|image|group)$/.test(n.role) && !parents.has(n.id) && !!n.on && n.on.width * n.on.height > whole * .25);
       return dumb.length || !own && !editors.length ? UNSURE : null;
     })();
     this.proven = why === null;
     this.say(why ? "not empty" : "empty", { ...(why ? { why, areas: dumb.slice(0, 3).map(n => n.role) } : {}), fields: (texts ?? []).slice(0, 4).map(t => [t.role, ...t.rect].join(" ")), own, texts: got.texts?.length ?? null, of: all.length, flat: this.flat });
     return why;
+  }
+  /** The largest part of the window that no element of it says anything of, when something is drawn there. */
+  private async hole(all: Array<{ id: string; parent?: string; role: string; on?: { x: number; y: number; width: number; height: number } }>, [x, y, w, h]: number[]) {
+    const parents = new Set(all.map(n => n.parent)), C = 24, R = 16, cw = w / C, ch = h / R, full = Array.from({ length: R }, () => Array<boolean>(C).fill(false));
+    for (const n of all) if (n.on && !parents.has(n.id) && n.on.width * n.on.height < w * h * .25) for (let r = Math.max(0, Math.floor((n.on.y - y) / ch)); r < Math.min(R, Math.ceil((n.on.y + n.on.height - y) / ch)); r++) for (let c = Math.max(0, Math.floor((n.on.x - x) / cw)); c < Math.min(C, Math.ceil((n.on.x + n.on.width - x) / cw)); c++) full[r][c] = true;
+    let best = { n: 0, r: 0, c: 0, h: 0, w: 0 };
+    const high = Array<number>(C).fill(0);
+    for (let r = 0; r < R; r++) { for (let c = 0; c < C; c++) high[c] = full[r][c] ? 0 : high[c] + 1; for (let c = 0; c < C; c++) for (let k = c, low = R; k < C && high[k]; k++) { low = Math.min(low, high[k]); if (low * (k - c + 1) > best.n) best = { n: low * (k - c + 1), r: r - low + 1, c, h: low, w: k - c + 1 }; } }
+    if (best.n < C * R * .3) return undefined;
+    const at = { x: Math.round(x + best.c * cw) + 2, y: Math.round(y + best.r * ch) + 2, width: Math.round(best.w * cw) - 4, height: Math.round(best.h * ch) - 4 }, r = await this.ask<{ part: unknown }>("view", { at: [at.x, at.y, at.width, at.height] }).catch(() => null);
+    return r?.part ? at : undefined;
   }
   windowsNow = async () => new Set((await this.windows().catch(() => [])).map(w => w.window));
   /** Which program was asked for. */
@@ -374,9 +443,9 @@ export class Stage {
     let was = -1, same = 0;
     for (const end = Date.now() + ms; Date.now() < end; await this.rest(150)) {
       await this.own();
-      const all = await this.look().catch(() => [] as Thing[]), n = all.length;
+      const all = await this.look().catch(() => [] as Thing[]), dumb = await this.elements().then(l => l.filter(x => PRESSABLE.test(x.role) && !x.name?.trim()).length, () => 0), n = all.length + dumb;
       // The three buttons of a title bar are not its content.
-      same = n === was && all.filter(t => PRESSABLE.test(t.role) || /^(text|edit|document|slider)$/.test(t.role)).length > 4 ? same + 1 : 0;
+      same = n === was && dumb + all.filter(t => PRESSABLE.test(t.role) || /^(text|edit|document|slider)$/.test(t.role)).length > 4 ? same + 1 : 0;
       was = n;
       if (same >= 1) return;
     }
@@ -468,7 +537,10 @@ export class Stage {
     const tabs = seen.filter(near).sort((a, b) => a.at!.x - b.at!.x), his = row !== undefined && tabs.length > 0 && (!this.tab || (tabs[this.tab.at] as { state?: string } | undefined)?.state !== "selected");
     const nodes = seen.filter(n => !near(n) && !(his && n.role === "text") && !(this.his !== null && this.tells(n.name ?? ""))).map(n => his && n.value !== undefined ? { ...n, value: undefined } : this.his !== null && n.role === "document" ? { ...n, value: typeof mine?.text === "string" ? this.hide(mine.text, mine.look) : "(not read)" } : n), byId = new Map(nodes.map(n => [n.id, n]));
     const groupOf = (n: (typeof nodes)[number]) => { for (let p = n.parent ? byId.get(n.parent) : undefined, i = 0; p && i < 12; p = p.parent ? byId.get(p.parent) : undefined, i++) if (/^(group|tool bar|menu bar|tab|list|tree)$/.test(p.role) && p.name.trim()) return { group: clean(p.name, 60) }; return {}; };
-    return nodes.filter(n => n.at && (n.name || n.value)).map(n => ({ k: "", ...groupOf(n), role: n.role, name: clean(n.name, 80), ...((n as { automationId?: string }).automationId ? { id: (n as { automationId?: string }).automationId } : {}), ...((n as { state?: string }).state ? { state: (n as { state?: string }).state } : {}), ...((n as { opens?: boolean }).opens ? { opens: true as const } : {}), ...((n as { size?: [number, number] }).size ? { size: (n as { size?: [number, number] }).size } : {}), ...(n.value !== undefined ? { value: String(n.value).slice(0, 400) } : {}), at: [n.at!.x, n.at!.y], rect: rectOf(n) }));
+    const home = this.corner(seen);
+    const from = (n: (typeof nodes)[number]) => { const t = !n.name?.trim() && n.at && PRESSABLE.test(n.role) ? this.tipOf(n, home) : undefined; return t ? { name: t.name, rel: t.rel } : { name: clean(n.name, 80) }; };
+    // A tip says something of the control under the pointer; it is no part of the window.
+    return nodes.filter(n => n.at && n.role !== "tool tip" && (n.name || n.value || from(n).name)).map(n => ({ k: "", ...groupOf(n), role: n.role, ...from(n), ...((n as { automationId?: string }).automationId ? { id: (n as { automationId?: string }).automationId } : {}), ...((n as { state?: string }).state ? { state: (n as { state?: string }).state } : {}), ...((n as { opens?: boolean }).opens ? { opens: true as const } : {}), ...((n as { size?: [number, number] }).size ? { size: (n as { size?: [number, number] }).size } : {}), ...(n.value !== undefined ? { value: String(n.value).slice(0, 400) } : {}), at: [n.at!.x, n.at!.y], rect: rectOf(n) }));
   }
   /** The same thing, also when its name tells its state ("Using Pencil tool on Canvas"): its id says so. */
   like = (a: Thing, b: Thing) => this.same(a, b) || !!a.id && a.id === b.id && a.role === b.role;
@@ -584,7 +656,7 @@ export class Stage {
     if (/^(document|edit)$/.test(t.role)) return this.send({ type: "click", x: t.at[0], y: t.at[1], space: "screen" });
     if (!PRESSABLE.test(t.role)) throw new Error(`“${t.name}” is no button`);
     if (!mayPress(t.name)) throw new Error(`“${t.name}” may save, open, send or delete something`);
-    const hit = (x: Thing) => { const [w, h] = x.size ?? [0, 0]; return this.send({ type: "click", x: Math.round(x.at[0] + w * (at[0] - .5)), y: Math.round(x.at[1] + h * (at[1] - .5)), space: "screen", verify: { name: x.name, role: x.role, ...(x.id ? { id: x.id } : {}) } }); };
+    const hit = (x: Thing) => { const [w, h] = x.size ?? [0, 0]; return this.send({ type: "click", x: Math.round(x.at[0] + w * (at[0] - .5)), y: Math.round(x.at[1] + h * (at[1] - .5)), space: "screen", verify: { name: x.rel ? "" : x.name, role: x.role, ...(x.id ? { id: x.id } : {}) } }); };
     if (this.pace === "brisk" && this.easy.has(t.k) && at[0] === .5 && at[1] === .5) {
       try { return await this.send(byInterface(t)); } catch (e) { if (e instanceof Halt || e instanceof Interrupted) throw e; this.easy.delete(t.k); this.say("not by its interface", { of: t.name, why: (e as Error).message }); }
     }
@@ -684,6 +756,8 @@ export class Stage {
       // Taken back letter by letter only where letters can be.
       if (begin.some(t => /^(edit|document)$/.test(t.role))) for (let n = 0; n < 12 && !(await same()); n++) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await this.rest(120); }
     }
+    // What does not go by taking back is PKM's own, in a page that was empty: it is deleted.
+    if (this.his === null && this.proven && begin.some(t => t.role === "document" && !t.value) && !(await same()) && await this.text()) { const d = (await this.look()).find(t => t.role === "document"); if (d) { await this.click(d); await this.send({ type: "keypress", keys: ["CTRL", "A"] }, { type: "keypress", keys: ["DELETE"] }); await this.rest(100); } }
     // A switch that was turned, a key that is called something else now: pressed until it is as it was.
     const held = (t: Thing) => /^(on|selected)$/.test(t.state ?? "");
     for (const b of begin.filter(t => /button|check box/.test(t.role) && mayPress(t.name))) for (let n = 0; n < 3; n++) {
@@ -711,6 +785,8 @@ export class Stage {
 
     spot(p: Paper, s: Spot): number[] { const [x, y, w, h] = p.paper!, c = (v: number) => Math.min(.97, Math.max(.03, Number(v) || 0)); return [Math.round(x + w * c(s[0])), Math.round(y + h * c(s[1]))]; }
   private async needPaper() { const p = await this.paper(); if (!p.paper) throw new Error("no paper to draw on was found in this window"); return p; }
+  /** What PKM typed in this trial, and into which field: that it stands there proves nothing but the typing. */
+  private wrote: Array<{ role: string; at: number[]; text: string }> = [];
   /** Why this plan is not carried out, before anything is done; null: it may. */
   refuses(plan: Plan): string | null {
     for (const s of [...plan.before ?? [], ...plan.steps, ...plan.undo ?? []]) {
@@ -726,7 +802,11 @@ export class Stage {
     if ("press" in s) await this.press(s.press);
     else if ("set" in s) { if (!this.slid.has(s.set)) { const n = await this.numberOf(s.set); if (n !== undefined) this.slid.set(s.set, n); } await this.slide(s.set, s.to); }
     else if ("key" in s) await this.send({ type: "keypress", keys: chord(s.key) });
-    else if ("type" in s) await this.send({ type: "type", text: s.type });
+    else if ("type" in s) {
+      await this.send({ type: "type", text: s.type });
+      const f = (await this.elements()).find(n => (n as { focused?: boolean }).focused && /^(edit|document|combo box)$/.test(n.role));
+      if (f?.at) this.wrote.push({ role: f.role, at: [f.at.x, f.at.y], text: s.type });
+    }
     else if ("wait" in s) await this.rest(Math.min(3000, Math.max(0, Number(s.wait) || 0)));
     else if ("point" in s) { const p = await this.needPaper(), [x, y] = this.spot(p, s.point); this.over = true; await this.send({ type: "click", x, y, space: "screen" }); }
     else { this.over = true; const p = await this.needPaper(), way = s.drag.map(q => this.spot(p, q)), path = way.slice(1).flatMap((b, i) => Array.from({ length: 24 }, (_, n) => [Math.round(way[i][0] + (b[0] - way[i][0]) * n / 24), Math.round(way[i][1] + (b[1] - way[i][1]) * n / 24)]));
@@ -816,7 +896,7 @@ export class Stage {
       const broad = c.broad && way.length > 1 && /^(line|drag)$/.test(shape) && on ? await this.across(p, way) : null, fits = broad === null || Math.abs(broad - c.broad!) <= Math.max(2, c.broad! * .35);
       return { yes: fits && on >= w.ink.length * .8 && off <= w.bare.length * .15 && (!c.colour || !!mid && !!hue?.(mid[0], mid[1], mid[2])), saw: `${saw}${c.colour && mid ? hue ? hue(mid[0], mid[1], mid[2]) ? ` (${c.colour})` : ` (not ${c.colour})` : ` (“${c.colour}” cannot be measured)` : ""}${broad === null ? "" : `, ${broad} px broad${fits ? "" : `, not ${c.broad}`}`}`, measured };
     }
-    if ("picture" in c) return { yes: false, saw: "" };
+    if ("picture" in c || "view" in c) return { yes: false, saw: "" };
     if ("size" in c) { const p = await this.paper(), same = !p.paper || !start.size || Math.abs(p.paper[2] - start.size[2]) < 3 && Math.abs(p.paper[3] - start.size[3]) < 3; return { yes: !same, saw: `paper ${p.paper ? `${p.paper[2]} × ${p.paper[3]}` : "not found"}`, measured: { size: p.paper } }; }
     if ("width" in c) {
       const p = await this.paper(), way = this.way(plan.steps);
@@ -831,10 +911,10 @@ export class Stage {
     }
     const now = await this.look();
     if ("selected" in c) { const t = this.thing(c.selected), x = now.find(y => this.same(y, t)); return { yes: /^(on|selected|expanded)$/.test(x?.state ?? ""), saw: x ? `“${t.name}” is ${x.state ?? "without a state"}` : `“${t.name}” is not in sight` }; }
-    if ("changes" in c) { const t = this.thing(c.changes), x = this.nowOf(now, t), says = x ? sayingOf(x) : ""; return { yes: !!x && start.told !== undefined && says !== start.told, saw: x ? `“${clean(x.name, 60)}”${x.state ? ` is ${x.state}` : ""}${x.value ? ` shows ${clean(x.value, 40)}` : ""}${start.told !== undefined && says !== start.told ? `, it was ${start.told}` : ""}` : `“${t.name}” is not in sight` }; }
+    if ("changes" in c) { const t = this.thing(c.changes), x = this.nowOf(now, t), says = x ? sayingOf(x) : ""; return { yes: !!x && start.told !== undefined && says !== start.told && !(drifted(t.role, start.told, says) && !plan.steps.some(s => "press" in s && s.press === c.changes)), saw: x ? `“${clean(x.name, 60)}”${x.state ? ` is ${x.state}` : ""}${x.value ? ` shows ${clean(x.value, 40)}` : ""}${start.told !== undefined && says !== start.told ? `, it was ${start.told}` : ""}` : `“${t.name}” is not in sight` }; }
     // What was there before did not come from this.
     if ("opens" in c) { const want = c.opens.toLowerCase(), had = start.there ?? [], x = now.find(y => y.name.toLowerCase().includes(want) && !had.some(b => this.same(b, y))); return { yes: !!x, saw: x ? `“${x.name}” is there` : `nothing called “${c.opens}” is there` }; }
-    const typed = plan.steps.some(s => "type" in s), flat = (t: string) => t.replace(/[\s,\u200e\u00a0]/g, "").toLowerCase(), want = flat(String(c.text)), says = (t: string) => { const f = flat(t); if (want.length > 4) return f.includes(want); return new RegExp(`(^|[^\\p{L}\\p{N}.]|(?<=\\p{L})(?=\\p{N})|(?<=\\p{N})(?=\\p{L}))${want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${/^-?\d+\.\d{2,}$/.test(want) ? "\\d*" : ""}($|[^\\p{L}\\p{N}.])`, "u").test(t.toLowerCase().replace(/[,\u200e\u00a0]/g, "")) || f === want; }, /* What was typed must be all that stands in a field: behind the old text it changed nothing. */ only = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "") === String(c.text).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), of = c.in ? this.thing(c.in) : null, new1 = start.there ? now.filter(y => !start.there!.some(b => b.role === y.role && b.name === y.name && (b.value ?? "") === (y.value ?? ""))) : now, /* What stood there before the steps, and stands there still, did not come from them. */ find = (of: Thing | null) => new1.find(y => (of ? y.role === of.role && (y.id ? y.id === of.id : true) : true) && (!typed || /^(edit|document|combo box)$/.test(y.role)) && (typed && y.role !== "document" ? only(y.value ?? "") : says(y.value ?? "") || !PRESSABLE.test(y.role) && says(y.name))), x = find(of) ?? (of && !typed && want.length > 2 ? find(null) : undefined);
+    const typed = plan.steps.some(s => "type" in s), flat = (t: string) => t.replace(/[\s,\u200e\u00a0]/g, "").toLowerCase(), want = flat(String(c.text)), says = (t: string) => { const f = flat(t); if (want.length > 4) return f.includes(want); return new RegExp(`(^|[^\\p{L}\\p{N}.]|(?<=\\p{L})(?=\\p{N})|(?<=\\p{N})(?=\\p{L}))${want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${/^-?\d+\.\d{2,}$/.test(want) ? "\\d*" : ""}($|[^\\p{L}\\p{N}.])`, "u").test(t.toLowerCase().replace(/[,\u200e\u00a0]/g, "")) || f === want; }, /* What was typed must be all that stands in a field: behind the old text it changed nothing. */ only = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "") === String(c.text).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), of = c.in ? this.thing(c.in) : null, new1 = start.there ? now.filter(y => !start.there!.some(b => b.role === y.role && b.name === y.name && (b.value ?? "") === (y.value ?? ""))) : now, /* What stood there before the steps, and stands there still, did not come from them. */ last = plan.steps.findLastIndex(s => "type" in s), more = plan.steps.slice(last + 1).some(s => "press" in s || "key" in s), own = (y: Thing) => more && this.wrote.some(w => w.role === y.role && Math.abs(w.at[0] - y.at[0]) + Math.abs(w.at[1] - y.at[1]) < 12) && flat(this.wrote.map(w => w.text).join("")).includes(want), find = (of: Thing | null) => new1.filter(y => !own(y)).find(y => (of ? y.role === of.role && (y.id ? y.id === of.id : true) : true) && (!typed || /^(edit|document|combo box)$/.test(y.role)) && (typed && y.role !== "document" ? only(y.value ?? "") : says(y.value ?? "") || !PRESSABLE.test(y.role) && says(y.name))), x = find(of) ?? (of && !typed && want.length > 2 ? find(null) : undefined);
     return { yes: !!want && !!x, saw: x ? `“${clean(says(x.value ?? "") ? x.value : x.name, 80)}” stands in ${x.role} ${says(x.value ?? "") ? `“${x.name}”` : ""}`.trim() : `“${c.text}” stands nowhere` };
   }
 
@@ -928,6 +1008,7 @@ export class Stage {
     if ("ink" in plan.check) return this.came(plan);
     // Of what was drawn hardly anything is left.
     if ("gone" in plan.check) { const n = await this.inks(), was = start.ink ?? 0; return { yes: was > 0 && n <= was * .1, saw: `${n} of ${was} ${this.flat ? "letters" : "pixels"} of it are left`, measured: { left: n, was } }; }
+    if ("view" in plan.check) { const part = (await this.ask<{ since?: { part: number } | null }>("view", { at: this.view, against: true })).since?.part ?? 0; return { yes: part > .002, saw: `${(part * 100).toFixed(1)} % of the view is another picture` }; }
     if ("picture" in plan.check) { const r = (await this.ask<{ relation?: { off: Record<string, number> } | null }>("paper", { points: [], against: true })).relation, off = r?.off[plan.check.picture]; return { yes: off !== undefined && off < .03 && (r!.off.same ?? 1) > .06, saw: off === undefined ? "no picture to compare" : `${Math.round((1 - off) * 100)} % of the picture is ${plan.check.picture}, ${Math.round((1 - (r!.off.same ?? 1)) * 100)} % is as it was` }; }
     return this.is(plan, start);
   }
@@ -957,9 +1038,9 @@ export class Stage {
 
   /** One try: a picture before, the steps, a picture after; what is new is the result. */
   async run(plan: Plan): Promise<Tried> {
-    const at = Date.now(), no = this.refuses(plan), done = (t: Omit<Tried, "ms">): Tried => ({ ...t, ms: Date.now() - at }), c = plan.check, draws = "ink" in c || "gone" in c || "width" in c || "picture" in c;
+    const at = Date.now(), no = this.refuses(plan), done = (t: Omit<Tried, "ms">): Tried => ({ ...t, ms: Date.now() - at }), c = plan.check, draws = "ink" in c || "gone" in c || "width" in c || "picture" in c || "view" in c;
     if (no) return done({ verdict: "not-tried", say: { is: "mayHarm", ...nameIn(no) }, why: no, saw: "", before: "", back: "" });
-    this.byName.clear();
+    this.byName.clear(); this.wrote = [];
     // Wider by the slider says nothing of a brush that is new as well: one new thing at a time.
     if ("width" in c && plan.steps.some(s => "set" in s)) {
       const more = plan.steps.filter(s => "press" in s && !this.known.has(this.sign(s)) && !/^(on|selected)$/.test(this.begin?.find(b => this.like(b, this.thing(s.press)))?.state ?? ""));
@@ -979,6 +1060,7 @@ export class Stage {
         if (less) { for (const s of less.steps) await this.step(s); const r = await this.is(plan, start); start.width = Number(r.measured?.width) || undefined; before = r.saw; await this.back(plan, start); }
       }
       if (draws) await this.paper([], { keep: true });
+      if ("view" in c) { if (!this.view) throw new Error("no view is known in this window"); await this.ask("view", { at: this.view, keep: true }); }
       const was = "ink" in c && plan.steps.some(s => "press" in s && !this.known.has(this.sign(s))) ? await this.look() : [], steps = [...plan.steps], last = "gone" in c || "picture" in c ? steps.pop()! : null;
       for (const s of steps) {
         const fresh = "press" in s && !this.used.has(s.press);
@@ -1051,6 +1133,7 @@ export class Stage {
     if ("ink" in c) return `${{ drag: "ink along the way that was drawn", line: "a straight line between both ends", rectangle: "the four sides of a rectangle, nothing inside", shape: "a closed shape from one corner to the other", ellipse: "an oval, nothing inside", point: "ink at that place", area: "colour all around the place that was clicked" }[c.ink]}${c.filled ? ", filled" : ""}${c.colour ? `, in ${c.colour}` : ""}${c.broad ? `, about ${c.broad} px broad` : ""}`;
     if ("gone" in c) return "what was drawn last is gone";
     if ("picture" in c) return `the picture is ${c.picture}`;
+    if ("view" in c) return "the view looks different";
     if ("selected" in c) return `“${this.thing(c.selected).name}” is chosen`;
     if ("value" in c) return `“${this.thing(c.value).name}” shows ${c.is === "more" ? "more" : "less"} than before`;
     if ("width" in c) return `the line is ${c.width === "more" ? "wider" : "thinner"} than before`;

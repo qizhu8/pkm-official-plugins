@@ -2,6 +2,7 @@
  * The quick round on a paper: each control is pressed and one drag is made with it in a cell of its own, many in one go (helper: `batch`), and what came is told
  * by the ink of its cell. What was drawn stays: it is what the controls that act on a picture are tried with afterwards. No names of any program here.
  */
+import { drifted } from "./evidence.js";
 import { colourOf, colourSeen, shapeOf } from "./figures.js";
 import type { Fresh } from "./judge.js";
 import type { Verdict } from "./sweep.js";
@@ -182,7 +183,7 @@ export class Strokes {
       let r = await rel(), now = await stage.look();
       for (const end = Date.now() + 400; Date.now() < end && !r?.new && now.every(y => old.get(sign(y)) === says(y));) { await stage.rest(25); stage.last = null; r = await rel(); now = await stage.look(); }
       await stage.rest(40); r = await rel(); stage.last = null; now = await stage.look();
-      for (const y of now) { const o = old.get(sign(y)); if (o === undefined) { if (/button|item|check box|radio/.test(y.role) && !stage.covers(y, y) && !stage.things.some(b => stage.same(b, y))) m.opened.push(y.name); } else if (o !== says(y) && !/^(edit|document)$/.test(y.role)) m.told.push(`${o} → ${says(y)}`); }
+      for (const y of now) { const o = old.get(sign(y)); if (o === undefined) { if (/button|item|check box|radio/.test(y.role) && !stage.covers(y, y) && !stage.things.some(b => stage.same(b, y))) m.opened.push(y.name); } else if (o !== says(y) && !/^(edit|document)$/.test(y.role) && (sign(y) === sign(t) || !drifted(y.role, o, says(y)))) m.told.push(`${o} → ${says(y)}`); }
       const best = r && Object.entries(r.off).filter(([k]) => k !== "same").sort((a, b) => a[1] - b[1])[0];
       if (r?.new || r && (r.size[0] !== r.was[0] || r.size[1] !== r.was[1])) m.turned = best && best[1] < .03 && (r.off.same ?? 1) > .06 ? best[0] : Math.abs(r.size[0] - r.was[0]) > 2 || Math.abs(r.size[1] - r.was[1]) > 2 ? "another size" : "changed";
       if (!m.turned && !m.told.length && !m.opened.length) m.none = true;

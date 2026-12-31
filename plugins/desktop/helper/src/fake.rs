@@ -92,7 +92,7 @@ pub fn asked(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String>
             let mut desktop = lock(&shared.desktop);
             let (log, looks, captured, asked) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get(), s.captured.clone(), s.asked.borrow().clone())).unwrap_or_default();
             let windows: Vec<Value> = desktop.windows().into_iter().map(|(_, w, r)| json!({ "app": w.app, "at": [r.x, r.y, r.width, r.height] })).collect();
-            Ok(json!({ "entered": desktop.as_sim().and_then(|s| s.deep.as_ref()).map(|d| d.entered.clone()), "settings": desktop.as_sim().and_then(|s| s.basics.as_ref()).and_then(|b| b.note.as_ref()).map(|n| json!({ "zoom": n.zoom, "wrap": n.wrap })), "tabs": desktop.as_sim().and_then(|s| s.notes()), "papers": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.papers.len() + 1), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
+            Ok(json!({ "entered": desktop.as_sim().and_then(|s| s.deep.as_ref()).map(|d| d.entered.clone()), "solid": desktop.as_sim().and_then(|s| s.solid.as_ref()).map(|d| json!({ "angle": d.angle, "zoom": d.zoom, "at": [d.at.0, d.at.1], "wire": d.wire, "cut": d.cut })), "settings": desktop.as_sim().and_then(|s| s.basics.as_ref()).and_then(|b| b.note.as_ref()).map(|n| json!({ "zoom": n.zoom, "wrap": n.wrap })), "tabs": desktop.as_sim().and_then(|s| s.notes()), "papers": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.papers.len() + 1), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
         }
         // How the list looks: every stroke of it, in units.
         // The colours at parts of Paint's paper: `at` as [[x, y], …] from 0 to 1.
@@ -422,6 +422,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             if let (Some(b), Some(w)) = (sim.basics.as_mut(), p["words"].as_str()) { b.tabs[0].1 = w.into(); sim.basics_draw() }
             if let (Some(b), true) = (sim.basics.as_mut(), p["inked"] == true) { b.inked = true }
             if let (Some(b), true) = (sim.basics.as_mut(), p["blank"] == true) { b.blank = true }
+            if p["solid"] == true { sim.solid = Some(crate::core::solid::Solid { named: p["named"] == true, ..Default::default() }) }
             if p["deep"] == true { sim.deep = Some(Default::default()) }
             // Open already: he works in it.
             if let Some(app) = p["starts"].as_str() { sim.basics_start(app); }
