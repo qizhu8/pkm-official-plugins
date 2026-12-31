@@ -53,16 +53,16 @@ describe("just enough for this task", { concurrency: 6 }, () => {
     assert.ok(e.picture.widths.length > 3 && new Set(e.picture.widths.map(w => w.px)).size === e.picture.widths.length, "each width once");
     assert.ok(two.first < 6000, `known: drawing began after ${two.first} ms`);
   });
-  test("nothing said about how: three ways, each on a paper of its own that stays, and all of them beside the picture on the page", { skip, timeout: 120_000 }, async t => {
+  test("nothing said about how: four ways, each on a paper of its own that stays, and all of them beside the picture on the page", { skip, timeout: 120_000 }, async t => {
     const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-pic-")), "hills.png"); t.after(() => fs.rmSync(path.dirname(f), { recursive: true, force: true })); fs.writeFileSync(f, landscape(5).png);
     const e = await go(t, [() => kind({ subject: "hills", from: "name", style: "any" }), tools((n, role) => n === "Size" && role === "slider" ? "size" : n === "Pencil" ? "pen" : n === "Fill" ? "fill" : "")], "In Paint: draw hills", { scene: "paint", button: "allow:own", own: f });
     const drawn = e.log.filter(l => l.what === "picture");
-    assert.deepEqual([e.r.state, drawn.map(d => d.way), e.r.trail.steps.map(s => s.state)], ["done", ["sketch", "dots", "outlines"], ["done", "done", "done"]], e.r.result?.summary ?? e.r.reason);
+    assert.deepEqual([e.r.state, drawn.map(d => d.way), e.r.trail.steps.map(s => s.state)], ["done", ["sketch", "dots", "outlines", "close"], ["done", "done", "done", "done"]], e.r.result?.summary ?? e.r.reason);
     assert.equal(e.model.state.calls, 2, "what was learned for the first is used by the others");
-    assert.match(JSON.stringify(e.card), /three ways/);
-    assert.equal((await e.helper().request("sim.state")).papers, 3);
+    assert.match(JSON.stringify(e.card), /four ways/);
+    assert.equal((await e.helper().request("sim.state")).papers, 4);
     const { looks } = await e.call("seen.list", { taskId: e.taskId });
-    assert.deepEqual(looks.map(l => [l.step, !!l.picture]), [["Original", true], ["Pencil sketch", true], ["In colour", true], ["Outlines, filled", true]]);
+    assert.deepEqual(looks.map(l => [l.step, !!l.picture]), [["Original", true], ["Pencil sketch", true], ["In colour", true], ["Outlines, filled", true], ["As close as possible", true]]);
     if (process.env.OUT) for (const l of looks) fs.writeFileSync(path.join(process.env.OUT, `${l.n}.jpg`), Buffer.from((await e.call("seen.picture", { taskId: e.taskId, n: l.n })).data, "base64"));
   });
 });
