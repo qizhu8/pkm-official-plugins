@@ -9,9 +9,10 @@
 //   --ask main|stop what "he" answers when PKM asks: its main button, or Stop (main)
 //   --console yes  what is typed into a console of the program is allowed (no)
 //   --file path     put into his home first, as C:\<name>                     --lang en|zh-hans
+//   --open path     put into his home and open in the program before the start, as his own work
 //   --nameless 1    its buttons say no name, as in a program that draws them itself
 // Out come, for each lane: result.txt (what it says, in words), timeline.txt (every model call, every action, every question, with times),
-// pictures/<seconds>.jpg of the whole screen whenever it changed, home/ (the files the program saved), manual/ (what it learned), and what "Copy result" gives.
+// pictures/<seconds>.jpg of the whole screen whenever it changed, sent/ (the pictures the model got), home/ (the files the program saved), manual/ (what it learned), and what "Copy result" gives.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,7 +48,16 @@ async function lane(n, ai) {
     const picture = async force => { const o = await eye.request("observe", { image: { what: "screen", maxEdge: 1600 }, quality: 80 }).catch(() => null); if (!o?.image || o.image === last && !force) return; last = o.image; fs.writeFileSync(path.join(out, "pictures", `${at().toFixed(1).padStart(6, "0")}.jpg`), Buffer.from(o.image, "base64")); };
     const looking = (async () => { while (eyes) { await picture(); await wait(1000); } })();
     ends.unshift(async () => { eyes = false; await looking; await picture(true); await eye.kill(); });
-    const brain = ai.plugin({ most: Number(credits), said: c => {
+    if (flags.open) {
+      const file = path.basename(flags.open); fs.copyFileSync(flags.open, path.join(display.home, file));
+      await eye.request("session.begin", { speed: "fast" });
+      const r = await eye.request("act", { actions: [{ type: "open", app: PROGRAMS[name].exe, target: `C:\\${file}`, reviewed: true }] }); await eye.request("session.end", { putBack: false });
+      let title = ""; for (const end = Date.now() + 15_000; !title.includes(path.parse(file).name) && Date.now() < end; await wait(200)) title = (await eye.request("observe", { image: { what: "none" } })).foreground?.title ?? "";
+      if (!title.includes(path.parse(file).name)) throw new Error(`${file} did not open: ${JSON.stringify(r).slice(0, 300)}, in front: “${title}”`);
+      say("his", `“${title}” is open`);
+    }
+    const had = new Set(), brain = ai.plugin({ most: Number(credits), said: c => {
+      for (const p of c.pictures) if (!had.has(p.id)) { had.add(p.id); fs.mkdirSync(path.join(out, "sent"), { recursive: true }); fs.writeFileSync(path.join(out, "sent", `${at().toFixed(1).padStart(6, "0")}-${had.size}.jpg`), p.bytes); }
       say("model", `${(c.ms / 1000).toFixed(1)} s, ${c.credits.toFixed(3)} credits: ${cut(c.tools.join(" | ") || c.text, 400)}`);
       fs.appendFileSync(path.join(out, "model.jsonl"), `${JSON.stringify({ at: at(), ms: c.ms, credits: c.credits, tools: c.tools, text: c.text, asked: c.params.messages.map(m => ({ role: m.role, content: typeof m.content === "string" ? m.content : m.content.map(p => p.type === "text" ? p.text : `[${p.type}]`).join("\n") })) })}\n`);
     } });
