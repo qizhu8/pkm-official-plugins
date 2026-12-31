@@ -101,7 +101,9 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   assert.match(await kept.textContent(), en ? /258 only listed/ : /258 个只记下了名字/);
   assert.match(await kept.getAttribute("data-tip") ?? await kept.getAttribute("title") ?? await kept.getAttribute("aria-label") ?? "", en ? /did not press/ : /没有按/);
   await e.picture("depth-3-branch");
-  await area.getByRole("button", { name: en ? "Learn all of this" : "把这里全部学完" }).click();
+  await area.getByRole("button", { name: en ? "More: Tools" : "更多: Tools", exact: true }).click();
+  await e.picture("depth-4-menu");
+  await view.getByRole("menuitem", { name: en ? "Learn all of this" : "把这里全部学完" }).click();
   assert.match((await e.calls("learn\\.start", 3))[2], /"under":\{"area":"tools","name":"Tools"\}/);
   await app.getByRole("button", { name: en ? "Try it: 12 × 34 =" : "试一下：算 12 × 34" }).click();
   assert.match((await e.calls("user\\.start", 1))[0], en ? /"goal":"12 × 34 =","app":"mspaint.exe","credits":20/ : /"goal":"算 12 × 34","app":"mspaint.exe"/);
@@ -110,6 +112,10 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   if (!await view.locator("#known-pages").isVisible()) await view.locator(".pkm-divider > button").click();
   await view.locator('#known-pages [data-value="attempts"]').click();
   await view.locator('#known-list [data-key="learn:s"]').click();
+  // "Go on" from the list goes as deep as that run did.
+  await view.locator('#known-list [data-key="learn:s"]').click({ button: "right" });
+  await view.getByRole("menuitem", { name: en ? "Go on" : "接着学" }).click();
+  assert.match((await e.calls("learn\\.start", 4))[3], /"depth":0/);
 
   const over = { ...RUN, state: "failed", endedAt: AT + 40_000, why: "PKM could not do its steps, twice for the same reason: stale-target: Pencil is no longer there. It stopped, so that no more credits are spent.", items: RUN.items.map((i, n) => n === 1 ? { ...i, state: "blocked", why: "stale-target: Pencil is no longer there" } : i) };
   await page.evaluate(([b, c, r]) => { window.tries = b; window.runsOf = c; learn.session = r; event("desktop.learn.changed"); }, [list(over), one(over, PAINT), over]);

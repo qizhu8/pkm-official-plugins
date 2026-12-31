@@ -72,10 +72,11 @@ const Known = (() => {
     /** Only this one, for the credits in the field above. */
     show: n => { const root = trees.find(r => n.id.startsWith(`${r.id}/`)); void does(() => PKM.capability("pkm.desktop.record", "left.show", { app: root.program?.exe ?? root.app, ids: [n.id.slice(root.id.length + 1)], lang: document.documentElement.lang }).then(() => WithMe.refresh()))(); },
     learn: n => { const root = trees.find(r => n.id.startsWith(`${r.id}/`)); void does(() => learn(root.name, { want: [n.id.slice(root.id.length + 1)] }))(); },
-    /** An area, or what one function opens: only that, down to its end. */
-    all: n => { const root = trees.find(r => n.id.startsWith(`${r.id}/`)), name = Tree.nameOf(n); void does(() => learn(root.name, { under: n.kind === "area" ? { area: n.id.slice(n.id.lastIndexOf("#") + 1), name } : { fn: n.id.slice(root.id.length + 1), name } }))(); },
+    menu: (b, n) => PKM.menu.context(b, entryMenu(b.closest("[data-key]"), n) ?? []),
     care: async (n, was, now) => { const root = trees.find(r => n.id === r.id || n.id.startsWith(`${r.id}/`)); try { await call("known.care", { app: root.id, ...(n.kind === "fn" ? { fn: n.id.slice(root.id.length + 1) } : n.kind === "area" ? { area: n.name } : {}), was, now }); editing = null; await refresh(); } catch (error) { PKM.toast(words(error), { icon: "error" }); } },
     page: n => { const p = pages.get(n.id); if (!p) { pages.set(n.id, {}); const root = trees.find(r => n.id.startsWith(`${r.id}/`)); void call("manuals.page", { app: root.app, id: n.page }).then(got => { pages.set(n.id, { got, app: root.app }); host.changed(); }, () => pages.delete(n.id)); return null; } return p.got ? host.page(p.app, p.got) : null; }, ...more });
+  /** An area, or what one function opens: only that, down to its end. */
+  const all = n => { const root = trees.find(r => n.id.startsWith(`${r.id}/`)), name = Tree.nameOf(n); void does(() => learn(root.name, { under: n.kind === "area" ? { area: n.id.slice(n.id.lastIndexOf("#") + 1), name } : { fn: n.id.slice(root.id.length + 1), name } }))(); };
   const folds = (roots, o) => [{ label: t("dc.tree.unfold"), icon: "expand-all", run: () => Tree.all(roots, true, o) }, { label: t("dc.tree.fold"), icon: "collapse-all", run: () => Tree.all(roots, false, o) }];
   const does = act => async () => { try { await act(); } catch (error) { PKM.toast(words(error), { icon: "error" }); } };
   /** Everything that is not the one thing one does here. */
@@ -118,7 +119,7 @@ const Known = (() => {
     if (!r) return [head(title(a), figures(a)), el("div", { className: "pkm-muted", textContent: t("dc.tree.reading") })];
     const tried = s.items.filter(i => !["expected", "trying"].includes(i.state)).length, proven = s.items.filter(i => i.state === "proven").length, state = r.live ? t(`dc.learn.${s.state}`, { app: s.title }) : [t(`dc.tree.state.${a.state === "done" && !proven ? "bare" : a.state}`), s.say ? Tree.say(s.say) : ""].filter(Boolean).join(": ").replace(/([^.。!?])$/, "$1.").replace(/:\s*\.$/, ".");
     const tip = [s.items.length ? t("dc.tree.count", { tried, of: s.items.length, proven }) : "", s.limit ? t("dc.tree.spent", { n: n2(s.spent), of: n2(s.limit) }) : s.spent ? t("dc.tree.credits", { n: n2(s.spent) }) : "", took((s.endedAt ?? Date.now()) - s.startedAt), `${day(a.at)}, ${time(a.at)}`];
-    const o = options({ label: s.title, bare: true, run: true, live: r.live, only, of: r.live ? "live:" : "" }), deep = s.look ? null : s.depth, how = deep ? { depth: deep.of, ...(deep.under ? { under: deep.under } : {}) } : {}, again = () => learn(s.title, { ...how, ...(s.look ? { look: true } : {}), limit: s.limit >= 1 ? Math.round(s.limit) : limit() }), tree = r.tree?.children.length ? r.tree : null;
+    const o = options({ label: s.title, bare: true, run: true, live: r.live, only, of: r.live ? "live:" : "" }), deep = s.look ? null : s.depth, how = deepOf(s), again = () => learn(s.title, { ...how, ...(s.look ? { look: true } : {}), limit: s.limit >= 1 ? Math.round(s.limit) : limit() }), tree = r.tree?.children.length ? r.tree : null;
     // How far it is through the program: by its buttons, which are there to count; what it expects may grow.
     const c = !s.look && s.cover?.of ? s.cover : null, open = c ? c.of - Math.max(c.used, c.tried ?? 0) : 0, zh = /^zh/i.test(document.documentElement.lang), can = r.can ?? [], example = s.example && (zh && s.example.zh || s.example.en);
     const count = !c ? s.items.length ? t("dc.tree.of", { n: r.live ? tried : proven, of: s.items.length }) : "" : r.live ? t("dc.learn.used", { n: c.used, of: c.of }) : [s.fresh ? `+${s.fresh}` : t("dc.learn.same"), t("dc.learn.now", { n: s.before + s.fresh }), open === 1 ? t("dc.learn.open1") : open ? t("dc.learn.open", { n: open }) : t("dc.learn.all")].join(" · ");
@@ -199,13 +200,17 @@ const Known = (() => {
   function show(which) { page = which; try { localStorage.setItem("pkm.desktop.known", page); } catch { /* as above */ } host.changed(); }
   /** Something began: it is what he sees now, also when it is over a moment later; then it says why. */
   async function follow(id) { adding = false; at = here = id ?? null; one = null; await refresh(); if (isRun(here)) { at = here; show("attempts"); } }
+  /** As deep as it was, and the same branch. */
+  const deepOf = s => s.look || !s.depth ? {} : { depth: s.depth.of, ...(s.depth.under ? { under: s.depth.under } : {}) };
   /** By right click, Shift+F10 or a long touch on an entry. */
-  function entryMenu(row) {
+  function entryMenu(row, n) {
     const id = row.dataset.key, a = tries.find(x => x.id === id), w = !a && !id.startsWith("job:") && where(id), link_ = id.startsWith("job:") ? [] : [Links.item(id)], open = { label: t("dc.tree.openIt"), icon: "go-to-file", run: () => pick(id) };
-    if (w) { const root = w.above[0] ?? w.node; return [open, ...link_, ...(w.above.length || !root.mine ? [] : ["-", { label: t("dc.dock.rename"), icon: "edit", run: does(() => rename(root)) }, { label: t("dc.tree.over"), icon: "debug-restart", run: does(() => startOver(root)) }])]; }
+    const node = n ?? (w ? w.node : null), whole = node && Tree.whole(node) && !tries.some(x => !OVER.includes(x.state) && x.kind === "own") ? [{ label: t("dc.depth.all"), icon: "type-hierarchy-sub", run: () => all(node) }, "-"] : [];
+    if (!w && whole.length) return whole.slice(0, 1);
+    if (w) { const root = w.above[0] ?? w.node; return [...whole, open, ...link_, ...(w.above.length || !root.mine ? [] : ["-", { label: t("dc.dock.rename"), icon: "edit", run: does(() => rename(root)) }, { label: t("dc.tree.over"), icon: "debug-restart", run: does(() => startOver(root)) }])]; }
     if (!a) return id.startsWith("job:") ? [open] : null;
     const over = OVER.includes(a.state), copy = async () => PKM.copy((await call("result.copy", { id })).text);
-    const again = !over ? null : a.kind === "own" ? { label: t("dc.tree.on"), icon: "debug-start", run: does(async () => { const { session: s } = await call("tried.get", { id }); await learn(s.title, { limit: s.limit >= 1 ? Math.round(s.limit) : limit() }); }) } : a.kind === "task" ? { label: t("dc.tree.again"), icon: "debug-start", run: does(async () => host.again((await call("tried.get", { id })).task)) } : null;
+    const again = !over ? null : a.kind === "own" ? { label: t("dc.tree.on"), icon: "debug-start", run: does(async () => { const { session: s } = await call("tried.get", { id }); await learn(s.title, { limit: s.limit >= 1 ? Math.round(s.limit) : limit(), ...deepOf(s) }); }) } : a.kind === "task" ? { label: t("dc.tree.again"), icon: "debug-start", run: does(async () => host.again((await call("tried.get", { id })).task)) } : null;
     return [open, ...link_, { label: t("dc.learn.copy"), icon: "copy", run: does(copy) }, ...(again ? [again] : []), ...(over ? ["-", { label: t("dc.jobs.delete"), icon: "trash", danger: true, run: () => void drop([id]) }] : [])];
   }
   PKM.menu.bind($("known-list"), "[data-key]", entryMenu);
