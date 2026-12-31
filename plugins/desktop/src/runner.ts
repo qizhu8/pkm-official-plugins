@@ -617,7 +617,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   const routed = async () => {
     if (whole || task.record.job || task.web) return;
     const app = [...task.record.steps].reverse().find(s => s.app)?.app ?? program;
-    if (app && !BROWSERS.test(app)) await keepRoute(ctx, task.trace!, { goal: task.record.goal, app: app.toLowerCase(), ms: Date.now() - task.record.createdAt, nano: task.record.usage.copilotNanoAiu ?? 0 });
+    if (app && !BROWSERS.test(app)) await keepRoute(ctx, task.trace!, { goal: task.kept?.template ?? task.record.goal, ...(task.kept ? { values: task.kept.values } : {}), app: app.toLowerCase(), ms: Date.now() - task.record.createdAt, nano: task.record.usage.copilotNanoAiu ?? 0 });
   };
   try {
     await task.toItsApp().catch(error => ctx.log.warn(`bringing the task's program to the front: ${(error as Error).message}`));

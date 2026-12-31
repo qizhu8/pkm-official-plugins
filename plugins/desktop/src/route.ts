@@ -16,11 +16,12 @@ import { idOf } from "./store.js";
 type Node = UiTree["nodes"][number] & { automationId?: string };
 type Raw = Record<string, unknown> & { type: string };
 export interface Sign { role: string; name: string; id?: string; /** Which one of several that are called so. */ nth?: number; /** How many there were, for one without a name. */ of?: number }
-export interface Did extends Raw { on?: Sign; /** Parts of the window from its upper left corner; for a drag all its points. */ at?: number[][]; /** Width and height of that window. */ of?: number[] }
+export interface Did extends Raw { on?: Sign; /** Parts of the window from its upper left corner; for a drag all its points. */ at?: number[][]; /** Width and height of that window. */ of?: number[]; /** The typed text comes from a value of the task: so many times this one, or that text itself. */ by?: { of: string; times?: number } }
 export interface RouteStep { intent: string; do: Did[]; /** What was there afterwards and not before, and what went away. */ came: Sign[]; went: Sign[]; title?: string; ms: number; /** The screen before and after it, as one word each. */ was?: string; is?: string; /** The helper called it not right, and it was all the same. */ odd?: true }
-export interface Route { id: string; goal: string; key: string; at: number; app: string; steps: RouteStep[]; /** The steps that are repeated, by their number. */ need: number[]; ms: number; nano: number; went: { ok: number; of: number } }
+export interface Route { id: string; goal: string; key: string; at: number; app: string; steps: RouteStep[]; /** The steps that are repeated, by their number. */ need: number[]; ms: number; nano: number; went: { ok: number; of: number }; /** What it was done with, by name; `goal` then has {name} where a value stands. */ values?: Values }
 
-export const keyOf = (goal: string) => goal.normalize("NFKC").toLowerCase().replace(/[\s\p{P}]+/gu, " ").trim().slice(0, 400);
+export type Values = Record<string, string | number>;
+export const keyOf = (goal: string) => goal.normalize("NFKC").toLowerCase().replace(/[\s\p{P}]+/gu, " ").trim().slice(0, 2000);
 const flat = (s?: string | null) => (s ?? "").replace(/\s+/g, " ").trim();
 /** Names that say where the pointer is, a time or a measure are another one each time. */
 const told = (n: Node) => !!flat(n.name) && flat(n.name).length <= 80 && !/^(window|status bar|scroll bar|title bar|tool tip|image|separator|pane|group)$/.test(n.role) && !/^[\d\s.,:×x*%°+()\/-]*(mm|cm|px|ms|s|fps|%)?$/i.test(flat(n.name)) && (flat(n.name).match(/\d+[.,]\d+/g) ?? []).length < 2;
@@ -83,15 +84,49 @@ async function put(ctx: PluginContext, f: (was: Route[]) => Route[]): Promise<vo
   turns.set(ctx.store, turn.catch(() => undefined));
   await turn;
 }
-export async function keepRoute(ctx: PluginContext, t: Trace, about: { goal: string; app: string; ms: number; nano: number }): Promise<Route | null> {
+/** The words with the values in them. */
+export const filled = (template: string, values: Values = {}) => template.replace(/\{([A-Za-z]\w*)\}/g, (all, k: string) => values[k] === undefined ? all : String(values[k]));
+const NUMBER = /^\s*([-−+]?\d+(?:[.,]\d+)?)(.*)$/s, base = (p: string) => p.split(/[\\/]/).at(-1)!, stem = (p: string) => base(p).replace(/\.\w{1,8}$/, "");
+/** Where a typed text comes from: a diameter of 120 is typed as a radius of 60, too. The nearest one counts; two that fit alike say nothing. */
+export function comesFrom(text: string, values: Values): Did["by"] | null {
+  for (const [of, v] of Object.entries(values)) if (typeof v === "string" && v && (text === v || text === base(v) || text === stem(v))) return { of };
+  const n = Number(NUMBER.exec(text)?.[1].replace("−", "-").replace(",", "."));
+  if (!Number.isFinite(n) || n === 0 || !/^[^\d]{0,6}$/.test(NUMBER.exec(text)![2])) return null;
+  for (const times of [1, .5, 2, -1, -.5, -2]) {
+    const all = Object.entries(values).filter(([, v]) => typeof v === "number" && v !== 0 && Math.abs(v * times - n) < 1e-9 + Math.abs(n) * 1e-9);
+    if (all.length === 1) return { of: all[0][0], times };
+    if (all.length) return null;
+  }
+  return null;
+}
+/** The values that no step shows to be used: with another one of these the way is not the right one. */
+export const loose = (w: Route): string[] => { const used = new Set(needed(w).flatMap(s => s.do.flatMap(d => d.by ? [d.by.of] : []))); return Object.keys(w.values ?? {}).filter(k => !used.has(k)); };
+/** The same way with other values; null: one of them is new and nobody knows where it belongs. */
+export function withValues(w: Route, values: Values = {}): Route | null {
+  const old = w.values ?? {}, changed = Object.keys({ ...old, ...values }).filter(k => old[k] !== values[k]);
+  if (!changed.length) return w;
+  if (changed.some(k => values[k] === undefined || old[k] === undefined || loose(w).includes(k))) return null;
+  // What came is called by them, too: the name of a file in a title.
+  const names = changed.filter(k => typeof old[k] === "string" && stem(String(old[k])).length > 2).map(k => [stem(String(old[k])), stem(String(values[k]))]), named = (t: string) => names.reduce((s, [a, b]) => s.split(a).join(b), t), sign = <T extends { name: string }>(x: T): T => ({ ...x, name: named(x.name) });
+  const typed = (text: string, by: NonNullable<Did["by"]>) => {
+    const v = values[by.of];
+    if (typeof v === "string") { const was = String(old[by.of]); return text === was ? v : text === base(was) ? base(v) : stem(v); }
+    return `${Math.round(v * (by.times ?? 1) * 1e6) / 1e6}${NUMBER.exec(text)?.[2] ?? ""}`;
+  };
+  return { ...w, values, steps: w.steps.map(s => ({ ...s, ...(s.title ? { title: named(s.title) } : {}), came: s.came.map(sign), went: s.went.map(sign), do: s.do.map(d => ({ ...d, ...(d.on ? { on: sign(d.on) } : {}), ...(d.by ? { text: typed(String(d.text), d.by) } : {}) })) })) };
+}
+export async function keepRoute(ctx: PluginContext, t: Trace, about: { goal: string; app: string; ms: number; nano: number; values?: Values }): Promise<Route | null> {
   if (t.spoiled || t.steps.length < 3 || !idOf(about.app)) return null;
-  const steps = t.steps.slice(0, 200), way: Route = { id: randomUUID().slice(0, 8), goal: clean(about.goal, 400), key: keyOf(about.goal), at: Date.now(), app: about.app, steps, ms: about.ms, nano: about.nano, went: { ok: 0, of: 0 }, need: straight(steps) };
+  const { values } = about, steps = t.steps.slice(0, 200).map(s => !values ? s : { ...s, do: s.do.map(d => { const by = typeof d.text === "string" && comesFrom(d.text, values); return by ? { ...d, by } : d; }) });
+  const way: Route = { id: randomUUID().slice(0, 8), goal: clean(about.goal, 2000), key: keyOf(about.goal), at: Date.now(), app: about.app, steps, ms: about.ms, nano: about.nano, went: { ok: 0, of: 0 }, need: straight(steps), ...(values ? { values } : {}) };
   await put(ctx, was => [way, ...was.filter(w => w.key !== way.key)]);
   return way;
 }
-export const routeOf = async (ctx: PluginContext, goal: string): Promise<Route | null> => { const key = keyOf(goal); return (await all(ctx)).find(w => w.key === key) ?? null; };
+export const routeOf = async (ctx: PluginContext, goal: string, values?: Values): Promise<Route | null> => { const key = keyOf(goal), w = (await all(ctx)).find(w => w.key === key); return w ? withValues(w, values) : null; };
 /** It went as before and was not right this time: nobody goes that way again. */
 export const forget = (ctx: PluginContext, w: Route) => put(ctx, was => was.filter(x => x.id !== w.id));
+/** What came of it was looked at and is not right: the way is forgotten by its words. */
+export const wrongWay = (ctx: PluginContext, goal: string) => put(ctx, was => was.filter(w => w.key !== keyOf(goal)));
 export const change = (ctx: PluginContext, w: Route) => put(ctx, was => was.map(x => x.id === w.id ? w : x));
 /** With the manual of a program its ways are forgotten, too. */
 export const forgetOf = (ctx: PluginContext, app: string) => put(ctx, was => was.filter(w => idOf(w.app) !== idOf(app)));
@@ -162,7 +197,7 @@ export async function again(w: Route, h: Hands, from = 0): Promise<Went> {
     for (let k = 0; k < s.do.length;) {
       const part: Raw[] = [];
       for (; k < s.do.length; k++) {
-        const { on, at, of, ...d } = s.do[k];
+        const { on, at, of, by: _by, ...d } = s.do[k];
         const n = on && find(now.nodes, on);
         if (on && (n || !at)) {
           if (!n) { if (part.length) break; for (const end = Date.now() + 6000; !find(now.nodes, on) && Date.now() < end; now = await seen()) await pause(150); const late = find(now.nodes, on); if (!late) return stop(`“${on.name || on.id}” is not there`); part.push({ ...d, type: d.type, element: late.id }); continue; }
