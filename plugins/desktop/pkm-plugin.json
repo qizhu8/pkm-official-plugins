@@ -2300,10 +2300,7 @@
             "platforms": [
               "windows"
             ],
-            "longest": 3600,
-            "stage": [
-              "mouse"
-            ]
+            "longest": 3600
           }
         }
       },
@@ -2424,10 +2421,7 @@
             "platforms": [
               "windows"
             ],
-            "longest": 3600,
-            "stage": [
-              "mouse"
-            ]
+            "longest": 3600
           }
         }
       },
@@ -2548,10 +2542,7 @@
             "platforms": [
               "windows"
             ],
-            "longest": 3600,
-            "stage": [
-              "mouse"
-            ]
+            "longest": 3600
           }
         }
       },
@@ -2647,6 +2638,21 @@
               "image": {
                 "type": "string",
                 "kind": "image"
+              },
+              "value": {
+                "type": "number",
+                "title": "Value",
+                "titles": {
+                  "zh-hans": "数值"
+                },
+                "description": "The number it was to find, read in the program itself, never from a model's words"
+              },
+              "unit": {
+                "type": "string",
+                "title": "Unit",
+                "titles": {
+                  "zh-hans": "单位"
+                }
               }
             }
           },
@@ -2672,10 +2678,7 @@
             "platforms": [
               "windows"
             ],
-            "longest": 3600,
-            "stage": [
-              "mouse"
-            ]
+            "longest": 3600
           }
         }
       }
@@ -2704,7 +2707,7 @@
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
     "bin/win32-x64/pkm-desktop-helper.exe": "9c4ea008b55e2e95fa7620a6e41b6b42a6f9d8047d9df8be8e8db26db9acd74d",
-    "dist/index.js": "2b68daf3e6a7b3e59fcdd53dc9c26721fb65f0e1804faf8ea3cac3a47ae383d1",
+    "dist/index.js": "e7eb823262caa77a23e9033c49e5554de8b356e6c600330e8cd1be2b460e1d26",
     "ui/app.js": "e28189986218a866799532f8bbf9b4c443065baf02ddb836ca8e4d8a36bdcd73",
     "ui/dock.js": "b0fb806760484a8a7d48c8b8fd8129d2d20e19ad5ae8589ec2ee13452156c6cd",
     "ui/exams.js": "cb7a4c2522acdd7e3548ad9f067a434dbb5e76187982292de7a4889ba8ac3062",
