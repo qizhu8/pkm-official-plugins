@@ -83,6 +83,17 @@ test("a paper with something on it is not touched; the caller hears that it can 
   assert.deepEqual([only.strokes, only.like > 50, await e.off()], [0, true, was], JSON.stringify(only));
 });
 
+test("the program is not open: the Action opens it itself", { skip, timeout: 60_000 }, async t => {
+  const e = await studio(t, 36), run = e.run("picture.draw", { picture: e.file, program: "notepad.exe", seconds: 5 }, { scene: false });
+  while (!(await e.helper()?.request("sim.state").catch(() => null))?.overlay?.card) await wait(30);
+  await e.helper().request("sim.scene", { show: "he-closes", app: "notepad.exe" });
+  await e.helper().request("sim.scene", { show: "he-closes", app: "Notepad.exe" });
+  await e.click("grant", "allow");
+  const r = await run, { windows } = await e.helper().request("sim.state");
+  assert.doesNotMatch(r.$failed?.message ?? "", /unknown action|did not open/, "a paper is not in it, but it was opened");
+  assert.ok(windows.some(w => /^notepad\.exe$/i.test(w.app)), JSON.stringify(windows));
+});
+
 test("he says no: the caller hears it, nothing is drawn", { skip, timeout: 60_000 }, async t => {
   const e = await studio(t, 34), r = await e.run("picture.draw", { picture: e.file, program: PROGRAM }, { answer: "deny" });
   assert.deepEqual([r.$failed.code, r.strokes], ["needs-ok", 0]);

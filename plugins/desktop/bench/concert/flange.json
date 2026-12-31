@@ -1,0 +1,19 @@
+{
+  "title": "A flange with its data sheet",
+  "inputs": { "diameter": 100, "bore": 30, "holes": 6, "hole": 10, "circle": 70, "thickness": 10, "density": 0.00785 },
+  "steps": [
+    { "id": "part", "instrument": "FreeCAD", "app": "freecad", "needs": [], "brings": { "file": "flange.FCStd" },
+      "do": "Draw a flange in FreeCAD: a flat round disc of {diameter} mm diameter and {thickness} mm thickness, with a hole of {bore} mm diameter through its middle and {holes} bolt holes of {hole} mm diameter, evenly spread on a circle of {circle} mm diameter round the middle. Save it as flange.FCStd." },
+    { "id": "volume", "instrument": "FreeCAD", "app": "freecad", "needs": ["part"], "brings": { "number": "volume in mm³" },
+      "do": "The part flange.FCStd is open in FreeCAD. Which volume does it have in mm³? Tell me the number as FreeCAD shows it." },
+    { "id": "picture", "instrument": "FreeCAD", "app": "freecad", "needs": ["part"], "brings": { "file": "flange.png" },
+      "do": "The part flange.FCStd is open in FreeCAD. Save a picture of it, seen from above at an angle and as large as fits, as flange.png." },
+    { "id": "weight", "instrument": "Calculator", "app": "calculator", "needs": ["volume"], "brings": { "number": "weight in g" },
+      "do": "Work out {volume} × {density} in the calculator and tell me the result." },
+    { "id": "drawing", "instrument": "draw_picture", "app": "kolourpaint", "needs": ["picture"], "brings": { "file": "sketch.png" },
+      "call": { "tool": "draw_picture", "method": "picture.draw", "with": { "picture": "{picture}", "program": "KolourPaint", "way": "sketch", "seconds": 40 } },
+      "then": "The drawing is finished in KolourPaint. Save it as sketch.png." },
+    { "id": "sheet", "instrument": "Writer", "app": "writer", "needs": ["part", "volume", "weight", "picture", "drawing"], "brings": { "file": "sheet.odt" },
+      "do": "Write a data sheet of one page in LibreOffice Writer: the title “Flange, {holes} holes”, below it today's date {date}, then a table with two columns: Outer diameter | {diameter} mm; Bore | {bore} mm; Bolt holes | {holes} × {hole} mm; Bolt circle | {circle} mm; Thickness | {thickness} mm; Volume | {volume} mm³; Weight | {weight} g. Below the table insert the two pictures {picture} and {drawing}, each about 6 cm wide. Save it as sheet.odt." }
+  ]
+}

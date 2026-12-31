@@ -33,6 +33,17 @@ test("only what led back to the same screen is left out; a field without a name 
   const { on } = t.steps[0].do[0];
   assert.deepEqual([on, R.find(before.map(n => ({ ...n, id: `new${n.rect.y}`, rect: { ...n.rect, x: 400 } })), on).id, R.find(before.slice(1), on)], [{ role: "spinner", name: "", nth: 1, of: 3 }, "new40", null]);
 });
+test("a typed value is traced back to what it comes from; with other values the same way is gone, and a value nobody saw used is no small thing", async () => {
+  const values = { diameter: 120, bore: 40, holes: 6, hole: 9, circle: 84, thickness: 12, file: "/home/a/flange.FCStd" }, from = t => R.comesFrom(t, values);
+  assert.deepEqual(["60 mm", "120", "4.5 mm", "-42", "6", "12 mm", "flange", "flange.FCStd", "/home/a/flange.FCStd"].map(from), [{ of: "diameter", times: .5 }, { of: "diameter", times: 1 }, { of: "hole", times: .5 }, { of: "circle", times: -.5 }, { of: "holes", times: 1 }, { of: "thickness", times: 1 }, { of: "file" }, { of: "file" }, { of: "file" }]);
+  assert.deepEqual([from("14 mm"), from("0"), from("see 6 pages"), R.comesFrom("10", { a: 10, b: 10 })], [null, null, null, null], "a constant, nothing, a text, and two that fit alike");
+  const type = text => ({ type: "type", text, ...(from(text) ? { by: from(text) } : {}) }), way = { need: [1, 2], values, steps: [{ intent: "a", do: [type("60 mm"), type("6"), type("14 mm")], came: [{ role: "tree item", name: "flange" }], went: [], ms: 1, title: "flange - CAD" }, { intent: "b", do: [type("flange")], came: [], went: [], ms: 1 }] };
+  assert.deepEqual(R.loose(way), ["bore", "hole", "circle", "thickness"]);
+  const w = R.withValues(way, { ...values, holes: 8, diameter: 100.5, file: "/home/a/two.FCStd" });
+  assert.deepEqual([w.steps[0].do.map(d => d.text), w.steps[0].came[0].name, w.steps[0].title, w.steps[1].do[0].text], [["50.25 mm", "8", "14 mm"], "two", "two - CAD", "two"]);
+  assert.deepEqual([R.withValues(way, { ...values, bore: 30 }), R.withValues(way, { ...values, more: 1 })], [null, null], "a model does it then");
+  assert.equal(R.filled("{holes} holes, {x}", values), "6 holes, {x}");
+});
 describe("in a task", { concurrency: 3 }, () => {
   const GOAL = "In CAD make a disc and a hole and save it", done = () => ({ name: "done", arguments: { status: "done", summary: "Made." } });
   const press = (intent, name) => m => act(intent, [{ type: "click", element: elementId(m, name) }]);
@@ -78,6 +89,25 @@ describe("in a task", { concurrency: 3 }, () => {
     assert.ok(!fs.existsSync(manual) || !/"routes"|Send the part/.test(fs.readFileSync(manual, "utf8")));
     await env.host.call("pkm.desktop", "learn.forget", { app: "cad.exe" }, undefined, { actor: "user:local", userAction: true });
     assert.equal(fs.readFileSync(path.join(dir, "ways.json"), "utf8"), "[]", "with its manual its ways are forgotten");
+  });
+  test("a step of an automation: its file must be there; the same words with the same values go without a model, and what was found wrong is not gone again", { skip, timeout: 120_000 }, async t => {
+    const env = await setup(t, [...FIRST, done, ...FIRST]), dir = env.host.dataDir("pkm.desktop"), out = [], args = { task: "In CAD make a disc and {n} hole", values: { n: 1 } };
+    const run = async (more = {}, write) => {
+      const calls = env.model.state.calls, had = env.helper(), r = env.host.call("pkm.desktop", "kept", { ...args, ...more });
+      while (env.helper() === had) await new Promise(r => setTimeout(r, 10));
+      await env.helper().request("sim.scene", { show: "cad" });
+      for (const end = Date.now() + 5000; Date.now() < end && (await env.helper().request("sim.state")).overlay?.card?.card !== "grant";) await new Promise(r => setTimeout(r, 20));
+      write?.(); await env.click("grant", "allow");
+      const v = await r; out.push([v.$failed?.message ?? v.summary, env.model.state.calls - calls]); return v;
+    };
+    await run(); await run();
+    assert.deepEqual(out, [["Made.", FIRST.length], ["Made.", 1]]);
+    await env.host.call("pkm.desktop", "kept.wrong", { task: args.task });
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "ways.json"), "utf8")), []);
+    const file = path.join(dir, "part.cad");
+    await run({ file });
+    assert.match(out[2][0], /it said it is done, but there is no file/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "ways.json"), "utf8")), [], "not kept either");
   });
   test("a model does the one step that is different, then the known way goes on by itself", { skip, timeout: 90_000 }, async t => {
     const [, b] = await twice(t, [...FIRST, m => { assert.match(said(m), /“Disc” is not there.*Do step 2/s); return press("Make a disc", "Plate")(m); }, m => { assert.match(said(m), /by itself the rest of the steps/); return done(); }], { renamed: ["Disc", "Plate"] });
