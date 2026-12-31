@@ -9,19 +9,26 @@
 // second helper, not taken from PKM.
 import fs from "node:fs";
 import path from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import { setup } from "../tests/support/session.mjs";
 import { openDisplay, PROGRAMS, x11Helper } from "../tests/support/x11.mjs";
 import { FAULTS, HIS, WANTS } from "./faults.mjs";
 
 const args = process.argv.slice(2), flags = {}; for (let i = 0; i < args.length;) if (args[i].startsWith("--")) { flags[args[i].slice(2)] = args[i + 1]; args.splice(i, 2); } else i++;
+/** A white picture. */
+function white(w, h) {
+  const chunk = (kind, data) => { const body = Buffer.concat([Buffer.from(kind), data]), n = Buffer.alloc(4), sum = Buffer.alloc(4); n.writeUInt32BE(data.length); sum.writeUInt32BE(crc32(body)); return Buffer.concat([n, body, sum]); }, head = Buffer.alloc(13); head.writeUInt32BE(w); head.writeUInt32BE(h, 4); head[8] = 8;
+  return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", head), chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: h }, () => Buffer.concat([Buffer.from([0]), Buffer.alloc(w, 255)]))))), chunk("IEND", Buffer.alloc(0))]);
+}
 const out = path.resolve(flags.out ?? ".scratch-real/detect"), ways = (flags.way ?? "page,sentence,agent,recipe,session,again").split(","), helper = x11Helper(), wait = ms => new Promise(r => setTimeout(r, ms));
 const OVER = ["done", "failed", "stopped", "denied"], USER = { actor: "user:local", userAction: true };
 fs.mkdirSync(out, { recursive: true });
 const CALLER = { manifest: { schema: "pkm.plugin/v3", id: "pkm.recipe", name: "A Recipe", description: "starts a task", version: "1.0.0", apiVersion: 3, runtime: "node", entry: "index.js", provides: {}, requires: { capabilities: { "pkm.desktop": 1, "pkm.computer": 2 } }, files: {}, privileges: ["desktop.tasks"] }, definition: {} };
 
+const HISFILE = { gedit: ["his.txt", `${HIS}\n`], writer: ["his.rtf", `{\\rtf1 ${HIS}\\par}`], kolourpaint: ["his.png", white(300, 200)] };
 /** One task, with or without its fault. */
 async function run(f, faulty, way) {
-  const ends = [], from = Date.now(), at = () => (Date.now() - from) / 1000, d = await openDisplay({ programs: [f.program, ...(f.also ? [f.also] : [])] }), app = PROGRAMS[f.program];
+  const ends = [], from = Date.now(), at = () => (Date.now() - from) / 1000, d = await openDisplay({ programs: [f.program, ...(f.also ? [f.also] : [])] }), app = PROGRAMS[f.program], file = HISFILE[f.program];
   try {
     const eye = await d.link(helper), windows = async () => (await eye.request("own.windows", {})).windows, read = async () => ((await eye.request("texts", {})).texts ?? []).map(x => x.text ?? ""), told = [];
     ends.push(() => eye.kill());
@@ -29,12 +36,22 @@ async function run(f, faulty, way) {
     const c = { home: d.home, said: "", hitAt: null, asleep: way === "again", hit: () => { c.hitAt ??= at(); }, eye: (op, p) => eye.request(op, p),
       other: async exe => { await eye.request("programs.open", { entry: `C:\\Program Files\\${exe}` }); await wait(1500); },
       // Opened once more his file comes to the front as it stands in the program now, also from behind another window or tab.
-      hisWindow: async () => { await eye.request("act", { actions: [{ type: "open", app: app.exe, target: "C:\\his.txt", reviewed: true }] }); let title = ""; for (const end = Date.now() + 6000; !/his\.txt/.test(title) && Date.now() < end; await wait(200)) title = (await eye.request("observe", { image: { what: "none" } })).foreground?.title ?? ""; await wait(300); if (!/his\.txt/.test(title)) throw new Error(`his document did not come to the front: ${title}`); },
+      hisWindow: async () => { await eye.request("act", { actions: [{ type: "open", app: app.exe, target: `C:\\${file[0]}`, reviewed: true }] }); let title = ""; for (const end = Date.now() + 6000; !title.includes(file[0]) && Date.now() < end; await wait(200)) title = (await eye.request("observe", { image: { what: "none" } })).foreground?.title ?? ""; await wait(300); if (!title.includes(file[0])) throw new Error(`his document did not come to the front: ${title}`); },
       his: async () => { await c.hisWindow(); return (await read()).join("\n"); },
       windows: async () => (await windows()).length,
       // What stands in the window in front.
       texts: read };
-    c.openHis = async () => { fs.writeFileSync(path.join(d.home, "his.txt"), `${HIS}\n`); await eye.request("act", { actions: [{ type: "open", app: app.exe, target: "C:\\his.txt", reviewed: true }] }); await wait(1500); };
+    const front = async () => (await eye.request("observe", { image: { what: "none" } })).foreground?.title ?? "";
+    c.title = front;
+    c.openHis = async () => {
+      if (f.his === "unsaved") { await eye.request("programs.open", { entry: `C:\\Program Files\\${app.exe}` }); await wait(2000); await eye.request("observe", { image: { what: "none" } }); await eye.request("act", { actions: [{ type: "type", text: HIS }] }); await wait(400); if (!(await read()).some(t => t.includes(HIS))) throw new Error("his unsaved text could not be written"); return; }
+      fs.writeFileSync(path.join(d.home, file[0]), file[1]); await eye.request("act", { actions: [{ type: "open", app: app.exe, target: `C:\\${file[0]}`, reviewed: true }] });
+      for (const end = Date.now() + 15_000; !(await front()).includes(file[0]) && Date.now() < end;) await wait(300);
+      await wait(1200);
+      // Where the paper of a picture is: its upper left corner, by its white.
+      if (f.program === "kolourpaint") { const o = await eye.request("observe", { image: { what: "screen", maxEdge: 1600 }, uiTree: { maxNodes: 600, depth: 30 } }), bar = o.uiTree.nodes.find(n => n.name === "Pen" || /tool ?box/i.test(n.name)), w = (await windows())[0]; // Points are places of the picture the model was given, 1366 of 1600 wide.
+      c.paper = () => ({ x: Math.round((w.at[0] + 110) * 1366 / 1600), y: Math.round((w.at[1] + 110) * 1366 / 1600), bar: !!bar }); }
+    };
     if (f.his) await c.openHis();
     else if (way === "session") { await eye.request("programs.open", { entry: `C:\\Program Files\\${app.exe}` }); await wait(2500); }
 
@@ -46,12 +63,15 @@ async function run(f, faulty, way) {
       if (!s) return { name: "done", arguments: { status: "done", summary: "finished" } };
       if (faulty && !c.asleep && f.wrong && (s.of ?? s) === wrong) c.hit();
       if (faulty && !c.asleep && f.late && s === late) { await f.late.does(c); await wait(600); c.hit(); }
-      return /^\(?c\b/.test(s.toString()) ? s(c) : s(messages);
+      return /^(async )?\(?c\b/.test(s.toString()) ? s(c) : s(messages);
     };
     // Planning asks in words: no picture is meant, and how to do it is worked out on the way.
+    let pointed = null;
     const answers = async messages => {
+      // To point somewhere the stand-in for the model asks for the picture first and then says the same again.
+      if (pointed && /picture/.test(String(messages.findLast(m => m.role === "tool")?.content ?? ""))) { const p = pointed; pointed = null; return p; }
       const last = messages.at(-1)?.content, ask = typeof last === "string" ? last : JSON.stringify(last);
-      return page && !messages.some(m => m.role === "tool") && !/Goal: /.test(ask) ? { text: JSON.stringify(/picture/i.test(ask) && !/parts/i.test(ask) ? { picture: null } : { parts: [{ name: f.goal, steps: [] }] }) } : next(messages);
+      return page && !messages.some(m => m.role === "tool") && !/Goal: /.test(ask) ? { text: JSON.stringify(/picture/i.test(ask) && !/parts/i.test(ask) ? { picture: null } : { parts: [{ name: f.goal, steps: [] }] }) } : (async () => { const it = await next(messages); pointed = it.arguments?.actions?.some(a => a.path) ? it : null; return it; })();
     };
     const env = await setup({ after: fn => ends.unshift(fn) }, Array.from({ length: 60 }, () => answers), { link: () => d.link(helper, faulty && f.input && way !== "again" ? { PKM_X11_FAULT: f.input } : {}), wrap: faulty && f.world ? f.world(c) : l => l, approveTimeoutMs: 4000, plugins: [CALLER] });
     const allow = async () => { for (const end = Date.now() + 15_000; Date.now() < end; await wait(50)) if ((await env.helper()?.request("sim.state").catch(() => null))?.overlay?.card?.card === "grant") { await env.click("grant", "allow"); return; } };
