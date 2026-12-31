@@ -587,7 +587,8 @@ impl Desktop for X11Desktop {
         self.tell(window as u32, self.atoms._NET_ACTIVE_WINDOW, [2, 0, 0, 0, 0]);
         // A dialog of it that has to be answered first keeps the keyboard, as on Windows: it is its program that is in front.
         let there = || self.active() == Some(window as u32) || self.in_front().is_some_and(|(all, w)| Self::outermost(&all, &w) as isize == window);
-        if self.until(1000, there) { Ok(()) } else { Err(format!("the window manager did not bring {} to the front", self.text_of(window))) }
+        // The picture a program shows while it starts is gone again before it could come to the front.
+        if self.until(1000, || there() || self.window(window).is_none()) { Ok(()) } else { Err(format!("the window manager did not bring {} to the front", self.text_of(window))) }
     }
     fn start(&mut self, file: &str, argument: Option<&str>) -> Result<(), String> {
         let name = file.rsplit('\\').next().unwrap_or("");

@@ -14,6 +14,9 @@ import { type Expected, forControls, goOn, question, read, Reading } from "./exp
 import { knownOf, named, queue, remap, stepsOf, stored, type Try, untouched } from "./goon.js";
 import { about as partOf, type Claim, claims, type Page, Reader, whatItCan } from "./read.js";
 import { clean } from "./request.js";
+import type { Done } from "./exam.js";
+import { examine } from "./exams.js";
+import { Loop } from "./loop.js";
 import { doubtful, related, signOf } from "./evidence.js";
 import { mask, masked } from "./mask.js";
 import { type Named, namesOf, type Paper, readNames } from "./names.js";
@@ -35,7 +38,7 @@ export interface Session {
   /** In nano credits, as everywhere. */ limit: number; spent: number; calls: number; /** The provider does not say what it cost. */ unpriced?: true; model?: string;
   /** 1 the quick round, 2 the closer look. */ round?: { n: number; done: number; of: number };
   /** How many levels were asked for (0: all), the one it is at, what opens deeper than that, what was left after ten tries without news, and the branch it was for. */ depth?: { of: Levels; at: number; deeper?: number; next?: Levels; closed?: string[]; /** Only written down: it could change what is open. */ kept?: number; under?: Under; /** What the next level costs at least. */ next1?: Estimate };
-  /** What people have this program for: what is tried first. */ purpose?: Purpose;
+  /** What people have this program for: what is tried first. */ purpose?: Purpose; /** One small task for each page. */ exams?: Array<Pick<Done, "page" | "task" | "state" | "want" | "got" | "why">>;
   /** The one question that is open: he has to clear something. */ asks?: { id: string; text: string; buttons: Array<{ id: string; label: string; main?: boolean }> } | null;
   /** In a document of his that it was allowed to use something is left that was not there. */ changed?: true;
   things: number; /** Proven when it began, and what this run added; `known`: the look of the last time was good. */ before: number; fresh: number; confirmed: number; known?: true; look?: true; /** Credits for each function proven for the first time. */ each?: number; /** Of all harmless controls, how many a proven function uses, how many were tried at all, and which nobody used. */ cover?: Cover & { tried: number }; /** A small task to try it with. */ example?: { en: string; zh?: string }; /** Where nothing was tried yet, for him to choose. */ next?: string[]; /** Two ways did not work: only when he says so. */ given?: number;
@@ -60,7 +63,7 @@ export class Explorer {
   readonly session: Session;
   private readonly stage: Stage;
   private dearest = 0;
-  constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { app: string; title: string; limit: number; mode?: Mode; about?: string; /** Functions he asked for by a click: also one that was given up. */ want?: string[]; /** Only look, try nothing: no credits. */ look?: boolean; /** Look into its maker's pages and others on the web, through Real Browser. */ read?: boolean; readMs?: number; /** Without the quick round (tests of the closer look). */ sweep?: boolean; /** How many levels: 3, 5, or 0 for all. */ depth?: Levels; /** "Learn all of this": only this branch, down to its end. */ under?: Under; /** How long he is waited for. */ waitMs?: number }, private readonly changed: () => void) {
+  constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { app: string; title: string; limit: number; mode?: Mode; about?: string; /** Functions he asked for by a click: also one that was given up. */ want?: string[]; /** Only look, try nothing: no credits. */ look?: boolean; /** Look into its maker's pages and others on the web, through Real Browser. */ read?: boolean; readMs?: number; /** Without the quick round (tests of the closer look). */ sweep?: boolean; /** Only the exams of what is known already. */ exam?: boolean; /** How many levels: 3, 5, or 0 for all. */ depth?: Levels; /** "Learn all of this": only this branch, down to its end. */ under?: Under; /** How long he is waited for. */ waitMs?: number }, private readonly changed: () => void) {
     this.stage = new Stage(task);
     if ((o.mode ?? "own") === "own") this.stage.pace = "brisk";
     this.stage.guarded = true;
@@ -230,6 +233,26 @@ export class Explorer {
       await this.needs(need);
     }
   }
+  private async exams(again = false) {
+    const s = this.session;
+    try {
+      // Controls that came to light in the quick round: the runner reads them from the manual.
+      await setData(this.ctx, s.app, { elements: this.stored() });
+      const done = await examine({ ctx: this.ctx, app: s.app, title: s.title, version: this.version0, stage: this.stage, think: (m, most) => this.think(m, most, undefined, true), left: () => this.left(), based: () => this.emptied(),
+        run: async (goal, limits) => {
+          const l = new Loop(this.ctx, this.task, this.model, { app: s.app, goal, limits: { ...limits, nano: Math.min(limits.nano, s.limit - s.spent) }, auto: { here: true, inner: true }, exam: true }, this.task.lang), result = await l.exam();
+          s.spent += result.nano;
+          return { result, log: l.log };
+        },
+        note: (what, more) => this.note(what, more), doing: (n, of, page) => { this.task.doing({ kind: "exam", n, of, what: page }); this.changed(); } }, again);
+      s.exams = done.map(({ page, task, state, want, got, why }) => ({ page, task, state, want, got, ...(why ? { why } : {}) }));
+      await this.held(() => this.based());
+    } catch (error) {
+      if (error instanceof Halt || error instanceof Interrupted || error instanceof Limit || this.task.final) throw error;
+      this.note("exams ended", { why: (error as Error).message });
+    }
+    this.changed();
+  }
   private stored() { return masked(this.stage.things).map(({ at: _a, rect: _r, size: _s, value: _v, ...t }) => t); }
   private async sum() {
     const s = this.session;
@@ -274,6 +297,7 @@ export class Explorer {
     this.covered(m?.functions ?? []);
     if (m?.functions.length) this.note("goes on", { sure: q.sure.length, check: q.check.length, ready: q.ready.length, open: q.open.length, given: q.given.length, lookedBefore: this.stage.again, cover: s.cover });
     for (const f of q.sure) { const p = this.planOf(f); if (p) this.stage.knows(p); }
+    if (this.o.exam) return this.exams(true);
     // Nothing of this costs a credit.
     const mine = (all: Fn[]) => only ? all.filter(f => this.o.want!.includes(f.id)) : all.filter(its), have = mine([...q.check, ...q.ready]), lost = have.filter(f => !this.planOf(f)), line = new Line<Plan>();
     for (const f of lost) { this.item({ name: f.name, zh: f.labels[0], area: f.area, expect: f.sentence }); if (f.state === "proven") await this.notNow(f, "one of its controls is not there in this version"); }
@@ -284,6 +308,8 @@ export class Explorer {
     // Everything that shows at once comes first, without a word of a model for each.
     // In a text of his nothing is tried in bulk: a sample would stand in the place of his words.
     if (!only && this.o.sweep !== false && !this.stage.handed) await this.quickly(paper);
+    // What was proven just now is used for a small task on each page (exams.ts).
+    if (!only && this.o.sweep !== false && this.session.fresh) await this.exams();
     let failed: unknown;
     const asking = this.asks(paper, line, [...mine(q.open), ...lost], only, !under && !m?.functions.length && !s.items.length).catch(e => { failed = e; }).finally(() => line.close());
     await this.work(line, true);
@@ -327,7 +353,7 @@ export class Explorer {
     const ask = (use: Thing[]) => { const parts: Thing[][] = [];
       // A group stays together: its controls are one function more often than not.
       for (const g of groupsOf(use)) if (parts.length && parts.at(-1)!.length + g.length <= 14) parts.at(-1)!.push(...g); else for (let i = 0; i < g.length; i += 16) parts.push(g.slice(i, i + 16));
-      for (const part of parts) { const f = first; first = false; asking.push(this.think(namesOf(s.title, part, kind, f, f ? { product: this.called(), others: stage.things.filter(t => !part.includes(t) && t.name && t.role !== "window").map(t => masked(t).name) } : {}), 6000, undefined, true).then(text => { const r = readNames(text); if (r.about) this.says = r.about; if (r.example) s.example ??= r.example; if (r.what) void this.meant({ what: r.what, goals: r.goals }); for (const n of r.functions) { const had = names.find(x => x.name.toLowerCase() === n.name.toLowerCase()); if (had) Object.assign(had.of, n.of); else names.push(n); } for (const n of r.functions) for (const [k, c] of Object.entries(n.of)) { kindOf.set(k, c.trim().toLowerCase()); const t = stage.things.find(x => x.k === k); if (t && !by.has(c.trim().toLowerCase())) by.set(c.trim().toLowerCase(), t); } }).catch(e => { failed ??= e; })); } };
+      for (const part of parts) { const f = first; first = false; asking.push(this.think(namesOf(s.title, part, kind, f, f ? { product: this.called(), others: stage.things.filter(t => !part.includes(t) && t.name && t.role !== "window").map(t => masked(t).name) } : {}), 6000, undefined, true).then(text => { const r = readNames(text); if (r.about) this.says = r.about; if (r.example) s.example ??= r.example; if (r.what) void this.meant({ what: r.what, goals: r.goals.map(g => ({ ...g, with: g.with.map(w => stage.things.find(t => t.k === w)?.name ?? w) })) }); for (const n of r.functions) { const had = names.find(x => x.name.toLowerCase() === n.name.toLowerCase()); if (had) Object.assign(had.of, n.of); else names.push(n); } for (const n of r.functions) for (const [k, c] of Object.entries(n.of)) { kindOf.set(k, c.trim().toLowerCase()); const t = stage.things.find(x => x.k === k); if (t && !by.has(c.trim().toLowerCase())) by.set(c.trim().toLowerCase(), t); } }).catch(e => { failed ??= e; })); } };
     this.is("tries");
     for (let level = 0; level < this.depth.levels; level++) {
       this.depth.look();
@@ -560,6 +586,16 @@ export class Explorer {
   /** Nothing more is learned until its window is as it was at the start. */
   private async based() { if (!this.number && !(await this.held(() => this.stage.asAtStart())) && !(await this.held(() => this.fresh()))) throw new Lost(this.stage.flat ? "text" : "paper", "it could not be made as it was again"); }
   private number = false;
+  /** As at the start, and with nothing left in it of what was put in just now; only a page of PKM's own is ever made empty. */
+  private async emptied() {
+    await this.based();
+    const full = () => this.held(() => this.stage.isEmpty(true));
+    // Half of a number on a display is no text in a field, and would be the beginning of the next one.
+    await this.held(() => this.stage.send({ type: "keypress", keys: ["ESC"] })); await this.stage.rest(150);
+    if (!(await full())) return;
+    await this.held(() => this.stage.clears());
+    if (await full() && !(await this.held(() => this.fresh()))) throw new Error("it could not be made empty again");
+  }
   private async attempt(plan: Plan) {
     await this.based();
     const tried = await this.held(async () => {

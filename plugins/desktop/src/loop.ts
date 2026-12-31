@@ -44,7 +44,7 @@ const ALL_WAYS: readonly Way[] = ["sketch", "dots", "outlines", "close"];
 /** Another window of the same program. */
 const AGAIN_MS = 8000;
 class Limit extends Error {}
-interface Came { yes: boolean; saw: string; why?: string; kind?: "missing" | "between" | "hand"; /** The control. */ missing?: string; seen?: Tried["seen"]; before: string }
+interface Came { yes: boolean; saw: string; why?: string; kind?: "missing" | "between" | "hand"; /** The control. */ missing?: string; seen?: Tried["seen"]; before: string; /** Of an exam: every step was done, only its own check did not see it. */ went?: true }
 /** What an exam came to. `now`: what the window says at the end, for whoever judges it; never the model's word. */
 export interface Examined {
   status: "done" | "failed" | "cannot" | "limit"; why?: string;
@@ -193,12 +193,12 @@ export class Loop {
       for (const [i, p] of parts.entries()) {
         this.inTime();
         const came = await this.part(p, ids[i]);
-        Object.assign(out.parts[i], { state: came === "done" ? "done" : "failed", saw: this.lastSaw });
+        Object.assign(out.parts[i], { state: this.unseen ? "open" : came === "done" ? "done" : "failed", saw: this.lastSaw });
         if (came !== "done") { Object.assign(out, { status: "failed", why: `${p.plan.name}: ${this.lastSaw}` }); break; }
       }
     } catch (error) {
       if (this.task.final) throw error;
-      Object.assign(out, { status: error instanceof Limit ? "limit" : "failed", why: clean((error as Error).message, 300) });
+      Object.assign(out, { status: error instanceof Limit ? "limit" : this.divided?.cannot.length ? "cannot" : "failed", why: clean((error as Error).message, 300) });
     } finally {
       if (!this.task.final) {
         out.now = (await this.stage.look().catch(() => [])).map(t => ({ ...(t.k ? { k: t.k } : {}), role: t.role, name: t.name, ...(t.value !== undefined ? { value: String(t.value) } : {}) }));
@@ -210,6 +210,7 @@ export class Loop {
     return out;
   }
   private lastSaw = "";
+  private unseen = false;
   /** What he clicked on the card. */
   async chose(word: string) { this.word = word; }
   private get others() { return [{ id: "sketch", label: this.w.sketch }, { id: "stop", label: this.w.drop }]; }
@@ -616,7 +617,8 @@ export class Loop {
       came = await this.once(part.plan, part.aim);
       this.note("tried", { part: part.plan.name, steps: part.plan.steps, check: part.plan.check, ...came });
       this.lastSaw = clean(came.why ?? came.saw, 300);
-      if (came.yes) break;
+      this.unseen = !!came.went;
+      if (came.yes || came.went) break;
       if (part.way && !came.kind && !this.o.exam) await this.ran(part, false, 0);
       if (came.kind === "hand") { this.touched = true; if (++hands > HANDS || !(await this.task.myTurn())) return "stop"; trail.turn(id, this.w.goesOn); continue; }
       if (came.kind === "between" && ++between <= BETWEEN) { trail.turn(id, fill(this.w.closed, { what: came.why ?? "" })); continue; }
@@ -768,6 +770,8 @@ export class Loop {
       if (!r.yes && await this.free(plan, edge)) r = await this.stage.is(seen, start);
       if (r.yes) { await this.free(plan, edge); return { ...r, before: "" }; }
       saw = r.saw;
+      // What a part should show is the model's word; whether an exam is right is read at its end, so what was done stays.
+      if (this.o.exam) return { yes: false, saw, before: "", went: true };
       const news = { new: (await this.stage.look()).filter(x => !this.stage.things.some(b => same(b, x))).slice(0, 25).map(x => ({ role: x.role, name: x.name, state: x.state, value: x.value?.slice(0, 60) })) };
       const between = await this.clear();
       await this.takeBack(before, plan, edge);

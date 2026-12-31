@@ -607,14 +607,14 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
     whole = !went.why && !bridged;
     if (!from || !went.why) { if (!from) r.went.of++; if (!went.why) r.went.ok++; await changeRoute(ctx, r).catch(() => undefined); }
     const list = (a: number, b: number) => went.steps.slice(a, b).map((s, i) => `${a + i + 1}. ${s}`).join("\n") || "(none)";
-    return !went.why ? `PKM has just repeated by itself ${bridged ? "the rest of the" : `all ${went.of}`} steps that reached this very goal the last time:\n${list(0, went.of)}\nThey were the right ones then. Look at the picture and the elements: when the goal is reached, call done and say what you see there. Only if something is plainly missing or wrong, put that right first.`
+    return !went.why ? `PKM has just repeated by itself ${bridged ? "the rest of the" : `all ${went.of}`} steps that reached this very goal the last time:\n${list(0, went.of)}\nThey were the right ones then. Look at the picture and the elements: count what can be counted. When the goal is reached, call done and say what you see there. Only if something is plainly missing or wrong, put that right first.`
       : `This very goal was reached once before in ${went.of} steps. PKM has just repeated the first ${went.done} of them by itself:\n${list(0, went.done)}\nThen it ended: ${went.why}. Still to do, as it went the last time:\n${list(went.done, went.of)}\nDo step ${went.done + 1} now from what you see, with the same values; do not begin again. PKM then does as many of the rest by itself as it can; what it leaves, you do. Call done only when the whole goal is reached.`;
   };
   /** It worked: the way is kept for the next time. One that was repeated as a whole is known already. */
   const routed = async () => {
     if (whole || task.record.job || task.web) return;
     const app = [...task.record.steps].reverse().find(s => s.app)?.app ?? program;
-    if (app && !BROWSERS.test(app)) await keepRoute(ctx, task.trace!, { goal: task.record.goal, app: app.toLowerCase(), name: programName(app), ms: Date.now() - task.record.createdAt, nano: task.record.usage.copilotNanoAiu ?? 0 });
+    if (app && !BROWSERS.test(app)) await keepRoute(ctx, task.trace!, { goal: task.record.goal, app: app.toLowerCase(), ms: Date.now() - task.record.createdAt, nano: task.record.usage.copilotNanoAiu ?? 0 });
   };
   try {
     await task.toItsApp().catch(error => ctx.log.warn(`bringing the task's program to the front: ${(error as Error).message}`));

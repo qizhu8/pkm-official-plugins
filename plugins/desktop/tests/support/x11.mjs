@@ -26,7 +26,7 @@ const tools = {
   elements: first(["/usr/libexec/at-spi-bus-launcher", "/usr/lib/at-spi2-core/at-spi-bus-launcher"]),
 };
 
-// Of the same distribution: `apt-cache depends --recurse … kolourpaint`, unpacked into kde/, and meshlab/ and gimp/ in the same way. FreeCAD: its official AppImage, unpacked.
+// Of the same distribution: `apt-cache depends --recurse … kolourpaint`, unpacked into kde/ (and libexec/kf5/kioslave5 linked into its usr/bin, else it cannot save), and meshlab/ and gimp/ in the same way. FreeCAD: its official AppImage, unpacked.
 const kde = path.join(toolsDir, "kde/usr"), gimp = path.join(toolsDir, "gimp"), gimpLib = path.join(gimp, "usr/lib/x86_64-linux-gnu"), meshlab = path.join(toolsDir, "meshlab/usr"), freecad = real(path.join(toolsDir, "freecad")), office = path.join(toolsDir, "libreoffice/opt/libreoffice25.8/program");
 /** What runs there. `exe`: as the plugin would know it on Windows; `at`: the file that must be there; `env`: only for it; `home`: files it finds in
  * its home; `large`: the class of its windows that fill the screen. */
@@ -115,8 +115,8 @@ export async function openDisplay({ programs = Object.keys(PROGRAMS), width = 16
     const listed = programs.map(p => PROGRAMS[p]).filter(p => fs.existsSync(p.at)).map(({ at: _, home: __, large: ___, env: own = {}, ...p }) => ({ ...p, run: [...walls.slice(0, -1), ...Object.entries(own).flatMap(([k, v]) => ["--setenv", k, v]), "--", ...p.run] }));
     return {
       dir, home, env, close, log: () => fs.readFileSync(at("log"), "utf8"),
-      /** The helper on this display, as the plugin's link. */
-      link: async bin => { const l = stdioLink(bin, [], { backend: "x11", env: { ...env, PKM_DESKTOP_X11_PROGRAMS: JSON.stringify(listed), ...(nameless ? { PKM_DESKTOP_X11_NAMELESS: "1" } : {}) } }); await l.ready; return l; },
+      /** The helper on this display, as the plugin's link. `more`: only for this one. */
+      link: async (bin, more = {}) => { const l = stdioLink(bin, [], { backend: "x11", env: { ...env, ...more, PKM_DESKTOP_X11_PROGRAMS: JSON.stringify(listed), ...(nameless ? { PKM_DESKTOP_X11_NAMELESS: "1" } : {}) } }); await l.ready; return l; },
     };
   } catch (error) { await close(); throw error; }
 }

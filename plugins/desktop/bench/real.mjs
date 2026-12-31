@@ -2,16 +2,18 @@
 // Desktop Control in a REAL program, without anybody's screen, with a real model:
 //   node plugins/desktop/bench/real.mjs <program> explore
 //   node plugins/desktop/bench/real.mjs <program> task "<sentence>"
-// <program>: a name of PROGRAMS in tests/support/x11.mjs. It uses the plugin as it is in this checkout (`npm run build` first).
+// <program>: a name of PROGRAMS in tests/support/x11.mjs; for a task also several on one display: freecad,kolourpaint,calculator,writer. It uses the plugin as it is in this checkout (`npm run build` first).
 //   --lanes n       so many at the same time, each on its own display        --credits c   at most, per lane (10)
 //   --minutes m     at most (10)                                              --model id    (claude-haiku-5.5)
 //   --manuals dir   what was learned is taken from there and kept there       --out dir     (.scratch-real/<program>-<time>)
 //   --ask main|stop what "he" answers when PKM asks: its main button, or Stop (main)
+//   --exam yes      with explore: only the exams of what the manual (--manuals) knows already
 //   --console yes  what is typed into a console of the program is allowed (no)
 //   --file path     put into his home first, as C:\<name>                     --lang en|zh-hans
 //   --open path     put into his home and open in the program before the start, as his own work
 //   --fault text-in-click   once, a text to be typed is put into the click before it, as a model did by itself (a false "done")
 //   --depth 3|5|0  how many levels exploring goes in, 0 is all (3)              --under area   only this area of its manual, down to its end
+//   --screen 1920x1200   how large the screen is (1600x1000)
 //   --nameless 1    its buttons say no name, as in a program that draws them itself
 // Out come, for each lane: result.txt (what it says, in words), timeline.txt (every model call, every action, every question, with times),
 // pictures/<seconds>.jpg of the whole screen whenever it changed, sent/ (the pictures the model got), home/ (the files the program saved), manual/ (what it learned), and what "Copy result" gives.
@@ -25,9 +27,9 @@ import { copilot } from "./model.mjs";
 
 const args = process.argv.slice(2), flags = {};
 for (let i = 0; i < args.length;) if (args[i].startsWith("--")) { flags[args[i].slice(2)] = args[i + 1]; args.splice(i, 2); } else i++;
-const [name, mode, sentence] = args, USER = { actor: "user:local", userAction: true }, wait = ms => new Promise(r => setTimeout(r, ms));
-if (!PROGRAMS[name] || !["explore", "task"].includes(mode) || mode === "task" && !sentence) { console.error(`node real.mjs <${Object.keys(PROGRAMS).join("|")}> explore|task "<sentence>" [--lanes n] [--credits c] [--minutes m] [--model id] [--manuals dir] [--out dir] [--ask main|stop] [--file path]`); process.exit(2); }
-const why = lacks(name), helper = why ? null : x11Helper();
+const [names = "", mode, sentence] = args, all = names.split(","), name = all[0], USER = { actor: "user:local", userAction: true }, wait = ms => new Promise(r => setTimeout(r, ms));
+if (!all.every(n => PROGRAMS[n]) || all.length > 1 && mode !== "task" || !["explore", "task"].includes(mode) || mode === "task" && !sentence) { console.error(`node real.mjs <${Object.keys(PROGRAMS).join("|")}> explore|task "<sentence>" [--lanes n] [--credits c] [--minutes m] [--model id] [--manuals dir] [--out dir] [--ask main|stop] [--file path]`); process.exit(2); }
+const why = lacks(...all), helper = why ? null : x11Helper();
 if (why || !helper) { console.error(why || "the helper could not be built"); process.exit(2); }
 const { lanes = 1, credits = 10, minutes = 10, model = "claude-haiku-5.5", manuals, ask = "main", lang = "en" } = flags;
 const root = path.resolve(flags.out ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "../.scratch-real", `${name}-${new Date().toISOString().slice(5, 19).replace(/[:T]/g, "-")}`));
@@ -42,7 +44,7 @@ async function lane(n, ai) {
   const out = Number(lanes) > 1 ? path.join(root, String(n)) : root, from = Date.now(), at = () => (Date.now() - from) / 1000;
   fs.mkdirSync(path.join(out, "pictures"), { recursive: true });
   const say = (kind, text) => { const line = `${at().toFixed(1).padStart(6)} s  ${kind.padEnd(8)} ${text}`; fs.appendFileSync(path.join(out, "timeline.txt"), `${line}\n`); if (Number(lanes) === 1) console.log(line.slice(0, 220)); };
-  const display = await openDisplay({ programs: [name], nameless: !!flags.nameless }), ends = [async () => { fs.writeFileSync(path.join(out, "display.log"), display.log()); await display.close(); }];
+  const display = await openDisplay({ programs: all, ...(flags.screen ? { width: Number(flags.screen.split("x")[0]), height: Number(flags.screen.split("x")[1]) } : {}), nameless: !!flags.nameless }), ends = [async () => { fs.writeFileSync(path.join(out, "display.log"), display.log()); await display.close(); }];
   try {
     if (flags.file) fs.copyFileSync(flags.file, path.join(display.home, path.basename(flags.file)));
     // A second helper only looks: its pictures change nothing for the one that works.
@@ -89,9 +91,9 @@ async function lane(n, ai) {
     ends.unshift(async () => { for (const l of links) await l.kill(); await host.dispose(); });
     const kept = path.join(host.dataDir("pkm.desktop"), "user-manuals");
     if (manuals && fs.existsSync(manuals)) fs.cpSync(manuals, kept, { recursive: true });
-    const call = (m, a = {}) => host.call("pkm.desktop", m, a, undefined, USER), title = PROGRAMS[name].name;
+    const call = (m, a = {}) => host.call("pkm.desktop", m, a, undefined, USER), title = all.map(n => PROGRAMS[n].name).join(", ");
     say("begins", `${title}, ${mode}${sentence ? `: ${sentence}` : ""} · ${model}`);
-    const { taskId } = mode === "explore" ? { taskId: (await call("learn.start", { app: title, limit: Number(credits), depth: Number(flags.depth ?? 3), ...(flags.under ? { under: { area: flags.under, name: flags.under } } : {}) }), (await call("learn.get")).session?.taskId) } : await call("user.start", { goal: sentence, app: title, credits: Number(credits) });
+    const { taskId } = mode === "explore" ? { taskId: (await call("learn.start", { app: title, limit: Number(credits), depth: Number(flags.depth ?? 3), ...(flags.under ? { under: { area: flags.under, name: flags.under } } : {}), ...(flags.exam === "yes" ? { exam: true } : {}) }), (await call("learn.get")).session?.taskId) } : await call("user.start", { goal: sentence, ...(all.length === 1 ? { app: title } : {}), credits: Number(credits) });
     const told = new Map(), asked = new Set(), again = new Map();
     let view, session;
     for (const end = Date.now() + minutes * 60_000; ; await wait(150)) {

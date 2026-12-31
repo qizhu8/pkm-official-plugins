@@ -15,7 +15,7 @@
 - **A question gets an answer in words**: “Which buttons does this window have?” is looked at and told; nothing is opened for it and nothing is typed. And “do not open another one” binds: PKM works in the window that is there.
 - **Drawing keeps your program as it is**: a colour of its palette was sometimes dragged to another field or onto the paper while PKM drew quickly. It no longer is. A thin line that nobody drew can still be left in a pencil sketch.
 - **Mixed colours in every drawing program**, also in one with only a very thin and a very broad pen.
-- **The same task a second time goes by itself**: PKM keeps the steps that worked and repeats them without a model, each waiting for what came the first time. Where something is different a model does that one step. A flange in FreeCAD: 184 s and 3.4 credits at first, then 52 s and 0.07. *Find another way* on the card starts afresh.
+- **The same task a second time goes by itself**: PKM keeps the steps that worked and repeats them without a model, each waiting for what came the first time. Where something is different a model does that one step. A flange in FreeCAD: 184 s and 3.4 credits at first, then 52 s and 0.07. *Find another way* on the card starts afresh. The steps, with what was typed, stay on this computer and are no part of the program's manual; what sends, deletes or pays asks you every time.
 - **It no longer gives up near a limit**: a model that heard “80 % of the tokens are used” stopped, though you would only have been asked whether to go on. Where credits are reported, they are the limit, not tokens.
 - It chooses the name and folder of a new file itself and tells you, instead of asking.
 - **PKM knows how large a shape becomes**: while it learns a paint program it tries out what each tool makes of where the mouse goes down and up, and then asks for a size it has not tried: "asked for 200 × 120 px it became 200 × 120". The rule stands in the manual, with how many px it may be off.
@@ -24,6 +24,7 @@
   about what it costs.
 - **"Use this one"**, when you let PKM learn in a window with your text: it keeps your whole text in memory first, never takes back more than it typed, stops as soon as the text is yours again, and leaves alone what you type meanwhile. Should the text differ in the end, it says so, and *Copy my text* gives you yours. No sample text is put over your words any more.
 - **What a program is for, in one line under its name**: "Looks at 3D models · turn, measure, cut open". PKM proposes it while it learns and tries what stands first first; a click changes it, and your words stay.
+- **PKM examines itself**: after the quick round each page of a program gets one small task (“18 % of 2,450”), done with the manual only. PKM's program works out what is right and reads the window; an answer typed in by the model does not count. A sign in the tree says passed or not, with both numbers in the hover; *Test it* in the “…” asks again with other values. Where a program cannot check the result there is no exam, and it says so.
 
 ## 0.7.0-beta.26
 
