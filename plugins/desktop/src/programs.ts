@@ -7,8 +7,9 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { PluginContext } from "@pkm/sdk";
-import { idOf, learn, type Manual, manuals, called, setData } from "./store.js";
+import { idOf, learn, type Manual, manuals, called, says, setData } from "./store.js";
 import type { HelperLink } from "./link.js";
+import { hide } from "./mask.js";
 
 export interface Program {
   /** The entry of Windows' list, or the whole path of a file he picked. Empty for one that is only known by its open window. */ id: string;
@@ -18,14 +19,18 @@ export interface Program {
   /** What is known of it. */ manual?: { app: string; proven: number; of: number };
   /** His names for it, the first is what he likes to call it. */ names?: string[];
   maker?: string; version?: string;
+  /** What the program itself says it is; for a file that only carries another program with one of his models, that one. */ product?: string;
+  /** The manual it uses, when that is not the one of its file name. */ book?: string;
+  /** A program packed together with a file of his: its own name is his, and is told to nobody. */ packed?: true;
   /** Where it is in the folder he gave. */ inside?: string;
   /** The manual of this file name is of a program at another place: is it the same one, moved or in a new version? */ other?: string;
 }
 /** As it is kept with the manual. */
-interface Kept { id?: string; exe: string; path?: string; maker?: string; version?: string }
+interface Kept { id?: string; exe: string; path?: string; maker?: string; version?: string; product?: string }
+interface About { path?: string; product?: string; /** What its file calls it. */ says?: string; version?: string; maker?: string; id?: string }
 const same = (a?: string, b?: string) => !!a && !!b && a.replaceAll("/", "\\").toLowerCase() === b.replaceAll("/", "\\").toLowerCase();
 /** A manual is of one real program: the entry of Windows' list, or the file at its place. One that was written before that was kept: by the name of its file. */
-const isOf = (m: Manual, p: Program) => { const k = keptOf(m); return k?.id || k?.path ? !!k.id && k.id === p.id || same(k.path, p.path) || starts(m, k, p) : [...m.match, k?.exe ?? "", `${m.app}.exe`].some(x => x.toLowerCase() === p.exe.toLowerCase()); };
+const isOf = (m: Manual, p: Program) => { if (p.book) return m.app === p.book; const k = keptOf(m); return k?.id || k?.path ? !!k.id && k.id === p.id || same(k.path, p.path) || starts(m, k, p) : [...m.match, k?.exe ?? "", `${m.app}.exe`].some(x => x.toLowerCase() === p.exe.toLowerCase()); };
 /** A portable program often has a small starter: what it opened, in its own folder, is the same program. */
 const starts = (m: Manual, k: Kept, p: Program) => !!k.path && !p.id && !!p.path && p.path.toLowerCase().startsWith(`${k.path.replace(/[\\/][^\\/]*$/, "").toLowerCase()}\\`) && m.match.some(x => x.toLowerCase() === p.exe.toLowerCase());
 const keptOf = (m: Manual) => (m.data.program as Kept | undefined) ?? null;
@@ -50,6 +55,15 @@ export function typos(a: string, b: string, most: number): number {
   }
   return p[b.length];
 }
+const COMMON = /^(viewer|manager|file|tools?|player|editor|application|software|microsoft|windows|app|program|inc|ltd|gmbh|corp(oration)?|company|the|and|for)$/;
+/** Where installed programs are, and Windows' own folder for what a program unpacks. */
+const INSTALLED = /^[a-z]:\\(program files|windows\\|programdata)|\\appdata\\local\\(programs|microsoft)\\/i, UNPACKED = /\\te?mp\\/i;
+/** Whether a file is called like the program it is: "WINWORD" for "Microsoft Word", "7zFM" for "7-Zip File Manager". */
+export function akin(file: string, ...names: Array<string | undefined>): boolean {
+  const bare = (t: string) => low(t).replace(/[^\p{L}\p{N}]/gu, ""), f = bare(file.replace(/\.exe$/i, "").replace(/([_-]?v?\d+(\.\d+)*|[_-]?(x64|x86|win\d*|portable|setup))+$/i, ""));
+  return names.some(n => { const words = low(n ?? "").split(" ").filter(w => w.length > 2 && !COMMON.test(w)), all = bare(n ?? ""); return !!all && (f.length > 2 && all.includes(f) || words.some(w => f.includes(bare(w))) || f.length > 2 && f === low(n ?? "").split(" ").map(w => /^\d/.test(w) ? w : w[0]).join("")); });
+}
+const said = (a: About | null) => [a?.says, a?.product].map(t => t?.trim()).filter((t): t is string => !!t && !/\.exe$|^(application|setup|launcher|electron)$/i.test(t));
 const slips = (word: string) => /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(word) ? (word.length > 2 ? 1 : 0) : word.length >= 8 ? 2 : word.length >= 4 ? 1 : 0;
 
 /** How well `q` names it: 100 it is its name, 0 not at all. */
@@ -106,6 +120,38 @@ export class Programs {
   private readonly files = new Map<string, Program>();
   private readonly icons = new Map<string, Promise<string | null>>();
   constructor(private readonly host: Host) {}
+  private readonly told = new Map<string, Promise<About | null>>();
+  /** Programs that are started by a file that is not called like them: manual → that file. On this computer only. */
+  private async starts(): Promise<Record<string, { id: string; exe: string; path: string; name?: string }>> { return (await this.host.ctx().store.get<Record<string, { id: string; exe: string; path: string; name?: string }>>("starts").catch(() => null))?.value ?? {}; }
+  /** What was hidden before PKM was started again stays hidden. */
+  async remember() { for (const [app, s] of Object.entries(await this.starts())) hide(s.exe.replace(/\.exe$/i, ""), s.name ?? app); }
+  /**
+   * What a file is that Windows' list does not have: by what it says of itself. Another file of a program he has a manual of uses that manual. A file that is
+   * called quite differently carries a model of his together with its viewer: it is shown as the viewer, and its own name goes nowhere.
+   */
+  private async know(p: Program, link: HelperLink, books: Manual[]): Promise<Program> {
+    if (!p.path || p.id && p.id !== p.path) return p;
+    const key = p.path.toLowerCase();
+    if (!this.told.has(key)) this.told.set(key, link.request<About | null>("about", { path: p.path }, 8000).catch(() => null));
+    const a = await this.told.get(key)!, w = this.who(p.exe, p.path, a, books);
+    return w ? { ...p, name: w.name, product: w.product, ...(a?.maker ? { maker: a.maker } : {}), ...(a?.version ? { version: a.version } : {}), ...(w.book ? { book: w.book } : {}), ...(w.packed ? { packed: true as const } : {}) } : p;
+  }
+  /** A folder says something only when it is one of a program (a version in its name): others are his. */
+  private who(exe: string, at: string, a: About | null, books: Manual[]): { name: string; product: string; book?: string; packed: boolean } | null {
+    const names = said(a), stem = exe.replace(/\.exe$/i, ""), dirs = at.split("\\").slice(1, -1).filter(d => /\d+\.\d|portable/i.test(d)), own = books.some(m => m.app === idOf(exe));
+    // It says nothing of itself: it is not asked for on the web by a name that may be his.
+    if (!names.length) { if (!own && !INSTALLED.test(at) && !dirs.some(d => akin(stem, d))) hide(stem, "this program"); return null; }
+    const mine = own || INSTALLED.test(at) || akin(stem, ...names, a?.maker) || dirs.some(d => akin(d, ...names)), like = books.find(m => m.app !== idOf(exe) && [m.name, ...m.match, ...namesOf(m), keptOf(m)?.product ?? ""].some(n => n && names.some(x => low(x) === low(n.replace(/\.exe$/i, "")))) && (!keptOf(m)?.maker || !a?.maker || low(keptOf(m)!.maker!) === low(a.maker)));
+    if (!mine) hide(stem, names[0]);
+    const book = own ? undefined : like?.app ?? (mine ? undefined : idOf(names[0]));
+    says(this.host.ctx(), `${book ?? idOf(exe)}.exe`, { product: a?.product, says: a?.says, publisher: a?.maker });
+    return { name: names[0], product: names.at(-1)!, ...(book ? { book } : {}), packed: !mine };
+  }
+  /** A window he shows something in: when its file is called quite differently from the program, that program and its manual. */
+  async bookOf(exe: string, about: About | null): Promise<{ name: string; book: string } | null> {
+    const w = said(about).length ? this.who(exe, about?.path ?? "", about, await manuals(this.host.ctx())) : null;
+    return w?.book ? { name: w.name, book: w.book } : null;
+  }
 
   private async helper(): Promise<HelperLink> {
     if (this.ready?.link.alive) { this.ready.timer.refresh(); return this.ready.link; }
@@ -123,19 +169,20 @@ export class Programs {
   async all(link?: HelperLink): Promise<Program[]> {
     const l = link ?? await this.helper(), { blocked, allowed } = await this.host.blocked(), books = await manuals(this.host.ctx());
     if (!this.installed || Date.now() - this.installed.at > FRESH_MS) {
-      const r = await l.request<{ programs: Array<Program & { never: Program["never"] | null }> }>("programs.list", { blocked, allowed, files: books.flatMap(m => keptOf(m)?.path ?? []) }, 30_000);
+      const r = await l.request<{ programs: Array<Program & { never: Program["never"] | null }> }>("programs.list", { blocked, allowed, files: [...books.flatMap(m => keptOf(m)?.path ?? []), ...Object.values(await this.starts()).map(s => s.path)] }, 30_000);
       this.installed = { at: Date.now(), all: dedupe(r.programs.map(({ never, ...p }) => ({ ...p, ...(never ? { never } : {}) }))) };
     }
-    const all = this.installed.all.map(p => ({ ...p })), { windows } = await l.request<{ windows: Array<{ id: number; app: string; title: string; elevated: boolean }> }>("show.windows", {}, 10_000).catch(() => ({ windows: [] }));
+    const all = await Promise.all(this.installed.all.map(p => this.know({ ...p }, l, books))), { windows } = await l.request<{ windows: Array<{ id: number; app: string; title: string; elevated: boolean }> }>("show.windows", {}, 10_000).catch(() => ({ windows: [] }));
     for (const w of windows) {
-      const a = await l.request<{ id?: string; path?: string; product?: string; /** What its file calls it. */ says?: string; version?: string; maker?: string } | null>("about", { window: w.id }, 5000).catch(() => null);
+      const a = await l.request<About | null>("about", { window: w.id }, 5000).catch(() => null);
       // The process says best which it is. Two files of the same name in two places are two programs.
-      const its = (x: Program) => a?.id && x.id === a.id || x.exe.toLowerCase() === w.app.toLowerCase() && (!a?.path || !x.path || same(a.path, x.path));
+      // What a packed program unpacked and started is that program.
+      const its = (x: Program) => a?.id && x.id === a.id || !!x.packed && said(a).includes(x.name) && low(a?.maker ?? "") === low(x.maker ?? "") || x.exe.toLowerCase() === w.app.toLowerCase() && (!a?.path || !x.path || same(a.path, x.path));
       // Another window of one that is there already.
       if (all.some(x => x.window !== undefined && its(x))) continue;
       const p = all.find(x => x.window === undefined && !!a?.id && x.id === a.id) ?? all.find(x => x.window === undefined && its(x));
       const more = { window: w.id, title: w.title, ...(a?.version ? { version: a.version } : {}), ...(a?.maker ? { maker: a.maker } : {}), ...(w.elevated ? { never: "admin" as const } : {}) };
-      if (p) Object.assign(p, more); else all.push({ id: "", name: [a?.says, a?.product].find(n => n && !/\.exe$/i.test(n)) || w.title || w.app.replace(/\.exe$/i, ""), exe: w.app, path: a?.path ?? "", store: false, ...more, ...(neverOf(w.app, blocked, allowed, w.elevated)) });
+      if (p) { Object.assign(p, more); if (said(a).length) says(this.host.ctx(), `${p.book ?? idOf(p.exe)}.exe`, { product: a!.product, says: a!.says, publisher: a!.maker }); } else all.push(await this.know({ id: "", name: [a?.says, a?.product].find(n => n && !/\.exe$/i.test(n)) || w.title || w.app.replace(/\.exe$/i, ""), exe: w.app, path: a?.path ?? "", store: false, ...more, ...(neverOf(w.app, blocked, allowed, w.elevated)) }, l, books));
     }
     for (const p of all) { const m = books.find(x => x.app === idOf(p.exe)), k = m && keptOf(m); if (k?.path && (p.path || p.id) && !isOf(m!, p)) p.other = k.path; }
     for (const m of books) {
@@ -149,7 +196,7 @@ export class Programs {
     if (/[\\/]|^\s*["“%]/.test(q)) {
       const { blocked, allowed } = await this.host.blocked(), r = await (await this.helper()).request<{ path: string | null; programs: Array<Program & { never: Program["never"] | null }> }>("programs.at", { path: q, blocked, allowed }, 20_000);
       const books = await manuals(this.host.ctx()), all = await this.all();
-      const programs = r.programs.map(({ never, ...p }): Program => {
+      const l = await this.helper(), programs = (await Promise.all(r.programs.map(async p => ({ ...await this.know(p as Program, l, books), never: p.never })))).map(({ never, ...p }): Program => {
         const m = books.find(x => x.app === idOf(p.exe)), k = m && keptOf(m), had = all.find(x => same(x.path, p.path));
         return { ...p, ...had, ...(p.inside ? { inside: p.inside } : {}), ...(never ? { never } : {}), ...(!had && k?.path && !isOf(m!, p) ? { other: k.path } : {}) };
       });
@@ -202,6 +249,12 @@ export class Programs {
   /** This manual is of this program from now on: his choice. */
   async bind(app: string, p: Program): Promise<void> {
     const ctx = this.host.ctx(), m = (await manuals(ctx)).find(x => x.app === app), now = { ...(m && isOf(m, p) ? keptOf(m) : {}), ...kept(p) };
+    if (p.packed) {
+      const s = await this.starts();
+      if (p.path && !UNPACKED.test(p.path) && s[app]?.path !== p.path) await ctx.store.commit({ changes: [{ key: "starts", value: { ...s, [app]: { id: p.path, exe: p.exe, path: p.path, name: p.name } } }] });
+      if (m && !keptOf(m)) await setData(ctx, app, { program: { exe: `${app}.exe`, product: p.product, ...(p.maker ? { maker: p.maker } : {}) } });
+      return;
+    }
     if (!m || JSON.stringify(keptOf(m)) === JSON.stringify(now)) return;
     const moved = !!keptOf(m)?.path && !isOf(m, p);
     await setData(ctx, app, { program: now });
@@ -211,6 +264,7 @@ export class Programs {
   }
   /** The manual of this file name is of a program at another place, and he has not said yet that it is the same one. */
   async taken(p: Program): Promise<string | null> {
+    if (p.book) return null;
     const m = (await manuals(this.host.ctx())).find(x => x.app === idOf(p.exe)), k = m && keptOf(m);
     return m && (k?.id || k?.path) && !isOf(m, p) ? k.path || k.exe : null;
   }
@@ -224,7 +278,8 @@ export class Programs {
   }
   /** The one of the list with this id, or with this open window. */
   async one(c: { id?: unknown; window?: unknown; exe?: string }): Promise<Program> {
-    const p = (await this.all()).find(x => c.exe ? x.exe.toLowerCase() === c.exe.toLowerCase() : c.id ? x.id === c.id : typeof c.window === "number" && x.window === c.window) ?? (typeof c.id === "string" ? this.files.get(c.id) : undefined);
+    const p = (await this.all()).find(x => c.exe ? x.exe.toLowerCase() === c.exe.toLowerCase() : c.id ? x.id === c.id : typeof c.window === "number" && x.window === c.window) ?? (typeof c.id === "string" ? this.files.get(c.id) : undefined)
+      ?? (c.exe ? await this.starts().then(async s => { const at = s[idOf(c.exe!)]; return at ? (await this.all()).find(x => x.id === at.id) : undefined; }) : undefined);
     if (!p) throw new Error("that program is not there any more; choose it again");
     if (p.never) throw new Error(`PKM does not work in ${p.name}`);
     return p;
@@ -252,7 +307,7 @@ export class Programs {
     await setData(ctx, app, { names: clean });
   }
 }
-const kept = (p: Program): Kept => ({ ...(p.id ? { id: p.id } : {}), exe: p.exe, ...(p.path ? { path: p.path } : {}), ...(p.maker ? { maker: p.maker } : {}) });
+const kept = (p: Program): Kept => ({ ...(p.id ? { id: p.id } : {}), exe: p.exe, ...(p.path ? { path: p.path } : {}), ...(p.maker ? { maker: p.maker } : {}), ...(p.product ? { product: p.product } : {}) });
 /** One entry for each: the same program under the same name is there once. */
 function dedupe(all: Program[]): Program[] {
   const out = new Map<string, Program>();

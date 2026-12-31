@@ -25,6 +25,9 @@ pub struct Sci {
     exp: bool,
     pub inverse: bool,
     pub panel: &'static str,
+    /// Built in on purpose: one key does nothing, two do something wrong, one comes late.
+    pub faulty: bool,
+    late: Option<(std::time::Instant, f64)>,
 }
 fn said(v: f64) -> String { if v.is_finite() { super::calc11::said(v) } else { "Invalid input".into() } }
 
@@ -57,7 +60,7 @@ impl Sci {
     }
     fn close(&mut self) { if !self.line.last().is_some_and(|t| t == ")") { let v = self.is(); self.line.push(v.to_string()) } }
     fn op(&mut self, op: &str) { self.close(); self.line.push(op.into()); self.fresh = true }
-    pub fn escape(&mut self) { if self.panel.is_empty() { *self = Sci { memory: self.memory, angle: self.angle, inverse: self.inverse, ..Sci::new() } } else { self.panel = "" } }
+    pub fn escape(&mut self) { if self.panel.is_empty() { *self = Sci { memory: self.memory, angle: self.angle, inverse: self.inverse, faulty: self.faulty, ..Sci::new() } } else { self.panel = "" } }
     pub fn key(&mut self, c: char) {
         match c {
             '0'..='9' | '.' => {
@@ -72,8 +75,14 @@ impl Sci {
         }
     }
     fn turn(&self, v: f64) -> f64 { match self.angle { 0 => v.to_radians(), 1 => v, _ => v * std::f64::consts::PI / 200.0 } }
+    /// What was asked for a moment ago stands there now.
+    pub fn catch_up(&mut self) { if self.late.is_some_and(|(at, _)| at.elapsed().as_millis() >= 130) { let v = self.late.take().unwrap().1; self.set(v) } }
+    pub fn comes(&self) -> Option<String> { self.late.filter(|(at, _)| at.elapsed().as_millis() >= 130).map(|(_, v)| said(v)) }
     pub fn click(&mut self, name: &str) {
         let v = self.is();
+        if self.faulty {
+            match name { "Log" => return, "Square root" => return self.set(v), "Reciprocal" => return self.set(v * v), "Natural log" => { self.late = Some((std::time::Instant::now(), v.ln())); return } _ => {} }
+        }
         if let Some(n) = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"].iter().position(|n| *n == name) { return self.key((b'0' + n as u8) as char) }
         let one = |s: &mut Self, r: f64| { s.set(r); s.panel = "" };
         match name {

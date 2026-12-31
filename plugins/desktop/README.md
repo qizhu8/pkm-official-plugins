@@ -710,6 +710,18 @@ password dialog, a UAC prompt, a browser that covers Notepad or takes the focus,
 scripted vision model. What needs real Windows (capture, UI Automation, SendInput,
 Raw Input, the overlay) is in `files/desktop-520/acceptance.md` of the PKM design notes.
 
+**Real programs, without a screen (Linux).** The same helper with `--backend x11` (cargo feature `x11`, never in what is shipped) works in real
+Linux programs on a virtual display: pictures and windows from X11, mouse and keys by XTEST, elements by AT-SPI2 in the words of UI Automation. Programs
+have the names they would have on Windows (`gnome-calculator.exe`). `tests/support/x11.mjs` opens such a display with a window manager, a D-Bus session and
+a home of its own, as many side by side as wanted; a program there can read the computer but not the user's home, and writes only into the folder of its
+display, which is gone afterwards. That file also says what it takes (no root); without it `tests/x11.e2e.test.mjs` is skipped. What it cannot show: UI
+Automation itself, Windows' own dialogs, PKM's overlay, and the user's hand.
+
+With a real model, in a minute: `node bench/real.mjs <program> explore` or `node bench/real.mjs <program> task "<sentence>"` (`--lanes n` for several at the
+same time; the top of that file has the rest). It works from this checkout's `dist/`, plays the user who allows and answers, and writes `result.txt`,
+`timeline.txt`, pictures of the screen and the saved files to `.scratch-real/`. The model is GitHub Copilot with its own sign-in on this computer
+(`bench/model.mjs`); no PKM has to run.
+
 **Run under Wine 9.22** (0.6.0, the shipped `win32-x64` program, white page, 100 %, by hand): the permission card, the task list as
 line and list, dragged to the left edge and scrolled, *Your turn*, Copy, PKM's pointer, the frame, the line on
 a second screen, in English and Chinese; `open` with Notepad and a text file. Wine reports the place of a second monitor wrongly,

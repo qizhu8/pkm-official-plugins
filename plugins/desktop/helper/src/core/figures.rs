@@ -16,6 +16,37 @@ fn most(colours: &[Rgb]) -> Option<(Rgb, usize)> {
     colours.iter().map(|c| (*c, colours.iter().filter(|o| apart(*c, **o) < 60).count())).max_by_key(|c| c.1)
 }
 
+/// What became of the whole picture: the same, mirrored, turned. The part of the ink that lies elsewhere than it should then, for each; and how many points are new.
+pub fn relation(was: &Bgra, now: &Bgra, paper: Rgb) -> Value {
+    let (w, h, nw, nh) = (was.width as i32, was.height as i32, now.width as i32, now.height as i32);
+    let inked = |b: &Bgra, k: usize| apart(at(b, k), paper) > 60;
+    let all = (0..was.width * was.height).filter(|k| inked(was, *k)).count().max(1);
+    let near = |a: i32, b: i32| (a - b).abs() <= 2;
+    // The paper may be found a point larger or smaller: compared from its middle, and a point beside is the same.
+    let off = |to: &dyn Fn(i32, i32) -> (i32, i32)| -> f64 {
+        let mut wrong = 0usize;
+        for k in (0..was.width * was.height).filter(|k| inked(was, *k)) {
+            let (x, y) = to(k as i32 % w, k as i32 / w);
+            let here = (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (x + dx, y + dy))).any(|(x, y)| x >= 0 && y >= 0 && x < nw && y < nh && apart(at(now, (y * nw + x) as usize), at(was, k)) < 90);
+            wrong += usize::from(!here);
+        }
+        (wrong as f64 / all as f64 * 1000.0).round() / 1000.0
+    };
+    let mut out = serde_json::Map::new();
+    if near(w, nw) && near(h, nh) {
+        out.insert("same".into(), off(&|x, y| (x, y)).into());
+        out.insert("mirrored".into(), off(&|x, y| (nw - 1 - x, y)).into());
+        out.insert("upside down".into(), off(&|x, y| (x, nh - 1 - y)).into());
+        out.insert("turned half".into(), off(&|x, y| (nw - 1 - x, nh - 1 - y)).into());
+    }
+    if near(w, nh) && near(h, nw) {
+        out.insert("turned right".into(), off(&|x, y| (nw - 1 - y, x)).into());
+        out.insert("turned left".into(), off(&|x, y| (y, nh - 1 - x)).into());
+    }
+    let new = if (w, h) == (nw, nh) { (0..was.width * was.height).filter(|k| apart(at(was, *k), at(now, *k)) > 60).count() } else { 0 };
+    json!({ "off": out, "ink": all, "new": new, "inkNow": (0..now.width * now.height).filter(|k| inked(now, *k)).count(), "size": [nw, nh], "was": [w, h] })
+}
+
 /// The figures on this paper, the largest first. `before`: only what was not there then, as one that lies over another is no figure of its own else.
 pub fn figures(now: &Bgra, before: Option<&Bgra>, paper: Rgb) -> Vec<Value> {
     let (w, h) = (now.width, now.height);
@@ -105,7 +136,7 @@ pub fn figures(now: &Bgra, before: Option<&Bgra>, paper: Rgb) -> Vec<Value> {
             "at": [((bx.0 + wide / 2) as f64 / w as f64 * 100.0).round(), ((by.0 + high / 2) as f64 / h as f64 * 100.0).round()], "high": (high as f64 / h as f64 * 100.0).round() })));
     }
     out.sort_by_key(|o| std::cmp::Reverse(o.0));
-    out.into_iter().map(|o| o.1).take(20).collect()
+    out.into_iter().map(|o| o.1).take(60).collect()
 }
 
 #[cfg(test)]

@@ -130,6 +130,25 @@ impl Dots {
     }
 }
 
+/// Whether mixing dots makes it more like the picture than its nearest colours do, in the time there is (`most` movements): with a photo it does, with an even
+/// picture or in a few seconds it does not. Both are tried without the program.
+pub fn mixing(pic: &Pic, lit: &Pic, plain: &Painter, seen: &Pic, most: usize) -> bool {
+    let draw = |on: &mut Pic, all: &[Stroke], left: &mut usize| for s in all.chunks(200) {
+        let cost = art::cost(s);
+        if cost > *left { *left = 0; break; }
+        draws(on, &plain.palette, &plain.pens, s);
+        *left -= cost;
+    };
+    let ground = lit.blurred((pic.w.max(pic.h) / 90).max(2));
+    let under = Painter::new(&ground, plain.palette.clone(), Vec::new(), Some(plain.pens.clone()));
+    let (mut a, mut left) = (seen.clone(), most * 8 / 10);
+    for _ in 0..2 { let s = under.next(&ground, &a, most / 10); draw(&mut a, &s, &mut left); }
+    for d in dots(lit, &under, left) { let s = d.strokes(pic, &plain.palette, &a); draw(&mut a, &s, &mut left); }
+    let (mut b, mut left) = (seen.clone(), most);
+    for _ in 0..5 { let s = plain.next(pic, &b, left * 4 / 10); if s.is_empty() { break; } draw(&mut b, &s, &mut left); }
+    art::likeness(pic, &a) > art::likeness(pic, &b)
+}
+
 /// The map of what is still wrong, turned into strokes: seen from some distance (`seen` against `want`, both a little blurred), a dot goes where it makes
 /// the most of it right, in the colour that does it, first where somebody looks first. So more time always makes it better. It ends after `most` movements
 /// or where no dot helps any more.
@@ -194,7 +213,9 @@ pub fn poster(lit: &Pic, palette: &[Rgb], most: usize) -> Poster {
     let (w, h) = (lit.w, lit.h);
     let calm = lit.blurred(1).blurred(1);
     let has: Vec<[f32; 3]> = palette.iter().map(|c| lab(*c)).collect();
-    let small = calm.scaled((w / 3).max(8), (h / 3).max(8));
+    // Which colours it needs is seen on a small one, too.
+    let by = (w.max(h) as f32 / 100.0).max(1.0);
+    let small = calm.scaled(((w as f32 / by) as usize).max(8), ((h as f32 / by) as usize).max(8));
     let wants: Vec<[f32; 3]> = small.px.iter().map(|c| lab(*c)).collect();
     let weight = telling(&small);
     // Those with which all of it is off the least, one after the other.
@@ -208,7 +229,13 @@ pub fn poster(lit: &Pic, palette: &[Rgb], most: usize) -> Poster {
         for (o, c) in off.iter_mut().zip(&wants) { *o = o.min(kin(*c, has[i])); }
     }
     let of = |c: Rgb| { let l = lab(c); few.iter().copied().min_by(|a, b| kin(l, has[*a]).total_cmp(&kin(l, has[*b]))).unwrap_or(0) };
-    let first: Vec<usize> = calm.px.iter().map(|c| of(*c)).collect();
+    // Colours that nobody could tell apart are looked for once.
+    let mut known = vec![usize::MAX; 1 << 18];
+    let first: Vec<usize> = calm.px.iter().map(|c| {
+        let k = (c[0] as usize >> 2) << 12 | (c[1] as usize >> 2) << 6 | c[2] as usize >> 2;
+        if known[k] == usize::MAX { known[k] = of(*c); }
+        known[k]
+    }).collect();
     // Smooth borders: each pixel as most of those around it; and no specks.
     let mut is = first.clone();
     let r = (w.max(h) as i32 / 260).max(2);
@@ -379,6 +406,22 @@ mod tests {
         for all in [&layers, &s.strokes] { draws(&mut on, &s.palette, &s.pens, all); }
         let (bright, lines) = art::sketch_likeness(&pic, &on);
         println!("sketch: {} lines, {} hatched, cost {}, bright {bright:.0}, lines {lines:.0}", s.strokes.len(), layers.len(), art::cost(&layers) + art::cost(&s.strokes)); save("sketch", &on);
+    }
+    #[test]
+    #[ignore]
+    fn how_long_it_computes() {
+        let pic = Pic::new(900, 560, (0..900 * 560).map(|k| [(k % 251) as u8, (k / 900 * 255 / 560) as u8, (k % 900 * 255 / 900) as u8]).collect()).blurred(2);
+        let t = std::time::Instant::now(); let mut at = 0; let mut say = |n: &str| { let m = t.elapsed().as_millis(); println!("DBG {n} {} ms", m - at); at = m; };
+        let l = lit(&pic, 1.6, 0.45); say("lit");
+        let _ = telling(&l); say("telling");
+        let p = poster(&l, &PALETTE, 12); say("poster");
+        let _ = p.lines(&pic, &PALETTE, &[1, 3, 5, 9], INNER); say("lines");
+        let _ = art::sketch(&pic, INNER); say("sketch");
+        let q = Painter::new(&l, PALETTE.to_vec(), Vec::new(), Some(vec![1, 3, 5, 9])); say("painter");
+        let _ = dots(&l, &q, 30000); say("dots");
+        let _ = better(&l, &pic, &PALETTE, &[1, 3, 5, 9], 6000); say("better");
+        let _ = mixing(&pic, &l, &q, &pic, 30000); say("mixing");
+        let _ = art::likeness(&pic, &l); say("likeness");
     }
     #[test]
     fn a_dark_picture_gets_lighter_and_a_good_one_stays() {

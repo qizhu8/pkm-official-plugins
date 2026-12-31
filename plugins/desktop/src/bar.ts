@@ -8,7 +8,7 @@ import { credits } from "./usage.js";
 export interface Badge { kind: How; text: string }
 export interface HowShown { how?: Badge; right?: string; under?: Array<{ is: "note" | "wrote" | "gone" | "came"; text: string }> }
 /** What it does when no step says it: he never looks at a bar that says nothing. `at`: since when. */
-export interface Doing { kind: "open" | "look" | "think" | "try" | "learn"; /** The program, the function; for `think`: what about; for `look`: the menu it opens. */ what?: string; n?: number; of?: number; at: number }
+export interface Doing { kind: "open" | "look" | "think" | "try" | "quick" | "learn"; /** The program, the function; for `think`: what about; for `look`: the menu it opens. */ what?: string; n?: number; of?: number; at: number }
 /** So long nothing is said of the time. */
 const SOON_S = 3;
 export const waited = (since: number, w: W) => { const s = Math.floor((Date.now() - since) / 1000); return s < SOON_S ? "" : ` · ${fill(w.secs, { n: s })}`; };
@@ -17,6 +17,7 @@ export function doingLine(d: Doing, w: W): string {
   // In one state for long: what exactly.
   if (d.kind === "look") return waited(d.at, w) && d.what ? fill(t.menu, { what: clean(d.what, 60) }) : `${t.look}${waited(d.at, w)}`;
   if (d.kind === "think") return `${d.what === "split" ? t.split : d.what === "other" ? t.other : t.think}${waited(d.at, w)}`;
+  if (d.kind === "quick") return `${t.quick}${d.of ? fill(t.sofar, { n: d.n ?? 1, of: d.of }) : ""}`;
   if (d.kind === "learn") return `${t.learn}${d.of && d.of > 1 ? fill(t.of, { n: d.n ?? 1, of: d.of }) : ""}`;
   return fill(d.kind === "open" ? t.open : t.try, { what: clean(d.what, 120) }) + (d.kind === "try" ? d.of ? fill(t.of, { n: d.n ?? 1, of: d.of }) : "" : waited(d.at, w));
 }

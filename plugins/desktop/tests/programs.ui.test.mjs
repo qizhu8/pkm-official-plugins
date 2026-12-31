@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { shown } from "./support/page.mjs";
 
 const p = (name, exe, more = {}) => ({ id: `${exe}!App`, name, exe, path: "", store: true, ...more });
-const ALL = [p("Paint", "mspaint.exe", { window: 7, title: "Untitled - Paint", maker: "Microsoft Corporation", version: "11.2611.71.0" }), p("Terminal", "WindowsTerminal.exe", { window: 9, never: "blocked" }), p("Photos", "Photos.exe", { manual: { app: "photos", proven: 9, of: 34 } }), p("<b>Mail</b>", "mail.exe"), p("Label Maker", "labels.exe", { store: false, path: "C:\\Labels\\labels.exe" }), p("Label Maker", "labels.exe", { id: "old", store: false, path: "D:\\old\\labels.exe" })];
+const ALL = [p("Paint", "mspaint.exe", { window: 7, title: "Untitled - Paint", maker: "Microsoft Corporation", version: "11.2611.71.0" }), p("Terminal", "WindowsTerminal.exe", { window: 9, never: "blocked" }), p("Photos", "Photos.exe", { manual: { app: "photos", proven: 9, of: 34 } }), p("<b>Mail</b>", "mail.exe"), p("Label Maker", "labels.exe", { store: false, path: "C:\\Labels\\labels.exe" }), p("Label Maker", "labels.exe", { id: "old", store: false, path: "D:\\old\\labels.exe" }), p("eDrawings Viewer", "a7.exe", { id: "D:\\x\\a7.exe", path: "D:\\x\\a7.exe", store: false, packed: true, manual: { app: "edrawings", proven: 0, of: 12 } })];
 for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 300]]) test(`he picks the program from a list (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
   const e = await shown(t, { lang, width, dark: lang !== "en", before: `
     window.ALL = ${JSON.stringify(ALL)}; window.learned = { possible: true, modes: ["own", "with"], session: null, manuals: [{ app: "photos", name: "Photos", names: ["Bilder"], functions: [], cautions: [], groups: [] }] }; window.said = [];
@@ -19,6 +19,7 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 300]]) t
   await rows.nth(1).hover(); await view.locator("#dc-tip").getByText(en ? "on your list of blocked programs" : "禁止列表").waitFor();
   assert.equal(await rows.nth(1).getAttribute("aria-disabled"), "true");
   assert.equal(await view.locator("#which-list b").count(), 0); assert.match(await rows.nth(5).innerText(), /Label Maker\s+old$/, "the same name twice: he sees which");
+  assert.deepEqual((await rows.nth(6).innerText()).trim().split(/\s*\n\s*|(?<=Viewer)\s*/), ["eDrawings Viewer", en ? "opens your file" : "打开你的文件", "0/12"], "a packed viewer: what it is, not what the file is called");
   await rows.first().locator("img").waitFor(); await e.fits();
   await e.picture("programs-list");
   await rows.nth(1).click({ force: true });

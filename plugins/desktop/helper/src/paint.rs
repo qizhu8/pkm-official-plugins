@@ -3,6 +3,7 @@
 
 use crate::core::art::Pic;
 use crate::core::engine::Pace;
+use crate::core::frame::{encode_jpeg, Rgb};
 use crate::core::guard::Stop;
 use crate::core::hands::{sends, End, May};
 use crate::core::ink::Picture;
@@ -16,7 +17,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 /// So many are kept in memory; the oldest goes first.
-const KEPT: usize = 4;
+const KEPT: usize = 6;
 /// Larger ones only cost time: no paper on a screen shows more.
 const LARGE: usize = 2000;
 
@@ -156,6 +157,15 @@ fn moved(shared: &Shared) -> Result<(Rect, [i32; 2]), String> {
     Ok((Rect { x: c.x + dx, y: c.y + dy, ..c }, [dx, dy]))
 }
 
+/// `{picture?, edge?}`: one that was taken in, or what was on the paper at the last look, to be kept for the user.
+pub fn jpeg(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let pic = { let all = lock(&shared.pictures); if p["picture"].is_null() { all.paper.as_ref().map(|k| k.0.clone()).ok_or("nothing was drawn yet")? } else { all.of(&p["picture"])? } };
+    let by = p["edge"].as_u64().unwrap_or(1000).clamp(64, LARGE as u64) as f64 / pic.w.max(pic.h) as f64;
+    let pic = if by < 1.0 { pic.scaled(((pic.w as f64 * by) as usize).max(1), ((pic.h as f64 * by) as usize).max(1)) } else { pic };
+    let data = encode_jpeg(&Rgb { width: pic.w, height: pic.h, data: pic.px.as_flattened().to_vec() }, 85)?;
+    Ok(json!({ "image": base64::engine::general_purpose::STANDARD.encode(data), "width": pic.w, "height": pic.h }))
+}
+
 /// `{canvas}`: the colours this program offers, found by looking at its window.
 pub fn tools(shared: &Shared, p: &Value) -> Result<Value, String> {
     let c = rect(&p["canvas"]).ok_or("where is the paper?")?;
@@ -267,7 +277,7 @@ pub fn compare(shared: &Shared, p: &Value) -> Result<Value, String> {
     let at = fitted(&pic, rect(&p["canvas"]).ok_or("where is the paper?")?);
     let seen = of_screen(&lock(&shared.desktop).capture(at)?);
     let pic = pic.scaled(at.width as usize, at.height as usize);
-    Ok(paint::judged(p["way"].as_str().unwrap_or("dots"), &pic, &seen, Known::read(&p["tools"]).ok().map(|k| k.0).as_ref()))
+    Ok(paint::judged(p["way"].as_str().unwrap_or("dots"), &pic, &seen, Known::read(&p["tools"]).ok().map(|k| k.0).as_ref(), None))
 }
 
 #[cfg(test)]

@@ -38,6 +38,8 @@ test("the control tree of the real Paint: tools are pressed through their pictur
   // His mail stands on a button: neither a model nor Copy result gets it.
   for (const x of [asked, all]) { assert.ok(!/sam\.example/.test(x)); assert.match(x, /‹name›/); }
   assert.ok(tried.every(x => !/ not$|^not$/.test(x.back)), JSON.stringify(tried.map(x => x.back)));
+  // Its Zoom does not follow the hand: that is tried twice, not again before every trial that comes after.
+  assert.ok(env.s.time.by.ready.waits[1] < 14, JSON.stringify(env.s.time.by.ready));
 });
 
 test("a point says nothing of what is there: the buttons are pressed by the program's own interface, and that is said; every refusal says what was at the point", { skip, timeout: 90_000 }, async t => {

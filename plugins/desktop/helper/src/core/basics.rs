@@ -34,7 +34,9 @@ pub struct Basics {
     tab: usize,
     asks: bool,
     pub paper: Vec<[u8; 3]>,
-    history: Vec<Vec<[u8; 3]>>,
+    /// The papers of the windows of Paint that were there before the one in front.
+    pub papers: Vec<Vec<[u8; 3]>>,
+    pub history: Vec<Vec<[u8; 3]>>,
     pub tool: String,
     pub colour: [u8; 3],
     last: Option<Point>,
@@ -59,7 +61,7 @@ impl SimDesktop {
     /// VS Code is in front, his Notepad is open; the others are started.
     pub fn show_basics(&mut self, loses: Option<char>, nameless: bool) {
         self.windows.clear();
-        self.basics = Some(Basics { single: false, restores: false, nokeys: false, mute: false, inked: false, blank: false, real: None, calc: None, note: None, sum: Default::default(), fresh: true, display: "0".into(), tabs: vec![("mine.txt".into(), "my own words".into())], tab: 0, asks: false, paper: vec![[255; 3]; (PAPER.width * PAPER.height) as usize],
+        self.basics = Some(Basics { single: false, restores: false, nokeys: false, mute: false, inked: false, blank: false, papers: Vec::new(), real: None, calc: None, note: None, sum: Default::default(), fresh: true, display: "0".into(), tabs: vec![("mine.txt".into(), "my own words".into())], tab: 0, asks: false, paper: vec![[255; 3]; (PAPER.width * PAPER.height) as usize],
             history: Vec::new(), tool: "Brushes".into(), colour: [0; 3], last: None, menu: false, loses, nameless, future: Vec::new(), notes: Default::default(), typing: false, renamed: None, tip: None, from: None });
         self.windows.push(win("Code.exe", "work - Visual Studio Code", Rect { x: 0, y: 0, width: 1280, height: 780 }, [30, 30, 30], Vec::new()));
         self.windows.push(win(NOTE, "mine.txt - Notepad", Rect { x: 60, y: 40, width: 700, height: 480 }, [250, 250, 250], Vec::new()));
@@ -114,6 +116,11 @@ impl SimDesktop {
             }
             _ => return false,
         };
+        if let Some(b) = self.basics.as_mut().filter(|_| app == PAINT && self.windows.iter().any(|w| w.app == PAINT)) {
+            let clean = vec![[255; 3]; b.paper.len()];
+            b.papers.push(std::mem::replace(&mut b.paper, clean));
+            (b.history, b.future, b.last, b.from, b.menu) = (Vec::new(), Vec::new(), None, None, false);
+        }
         self.windows.insert(0, win(app, title, at, colour, Vec::new()));
         // A few points only: no sample of the paper falls on them.
         if let Some(b) = self.basics.as_mut().filter(|b| b.inked && app == PAINT) { for q in 0..9 { b.paper[((41 + q / 3) * PAPER.width + 37 + q % 3) as usize] = [0; 3] } }
@@ -147,6 +154,7 @@ impl SimDesktop {
 
     pub fn basics_draw(&mut self) {
         let cursor = self.cursor;
+        if let Some(s) = self.basics.as_mut().and_then(|b| b.calc.as_mut()).and_then(|c| c.sci.as_mut()) { s.catch_up() }
         let Some(b) = self.basics.as_ref() else { return };
         for w in &mut self.windows {
             let (x, y) = (w.rect.x, w.rect.y);
@@ -355,7 +363,7 @@ impl SimDesktop {
             return;
         }
         // A shape that is still chosen: a click beside it only lets it go.
-        if b.real.as_mut().is_some_and(|r| r.picked.take().is_some_and(|p| !p.contains(q))) && matches!(b.tool.as_str(), "Line" | "Oval" | "Rectangle") {
+        if b.real.as_mut().is_some_and(|r| r.picked.take().is_some_and(|p| !p.contains(q))) && (matches!(b.tool.as_str(), "Line" | "Oval" | "Rectangle") || super::paint11::SHAPES.iter().any(|s| s.0 == b.tool)) {
             return;
         }
         b.history.push(b.paper.clone());
@@ -377,6 +385,7 @@ impl SimDesktop {
             "Text" => b.real.iter_mut().for_each(|r| r.text_box()),
             "Eraser" if b.real.is_some() => { b.last = Some(q); b.dot(q) }
             "Line" | "Oval" | "Rectangle" => { b.from = Some(q); b.last = Some(q) }
+            t if super::paint11::SHAPES.iter().any(|s| s.0 == t) => { b.from = Some(q); b.last = Some(q) }
             _ => {}
         }
     }
@@ -403,6 +412,13 @@ impl SimDesktop {
                     match b.tool.as_str() {
                         "Line" => b.dot(mix(t, t)),
                         "Oval" => b.dot(mix(0.5 + 0.5 * (t * std::f64::consts::TAU).cos(), 0.5 + 0.5 * (t * std::f64::consts::TAU).sin())),
+                        n if super::paint11::SHAPES.iter().any(|s| s.0 == n) => {
+                            let c = super::paint11::SHAPES.iter().find(|s| s.0 == n).map_or(&[][..], |s| s.1);
+                            let at = t * c.len() as f64;
+                            let (i, part) = (at as usize % c.len(), at.fract());
+                            let (p, q) = (c[i], c[(i + 1) % c.len()]);
+                            b.dot(mix((p.0 as f64 + (q.0 - p.0) as f64 * part) / 100.0, (p.1 as f64 + (q.1 - p.1) as f64 * part) / 100.0));
+                        }
                         _ => [mix(t, 0.0), mix(t, 1.0), mix(0.0, t), mix(1.0, t)].into_iter().for_each(|p| b.dot(p)),
                     }
                 }

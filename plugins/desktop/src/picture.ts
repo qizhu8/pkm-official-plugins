@@ -12,10 +12,10 @@ export const WAYS = ["dots", "outlines", "sketch"] as const;
 /** Names of the program's own controls. `sizes`: buttons, or one slider. */
 export interface Tools { pen?: string; sizes?: string[]; fill?: string; /** How broad this pen draws with the slider at `to` (0 to 1), as it was measured on the paper. */ widths?: Width[] }
 export interface Width { name: string; to?: number; px: number }
-export interface Wish { /** A file on this computer (png, jpeg), or one that the helper of this task has already. */ picture: string | { kept: number }; way?: typeof WAYS[number]; seconds?: number; tools?: Tools; /** What is on the paper stays; only what is missing is drawn. */ goesOn?: boolean; /** A paper with something on it is not touched. */ fresh?: boolean; /** Where the paper was in the window the last time, for `goesOn` in another task. */ paper?: number[]; /** Nothing is drawn. */ only?: "compare"; /** It ends at the next stroke. */ signal?: AbortSignal; seed?: number }
+export interface Wish { /** Its tools are what the manual says, not what somebody sees now. */ manual?: true; /** A file on this computer (png, jpeg), or one that the helper of this task has already. */ picture: string | { kept: number }; way?: typeof WAYS[number]; seconds?: number; tools?: Tools; /** What is on the paper stays; only what is missing is drawn. */ goesOn?: boolean; /** A paper with something on it is not touched. */ fresh?: boolean; /** Where the paper was in the window the last time, for `goesOn` in another task. */ paper?: number[]; /** Nothing is drawn. */ only?: "compare"; /** It ends at the next stroke. */ signal?: AbortSignal; seed?: number }
 export interface Drawn { ok: boolean; why?: string; /** Somebody asked for the end. */ stopped?: true; /** There was something on the paper. */ used?: true; /** Where the paper is in the window, and the window's size. */ paper?: number[]; /** Of 100; a sketch has its brightness and its contours instead. */ like?: number; /** The most that this program's colours allow. */ most?: number; bright?: number; lines?: number; /** Places that stayed bare. */ bare?: number; strokes?: number; seconds?: number; way?: string; colours?: number; pens?: number; /** How broad what is chosen for it draws, in px of the screen; one that draws nothing is not in it. */ widths?: Array<{ name: string; px: number }>; app?: string; /** The user took the mouse so often. */ taken?: number }
 
-const widthsOf = (pen?: string) => (pen ?? "").trim().toLowerCase();
+export const widthsOf = (pen?: string) => (pen ?? "").trim().toLowerCase();
 /** What was measured is kept with the manual: the next drawing takes it as it is. */
 export async function keepWidths(ctx: PluginContext, app: string, m: Manual | null, tools: Tools, d: Drawn): Promise<void> {
   if (!m || !d.ok || new Set(d.widths?.map(w => w.px)).size < 2) return;
@@ -23,7 +23,7 @@ export async function keepWidths(ctx: PluginContext, app: string, m: Manual | nu
   if (JSON.stringify(all[key]) !== JSON.stringify(d.widths)) await setData(ctx, app, { widths: { ...all, [key]: d.widths } });
 }
 /** Slider positions that are tried when nothing is known: close together where it is thin. */
-const PLACES = [.02, .04, .06, .1, .16, .27, .45, .8];
+export const PLACES = [.02, .04, .06, .1, .16, .27, .45, .8];
 /** What its manual says: the proven functions that draw, choose a size and fill, by their role, never by their names. */
 export function toolsOf(m: Manual | null): Tools {
   // By what it does (its check says "broader") as well as by its role: one that was learned before there were roles is found, too.
@@ -35,7 +35,7 @@ export function toolsOf(m: Manual | null): Tools {
   // One that follows the hand, before one that makes a line or a frame of every stroke.
   // How broad a line is was proven with one tool, and a slider may be another one for the next tool: these two belong together.
   const drawers = pressed(/^(draw|tool)$/).filter(p => p.press.length), size = pressed(/^size$/), pen = size.find(s => s.set.length && s.press.length)?.press[0] ?? (drawers.find(p => p.free) ?? drawers[0])?.press.at(-1), fill = pressed(/^fill$/).find(p => p.press.length)?.press.at(-1), sizes = [...new Set(size.flatMap(s => s.set.length ? s.set : s.press.slice(-1)))].filter(n => n !== pen);
-  const widths = (m?.data.widths as Record<string, Width[]> | undefined)?.[widthsOf(pen)];
+  const widths = (m?.data?.widths as Record<string, Width[]> | undefined)?.[widthsOf(pen)];
   return { ...(widths?.length ? { widths } : {}), ...(pen ? { pen } : {}), ...(sizes.length ? { sizes } : {}), ...(fill && fill !== pen ? { fill } : {}) };
 }
 
@@ -60,8 +60,17 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
     let placed: Array<{ clicks: Clicks; name: string; to?: number; width?: number }> = [];
     /** Pens and bucket where they are now. */
     const others = async (): Promise<Pick<Has, "pens" | "fill">> => {
-      const all = tools.pen || tools.sizes?.length || tools.fill ? (await task.elements()).filter(n => n.name && n.at) : [];
-      const find = (name: string) => { const n = all.find(e => e.name.trim().toLowerCase() === name.trim().toLowerCase()); if (!n) throw new Error(`nothing called “${name}” is in this window. It has: ${all.map(e => e.name.trim()).filter(Boolean).slice(0, 60).join(", ")}`); return n; };
+      const named = async () => tools.pen || tools.sizes?.length || tools.fill ? (await task.elements()).filter(n => n.name && n.at) : [];
+      let all = await named();
+      const there = (name: string) => { const its = all.filter(e => e.name.trim().toLowerCase() === name.trim().toLowerCase()); return its.find(e => e.role === "slider") ?? its[0]; }, at = tools.pen ? there(tools.pen) : undefined;
+      // How thick it draws is often shown only while a pen is chosen, and the bucket was used last.
+      if (at?.at && (tools.sizes ?? []).some(s => !there(s))) {
+        const r = await link.request<{ status: string }>("act", { actions: [{ type: "click", x: at.at.x, y: at.at.y, space: "screen", verify: { name: at.name, role: at.role } }], speed: "fast" }, 20_000).catch(() => null);
+        if (r?.status === "completed") { await new Promise(done => setTimeout(done, 250)); all = await named(); }
+      }
+      // A manual may know more than this window shows now.
+      if (wish.manual) { if (tools.sizes) tools.sizes = tools.sizes.filter(there); if (tools.fill && !there(tools.fill)) delete tools.fill; }
+      const find = (name: string) => { const n = there(name); if (!n) throw new Error(`nothing called “${name}” is in this window. It has: ${all.map(e => e.name.trim()).filter(Boolean).slice(0, 60).join(", ")}`); return n; };
       const spot = (name: string, part = .5): Clicks => { const n = find(name), at = n.at!, [w, h] = (n as { size?: [number, number] }).size ?? [0, 0], c = w >= h ? { x: at.x + w * (part - .5), y: at.y } : { x: at.x, y: at.y - h * (part - .5) }; return [[Math.round(c.x), Math.round(c.y), 150]]; };
       const pen = tools.pen ? spot(tools.pen) : [], sizes = (tools.sizes ?? []).flatMap(s => {
         const known = tools.widths?.filter(w => w.name.trim().toLowerCase() === s.trim().toLowerCase()) ?? [];

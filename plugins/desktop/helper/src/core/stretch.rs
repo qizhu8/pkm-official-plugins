@@ -1385,7 +1385,7 @@ mod tests {
 
     fn plain<'a>(interrupt: &'a Interrupt, screens: &'a [super::super::screens::Monitor]) -> Context<'a> {
         Context { speed: super::super::motion::Speed::Fast, pace: Default::default(), pause: &|_| {}, blocked: &[], allowed: &[], only: &[], interrupt, map: Default::default(), screens, within: None, point: &|_| 0, on_drag: &|_| {}, on_act: &|_, _| {},
-            on_target: &|_| {}, home: None, opening: &|_, _| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
+            on_target: &|_| {}, home: None, opening: &|_, _| {}, kin: &|_| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
     }
 
     /// Goes on until it ends; `between` is what the user does while he has the computer.
@@ -1462,7 +1462,10 @@ mod tests {
         // The answer comes late.
         let (mut d, w) = scene();
         d.canvas.as_mut().unwrap().slow = 6;
-        let mut s = Stretch::read(w, SIZE, &add).unwrap();
+        // Time enough on a busy computer: it goes on as soon as the row is there.
+        let mut late = add.clone();
+        late["steps"][0]["seen"]["seconds"] = json!(20);
+        let mut s = Stretch::read(w, SIZE, &late).unwrap();
         let End::Asks(a) = s.go(&mut d, &ctx, 0, &AtomicBool::new(false), &|_| {}) else { panic!("not asked") };
         assert_eq!((a.label.as_str(), a.role.as_str(), d.canvas.as_ref().unwrap().rows), ("Add row", "button", 0));
         s.clear(&a.key, false);

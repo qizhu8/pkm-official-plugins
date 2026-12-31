@@ -5,7 +5,8 @@
 //! It has no network access of its own and writes nothing to disk; frames exist only in memory and leave it as base64
 //! JPEG in the `observe` reply. The user always wins: physical input pauses the agent here, without asking PKM.
 //!
-//! `--backend sim` runs the scripted fake desktop (tests, Linux); `--backend win` (default on Windows) the real one.
+//! `--backend sim` runs the scripted fake desktop (tests, Linux); `--backend win` (default on Windows) the real one; `--backend x11`
+//! (feature `x11`, never shipped) real Linux programs on a virtual display.
 //! `--release` only lets go of modifier keys and mouse buttons that are down: the plugin runs it after a helper that was
 //! ended from outside in the middle of an action.
 //!
@@ -23,6 +24,8 @@ mod tries;
 mod crash;
 #[cfg(windows)]
 mod win;
+#[cfg(all(target_os = "linux", feature = "x11"))]
+mod x11;
 
 use crate::core::engine::{self, Mapping};
 use crate::core::frame;
@@ -1081,6 +1084,7 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
             let ctx = engine::Context { speed, pace: *lock(&shared.pace), pause: &Shared::exactly, blocked: &blocked, allowed: &allowed, only: &only, interrupt: &shared.interrupt, map, screens: &monitors, within,
                 point: &|pt| overlay.point(Some(pt), None), on_drag: &|pt| overlay.drag(pt), on_act: &|act, ms| overlay.act(act, ms), on_target: &|r| overlay.target(r),
                 home, opening: &|app, before| { lock(&shared.workplace).0.opening(app, before); overlay.opening(true) },
+                kin: &|app| lock(&shared.session).only.push(app.into()),
                 bring: &|desktop, id| shared.uses(desktop, id), arrived: &|desktop| drop(shared.follow(desktop)), make_way: &|targets| overlay.make_way(targets), held: &|| overlay.held(),
                 sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)) };
             if let Some(steps) = steps {
@@ -1565,7 +1569,10 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             let shot = desktop.capture(area)?;
             let n = |r: Rect| json!([r.x, r.y, r.width, r.height]);
             let one = |x: i64, y: i64| { let (x, y) = (x - area.x as i64, y - area.y as i64); (x >= 0 && y >= 0 && x < shot.width as i64 && y < shot.height as i64).then(|| { let i = (y as usize * shot.width + x as usize) * 4; [shot.data[i + 2], shot.data[i + 1], shot.data[i]] }) };
-            let found = crate::core::paper::find(&shot);
+            // `at`, `blank`: it is known where it is and what colour it has; covered all over, it would not be found any more.
+            let known = p["at"].as_array().filter(|a| a.len() == 4).map(|a| { let n = |i: usize| a[i].as_i64().unwrap_or(0) as i32; Rect { x: n(0), y: n(1), width: n(2), height: n(3) } }).and_then(|r| r.intersect(area))
+                .map(|r| (Rect { x: r.x - area.x, y: r.y - area.y, ..r }, [0, 1, 2].map(|i| p["blank"][i].as_u64().unwrap_or(255) as u8)));
+            let found = known.or_else(|| crate::core::paper::find(&shot));
             // A thin line on a screen of 150 % may be a pixel beside: what is least like the paper counts.
             let paper = found.map_or([255; 3], |f| f.1);
             let colour = |x: i64, y: i64| (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (dx, dy))).filter_map(|(dx, dy)| one(x + dx, y + dy)).max_by_key(|c| c.iter().zip(paper).map(|(a, b)| a.abs_diff(b) as u32).sum::<u32>());
@@ -1575,11 +1582,12 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             let ink = crop.as_ref().filter(|_| p["ink"] == true).map(|c| (6..c.height.saturating_sub(6)).flat_map(|y| (6..c.width.saturating_sub(6)).map(move |x| (y * c.width + x) * 4)).filter(|i| [c.data[i + 2], c.data[i + 1], c.data[*i]].iter().zip(paper).map(|(a, b)| a.abs_diff(b) as u32).sum::<u32>() > 60).count());
             let mut kept = lock(&shared.paper);
             let figures = p["figures"].as_str().and_then(|what| crop.as_ref().map(|c| crate::core::figures::figures(c, if what == "new" { kept.as_ref() } else { None }, paper)));
+            let relation = crop.as_ref().zip(kept.as_ref()).filter(|_| p["against"] == true).map(|(c, k)| crate::core::figures::relation(k, c, paper));
             if p["keep"] == true {
                 *kept = crop;
             }
             drop(kept);
-            Ok(json!({ "ink": ink, "figures": figures, "window": n(front.rect), "app": info.app, "scale": screen.map(|m| m.scale), "paper": found.map(|(r, _)| n(Rect { x: r.x + area.x, y: r.y + area.y, ..r })), "colour": found.map(|f| f.1),
+            Ok(json!({ "relation": relation, "ink": ink, "figures": figures, "window": n(front.rect), "app": info.app, "scale": screen.map(|m| m.scale), "paper": found.map(|(r, _)| n(Rect { x: r.x + area.x, y: r.y + area.y, ..r })), "colour": found.map(|f| f.1),
                 "at": p["points"].as_array().into_iter().flatten().map(|q| colour(q[0].as_i64().unwrap_or(-1), q[1].as_i64().unwrap_or(-1))).collect::<Vec<_>>() }))
         })(),
         "tries.tip" => tries::tip(shared),
@@ -1610,6 +1618,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "paint.again" => paint::again(shared),
         "paint.tools" => paint::tools(shared, p),
         "paint.compare" => paint::compare(shared, p),
+        "paint.jpeg" => paint::jpeg(shared, p),
         "paint.stop" => paint::stop(shared),
         "paint.draw" => {
             paint::draw(shared.clone(), id.clone(), p.clone());
@@ -1691,7 +1700,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             Ok(json!({ "ended": true, "putBack": back }))
         }
         #[cfg(any(test, feature = "fake"))]
-        op if op.starts_with("sim.") && shared.backend == "sim" => fake::asked(shared, op, p),
+        op if op.starts_with("sim.") && shared.backend != "win" => fake::asked(shared, op, p),
         "about" => show::about(shared, p),
         // What is at a point, from the inside to the outside, and which window: said when a press was refused.
         "under" => {
@@ -1823,6 +1832,8 @@ fn main() {
     let backend: &'static str = match arg("--backend").as_deref() {
         Some("sim") => "sim",
         Some("win") => "win",
+        #[cfg(all(target_os = "linux", feature = "x11"))]
+        Some("x11") => "x11",
         _ if cfg!(windows) => "win",
         _ => "sim",
     };
@@ -1919,6 +1930,10 @@ fn build(backend: &'static str) -> Result<Shared, String> {
     #[cfg(windows)]
     if backend == "win" {
         return win::build(common);
+    }
+    #[cfg(all(target_os = "linux", feature = "x11"))]
+    if backend == "x11" {
+        return x11::desktop(ways.clone()).map(|d| common(d, Box::new(fake::Recorded::default())));
     }
     #[cfg(any(test, feature = "fake"))]
     return Ok(common(fake::desktop(ways.clone()), Box::new(fake::Recorded::default())));

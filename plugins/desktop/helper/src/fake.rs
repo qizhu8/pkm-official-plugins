@@ -92,7 +92,7 @@ pub fn asked(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String>
             let mut desktop = lock(&shared.desktop);
             let (log, looks, captured, asked) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get(), s.captured.clone(), s.asked.borrow().clone())).unwrap_or_default();
             let windows: Vec<Value> = desktop.windows().into_iter().map(|(_, w, r)| json!({ "app": w.app, "at": [r.x, r.y, r.width, r.height] })).collect();
-            Ok(json!({ "entered": desktop.as_sim().and_then(|s| s.deep.as_ref()).map(|d| d.entered.clone()), "tabs": desktop.as_sim().and_then(|s| s.notes()), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
+            Ok(json!({ "entered": desktop.as_sim().and_then(|s| s.deep.as_ref()).map(|d| d.entered.clone()), "tabs": desktop.as_sim().and_then(|s| s.notes()), "papers": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.papers.len() + 1), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
         }
         // How the list looks: every stroke of it, in units.
         // The colours at parts of Paint's paper: `at` as [[x, y], …] from 0 to 1.
@@ -305,6 +305,7 @@ impl Desktop for SimBox {
     fn program_file(&self) -> Option<crate::core::programs::Program> { self.0.program_file() }
     fn folder(&self, path: &str) -> Option<Vec<crate::core::portable::Exe>> { self.0.folder(path) }
     fn about(&self, pid: u32) -> Option<Value> { self.0.about(pid) }
+    fn kin(&self, file: &str, pid: u32) -> bool { self.0.kin(file, pid) }
     fn about_file(&self, path: &str) -> Option<Value> { self.0.about_file(path) }
     fn pressed(&self) -> Vec<String> { self.0.pressed() }
     fn move_to(&mut self, p: Point) {
@@ -393,6 +394,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         "nothing" => sim.windows.clear(),
         // Folders of portable programs: { "C:\\x": [["bin\\x.exe", size, has windows]] }.
         "folders" => sim.folders = p["folders"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.as_array().into_iter().flatten().map(|e| crate::core::portable::Exe { at: e[0].as_str().unwrap_or("").into(), size: e[1].as_u64().unwrap_or(0), windows: e[2] == true }).collect())).collect(),
+        "packs" => sim.packs = Some((p["file"].as_str().unwrap_or("").into(), p["app"].as_str().unwrap_or("").into(), p["says"].as_str().unwrap_or("").into())),
         "programs" => {
             let t = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
             sim.programs = p["programs"].as_array().into_iter().flatten().map(|v| crate::core::programs::Program { id: t(v, "id"), name: t(v, "name"), exe: t(v, "exe"), path: t(v, "path"), store: v["store"] == true }).collect();
@@ -405,7 +407,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
                 b.real = Some(crate::core::paint11::Real::new());
                 // What else is known of such programs: nothing at a point says its name; the text tool leaves its box and a sheet open.
                 sim.dumb = p["dumb"] == true;
-                b.real.iter_mut().for_each(|r| r.boxes = p["boxes"] == true);
+                b.real.iter_mut().for_each(|r| (r.boxes, r.gallery, r.dead) = (p["boxes"] == true, p["gallery"] == true, p["dead"] == true));
             }
             // It was left with another tool.
             if let (Some(b), Some(t)) = (sim.basics.as_mut(), p["tool"].as_str()) { b.tool = t.into() }
@@ -413,7 +415,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             // His Notepad is not open.
             if p["alone"] == true { sim.windows.retain(|w| w.app != "Notepad.exe"); }
             if let (Some(b), true) = (sim.basics.as_mut(), p["calc"] == true) { b.calc = Some(crate::core::calc11::Calc::new());
-                if p["sci"] == true { b.calc.iter_mut().for_each(|c| c.sci = Some(crate::core::calcsci::Sci::new())) }
+                if p["sci"] == true { b.calc.iter_mut().for_each(|c| { let mut s = crate::core::calcsci::Sci::new(); s.faulty = p["faulty"] == true; c.sci = Some(s) }) }
             }
             if let (Some(b), true) = (sim.basics.as_mut(), p["note"] == true) { b.note = Some(crate::core::note11::Note::new()) }
             // His text is another one; something is on the paper; a part of the calculator says nothing of itself.

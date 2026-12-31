@@ -230,6 +230,8 @@ export interface Timing {
   grantTimeoutMs: number; approveTimeoutMs?: number; /** They answered so short a time ago: no sound for the next question. */ thereMs?: number;
   /** A request that waits: shown again once after `remindMs`; the task ends after `waitMs` (default: the setting). */
   remindMs?: number; waitMs?: number;
+  /** Off: a learning run goes straight to the closer look (its tests). */
+  quick?: boolean;
   /** After "Done": how long a page may take before the step counts as not done. */
   recheckMs?: number;
   /** How long PKM waits for something to change after an action. */
@@ -564,6 +566,8 @@ export class DesktopTask {
   /** Names are looked up and parts worked out first: only when the question is there it can be answered. */
   private knows: () => void = () => undefined;
   readonly known: Promise<void> = new Promise(r => { this.knows = r; });
+  /** A program whose manual is kept under another name than its file has: that name → the file. */
+  opens?: Record<string, string>;
   /** By what Windows starts them: file name → its entry. */
   programs?: Record<string, string>;
   /** By what Windows starts a program of which only the file name is known: for its icon (programs.ts). */
