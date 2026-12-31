@@ -38,7 +38,7 @@ export interface LoopLimits { nano: number; minutes: number }
 /** So often another way is tried after the first; what came in between, or his hand, is no try. */
 const MORE_TRIES = 2, BETWEEN = 3, HANDS = 6;
 /** For a picture he gave; what is still off gets more. */
-const DRAW_S = 60, MORE_S = 90, BESIDE_S = 45;
+const DRAW_S = 60, MORE_S = 90;
 /** So long he is asked to show a part before PKM looks for a way itself. */
 const SHOW_MS = 60_000;
 const ALL_WAYS: readonly Way[] = ["sketch", "dots", "outlines", "close"];
@@ -356,7 +356,10 @@ export class Loop {
     catch (error) { if (this.task.final || error instanceof Limit) throw error; this.note("not beside", { why: (error as Error).message }); return null; }
     finally { this.task.doing(null); }
     const tools = { ...got.tools, ...(pen && !got.tools.pen ? { pen } : {}) };
-    return this.task.timed("act", drawTogether(this.task, { windows, ways, picture: this.file!, seconds: this.task.timing.drawS ?? BESIDE_S, tools, mix: mixOf(this.m) })).then(async r => { const d = r?.find(d => d.mix); if (d) { await keepMix(this.ctx, this.o.app, this.m, d); this.m = this.take(await manual(this.ctx, this.o.app) ?? this.m); } return r; }).catch(error => { if (this.task.final) throw error; return ways.map(way => ({ ok: false, way, why: (error as Error).message })); });
+    // One mouse draws all of them: each gets the time it would have alone, so it takes as long as one after the other.
+    const seconds = this.task.timing.drawS ?? DRAW_S, end = Date.now() + seconds * ways.length * 1000, tell = () => this.task.doing({ kind: "draw", n: ways.length, left: Math.max(1, end - Date.now()) }), timer = setInterval(tell, 5000);
+    tell();
+    return this.task.timed("act", drawTogether(this.task, { windows, ways, picture: this.file!, seconds, tools, mix: mixOf(this.m) })).then(async r => { const d = r?.find(d => d.mix); if (d) { await keepMix(this.ctx, this.o.app, this.m, d); this.m = this.take(await manual(this.ctx, this.o.app) ?? this.m); } return r; }).catch(error => { if (this.task.final) throw error; return ways.map(way => ({ ok: false, way, why: (error as Error).message })); }).finally(() => { clearInterval(timer); this.task.doing(null); });
   }
   private aboutText(d: NonNullable<Divided["document"]>): string { const say = (b: Block) => clean(wordsOf(b).replace(/\{([a-z][a-z0-9_]*)\}/gi, (all, k: string) => this.given[k.toLowerCase()] ?? all), 60); return d.of ? fill(this.w.textOf, { app: d.of }) : fill(this.w.text, { what: say(d.blocks!.find(b => b.is === "title") ?? d.blocks!.find(b => b.is === "heading") ?? d.blocks!.reduce((a, b) => wordsOf(b).length > wordsOf(a).length ? b : a)), n: d.blocks!.length }); }
   /** A whole text on an empty page: how this program formats is learned first, on the same page; then it is written and read back. */
