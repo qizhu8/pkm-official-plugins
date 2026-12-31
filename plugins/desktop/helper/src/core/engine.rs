@@ -351,15 +351,15 @@ impl Run<'_, '_> {
     }
 
     /// Before anything that changes what is in the window in front: it is PKM's page, or the user allows it.
-    fn keep_ok(&self) -> Result<(), Halt> {
+    fn keep_ok(&mut self) -> Result<(), Halt> {
         // A console has its own question (console_ok), and is no page.
         if self.desktop.focused().and_then(|e| super::console::is(&e, None)).is_some() { return Ok(()) }
-        let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).refuses(&*self.desktop);
+        let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).refuses(&mut *self.desktop);
         why.map_or(Ok(()), |w| Err(Halt::Outside(w)))
     }
 
     /// Before a button is pressed: it writes over no file of the user, and changes no page of theirs.
-    fn press_ok(&self, e: Option<&Element>) -> Result<(), Halt> {
+    fn press_ok(&mut self, e: Option<&Element>) -> Result<(), Halt> {
         let Some(e) = e else { return Ok(()) };
         let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).overwrites(&*self.desktop, Some(&e.name));
         if let Some(w) = why { return Err(Halt::Outside(w)) }
@@ -760,7 +760,7 @@ impl Run<'_, '_> {
                 if !start && self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).on {
                     let in_page = self.desktop.focused().is_some_and(|e| e.role == "document" || e.role == "edit" && e.rect.height > 60);
                     let all: Vec<Key> = self.held_keys.iter().chain(&chord).copied().collect();
-                    if !super::his::quiet(&all, in_page) { self.keep_ok()?; }
+                    if !super::his::quiet(&all, in_page) && !self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).shows(&mut *self.desktop, &all) { self.keep_ok()?; }
                     // Enter, the space bar and a letter with Alt press a button as well.
                     let presses = chord.iter().any(|k| matches!(k, Key::Vk(keys::VK_RETURN | keys::VK_SPACE))) || all.contains(&Key::Vk(keys::VK_MENU));
                     if presses && !in_page {

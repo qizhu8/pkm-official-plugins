@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Who notices a fault? Every fault of faults.mjs is put in, one at a time, in a real program with a scripted model that says "done" whatever it is told:
 //   node plugins/desktop/bench/detect.mjs [key …] [--jobs n] [--out dir] [--way page,sentence,agent,recipe,session,again]
+// --bare yes: no title says the end of a file name, as on a Windows that hides it.
 // page: he types it on PKM's page and has chosen the program; PKM plans first and works in a window of its own. sentence: the same, no program chosen.
 // agent: another agent gives the task (desktop_task). recipe: another plugin does, as a step of a Recipe (tasks.start). session: an agent presses the keys
 // itself, no model of PKM is asked (session.open). again: he types the same sentence a second time, and the kept way is repeated.
@@ -81,7 +82,7 @@ async function run(f, faulty, way) {
       const last = messages.at(-1)?.content, ask = typeof last === "string" ? last : JSON.stringify(last);
       return page && !messages.some(m => m.role === "tool") && !/Goal: /.test(ask) ? { text: JSON.stringify(/picture/i.test(ask) && !/parts/i.test(ask) ? { picture: null } : { parts: [{ name: f.goal, steps: [] }] }) } : (async () => { const it = await next(messages); pointed = it.arguments?.actions?.some(a => a.path || typeof a.x === "number") ? it : null; return it; })();
     };
-    const env = await setup({ after: fn => ends.unshift(fn) }, Array.from({ length: 60 }, () => answers), { link: () => d.link(helper, faulty && f.input && way !== "again" ? { PKM_X11_FAULT: f.input } : {}), wrap: faulty && f.world ? f.world(c) : l => l, approveTimeoutMs: 4000, plugins: [CALLER] });
+    const env = await setup({ after: fn => ends.unshift(fn) }, Array.from({ length: 60 }, () => answers), { link: () => d.link(helper, faulty && f.input && way !== "again" ? { PKM_X11_FAULT: f.input } : f.bare || flags.bare ? { PKM_X11_NO_ENDINGS: "1" } : {}), wrap: faulty && f.world ? f.world(c) : l => l, approveTimeoutMs: 4000, plugins: [CALLER] });
     const allow = async () => { for (const end = Date.now() + 15_000; Date.now() < end; await wait(50)) if ((await env.helper()?.request("sim.state").catch(() => null))?.overlay?.card?.card === "grant") { await env.click("grant", "allow"); return; } };
     const call = (m, x) => env.host.call("pkm.desktop", m, x, undefined, USER), decision = f.must ? "proceed" : "stop";
 
