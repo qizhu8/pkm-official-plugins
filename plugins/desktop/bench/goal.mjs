@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A goal in one sentence, played by PKM's own conductor in a real kernel, with REAL programs on one display and a real small model:
 //   PKM_REPO=<core with automations.goal, built> node plugins/desktop/bench/goal.mjs "<sentence>" ["<next sentence>" …] [--programs freecad,kolourpaint] [--credits 25]
-//     [--root dir] (kept and used again: what it learned, made and kept) [--out dir] [--minutes 20] [--with '{"holes":8}' (the last sentence: the known piece is called with these values, no model reads anything)]
+//     [--root dir] (kept and used again: what it learned, made and kept) [--out dir] [--minutes 20] [--with '{"6":8}' (what was 6 is 8; the last sentence: the known piece is called with these values, no model reads anything)]
 // For each sentence: piece.json (what the conductor did), runs.json (each step with its state, verified or only reported), times, credits, home/ (all files).
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -91,9 +91,11 @@ export default { capabilities: { "pkm.model": { describe: () => ({ kind: "copilo
     let p; const fixed = flags.with && i === args.length - 1 && i > 0;
     if (fixed) {
       // As with a click in Automation: the piece that was kept, other values, and nobody reads a sentence.
-      const name = all[i - 1].piece.recipe, r0 = await au("call", { name, inputs: JSON.parse(flags.with), begin: "verified" }); let r = r0;
+      const name = all.findLast(l => l.piece.recipe)?.piece.recipe; if (!name) break;
+      // {"6": 8}: the input that was 6 is 8 now, whatever it is called.
+      const known = Object.entries((await au("read", { name })).automation.card.inputs.properties), inputs = Object.fromEntries(Object.entries(JSON.parse(flags.with)).map(([k, v]) => [known.find(([n, f]) => n === k || String(f.default) === k)?.[0] ?? k, v])), r0 = await au("call", { name, inputs, begin: "verified" }); let r = r0;
       for (const end = Date.now() + Number(flags.minutes ?? 20) * 60_000; !["done", "failed", "cancelled", "unknown"].includes(r.status) && Date.now() < end;) { r = await au("wait", { run: r0.run, seconds: 20 }); await wait(300); }
-      p = { goal, state: r.status, recipe: name, inputs: JSON.parse(flags.with), run: r0.run, output: r.output, verified: r.verified, why: r.failed?.message, asked: 0, known: true, lines: [] };
+      p = { goal, state: r.status, recipe: name, inputs, run: r0.run, output: r.output, verified: r.verified, why: r.failed?.message, asked: 0, known: true, lines: [] };
     } else {
       p = await au("goal", { goal }); let told = 0;
       for (const end = Date.now() + Number(flags.minutes ?? 20) * 60_000; Date.now() < end; await wait(500)) { p = await au("goal.get", { id: p.id }); for (; told < p.lines.length; told++) say("piece", p.lines[told].what); if (!["looking", "making", "playing"].includes(p.state)) break; }

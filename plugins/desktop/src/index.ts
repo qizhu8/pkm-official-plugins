@@ -818,17 +818,21 @@ export function createPlugin(options: Options = {}) {
     const day = new Date(), two = (n: number) => String(n).padStart(2, "0"), folder = `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())} ${two(day.getHours())}.${two(day.getMinutes())} ${name.replace(/\.\w+$/, "")}`;
     return (await forAMoment(l => l.request<{ file: string }>("place.make", { folder, name }, 10_000))).file;
   }
+  const kept_ = (goal: unknown, file: boolean) => `${clean(goal, 2000)}${file && !/\{file\}/.test(String(goal)) ? " Save it as {file}." : ""}`;
+  /** Why the last try at a task did not come out right: the next one begins with it instead of finding it out again. */
+  const lastTry = new Map<string, string>(), lastDone = new Map<string, string>();
   async function keptRun(args: any): Promise<Record<string, unknown>> {
     const { $run: run, task: goal, app, credits, values: given, file: asked } = args as { $run?: { id: string; work: string; goesOn?: boolean }; task?: string; app?: string; credits?: number; values?: Values; file?: string };
     // A name without a folder: each run has one of its own among his documents, so that nothing of his is ever overwritten.
     const file = asked && !/[\\/]/.test(asked) ? await ownPlace(asked) : asked;
-    const values: Values = { ...given, ...(file ? { file } : {}) }, own = Object.keys(values).length > 0, template = `${clean(goal, 2000)}${file && !/\{file\}/.test(String(goal)) ? " Save it as {file}." : ""}`, from = Date.now();
+    const values: Values = { ...given, ...(file ? { file } : {}) }, own = Object.keys(values).length > 0, template = kept_(goal, !!file), from = Date.now();
     const words = own ? filledIn(template, values) : clean(goal, 2000), failed = (code: string, message: string) => ({ $failed: { code, message } });
     if (!words) return failed("input", "what is to be done?");
     if (run) begunHere.add(run.work);
     const flow = async (): Promise<Record<string, unknown>> => {
       if (current && !current.final) return failed("busy", "another desktop task is at work");
-      const task = await startTask({ goal: words, ...(app ? { apps: [app] } : {}), ...(own ? { way: { template, values } } : {}), most: { credits: Math.min(300, Math.max(0.01, Number(credits) || 20)) } }, false, { name: "PKM Automation", short: "Automation", kind: "plugin" });
+      const before = lastTry.get(template);
+      const task = await startTask({ goal: words, ...(before ? { context: `An earlier try at the same did not come out right, begin anew and do that part differently: ${before}` } : {}), ...(app ? { apps: [app] } : {}), ...(own ? { way: { template, values } } : {}), most: { credits: Math.min(300, Math.max(0.01, Number(credits) || 20)) } }, false, { name: "PKM Automation", short: "Automation", kind: "plugin" });
       if (run) await ctx.store.commit({ changes: [{ key: `${KEPT}${run.work}`, value: { run: run.id, at: Date.now() } }] }).catch(() => undefined);
       while (!task.final) {
         await task.waitChange(3000);
@@ -838,10 +842,16 @@ export function createPlugin(options: Options = {}) {
       }
       if (run) await ctx.store.commit({ changes: [{ key: `${KEPT}${run.work}`, value: null }] }).catch(() => undefined);
       const summary = clean(task.record.result?.summary ?? task.record.reason, 600);
+      if (task.state === "done") { lastTry.delete(template); lastDone.set(template, clean(summary, 900)); } else if (task.state === "failed") lastTry.set(template, clean(task.record.result?.summary ?? task.record.reason, 1500));
       // A file it was to make counts when it is there, not empty, and new: whatever was said about it.
       if (task.state === "done" && file) {
         const s = await forAMoment(l => l.request<{ size: number; modified?: number } | null>("file.look", { path: file }, 10_000)).catch(() => null);
-        if (!s?.size || (s.modified ?? Infinity) < from - 2000) { if (own) await wrongWay(ctx, template); return failed("not-done", !s ? `it said it is done, but there is no file ${file}` : !s.size ? `the file ${file} is empty` : `the file ${file} is older than this run`); }
+        if (!s?.size || (s.modified ?? Infinity) < from - 2000) {
+          const why = !s ? `it said it is done, but there is no file ${file}` : !s.size ? `the file ${file} is empty` : `the file ${file} is older than this run`;
+          if (own) await wrongWay(ctx, template);
+          lastTry.set(template, `${why}. ${summary}`);
+          return failed("not-done", why);
+        }
       }
       const kind = /\.(fcstd|step|stp|iges|igs|brep|stl|obj|sldprt|sldasm|ipt)$/i.test(file ?? "") ? "part" : /\.(odt|docx?|pdf|rtf|txt|md|xlsx?|ods|pptx?|odp)$/i.test(file ?? "") ? "document" : /\.(png|jpe?g|bmp|gif|webp|tiff?)$/i.test(file ?? "") ? "image" : null;
       return task.state === "done" ? { summary, ...(file ? { file, ...(kind ? { [kind]: file } : {}) } : {}), $changed: file ? [file] : [task.record.appNames ? Object.values(task.record.appNames)[0] : "window"] } : failed(task.state === "denied" ? "needs-ok" : task.state === "stopped" ? "stopped" : "not-done", summary);
@@ -1324,7 +1334,11 @@ export function createPlugin(options: Options = {}) {
         "picture.read": (args: any) => drawing.read(args ?? {}), "picture.draw": (args: any, _c, info) => drawing.draw(args ?? {}, args?.$run ? null : info), "picture.check": (args: any, _c, info) => drawing.check(args ?? {}, args?.$run ? null : info),
         kept: (args: any) => keptRun(args ?? {}),
         // Who looked at what it made says that it is not right: nobody goes that way again.
-        "kept.wrong": async (args: any) => { await wrongWay(ctx, String(args?.task ?? "")); return {}; },
+        "kept.wrong": async (args: any) => {
+          const said = lastDone.get(kept_(args?.task, true)) ?? "";
+          for (const file of [false, true]) { const key = kept_(args?.task, file); await wrongWay(ctx, key); if (args?.why) lastTry.set(key, lastTry.get(key) ?? `${clean(args.why, 600)}${said ? ` It was said to be done like this: ${said}` : ""}`); }
+          return {};
+        },
         /** "Keep in Automation", on the page of a task that PKM can repeat by itself. */
         "task.keep": async (args: any, _c, info) => {
           needUser(info, args);

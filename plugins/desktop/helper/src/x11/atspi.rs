@@ -345,6 +345,8 @@ impl Bus {
     /// The elements of a window as the plugin gets them.
     pub fn tree(&self, root: &Acc, by: Point, max: usize, depth: usize) -> Vec<Node> {
         let mut all = self.read(root, What::All, by);
+        // It closed while it was being read.
+        if all.is_empty() { return Vec::new(); }
         self.fill(&mut all, 40);
         let mut kids: Vec<Vec<usize>> = vec![Vec::new(); all.len()];
         for (i, a) in all.iter().enumerate() {
