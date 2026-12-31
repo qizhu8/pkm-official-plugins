@@ -115,9 +115,13 @@ export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) 
         }
         try {
           const o = { timeout: 1000 };
-          if (a.type === "click") await at.click(o); else if (a.type === "fill") await at.fill(a.text, o); else if (a.type === "choose") await at.selectOption({ label: a.option }, o); else if (a.type === "check") await at.setChecked(a.on, o); else if (a.type === "press") await fake.page.keyboard.press(a.keys[0]);
+          if (a.type === "click") { await at.evaluate(e => { e.ownerDocument.defaultView.pkmGot = false; e.addEventListener("click", () => { e.ownerDocument.defaultView.pkmGot = true; }, { capture: true, once: true }); }).catch(() => undefined); await at.click(o); } else if (a.type === "fill") await at.fill(a.text, o); else if (a.type === "choose") await at.selectOption({ label: a.option }, o); else if (a.type === "check") await at.setChecked(a.on, o); else if (a.type === "press") await fake.page.keyboard.press(a.keys[0]);
           results.push({ status: "done", sent: "yes" });
-        } catch (error) { return { status: "failed", results: [...results, { status: "failed", sent: "no", error: !/Timeout/.test(error.message) ? error.message.split("\n")[0] : await at.count() ? "something covers it" : "it is not in the page any more" }] }; }
+        } catch (error) {
+          // A click that came too late for this side may have come all the same, or its page is gone: never "no", as Real Browser says it.
+          if (a.type === "click" && await fake.page.evaluate(() => window.pkmGot ?? true).catch(() => true)) return { status: "failed", results: [...results, { status: "failed", sent: "unknown", error: "the page did not show that it got the click; look before you press again" }] };
+          return { status: "failed", results: [...results, { status: "failed", sent: "no", error: !/Timeout/.test(error.message) ? error.message.split("\n")[0] : await at.count() ? "something covers it" : "it is not in the page any more" }] };
+        }
       }
       return { status: "ok", results, url: fake.page.url() };
     }),
