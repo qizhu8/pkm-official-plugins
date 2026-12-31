@@ -6,6 +6,7 @@
 - **Three new Actions for Automation**: make a part, a document or a picture in a program on your screen. What was made lies in a folder of its own among your documents.
 - **A drawing is handed on as a picture file**, never over one that is there, and a sketch of a part shows its holes.
 - **A drawing that lacks a part, or has a line nobody drew, is no longer called good**; it says what is wrong: “Not right: 6 small outlines are missing, 3 lines too many.”
+- **Several pictures drawn at once each get as much time as one alone**, and the bar says how many are being drawn and how long it takes.
 - **Colours of its own**: before PKM paints a picture it mixes up to 16 colours the picture needs, where the program has a dialog for that. How this is done there PKM finds out once and keeps as “Mix any colour” in the program's manual. In a program without room for more colours they take the place of those the picture does not need, only in a window PKM opened for the drawing; the palette in your own window stays as it is.
 
 ## 0.7.0-beta.27
@@ -35,7 +36,7 @@
 
 **Drawing**
 - **Mixed colours in every drawing program**, also with only a very thin and a very broad pen. A colour of the palette is no longer dragged away.
-- **Several ways at the same time**: a task that draws a picture in several ways opens four windows side by side, if your screen has room. In the Showroom, *One picture in four ways* lets you choose, and one click draws the whole picture that way. Not yet tried on Windows.
+- **Several ways at the same time**: a task that draws a picture in several ways opens four windows side by side, if your screen has room. In the Showroom, *One picture in four ways* lets you choose, and one click draws the whole picture that way. Each of the four gets less time, so the one in colour can be a little less like the picture than before; ask for one way only when you want it best. Not yet tried on Windows.
 - **Known faults**: when a drawing program lags, a thin line that nobody drew can lie across a picture, and a pencil sketch may miss small details. It is still called done.
 
 ## 0.7.0-beta.26

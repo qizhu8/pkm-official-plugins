@@ -91,7 +91,8 @@ describe("in a task", { concurrency: 3 }, () => {
     assert.equal(fs.readFileSync(path.join(dir, "ways.json"), "utf8"), "[]", "with its manual its ways are forgotten");
   });
   test("a step of an automation: its file must be there; the same words with the same values go without a model, and what was found wrong is not gone again", { skip, timeout: 120_000 }, async t => {
-    const env = await setup(t, [...FIRST, done, ...FIRST]), dir = env.host.dataDir("pkm.desktop"), out = [], args = { task: "In CAD make a disc and {n} hole", values: { n: 1 } };
+    const file = () => path.join(env.host.dataDir("pkm.desktop"), "part.cad"), told = m => assert.match(said(m), /PKM looked: there is no file .*part\.cad/s);
+    const env = await setup(t, [...FIRST, done, ...FIRST, m => { told(m); return done(); }, m => { told(m); return done(); }, m => { assert.match(said(m), /An earlier try at the same did not come out right.*Made/s); return FIRST[0](m); }, ...FIRST.slice(1), m => { told(m); fs.writeFileSync(file(), "a part"); return { name: "done", arguments: { status: "check", summary: "Made; I cannot see the folder." } }; }]), dir = env.host.dataDir("pkm.desktop"), out = [], args = { task: "In CAD make a disc and {n} hole", values: { n: 1 } };
     const run = async (more = {}, write) => {
       const calls = env.model.state.calls, had = env.helper(), r = env.host.call("pkm.desktop", "kept", { ...args, ...more });
       while (env.helper() === had) await new Promise(r => setTimeout(r, 10));
@@ -104,10 +105,11 @@ describe("in a task", { concurrency: 3 }, () => {
     assert.deepEqual(out, [["Made.", FIRST.length], ["Made.", 1]]);
     await env.host.call("pkm.desktop", "kept.wrong", { task: args.task });
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "ways.json"), "utf8")), []);
-    const file = path.join(dir, "part.cad");
-    await run({ file });
+    await run({ file: file() });
     assert.match(out[2][0], /it said it is done, but there is no file/);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "ways.json"), "utf8")), [], "not kept either");
+    const made = await run({ file: file() });
+    assert.deepEqual([made.$failed, made.file, JSON.parse(fs.readFileSync(path.join(dir, "ways.json"), "utf8")).length], [undefined, file(), 1], "that the file is there is no question for a picture");
   });
   test("a model does the one step that is different, then the known way goes on by itself", { skip, timeout: 90_000 }, async t => {
     const [, b] = await twice(t, [...FIRST, m => { assert.match(said(m), /“Disc” is not there.*Do step 2/s); return press("Make a disc", "Plate")(m); }, m => { assert.match(said(m), /by itself the rest of the steps/); return done(); }], { renamed: ["Disc", "Plate"] });
