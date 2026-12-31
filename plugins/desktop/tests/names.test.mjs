@@ -54,3 +54,15 @@ test("a window that does not belong to the task: the model hears neither its tit
   assert.match(told, /writer\.exe is not one of the apps/, "it was in front");
   assert.ok(!/Private diary|Blue Heron|Letter to Anna/.test(told), told.slice(Math.max(0, told.search(/Private diary|Blue Heron|Letter to Anna/) - 300)).slice(0, 700));
 });
+test("while a program is learned the titles of his other windows are known, too: whoever would send one sends ‹document›", { skip, timeout: 40_000 }, async t => {
+  const env = await setup(t, [() => act("Wait", [{ type: "wait", ms: 60_000 }])]);
+  await env.start("Learn Writer");
+  for (const [app, title] of [["EXCEL.EXE", "Quellwasser 7431.xlsx - Excel"], ["notepad.exe", "Letter to Anna - Notepad"], ["writer.exe", "Untitled - Writer"]]) await env.helper().request("sim.scene", { show: "things", app, title, things: [["button", "Bold", 600, 200, 80, 24, 5]] });
+  await env.click("grant", "allow");
+  await new Promise(r => setTimeout(r, 300));
+  const { uiTree } = await env.helper().request("observe", { quick: true, uiTree: { maxNodes: 100, depth: 5 } });
+  assert.deepEqual(uiTree.private.filter(n => /Quell|Anna/.test(n)), ["Letter to Anna", "Quellwasser 7431.xlsx"]);
+  hideOpen(uiTree.private);
+  assert.equal(veiled("Open windows: Quellwasser 7431.xlsx - Excel; Letter to Anna - Notepad"), "Open windows: ‹document›.xlsx - Excel; ‹document› - Notepad");
+  forgetOpen();
+});
