@@ -246,6 +246,7 @@ async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fet
               break;
             } catch (error) {
               const code = (error as { code?: string }).code ?? "";
+              (error as { host?: string }).host ??= new URL(file.url).hostname;
               if (signal.aborted || !size && !stalled.signal.aborted || size >= file.bytes || ["BLOCKED", "HTTP", "ENOSPC"].includes(code) || ++tries > (size ? 5 : 2)) throw error;
               await new Promise(r => setTimeout(r, 1000 * tries));
             } finally { clearTimeout(timer); }

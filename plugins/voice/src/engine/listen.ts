@@ -27,7 +27,10 @@ export interface ListenDeps {
   voice(window: Float32Array): boolean;
   /** Only for a model that streams; `on` gets the words each time there are more. */
   along?(on: (text: string) => void): Along;
-  recognize(samples: Float32Array): Promise<Read>;
+  /** `live`: only to show words while he still speaks. */
+  recognize(samples: Float32Array, live?: boolean): Promise<Read>;
+  /** Another computer reads: not asked for live words as often. */
+  liveMs?: number;
   /** Somebody who reads a finished sentence better (a model on the graphics card). null: not now, `first` counts. It never throws and never takes long. */
   second?(samples: Float32Array, first: Read): Promise<Read | null>;
   on(event: { ev: "start" } | { ev: "partial"; text: string } | ({ ev: "final" } & Heard)): void;
@@ -127,7 +130,7 @@ export class Listener {
   private live() {
     if (this.stream) return;
     this.sinceLive += WINDOW_MS;
-    if (this.sinceLive >= LIVE_MS && !this.busy) { this.sinceLive = 0; this.look(); }
+    if (this.sinceLive >= (this.deps.liveMs ? Math.max(this.deps.liveMs, this.sound.length * WINDOW_MS / 5) : LIVE_MS) && !this.busy) { this.sinceLive = 0; this.look(); }
   }
 
   private samples(windows = this.sound.length): Float32Array {
@@ -141,7 +144,7 @@ export class Listener {
     const turn = this.turn, before = this.busy ?? Promise.resolve();
     const work = before.then(async () => {
       if (turn !== this.turn) return;
-      const windows = this.sound.length, { text, lang, sure } = await (this.stream ? this.stream.settle() : this.deps.recognize(this.samples(windows)));
+      const windows = this.sound.length, { text, lang, sure } = await (this.stream ? this.stream.settle() : this.deps.recognize(this.samples(windows), !pause));
       if (turn !== this.turn || windows < this.read.windows) return;
       this.read = { windows, text, lang, sure };
       this.words(text);
