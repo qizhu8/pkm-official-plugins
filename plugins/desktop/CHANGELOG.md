@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0-beta.25
+
+- **Your text in Notepad is safe.** In beta.24, PKM could take a window for empty and type into your text when Notepad gave no new tab. Now it types only where an empty page of its own is proven to be.
+  When it gets none, it asks you and waits, without credits: *I opened one*, *Use this one*, *Stop*. The same when a program does not open or was closed.
+- **I'll show it: PKM makes sure that it hears you.** The first time, you say one short sentence, see that you are heard, and it begins. If not, one line says what is wrong, with the way to Windows'
+  settings. With several microphones you choose one. *Test* is in the bar, too; nothing of a test is recorded or kept.
+- **Another computer of yours can listen** (Voice 0.4.0-beta.14 or later): asked once, and the bar says where: "Mic on → A6000". It also says how long to wait before you talk.
+
 ## 0.7.0-beta.24
 
 - **The real icon of a program everywhere**: dock, lists, the box of a task, the bar on your screen, the permission card and every question. Its first letter only when Windows has none.
