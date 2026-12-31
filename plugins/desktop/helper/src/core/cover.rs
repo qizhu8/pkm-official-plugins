@@ -59,6 +59,12 @@ fn open_in(title: &str, app: &str, said: &[String]) -> (Vec<String>, bool) {
     (rest.into_iter().map(bare).filter(|p| !p.is_empty()).collect(), sure)
 }
 
+/// The document a title names: none for a page without a name of its own, and when it only names a program.
+pub fn named(title: &str, app: &str) -> Option<String> {
+    let (parts, sure) = open_in(title, app, &[]);
+    parts.into_iter().find(|p| !plain(p) && (sure || file_like(p)))
+}
+
 /// A window whose title may name something.
 pub struct Titled { pub title: String, pub app: String, pub said: Vec<String>, pub rect: Rect, pub scale: f64, /// A program's own window, no dialog.
     pub main: bool }

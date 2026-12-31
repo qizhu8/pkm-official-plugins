@@ -531,15 +531,18 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             if (why === "check" || why === "failed") Object.assign(args, { status: why, summary: textOf(lang).web[why === "check" ? "unseen" : "notSent"] });
             else if (why) { words = true; return why; }
           }
-          // What it set and nobody has read since is no fact: it looks once, then he is told that it was not checked.
+          // The model's word alone ends nothing: what can be looked at is looked at. What it set and nobody has read since is no fact either.
           if (args.status === "done" && !inPage && !lesson && !task.record.job) {
+            const { wrong, open: unseen } = await task.notSeen().catch(() => ({ wrong: [] as string[], open: [] as string[] })), saw = [...wrong, ...unseen];
+            if (task.final) return "ended";
             const c = claims(answered, { intents: aims, typed: task.entered, stood: task.stood, now: tree.full() }), all = [...c.said, ...c.typed];
-            if (all.length && !asksRead) {
+            if ((all.length || saw.length) && !asksRead) {
               asksRead = true; want = { why: "asked", glance: WINDOW };
-              return `not ended yet: ${all.join(", ")}: nobody has read this since it was set. The next message has the picture: name only values that stand there or in the elements (open the field or the properties if you need them); for any other say “I set …; not checked”`;
+              return [`not ended yet: ${all.length ? `${all.join(", ")}: nobody has read this since it was set. The next message has the picture: name only values that stand there or in the elements (open the field or the properties if you need them); for any other say “I set …; not checked”` : ""}`,
+                saw.length ? `PKM looked: ${saw.join("; ")}. Put it right, or bring the window where it can be seen to the front, then call done again; if it cannot be done, call done with status failed and say why` : ""].filter(Boolean).join(all.length ? ". " : "");
             }
-            const open = [...c.said, ...(seenSince ? [] : c.typed)];
-            if (open.length && !/not checked|没有核对|未核对/i.test(String(args.summary))) args.summary = `${String(args.summary).trim()}\n${fill(textOf(lang).unchecked, { what: open.join(", ") })}`;
+            const left = [...c.said, ...(seenSince ? [] : c.typed), ...saw];
+            if (left.length && !/not checked|没有核对|未核对/i.test(String(args.summary))) args.summary = `${String(args.summary).trim()}\n${fill(textOf(lang).unchecked, { what: left.join(", ") })}`;
           }
           // Of a job only this item is over; the next one starts afresh.
           if (task.record.job && task.record.job.only === undefined) {
