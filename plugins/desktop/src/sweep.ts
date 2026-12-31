@@ -240,15 +240,15 @@ export class Text {
   private place: number[] = [];
   private want = "";
   constructor(private readonly stage: Stage, private readonly say: (what: string, more?: Record<string, unknown>) => void) {}
-  private async doc() { const r = await this.stage.texts(), t = r.texts?.filter(t => t.role === "document" || t.role === "edit" && t.rect[3] > 60).sort((a, b) => b.rect[2] * b.rect[3] - a.rect[2] * a.rect[3])[0]; if (t) this.place = t.rect; return t ? (t.text ?? "").replace(/\r\n?/g, "\n") : null; }
+  private async doc() { const r = await this.stage.texts(), t = r.texts?.filter(t => !t.fixed && (t.role === "document" || t.role === "edit" && t.rect[3] > 60)).sort((a, b) => b.rect[2] * b.rect[3] - a.rect[2] * a.rect[3])[0]; if (t) this.place = t.rect; return t ? (t.text ?? "").replace(/\r\n?/g, "\n") : null; }
   private rows = () => this.stage.ask<Rows>("rows", { at: this.place });
   private key = (...keys: string[]) => ({ type: "keypress", keys });
   /** The sample into the page; true when it stands there. */
   async fill(): Promise<boolean> {
     const { stage } = this;
     if (await this.doc() === null) return false;
-    const d = (await stage.look()).find(t => t.role === "document");
-    if (d) await stage.click(d);
+    const [x, y, w, h] = this.place;
+    if (w) await stage.send({ type: "click", x: Math.round(x + w / 2), y: Math.round(y + h / 2), space: "screen" });
     await stage.send(this.key("CTRL", "A"), { type: "type", text: SAMPLE });
     await stage.rest(120);
     this.want = await this.doc() ?? "";
