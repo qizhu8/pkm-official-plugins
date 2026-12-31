@@ -92,13 +92,13 @@ pub fn asked(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String>
             let mut desktop = lock(&shared.desktop);
             let (log, looks, captured, asked) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get(), s.captured.clone(), s.asked.borrow().clone())).unwrap_or_default();
             let windows: Vec<Value> = desktop.windows().into_iter().map(|(_, w, r)| json!({ "app": w.app, "at": [r.x, r.y, r.width, r.height] })).collect();
-            Ok(json!({ "entered": desktop.as_sim().and_then(|s| s.deep.as_ref()).map(|d| d.entered.clone()), "settings": desktop.as_sim().and_then(|s| s.basics.as_ref()).and_then(|b| b.note.as_ref()).map(|n| json!({ "zoom": n.zoom, "wrap": n.wrap })), "tabs": desktop.as_sim().and_then(|s| s.notes()), "runs": desktop.as_sim().and_then(|s| s.written()), "page": desktop.as_sim().and_then(|s| s.page()), "cad": desktop.as_sim().and_then(|s| s.cad.as_ref()).map(|c| c.made.clone()), "papers": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.papers.len() + 1), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
+            Ok(json!({ "entered": desktop.as_sim().and_then(|s| s.deep.as_ref()).map(|d| d.entered.clone()), "cad": desktop.as_sim().and_then(|s| s.cad.as_ref()).map(|c| c.made.clone()), "solid": desktop.as_sim().and_then(|s| s.solid.as_ref()).map(|d| json!({ "angle": d.angle, "zoom": d.zoom, "at": [d.at.0, d.at.1], "wire": d.wire, "cut": d.cut })), "settings": desktop.as_sim().and_then(|s| s.basics.as_ref()).and_then(|b| b.note.as_ref()).map(|n| json!({ "zoom": n.zoom, "wrap": n.wrap })), "tabs": desktop.as_sim().and_then(|s| s.notes()), "runs": desktop.as_sim().and_then(|s| s.written()), "page": desktop.as_sim().and_then(|s| s.page()), "papers": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.papers.len() + 1), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
         }
         // How the list looks: every stroke of it, in units.
         // The colours at parts of Paint's paper: `at` as [[x, y], …] from 0 to 1.
         "sim.paper" => Ok(json!(lock(&shared.desktop).as_sim().and_then(|s| s.basics.as_ref()).map(|b| p["at"].as_array().into_iter().flatten().map(|q| b.at(q[0].as_f64().unwrap_or(0.0), q[1].as_f64().unwrap_or(0.0), p["near"].as_i64().unwrap_or(4) as i32)).collect::<Vec<_>>()))),
         // What is on the paper of the drawing program nobody knows, as so many fields.
-        "sim.atelier" if p["size"] == true => Ok(json!({ "board": lock(&shared.desktop).as_sim().and_then(|s| s.easel.as_ref()).map(|e| [e.board.width, e.board.height]) })),
+        "sim.atelier" if p["size"] == true => Ok(json!({ "board": lock(&shared.desktop).as_sim().and_then(|s| s.easel.as_ref()).map(|e| [e.board.width, e.board.height]), "at": lock(&shared.desktop).as_sim().and_then(|s| s.easel.as_ref()).map(|e| [e.board.x, e.board.y]), "dragged": lock(&shared.desktop).as_sim().and_then(|s| s.easel.as_ref()).map(|e| e.dragged) })),
         "sim.atelier" => Ok(json!(lock(&shared.desktop).as_sim().map(|s| s.atelier(p["across"].as_u64().unwrap_or(16) as usize, p["down"].as_u64().unwrap_or(12) as usize)))),
         // What the window in front shows now, as one number.
         "sim.shown" => { let mut d = lock(&shared.desktop); let r = d.front().ok_or("no window")?.rect; let b = d.capture(r)?; Ok(json!(frame::tile_hashes(&b).iter().fold(7u64, |h, t| (h ^ t).wrapping_mul(0x9e3779b97f4a7c15)).to_string())) }
@@ -376,7 +376,11 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         }
         "copied" => sim.clipboard = p["dib"].as_str().and_then(|d| base64::Engine::decode(&base64::engine::general_purpose::STANDARD, d).ok()),
         "rearranged" => sim.atelier_moves(p["dx"].as_i64().unwrap_or(0) as i32, p["dy"].as_i64().unwrap_or(0) as i32),
-        "atelier" => return Ok(json!({ "names": sim.show_atelier(p["seed"].as_u64().unwrap_or(1)) })),
+        "atelier" => {
+            let names = sim.show_atelier(p["seed"].as_u64().unwrap_or(1));
+            if let (Some(e), true) = (sim.easel.as_mut(), p["touchy"] == true) { e.touchy = Some(0); }
+            return Ok(json!({ "names": names }));
+        }
         "over" => sim.show_over(),
         "viewer" => sim.show_viewer(p["part"].as_str().unwrap_or("")),
         "lag" => {
@@ -430,6 +434,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             if let (Some(b), Some(w)) = (sim.basics.as_mut(), p["words"].as_str()) { b.tabs[0].1 = w.into(); sim.basics_draw() }
             if let (Some(b), true) = (sim.basics.as_mut(), p["inked"] == true) { b.inked = true }
             if let (Some(b), true) = (sim.basics.as_mut(), p["blank"] == true) { b.blank = true }
+            if p["solid"] == true { sim.solid = Some(crate::core::solid::Solid { named: p["named"] == true, ..Default::default() }) }
             if p["deep"] == true { sim.deep = Some(Default::default()) }
             // Open already: he works in it.
             if let Some(app) = p["starts"].as_str() { sim.basics_start(app); }

@@ -187,6 +187,8 @@ pub struct Shared {
     /// A program that is tried out, and its buttons that were learned.
     pub(crate) tries: Mutex<Option<tries::Tries>>,
     pub(crate) marks: Mutex<tries::Marks>,
+    /// How a view looked before something was tried in it.
+    pub(crate) view: Mutex<Option<crate::core::frame::Bgra>>,
     /// How the window was before the action.
     pub(crate) change: Mutex<Option<change::Before>>,
     /// The program's window the task looked at last: it comes to the front again after a question to the user.
@@ -715,7 +717,7 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
         let (size, at) = ([at.width, at.height], at.center());
         v["at"] = json!({ "x": at.x, "y": at.y });
         // Where a place inside of it matters, or where it ends: a slider, a button that is a list as well, a tab.
-        if n.element.opens || matches!(n.element.role.as_str(), "slider" | "thumb" | "tab item") {
+        if n.element.opens || matches!(n.element.role.as_str(), "slider" | "thumb" | "tab item" | "window") {
             v["size"] = json!(size);
         }
         if tree["places"] == true {
@@ -1152,7 +1154,9 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 }
             } else {
                 let mut desktop = lock(&shared.desktop);
-                engine::run(desktop.as_mut(), &actions, &ctx)
+                let o = engine::run(desktop.as_mut(), &actions, &ctx);
+                lock(&shared.still).unwatched();
+                o
             };
             shared.ways.opened(&actions, &outcome.results);
             json!({ "seen": seen, "window": front, "status": outcome.status, "results": outcome.results, "reason": outcome.reason,
@@ -1576,6 +1580,21 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "tries.after" => tries::after(shared, p),
         "tries.back" => tries::back(shared, p),
         "pictures.copy" => tries::copy(shared, p),
+        // A view that says nothing of itself: `keep` how it looks now, `against`: how much of it is different since, and where the part in it is and was.
+        "view" => (|| {
+            let mut desktop = lock(&shared.desktop);
+            let info = desktop.foreground();
+            let s = lock(&shared.session);
+            if let Some(why) = policy::refusal(&info, &s.blocked, &s.allowed).or_else(|| policy::outside(&info, &s.only)) { return Err(why); }
+            drop(s);
+            let n = |i: usize| p["at"][i].as_i64().unwrap_or(0) as i32;
+            let shot = desktop.capture(Rect { x: n(0), y: n(1), width: n(2).max(1), height: n(3).max(1) })?;
+            let mut kept = lock(&shared.view);
+            let out = kept.as_ref().filter(|_| p["against"] == true).map(|k| crate::core::figures::seen(k, &shot));
+            let part = crate::core::figures::part(&shot);
+            if p["keep"] == true { *kept = Some(shot); }
+            Ok(json!({ "since": out, "part": part }))
+        })(),
         // How the text at this place looks: lines, their height, how far they reach.
         "rows" => (|| {
             let mut desktop = lock(&shared.desktop);
@@ -1982,7 +2001,7 @@ fn build(backend: &'static str) -> Result<Shared, String> {
     let ways = Arc::new(Ways::default());
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
         ways: ways.clone(), out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()), show: show::Stand::default(),
-        desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), said: Mutex::default(), behind: Mutex::default(), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
+        desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), view: Mutex::default(), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), said: Mutex::default(), behind: Mutex::default(), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false), unlisted: AtomicBool::new(false),
         mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), hidden: AtomicU64::new(0), still: Mutex::default(), batch: Mutex::default(), pictures: Mutex::default(), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,
     };

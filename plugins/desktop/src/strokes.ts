@@ -2,6 +2,7 @@
  * The quick round on a paper: each control is pressed and one drag is made with it in a cell of its own, many in one go (helper: `batch`), and what came is told
  * by the ink of its cell. What was drawn stays: it is what the controls that act on a picture are tried with afterwards. No names of any program here.
  */
+import { drifted } from "./evidence.js";
 import { colourOf, colourSeen, shapeOf } from "./figures.js";
 import type { Fresh } from "./judge.js";
 import type { Verdict } from "./sweep.js";
@@ -12,7 +13,7 @@ type Box = [number, number, number, number];
 interface Drew { f: Fresh; form: string; colour: number[]; bent: boolean; /** From the press to the release, by where it touches its box. */ straight: boolean }
 export interface Mark {
   k: string; ms: number; drew?: Drew; /** The control before it: what is new came from this one. */ after?: Drew; /** A tool that has to be chosen first (for a colour). */ with?: string;
-  /** What it did to something that was there: taken away, filled. */ on?: "erases" | "fills" | "selects"; colour?: number[];
+  /** What it did to something that was there: taken away, filled. */ on?: "erases" | "fills" | "selects" | "picks" | "zooms"; colour?: number[];
   /** What became of the whole picture. */ turned?: string; /** What else says something new. */ told: string[]; opened: string[]; none?: true; why?: string; /** It took the last drawing back, or brought it again. */ undid?: boolean;
 }
 interface Did { id: string; status: string; ms?: number; ink?: { box: Box; count: number; colour: number[]; sides?: number[][] } | null; why?: string }
@@ -60,6 +61,34 @@ export class Strokes {
     await this.cells();
     return is;
   }
+  /** How large the paper really is now: a tool may have changed how large it is shown. Shown as before by the usual keys, or measured anew. */
+  private real?: number[];
+  private async sized(): Promise<void> {
+    const { stage } = this, now = async () => { const r = await stage.ask<{ paper: number[] | null; colour: number[] | null }>("paper", { points: [] }).catch(() => ({ paper: null, colour: null })); /* The grey field around a sheet that has become small is no paper. */ return far(r.colour, this.blank) < 30 ? r.paper : null; }, as = (p: number[] | null) => !this.real || !!p && Math.abs(p[2] - this.real[2]) < this.real[2] * .08 && Math.abs(p[3] - this.real[3]) < this.real[3] * .08, away = async () => { const own = await stage.own(); return !own || own.front === false; };
+    this.real ??= await now() ?? undefined;
+    if (as(await now()) || await away()) return;
+    await stage.home();
+    if (as(await now())) return;
+    for (const key of ["Z", "Z", "Z", "0", "1"]) { await stage.send({ type: "keypress", keys: ["CTRL", key] }); await stage.rest(150); if (as(await now())) return; }
+    // What makes it larger with the one button of the mouse makes it smaller with the other.
+    for (const t of [...this.since].reverse().slice(0, 3)) {
+      const m = await now(), [x, y] = m ? [m[0] + m[2] / 2, m[1] + m[3] / 2].map(Math.round) : [0, 0];
+      if (!m) break;
+      await stage.click(t);
+      let is = "";
+      for (let n = 0; n < 8; n++) {
+        await stage.send({ type: "click", button: "right", x, y, space: "screen" }); await stage.rest(120);
+        const p = await now();
+        if (as(p)) { const k = this.marks.get(t.k); if (k) { k.on = "zooms"; delete k.none; } this.since = this.since.filter(x => x !== t); await stage.home(); await stage.normal(); return; }
+        if (String(p) === is) break;
+        is = String(p);
+      }
+      await stage.home();
+    }
+    const p = await now();
+    this.say("the paper is shown in another size", { was: this.real, is: p });
+    if (p) { this.real = p; this.paper = p as Box; stage.last = null; await stage.keepPaper(); await this.cells(); this.closed = []; this.inked = []; }
+  }
   private point = ([x, y, w, h]: Box, s: Spot) => [Math.round(x + w * s[0]), Math.round(y + h * s[1])];
   private drag = (c: Box, way: Spot[] = WAY) => ({ type: "path", space: "screen", path: way.map(s => this.point(c, s)), gapUs: 2500 });
 
@@ -96,7 +125,9 @@ export class Strokes {
     let first: Thing | undefined, done = 0;
     const chosen = (stage.begin ?? []).find(t => /^(on|selected)$/.test(t.state ?? "") && groups.some(g => g.some(x => stage.like(x, t)))), start = chosen && stage.things.find(t => stage.like(t, chosen));
     const idle: Thing[] = [];
+    let healed = 0;
     for (const group of groups) for (let i = 0, single = group.some(t => t.state); i < group.length;) {
+      await this.sized();
       if (this.free.length < 4) await this.clean();
       // Tools are many things: one that fills would cover the cells of all others. What only changes the form or the colour goes in one go.
       const part = group.slice(i, i + (single ? 1 : Math.min(24, this.free.length - 1))); i += part.length;
@@ -114,6 +145,11 @@ export class Strokes {
         continue;
       }
       let before = drew.get("0");
+      if (before && !before.f.closed) this.inked.unshift(this.point(cell0, before.bent ? WAY[1] : [.5, .5]));
+      // Healed, and the same ones once more.
+      if (!before && this.inked.length && this.since.length && healed < 4) { healed++; if (await this.heal(with0)) { i -= part.length; await this.settle(); continue; } }
+      if (before) this.since = [];
+      this.since.push(...part);
       const again: Array<{ t: Thing; others: Thing[] }> = [];
       for (const [n, t] of part.entries()) {
         const d = drew.get(t.k), s = did.get(t.k), m: Mark = { k: t.k, ms: Math.round((Date.now() - from) / part.length), told: [], opened: [] };
@@ -140,7 +176,8 @@ export class Strokes {
       idle.push(...part.filter(t => this.marks.get(t.k)?.none && !this.marks.get(t.k)?.on && !this.marks.get(t.k)?.why));
     }
     // The ones that drew nothing: on something that is there.
-    for (const t of idle.slice(0, 16)) await this.over(t);
+    await this.sound(first ?? start);
+    for (const t of idle.filter(t => this.marks.get(t.k)?.on !== "picks").slice(0, 16)) { await this.over(t); if (this.marks.get(t.k)?.none) { this.since = [t]; await this.sound(first ?? start); } }
     this.first = first;
   }
   private async takeBack(most: number) { const { stage } = this; for (let n = 0; n < most; n++) { const r = (await this.see({ against: true })).relation; if (r && !r.new) return true; await stage.send({ type: "keypress", keys: ["CTRL", "Z"] }); await stage.rest(60); } return false; }
@@ -149,6 +186,44 @@ export class Strokes {
   private closer?: Thing;
   /** Tools and colours as at the start, nothing open: what one leaves behind must not colour the next. */
   private async settle() { await this.stage.home(); await this.stage.normal(); }
+  /** Places that have ink, or had it before the paper was cleaned. */
+  private inked: number[][] = [];
+  /** What was pressed since the usual tool last drew as it does. */
+  private since: Thing[] = [];
+  /**
+   * The usual tool draws nothing any more: one of those pressed since then took the colour of the bare paper for the one that is drawn with. It is pressed once more,
+   * now on ink, and when the usual tool draws again, that is what it does.
+   */
+  private async heal(usual: Thing | undefined): Promise<boolean> {
+    const { stage } = this;
+    if (!usual) return false;
+    const spot = async () => { const at = (await this.see({ points: this.inked })).at; return this.inked.filter((_, i) => far(at[i], this.blank) > 300)[0]; };
+    let p = await spot();
+    // The paper was cleaned in between: what was on it comes back for a moment.
+    for (let n = 0; !p && n < 3; n++) { await stage.send({ type: "keypress", keys: ["CTRL", "Z"] }); await stage.rest(80); p = await spot(); }
+    if (!p) return false;
+    for (const t of [...this.since].reverse()) {
+      if (!this.free.length) return false;
+      await stage.click(t); await stage.send({ type: "click", x: p[0], y: p[1], space: "screen" }); await stage.rest(60);
+      await this.see({ keep: true });
+      const { drew } = await this.batch([{ id: "0", press: [usual], cell: this.free.shift()! }]);
+      if (!drew.has("0")) continue;
+      const m = this.marks.get(t.k);
+      if (m) { m.on = "picks"; delete m.none; }
+      this.say("takes the colour it touches", { of: t.name });
+      this.since = [];
+      return true;
+    }
+    return false;
+  }
+  /** Whether the usual tool still draws. */
+  private async sound(usual: Thing | undefined): Promise<void> {
+    await this.sized();
+    if (!usual || !this.since.length) return;
+    if (this.free.length < 3) await this.clean();
+    await this.see({ keep: true });
+    if ((await this.batch([{ id: "0", press: [usual], cell: this.free.shift()! }])).drew.has("0")) this.since = []; else await this.heal(usual);
+  }
   /** Pressed, then from inside of something closed over its edge. */
   private async over(t: Thing) {
     const { stage } = this, m = this.marks.get(t.k)!;
@@ -174,20 +249,23 @@ export class Strokes {
     const { stage } = this, from = Date.now(), m: Mark = { k: t.k, ms: 0, told: [], opened: [] };
     this.marks.set(t.k, m);
     try {
+      await this.sized();
       await this.see({ keep: true });
       stage.last = null;
       if (t.via) { await stage.home(); this.rest0 = await stage.look(); } else this.rest0 = undefined;
-      const x = t.via ? await stage.find(t.k) : t, was = this.rest0 ?? await stage.look(), old = new Map(was.map(y => [sign(y), says(y)])), rel = async () => (await stage.ask<{ relation?: { off: Record<string, number>; new: number; size: number[]; was: number[] } | null }>("paper", { points: [], against: true })).relation;
+      const x = t.via ? await stage.find(t.k) : t, was = this.rest0 ?? await stage.look(), old = new Map(was.map(y => [sign(y), says(y)])), // With a dialog in front there is no paper.
+        rel = async () => { try { return (await stage.ask<{ relation?: { off: Record<string, number>; new: number; size: number[]; was: number[] } | null }>("paper", { points: [], against: true })).relation; } catch { return null; } };
       await stage.click(x);
       let r = await rel(), now = await stage.look();
       for (const end = Date.now() + 400; Date.now() < end && !r?.new && now.every(y => old.get(sign(y)) === says(y));) { await stage.rest(25); stage.last = null; r = await rel(); now = await stage.look(); }
       await stage.rest(40); r = await rel(); stage.last = null; now = await stage.look();
-      for (const y of now) { const o = old.get(sign(y)); if (o === undefined) { if (/button|item|check box|radio/.test(y.role) && !stage.covers(y, y) && !stage.things.some(b => stage.same(b, y))) m.opened.push(y.name); } else if (o !== says(y) && !/^(edit|document)$/.test(y.role)) m.told.push(`${o} → ${says(y)}`); }
+      for (const y of now) { const o = old.get(sign(y)); if (o === undefined) { if (/button|item|check box|radio/.test(y.role) && !stage.covers(y, y) && !stage.things.some(b => stage.same(b, y))) m.opened.push(y.name); } else if (o !== says(y) && !stage.opens1(y, t) && !/^(edit|document)$/.test(y.role) && (sign(y) === sign(t) || !drifted(y.role, o, says(y)))) m.told.push(`${o} → ${says(y)}`); }
       const best = r && Object.entries(r.off).filter(([k]) => k !== "same").sort((a, b) => a[1] - b[1])[0];
       if (r?.new || r && (r.size[0] !== r.was[0] || r.size[1] !== r.was[1])) m.turned = best && best[1] < .03 && (r.off.same ?? 1) > .06 ? best[0] : Math.abs(r.size[0] - r.was[0]) > 2 || Math.abs(r.size[1] - r.was[1]) > 2 ? "another size" : "changed";
       if (!m.turned && !m.told.length && !m.opened.length) m.none = true;
       await stage.home();
-      for (let n = 0; n < 3 && m.turned && (await rel())?.new; n++) { await stage.send({ type: "keypress", keys: ["CTRL", "Z"] }); await stage.rest(80); }
+      const other = async () => { const r = await rel(); return !r || (r.new > 0 || r.size[0] !== r.was[0] || r.size[1] !== r.was[1]); };
+      for (let n = 0; n < 3 && m.turned && await other(); n++) { await stage.send({ type: "keypress", keys: ["CTRL", "Z"] }); await stage.rest(80); }
       if (m.told.length) {
         // What it changed is changed back by itself, or by the one beside it (larger, smaller); else by the general way.
         const back = async () => { stage.last = null; const l = await stage.look(); return was.every(y => l.some(z => sign(z) === sign(y) && says(z) === says(y))); };
@@ -252,6 +330,8 @@ export class Strokes {
     // In the colour of the paper it is seen only over something else.
     if (m.on === "erases" && /^colou?r/.test(c) && colourSeen(this.blank) === colourOf(c)) return { yes: true, saw: `${colourSeen(this.blank)} over what was there`, plan: { steps: [...(this.first ? [{ press: this.first.k }, drag] : []), press, { drag: [[.18, .3], [.62, .3], [.62, .7], [.18, .7], [.18, .3]] }], check: { gone: true } } };
     if (m.on) {
+      if (m.on === "picks" && this.first) return { yes: true, saw: "what is drawn next has the colour that was touched", plan: { steps: [{ press: this.first.k }, drag, press, { point: [.4, .5] }, { press: this.first.k }, { drag: [[.3, .8], [.7, .85]] }], check: { ink: "drag" } } };
+      if (m.on === "zooms") return { yes: true, saw: "the paper is shown larger, and with the right button smaller", plan: { steps: [press, drag], check: { size: true } } };
       const want = c.replace(/^erase$/, "erases").replace(/^fill$/, "fills").replace(/^select$/, "selects"), tool = this.first ? [{ press: this.first.k }, drag] : [];
       if (m.on === "fills" && this.first) return { yes: want === "fills" ? true : null, saw: `the inside is ${m.colour ? colourSeen(m.colour) : ""} ${m.colour?.join(",") ?? ""}`, plan: { steps: [...tool, press, { point: [.4, .5] }], check: { ink: "area" } } };
       if (m.on === "erases") return { yes: want === "erases" ? true : null, saw: "what was there is gone where it went", plan: { steps: [...tool, press, { drag: [[.18, .3], [.62, .3], [.62, .7], [.18, .7], [.18, .3]] }], check: { gone: true } } };

@@ -22,6 +22,7 @@ import path from "node:path";
 import { shownName, type Asker } from "./asker.js";
 import type { HelperEvent, HelperLink } from "./link.js";
 import { Seen } from "./seen.js";
+import { unread } from "./claims.js";
 import { closes, inWords as checksInWords, open as openChecks, stands, textsOf, type Check, typedIn } from "./checks.js";
 import { harmless } from "./tries.js";
 import { saysSame } from "./guide.js";
@@ -1685,10 +1686,19 @@ export class DesktopTask {
     }
     if (result.status === "completed") this.asked = { kind: "", times: 0 };
     const back: Acted = result, typed = (r.results ?? []).flatMap((x: any, i: number) => x?.typed ? [{ ...x.typed, text: String((actions[i] as { text?: string }).text ?? "") }] : []);
+    const nodes = this.tree?.nodes ?? [];
+    (r.results ?? []).forEach((x: any, i: number) => {
+      const a = actions[i] as { type: string; text?: string }, before = actions[i - 1] as { element?: string } | undefined, into = nodes.find(n => n.id === before?.element);
+      if (a?.type !== "type" || !a.text || x?.status !== "done" && x?.sent === false) return;
+      this.entered.push(a.text);
+      if (into) this.fields.push({ role: into.role, name: into.name, rect: into.rect, text: a.text });
+    });
+    // "510" has a 10 in it, too: a field with one number holds that number or another one.
+    for (const t of typed) if (t.same && unread(t.text, String(t.all ?? t.text))) Object.assign(t, { same: false, there: String(t.all) });
     if (result.status === "completed") {
       for (const t of typed) if (t.same) { this.stood.push(t.text, ...(t.all ? [String(t.all)] : [])); back.notes = [`PKM read it back: what was typed stands there exactly. The whole field is now: “${String(t.all ?? t.text).replace(/\n/g, " ⏎ ")}”`]; }
       const bad = typed.find((t: any) => !t.same);
-      if (bad) return finish({ ...back, status: "failed", reason: `it was typed, but something else stands there from character ${bad.at} on: “${bad.there}” instead of “${bad.wanted}”. Correct it and type it again` });
+      if (bad) return finish({ ...back, status: "failed", reason: unread(bad.text, String(bad.there)) ? `the field shows “${bad.there}”, not “${bad.text}”. Correct it: triple_click it, then type it again` : `it was typed, but something else stands there from character ${bad.at} on: “${bad.there}” instead of “${bad.wanted}”. Correct it and type it again` });
       if (judged) back.change = await this.changedBy(resolved.actions, actions, approved);
     } else if (result.reason && !/^(take|paused|stopped)/.test(result.reason)) this.refuses(actions, result.reason);
     return finish(back);
@@ -1709,6 +1719,18 @@ export class DesktopTask {
   }
   /** Typed and read back, word for word: it stands there, or stood there. */
   readonly stood: string[] = [];
+  /** Everything that was typed, read back or not. */
+  readonly entered: string[] = [];
+  private fields: Array<{ role: string; name: string; rect: { x: number; y: number }; text: string }> = [];
+  /** After a look: a field that shows another number now than was typed into it, for a program may correct it only when it is left. Told once. */
+  corrected(): string[] {
+    const nodes = this.tree?.nodes ?? [], out = this.fields.flatMap(f => {
+      const n = nodes.find(n => n.role === f.role && n.name === f.name && Math.abs(n.rect.x - f.rect.x) < 4 && Math.abs(n.rect.y - f.rect.y) < 4), is = n?.value ? unread(f.text, n.value) : null;
+      return is ? [`The field “${f.name || f.role}” shows ${is}, not ${f.text}.`] : [];
+    });
+    this.fields = [];
+    return [...new Set(out)];
+  }
   /** The first place that could not be used, with all that explains it. */
   private refuses(actions: Action[], why: string) {
     const a = Array.isArray(actions) ? actions.find(a => typeof (a as { x?: unknown })?.x === "number" || Array.isArray((a as { path?: unknown })?.path)) : undefined, f = this.frame;
