@@ -41,3 +41,17 @@ describe("a console in a program", { concurrency: 4 }, () => {
     assert.match(now, /Python 3\.11 ⏎ >>> import part”/, "what was refused was typed then, once");
   });
 });
+test("the picture a program shows while it starts is not the program: nothing is tried in it, and the model sees the program itself", { skip, timeout: 60_000 }, async t => {
+  let seen = "", at = 0;
+  const env = await setup(t, [() => { at = Date.now(); return act("Open the CAD program", [{ type: "open", app: "mspaint" }]); }, m => { seen = said(m); return done(); }]), { taskId } = await env.start("Make a disc");
+  await env.helper().request("sim.scene", { show: "splash" });
+  await env.click("grant", "allow");
+  for (const end = Date.now() + 10_000; Date.now() < end && !(await env.helper().request("sim.state")).windows[0].app.includes("cad");) await new Promise(r => setTimeout(r, 30));
+  await new Promise(r => setTimeout(r, 1200));
+  assert.equal(seen, "", "it is not asked about the picture");
+  await env.helper().request("sim.scene", { show: "console" });
+  const r = await env.until(taskId, x => x.endedAt, 20_000);
+  assert.equal(r.state, "done", r.result?.summary ?? r.reason);
+  assert.match(seen, /Make a disc/); assert.doesNotMatch(seen, /tells no names/);
+  assert.ok(Date.now() - at < 10_000);
+});

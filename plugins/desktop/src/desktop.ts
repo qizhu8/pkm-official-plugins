@@ -236,6 +236,8 @@ export interface Timing {
   recheckMs?: number;
   /** How long PKM waits for something to change after an action. */
   changeMs?: number;
+  /** So long a small window that tells nothing may be the picture a program shows while it starts. */
+  splashMs?: number;
   /** Off: the task begins with whatever is in front (tests of the app limit). */
   bring?: boolean;
   /** One minute of the settings and of a session. */
@@ -1659,6 +1661,7 @@ export class DesktopTask {
       return { status: "failed", results: [], reason: "the task ended" };
     }
     if (r.status === "completed") this.blocked = 0;
+    if (r.status === "completed" && actions.at(-1)?.type === "open" && !(actions.at(-1) as { target?: string }).target) await this.started();
     const result: ActV2Result = { status: r.status, results: r.results ?? [], reason: r.reason ?? undefined, ...(r.handoff ? { handoff: r.handoff } : {}) };
     if (result.status === "handoff") {
       const kind = String(r.handoff?.kind ?? ""), window = r.handoff?.window ?? (await this.inFront())?.window;
@@ -1682,6 +1685,19 @@ export class DesktopTask {
     return finish(back);
   }
 
+  /**
+   * A program that was started may show a picture of itself first: a small window that tells nothing. It is no program without names, and nothing is tried in
+   * it: PKM waits until another window is there, or this one says something. One that stays as it is after that is what it seems to be.
+   */
+  private async started() {
+    const all = this.screens, [w, h] = [Math.max(800, ...all.map(s => s.width)), Math.max(600, ...all.map(s => s.height))];
+    for (const end = Date.now() + (this.timing.splashMs ?? 20_000); Date.now() < end && !this.final; await new Promise(r => setTimeout(r, 300))) {
+      const at = (await this.link.request<{ window?: number[] }>("texts", {}, 5000).catch(() => null))?.window ?? [];
+      if (!(at[2] > 0) || at[2] > w * .5 || at[3] > h * .5) return;
+      const nodes = await this.elements().catch(() => []);
+      if (nodes.filter(n => n.name.trim() && !/^(window|title bar|image|text)$/.test(n.role) && !/^(system|minimize|maximize|close|系统|最小化|最大化|关闭)$/i.test(n.name.trim())).length > 1) return;
+    }
+  }
   /** Typed and read back, word for word: it stands there, or stood there. */
   readonly stood: string[] = [];
   /** The first place that could not be used, with all that explains it. */
