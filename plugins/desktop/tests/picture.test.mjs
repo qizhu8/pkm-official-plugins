@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { toolsOf } from "../dist/index.js";
 import { apart, landscape } from "./support/hills.mjs";
 import { setup, skip } from "./support/session.mjs";
@@ -23,6 +23,7 @@ async function asked(t, seed, script, during) {
   return { env, task, heard, off: await apart(env.helper(), pic) };
 }
 
+describe("pictures", { concurrency: 3 }, () => {
 for (const seed of [11, 12, 13, 14]) test(`asked for in words, in a drawing program nobody knows (${seed})`, { skip, timeout: 60_000 }, async t => {
   const r = await asked(t, seed, [(at, names) => draws(at, { tools: { sizes: names.slice(0, -1), fill: names.at(-1) }, way: seed % 2 ? "dots" : "outlines" }), done]);
   assert.equal(r.task.state, "done", r.task.reason);
@@ -75,4 +76,5 @@ test("which control draws, chooses a size and fills comes from the roles in its 
   const m = { functions: [fn("draw", "proven", [{ press: "k1" }, { drag: [] }], { k1: "羽毛" }), fn("size", "proven", [{ press: "k1" }, { set: "k2", to: .7 }], { k1: "羽毛", k2: "Breite" }), fn("fill", "partly", [{ press: "k3" }], { k3: "Eimer" })] };
   assert.deepEqual(toolsOf(m), { pen: "羽毛", sizes: ["Breite"] }, "only what is proven");
   assert.deepEqual(toolsOf(null), {});
+});
 });

@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { atEnd } from "../../../test-support/end.mjs";
 import { kernelHelpers, needsPkm } from "../../../test-support/pkm.mjs";
@@ -87,6 +87,7 @@ async function begin(t, tasks, more) {
     files: () => fs.existsSync(out) ? Object.fromEntries(fs.readdirSync(out).toSorted().map(n => [n, fs.readFileSync(path.join(out, n), "utf8").split("\n").length - 1])) : {} };
 }
 
+describe("files a job saves", { concurrency: 3 }, () => {
 test("he is asked where and under which names, sees the first three and the options once; then each file is there, complete, and nothing in the tool is changed", { skip, timeout: 170_000 }, async t => {
   const env = await begin(t, [FINISHED[0], { ...FINISHED[1], how: "slow" }, { ...FINISHED[2], how: "flaky" }, { ...FINISHED[3], name: FINISHED[0].name }]), rows = env.tasks.map(x => ({ name: x.id, task: x.id, title: x.name })), id = await env.start(rows, { folder: env.out, names: "{title}_{date}.tsv" }, saveSteps(env.url, "{title}"));
   const where = await env.asked(id, "relative/folder");
@@ -179,4 +180,5 @@ test("without steps the model does the first row, and what it learned saves the 
   assert.equal(end.usage.calls, 4, "the first row only");
   assert.ok(end.steps.some(s => /only saves files/.test(s.error ?? "")), "marking was refused");
   assert.deepEqual(env.tool.changed, []);
+});
 });

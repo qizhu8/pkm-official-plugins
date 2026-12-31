@@ -3,12 +3,13 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { attempts, fromTask, mask, maskAll, mayKey, mayPress, readPlans, wanted } from "../dist/index.js";
 import { DRAG, key, learn, text, USER } from "./support/learn.mjs";
 import { setup, skip } from "./support/session.mjs";
 
 
+describe("learn a program", { concurrency: 4 }, () => {
 test("a drawing program: what works is proven by its ink, what does nothing or something else is not, what is missing is said, and the manual has it all", { skip, timeout: 90_000 }, async t => {
   const plans = m => { const k = n => key(m, n); return [
     { name: "Draw a free line", zh: "画线", area: "Draw", role: "draw", expect: "Draws where the pointer goes.", steps: [{ press: k("Pencil") }, DRAG], check: { ink: "line" } },
@@ -168,4 +169,5 @@ test("what is never pressed, whatever a plan says; and where ink has to be", () 
 test("what tells who he is or what his files are called does not go out", () => {
   for (const [is, want] of [["Signed in as sam@mail.example", "Signed in as ‹name›"], ["Account manager for Sam Example", "Account manager for ‹name›"], ["帐户：山姆", "帐户： ‹name›"], ["My tax 2026.png", "‹file›.png"], ["Recent: C:\\Users\\sam\\a.txt", "Recent: ‹path›"], ["Pencil", "Pencil"], ["2304 × 1296px", "2304 × 1296px"], ["Draw a line, 0.5 wide", "Draw a line, 0.5 wide"], ["Color 1: Black", "Color 1: Black"]]) assert.equal(mask(is), want);
   assert.deepEqual(maskAll({ role: "window", name: "Letter to Ann - Paint" }), { role: "window", name: "‹title› - Paint" });
+});
 });
