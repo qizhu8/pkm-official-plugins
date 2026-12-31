@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 100,
+  "sequence": 102,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,24 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.10.0-beta.15",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "1c3ccb5f622978ddd78aafe2984a00c921b51cb5996f174602398996397df7ff",
+            "size": 616853,
+            "path": "artifacts/pkm.realbrowser-0.10.0-beta.15.tgz"
+          },
+          "manifestSha256": "93b36df9b6bcb12ed193178b593e6b415bcecdd95b017d2ed0ae7d2e7993651c",
+          "changelog": "- **Test your microphone in the bar of a recording** (Voice 0.4.0-beta.14). *Test*, say one sentence, and see how loud you are and what PKM hears. If something is wrong, the bar says what: the microphone, the\n  computer that listens, or the text. With several microphones you choose there which one is used, also for the recording. On Windows a button opens the page where the microphone is allowed.\n- When your other computer still loads its models, the bar says how many seconds to wait before you talk (Voice 0.4.0-beta.15).",
+          "publishedAt": "2026-12-31T01:31:20.743Z"
+        },
         {
           "version": "0.10.0-beta.14",
           "channel": "prerelease",
@@ -873,6 +891,24 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.7.0-beta.25",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "05e09332780d80031b55874b06e189a143c87146529998955c36846b952d3751",
+            "size": 2296528,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.25.tgz"
+          },
+          "manifestSha256": "ce3adb4d3ae2fff9e2aa8645c0051b56ebdbcd6f8f48bc3f3386044eda71accc",
+          "changelog": "- **Never into your text**: when a program came up with your text and gave no empty page, beta.24 could take the window for empty and work in it. PKM now types and presses nothing until an empty page is proven.\n- **When something is in the way, PKM asks and waits** instead of ending: a program that shows your text and gives no empty page, one that does not open, one that was closed. It first tries by itself, sees by itself when you have cleared it, and costs nothing while it waits.\n- **I'll show it with your voice, also when this computer has no voice model**: another computer of yours can listen, after your yes. The bar says where you are heard, and tries the microphone first.",
+          "publishedAt": "2026-12-31T01:40:14.472Z"
+        },
+        {
           "version": "0.7.0-beta.24",
           "channel": "prerelease",
           "minKernel": "0.1.0",
@@ -1723,6 +1759,24 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.4.0-beta.15",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "bc879cbc80659433641adc368c44d97bfd51edb66bdde5f816813119048461cb",
+            "size": 1554271,
+            "path": "artifacts/pkm.voice-0.4.0-beta.15.tgz"
+          },
+          "manifestSha256": "0a60aaab08931a40986ffe86aa78180a8da5d142894cde9048f1ecd6a49fca5f",
+          "changelog": "- **When the models of your other computer still have to load, PKM says how long**: \"getting ready… 5 s\", on the call page and in the bar of a recording. What you say before that is not lost, it only takes longer.\n- **A download is never begun again from nothing.** When it breaks off, or PKM ends, *Try again* fetches only the rest. When a virus scanner holds the new files, Voice waits about half a minute for it, and\n  what is downloaded stays.",
+          "publishedAt": "2026-12-31T01:31:20.743Z"
+        },
+        {
           "version": "0.4.0-beta.14",
           "channel": "prerelease",
           "minKernel": "0.1.0",
@@ -2106,6 +2160,14 @@
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
         {
+          "version": "1.13.0-beta.17",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.realbrowser": "0.10.0-beta.15"
+          },
+          "changelog": "pkm.realbrowser 0.10.0-beta.15"
+        },
+        {
           "version": "1.13.0-beta.16",
           "channel": "prerelease",
           "plugins": {
@@ -2427,6 +2489,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.25",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.25"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.25"
+        },
+        {
           "version": "1.1.0-beta.24",
           "channel": "prerelease",
           "plugins": {
@@ -2724,6 +2794,14 @@
       "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
         {
+          "version": "1.3.0-beta.19",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.15"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.15"
+        },
+        {
           "version": "1.3.0-beta.18",
           "channel": "prerelease",
           "plugins": {
@@ -2891,5 +2969,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-31T01:25:33.268Z"
+  "generatedAt": "2026-12-31T01:40:14.472Z"
 }

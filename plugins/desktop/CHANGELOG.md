@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0-beta.26
+
+- **Agent explores proves first that its page is empty**, by what the program itself says, before the first key or click that changes something: every text is read to its end, every point of the paper is compared. When a program does not tell, that counts as not empty, and PKM asks. "Use this one" is offered only for a text that PKM can put back exactly, and long texts are checked to their end.
+
+## 0.7.0-beta.25
+
+- **Never into your text**: when a program came up with your text and gave no empty page, beta.24 could take the window for empty and work in it. PKM now types and presses nothing until an empty page is proven.
+- **When something is in the way, PKM asks and waits** instead of ending: a program that shows your text and gives no empty page, one that does not open, one that was closed. It first tries by itself, sees by itself when you have cleared it, and costs nothing while it waits.
+- **I'll show it with your voice, also when this computer has no voice model**: another computer of yours can listen, after your yes. The bar says where you are heard, and tries the microphone first.
+
 ## 0.7.0-beta.24
 
 - **The real icon of a program everywhere**: dock, lists, the box of a task, the bar on your screen, the permission card and every question. Its first letter only when Windows has none.
@@ -7,7 +17,6 @@
   version it asks whether it is the same program, and the manual goes with it.
 - **Notepad and your texts**: PKM works in an empty tab of its own and closes it at the end. Your tabs are never touched, and their names are told to nobody.
 - **The Agent goes through the whole program in one run**: first everything in the window, then what one opening shows, then what opens from there. It thinks and tries at the same time, and says how many of the buttons it has used. Go on continues exactly there.
-- **When something is in the way, PKM asks and waits** instead of ending: a program that shows your text and gives no empty page, one that does not open, one that was closed. It first tries by itself, sees by itself when you have cleared it, and costs nothing while it waits.
 - **You are asked to show only what the Agent really could not do**, tried in two ways, each with its reason. What it has not tried yet is its own work: "10 more to try".
 - The list of programs has each one once, without paths; blocked ones only when you type their name.
 - **A picture to draw by its name**: PKM looks for it on Wikipedia (public domain only), or takes it from the clipboard or a file, and shows it to you before it draws.
