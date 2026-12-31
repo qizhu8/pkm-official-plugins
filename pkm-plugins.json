@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 102,
+  "sequence": 103,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -13,6 +13,24 @@
       "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.10.0-beta.16",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.94.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "f46e6304791d660588ef963bce4bfc77d7288d28e7faab535d995106cac9a51d",
+            "size": 617335,
+            "path": "artifacts/pkm.realbrowser-0.10.0-beta.16.tgz"
+          },
+          "manifestSha256": "02a90acc8752d7f12d9ae8cce8fbf0b37f927a6a15f8dd8e71ad341a217901f4",
+          "changelog": "- **What you say while you record stands at the right step, also when the computer was busy.** When it stood still for more than one and a half seconds, a sentence could land at the next step.\n- **A file that never comes no longer holds up the next row.** While a page waited for its server, it answered nothing, and the next step could end with “the page is different here”. PKM now stops the old load first.",
+          "publishedAt": "2026-12-31T04:41:04.669Z"
+        },
         {
           "version": "0.10.0-beta.15",
           "channel": "prerelease",
@@ -890,6 +908,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.26",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "d3848e48813a06e4a67d4b2cd3faa0622b9e3168d1cbca73b289ccbab9c98ca7",
+            "size": 2483998,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.26.tgz"
+          },
+          "manifestSha256": "c0695ce0c76a2e6ae8cce7bb224fadeb98265c4b145d2573ac203e3c732337bc",
+          "changelog": "- **A quick round first when the Agent explores**: everything that shows at once is pressed straight on and measured by the program, without a question to the model for each. A calculator gets telling numbers (never 0), a paint program gets every tool, shape and colour in a cell of its own on one paper, a text program a sample text in PKM's own page. Settings are set back. What shows nothing is not a failure: it gets a closer look afterwards.\n- Copy result says where the time went.\n- **One sentence, three drawings**: *Draw “Liberty leads people”*. PKM finds the program that draws, asks which picture, and draws it as a pencil sketch, in colour and as filled outlines, each in a window of its own that stays. On the page\n  the original and the three stand beside each other with how alike they are. *As a pencil sketch* draws only that one.\n- **A program PKM has never seen draws at once**: it learns only what this drawing needs (one stroke, what makes it thicker, what fills), in a few seconds, and keeps it in the manual.\n- **How thick a line is, in words or px**: “a thick red line, below it a thinner one”, “3 px”. PKM measures once for each tool what its slider makes of a line, sets it, and looks whether it became that.\n- **A console inside a program** (Python, macros, a terminal pane) gets nothing typed into it unless you allow it for this task: what is typed there can do everything on your computer. PKM asks once and goes on with the buttons when you say no.\n- **Two programs in one task**: “Work out 18 % of 2,450 and write it in Notepad with today's date”.\n- **What fails you can show**: *Let me show you* at that part, and it goes on from there. *Keep in Automation* makes an Action of a task that went well. What you start meanwhile waits in line.\n- **PKM knows a program by what it is, not by its file's name.** A file that packs a viewer with one of your models is shown as that viewer (\"eDrawings Viewer · opens your file\") and uses the manual that is there. The file's own name goes to no model, to no web search, into no manual and into no Copy result; what it unpacks and starts is worked in, too.\n- **A learning run says what came of it**: \"+1 · now 10 · 21 buttons not tried yet\" with a bar for how much of the program was used, what it can do now in plain words, and *Try it* with a small task on the spot. A frame shows the button that is pressed next.\n- **Agent explores proves first that its page is empty**, by what the program itself says, before the first key or click that changes something: every text is read to its end, every point of the paper is compared. When a program does not tell, that counts as not empty, and PKM asks. \"Use this one\" is offered only for a text that PKM can put back exactly, and long texts are checked to their end.\n- **I'll show it** says how long to wait before you talk, lets you choose between several microphones, and has *Test* in its bar as well. Nothing of a test is recorded or kept.\n- **What exploring cannot learn stands in one line** at the end of a program: *Not by exploring · 6*. In it: what only you can do, such as signing in, what reaches outside of the program, and what PKM found\n  no way for. You can show each of them; PKM never tries the first two by itself, not even to practise.\n- **A button that is only an icon** has the name its tip says, where the program tells it.\n- **A program in a new version**: when its manual goes with it to another folder, what was proven in the version before is marked *check again* at once.\n- **Drop a program on the dock** from the file list of VS Code, or as a path. Windows does not tell PKM where a file from its own Explorer is: then paste its path.\n- **Drawing is three Actions now**: *Get a picture* (its name, a file, the clipboard), *Draw a picture*, and *Compare a drawing, and mend it*. Use them in any Recipe; agents and tasks use the same\n  ones. They say how far they are, stop at the next stroke, and go on with what is missing, also after PKM was closed in the middle.\n- **A Recipe of the three**: Showroom › Your own picture › *As a Recipe*. It asks your permission once for all its steps and is yours to change.\n- A paper with something on it is not drawn over: PKM says so, and you choose.\n- *Go on* and *compare* could take an even part of a drawing, such as the sky, for the paper. They find the real one again now.",
+          "publishedAt": "2026-12-31T04:41:04.669Z"
+        },
         {
           "version": "0.7.0-beta.25",
           "channel": "prerelease",
@@ -2160,6 +2196,14 @@
       "description": "The real browser for you: isolated identities, proxies and country emulation, cookies, audio, a browser inside PKM with tabs, bookmarks and an inspector of each identity (cookies, storage, history, network, permissions, what sites see, what agents did); agents drive a window only while you allow it, ask before opening new sites and sign in through the Credentials plugin. In PKM it is Tools › Browser › My browser; Agent activity next to it (the browser agents use for you, pkm.browser) ships with PKM.",
       "versions": [
         {
+          "version": "1.13.0-beta.18",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.realbrowser": "0.10.0-beta.16"
+          },
+          "changelog": "pkm.realbrowser 0.10.0-beta.16"
+        },
+        {
           "version": "1.13.0-beta.17",
           "channel": "prerelease",
           "plugins": {
@@ -2488,6 +2532,14 @@
       "name": "Desktop Control (Preview)",
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
+        {
+          "version": "1.1.0-beta.26",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.26"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.26"
+        },
         {
           "version": "1.1.0-beta.25",
           "channel": "prerelease",
@@ -2969,5 +3021,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-31T01:40:14.472Z"
+  "generatedAt": "2026-12-31T04:41:04.669Z"
 }
