@@ -3,7 +3,7 @@
  * mouse draws in all of them in turns (helper core/parts.rs), so that all of them are seen to grow. They are PKM's own windows and stay where they are.
  */
 import type { DesktopTask } from "./desktop.js";
-import { type Clicks, type Drawn, findTools, type Has, said, type Tools, type WAYS } from "./picture.js";
+import { type Clicks, type Drawn, findTools, goodEnough, type Has, said, type Tools, type WAYS } from "./picture.js";
 
 interface Sheet { window: number; canvas: number[]; at: number[]; colours: Has["colours"] }
 export interface Together { windows: number[]; ways: ReadonlyArray<typeof WAYS[number]>; picture: string | { kept: number }; /** For each of them. */ seconds: number; tools: Tools }
@@ -28,9 +28,11 @@ export async function drawTogether(task: DesktopTask, o: Together): Promise<Besi
   // Where the pens are is read once, in the window in front; in the others they stand at the same places.
   const front = await link.request<{ window: number; at: number[] }>("paint.canvas", {}, 20_000), { pens, fill } = await findTools(task, o.tools, true);
   const parts = sheets.map((s, i) => { const x = s.at[0] - front.at[0], y = s.at[1] - front.at[1]; return { way: ways[i], at: [0, 0, 1, 1], turn: 0, seconds: o.seconds, window: s.window, canvas: s.canvas, tools: { colours: s.colours, ...(pens ? { pens: pens.map(p => ({ ...p, clicks: moved(p.clicks, x, y) })) } : {}), ...(fill ? { fill: moved(fill, x, y) } : {}) } }; });
-  const end = Date.now() + (o.seconds * windows.length + 90) * 1000;
+  const end = Date.now() + (o.seconds * windows.length * 2 + 90) * 1000;
+  const done: Beside[] = windows.map((_, i) => ({ ok: false, way: ways[i], why: "not drawn" }));
+  let todo = parts.map((_, i) => i), second = false;
   for (let goesOn = false, taken = 0; ;) {
-    const r = await link.request<Record<string, any>>("paint.draw", { picture, canvas: sheets[0].canvas, tools: parts[0].tools, seconds: o.seconds, seed: 1, parts, goesOn }, Math.max(30_000, end - Date.now()) + 60_000);
+    const r = await link.request<Record<string, any>>("paint.draw", { picture, canvas: sheets[0].canvas, tools: parts[0].tools, seconds: o.seconds, seed: 1, parts: todo.map(i => parts[i]), goesOn }, Math.max(30_000, end - Date.now()) + 60_000);
     if (r.status === "paused" && Date.now() < end) {
       // He took the mouse: when he lets go, what is missing is drawn.
       taken++; goesOn = true;
@@ -38,6 +40,13 @@ export async function drawTogether(task: DesktopTask, o: Together): Promise<Besi
       continue;
     }
     if (r.status !== "done") throw new Error(r.why ?? r.status);
-    return (r.parts as Array<Record<string, any>>).map((p, i): Beside => p.why ? { ok: false, way: ways[i], why: String(p.why) } : { ok: true, way: ways[i], strokes: p.strokes, seconds: p.seconds, ...said(p), ...(p.picture ? { picture: p.picture } : {}), ...(taken ? { taken } : {}) });
+    for (const [n, p] of (r.parts as Array<Record<string, any>>).entries()) {
+      const i = todo[n], was = done[i];
+      done[i] = p.why ? { ok: false, way: ways[i], why: String(p.why) } : { ok: true, way: ways[i], strokes: (was.strokes ?? 0) + p.strokes, seconds: (was.seconds ?? 0) + p.seconds, ...said(p), ...(p.picture ? { picture: p.picture } : {}), ...(taken ? { taken } : {}) };
+    }
+    // As with a single picture: what is not good enough by what is seen on its paper is drawn on once more.
+    todo = done.flatMap((d, i) => d.ok && !goodEnough(d) ? [i] : []);
+    if (second || !todo.length || Date.now() > end) return done;
+    second = goesOn = true;
   }
 }

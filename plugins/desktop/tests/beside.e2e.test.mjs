@@ -36,7 +36,8 @@ test("four windows side by side, a whole picture in each, all of them grow at th
   const r = await drawTogether(task, { windows, ways, picture: file, seconds: 12, tools: { pen: "Pen" } });
   t.diagnostic(JSON.stringify(r));
   assert.deepEqual(r.map(p => [p.way, p.ok]), ways.map(w => [w, true]));
-  assert.ok(r.every(p => p.strokes > 50 && (p.like ?? p.lines) > 40), JSON.stringify(r));
+  // In so little time and with one thin pen none is finished; of what these colours can do, more than half is there.
+  assert.ok(r.every(p => p.strokes > 50 && (p.like === undefined ? p.lines > 60 : p.like > p.most * .5)), JSON.stringify(r));
   assert.equal(new Set(all).size, 4);
   // What became of each, to be shown beside the picture.
   const sizes = [];

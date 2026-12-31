@@ -72,6 +72,16 @@ describe("a program with proven functions", { concurrency: 14 }, () => {
     assert.match(told, /nothing else is to be opened/);
     assert.deepEqual([e.r.state, (await e.helper().request("sim.state")).log.filter(l => /open/i.test(JSON.stringify(l)))], ["done", []]);
   });
+  test("an exam: with the manual only, nobody is asked, nothing is written down, and what the program shows at the end comes back", { skip, timeout: 60_000 }, async t => {
+    const env = await setup(t, [TWO, () => assert.fail("a second question")]), dir = path.join(env.host.dataDir("pkm.desktop"), "user-manuals/mspaint/_data"), file = path.join(dir, "desktop.json"), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
+    fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, STORED);
+    const { taskId } = await call("loop.start", { app: "Paint", goal: "Draw a red rectangle and below it a blue line", credits: 1, exam: true });
+    await env.helper().request("sim.scene", { show: "basics", real: true }); await env.click("grant", "allow");
+    const r = await env.until(taskId, x => x.endedAt, 50_000), said = JSON.parse((await call("loop.copy")).text).find(l => l.what === "examined");
+    assert.deepEqual([r.state, said?.status, said?.parts.map(p => [p.state, p.use[0]])], ["done", "done", [["done", "shapes/draw-a-rectangle-shape"], ["done", "shapes/draw-a-straight-line"]]], r.reason);
+    assert.ok(said.now.some(t => t.name === "Rectangle") && said.ms > 0);
+    const { data } = JSON.parse(fs.readFileSync(file, "utf8")); assert.equal(data.tasks, JSON.parse(STORED).data.tasks, "not written down");
+  });
   test("he calls the program by a name of his own", { skip, timeout: 60_000 }, async t => {
     const e = await go(t, [TWO, () => assert.fail("a second question")], "In Bilder: draw a red rectangle and below it a blue line", { names: ["Bilder"] });
     assert.deepEqual([e.r.state, await e.ink(), e.calls()], ["done", RIGHT, 1], e.r.result?.summary ?? e.r.reason);

@@ -337,8 +337,8 @@ Each step is one call of the model. The task list, the last card and PKM Chat's 
 GitHub Copilot reported for the calls, and the model (*1.24 credits · GitHub Copilot, Auto*). Calls, pictures, tokens and the share of
 the task's limit are in the details of PKM Chat's card and in `desktop_task_status`. Nothing is guessed: if Copilot reports credits for only
 some calls it says *at least*, for none *Credits not reported*. Models that are not billed through Copilot show their tokens. With *Auto*
-the model is named only if Copilot says which one answered; through VS Code it does not. The limit is 200,000 tokens per task; the
-model is told at 80 %. Tasks replayed with a scripted model and counted one way (4 bytes of text = 1 token, a picture =
+the model is named only if Copilot says which one answered; through VS Code it does not. A task asks after 20 credits; where no
+credits are reported, after 200,000 tokens. Tasks replayed with a scripted model and counted one way (4 bytes of text = 1 token, a picture =
 width × height / 750; `tests/cost.test.mjs`; the windows are modelled after real ones):
 
 | Task | 0.5.0 | 0.6.0 | Pictures | Not repeated from the call before |
@@ -442,6 +442,20 @@ a control that is gone is looked for again, and the manual is corrected; else on
 - `src/trail.ts` and `src/bar.ts`: the list of steps in the bar and on the page. It is written by the code that runs a step: an Action needs the id of its run, a step from a manual the function; else it is *Worked out*.
 - `tests/loop-real.mjs`: random tasks with faults put in, on the fake Paint and Notepad with a real model, beside `desktop_task`; judged from the program, stopped by its credits.
 
+### The same task again
+
+A task you started yourself that was done in at least three steps is kept with the manual of its program (`user-manuals/<program>/_data/desktop.json`,
+never sent anywhere): what was pressed, what was typed, and what the program showed after each step. When you write the same sentence again, the card
+lists these steps and PKM repeats them without a model (`src/route.ts`).
+
+- Each step waits for what came after it the first time: a new row in the tree, a dialog, another name. Everything that was made must be there again.
+- Where something is different, a model does that one step, then PKM goes on by itself. The way put right takes the place of the old one.
+- At the end a model looks at the result once. If it is not what you asked for, the way is forgotten.
+- *Find another way* on the card repeats nothing; the new way takes the place of the old one.
+- Left out is only what led back to the very same screen. Steps you did yourself, tables, web pages and other callers' tasks are not kept.
+
+In the real FreeCAD a flange with six bolt holes took 149 and 184 s the first time (2.0 and 3.4 credits) and 52 s (0.07 credits) the second.
+
 ## Showroom: the tests of mouse and keyboard
 
 *Tools › Desktop Control › Showroom*, only by your click: *Test all*, a group, or one line with ▶. Each line has its state, its name and the one number that
@@ -544,6 +558,7 @@ its name in Windows, without pointer and keys) and `api` (opening a file or an a
 - **Limits**: `maxCredits` (20), `maxPictures` (40), `maxTokens`, `workMinutes` and `maxSteps` ask the user before it goes on. `limits: {credits,
   pictures}` of `desktop_task` is the caller's: nobody is asked, the task ends as `stopped`. Credits are known after a call, so no call begins that
   would pass the limit if it cost as much as the dearest one so far; a model whose provider reports no credits is held by the others.
+  Tokens the provider read from its cache count a tenth of the others against `maxTokens`, as they cost about that.
 - **Going round in circles**: the helper says which of the last 24 looks showed the same screen (`like`, less than 0.4 % of the tiles different). The
   same words or the same clicks from the same screen are refused, three times end the task. Typing, scrolling and dragging go on and are not counted.
 - **The head of the list** (`usage.ts`, `head`) is no row of the list: credits, model, pictures and time are never scrolled away.

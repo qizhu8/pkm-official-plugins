@@ -2,9 +2,10 @@
  * The quick round on a paper: each control is pressed and one drag is made with it in a cell of its own, many in one go (helper: `batch`), and what came is told
  * by the ink of its cell. What was drawn stays: it is what the controls that act on a picture are tried with afterwards. No names of any program here.
  */
+import { type DragRule, type DragTrial, fitDrag, guessDrag, type Ink, offBy, placeDrag, type Point, type Span } from "./drag.js";
 import { drifted } from "./evidence.js";
 import { colourOf, colourSeen, shapeOf } from "./figures.js";
-import type { Fresh } from "./judge.js";
+import { type Fresh, thick } from "./judge.js";
 import type { Verdict } from "./sweep.js";
 import { byInterface, Halt, HUES, Interrupted, mayPress, type Spot, type Stage, type Thing } from "./trial.js";
 
@@ -24,7 +25,11 @@ const far = (a: number[] | null | undefined, b: number[] | null | undefined) => 
 const samey = (a: Drew, b: Drew) => a.form === b.form && a.bent === b.bent && Math.abs(a.f.full - b.f.full) < .012 && Math.abs(a.f.round - b.f.round) < .012 && far(a.colour, b.colour) < 40 && Math.abs(a.f.ink - b.f.ink) < Math.max(12, b.f.ink * .06);
 const says = (t: Thing) => [t.name, t.state, t.value].filter(Boolean).join(" · "), sign = (t: Thing) => `${t.role}|${t.id || t.name}`;
 
+/** How a tool turns the mouse into ink, and the proof with a size that was not tried before. `pen`: how thick its line was then. */
+export interface Sized extends DragRule { pen: number; asked: [number, number]; became: [number, number]; px: number }
+
 export class Strokes {
+  readonly sizes = new Map<string, Sized>();
   readonly marks = new Map<string, Mark>();
   private free: Box[] = [];
   private paper: Box = [0, 0, 0, 0];
@@ -45,14 +50,20 @@ export class Strokes {
   }
   /** The paper as it was at the start, in the same document: taken back, or everything chosen and deleted; compared by program. */
   async clean(): Promise<boolean> {
-    const { stage } = this, empty = async () => { return (await this.see({ ink: true })).ink === 0; };
+    const { stage } = this, ink = async () => (await this.see({ ink: true })).ink ?? 0, empty = async () => (await ink()) === 0;
     stage.cleanings++;
     await stage.home();
+    // The tip of the button under the pointer may lie over the paper.
+    await stage.aside(true);
     if (!(await empty())) {
       await stage.send({ type: "keypress", keys: ["CTRL", "A"] }, { type: "keypress", keys: ["DELETE"] });
-      await stage.rest(150);
+      for (let n = 0; n < 4 && !(await empty()); n++) await stage.rest(120);
     }
-    for (let n = 0; n < 90 && !(await empty()); n += 5) { await stage.send(...Array.from({ length: 5 }, () => ({ type: "keypress", keys: ["CTRL", "Z"] }))); await stage.rest(60); }
+    for (let n = 0, was = -1, same = 0; n < 90; n += 5) {
+      const is = await ink();
+      if (!is || (same = is === was ? same + 1 : 0) > 2) break;
+      was = is;
+      await stage.send(...Array.from({ length: 5 }, () => ({ type: "keypress", keys: ["CTRL", "Z"] }))); await stage.rest(60); }
     await stage.aside(true);
     const is = await empty();
     this.say("paper is clean", { is });
@@ -63,32 +74,41 @@ export class Strokes {
   }
   /** How large the paper really is now: a tool may have changed how large it is shown. Shown as before by the usual keys, or measured anew. */
   private real?: number[];
+  private stays?: string;
   private async sized(): Promise<void> {
     const { stage } = this, now = async () => { const r = await stage.ask<{ paper: number[] | null; colour: number[] | null }>("paper", { points: [] }).catch(() => ({ paper: null, colour: null })); /* The grey field around a sheet that has become small is no paper. */ return far(r.colour, this.blank) < 30 ? r.paper : null; }, as = (p: number[] | null) => !this.real || !!p && Math.abs(p[2] - this.real[2]) < this.real[2] * .08 && Math.abs(p[3] - this.real[3]) < this.real[3] * .08, away = async () => { const own = await stage.own(); return !own || own.front === false; };
     this.real ??= await now() ?? undefined;
-    if (as(await now()) || await away()) return;
+    const first = await now();
+    // It was tried already, in vain.
+    if (as(first) || await away() || this.stays === String(first)) return;
     await stage.home();
     if (as(await now())) return;
-    for (const key of ["Z", "Z", "Z", "0", "1"]) { await stage.send({ type: "keypress", keys: ["CTRL", key] }); await stage.rest(150); if (as(await now())) return; }
+    // A field that says how large it is shown gets back what stood in it.
+    const size = (stage.begin ?? []).find(b => b.role === "edit" && /^\d[\d.,]*\s*%$/.test(b.value ?? "")), field = size && (stage.last = null, await stage.look()).find(t => t.role === "edit" && stage.like(t, size) && t.value !== size.value);
+    if (size && field) {
+      await stage.click(field); await stage.send({ type: "keypress", keys: ["CTRL", "A"] }, { type: "type", text: size.value! }, { type: "keypress", keys: ["ENTER"] }); await stage.rest(200);
+      if (as(await now())) { this.zooms(); await stage.normal(); return; }
+    }
+    for (const key of ["Z", "Z", "Z", "0", "1"]) { await (key === "Z" ? this.undo() : stage.send({ type: "keypress", keys: ["CTRL", key] })); await stage.rest(150); if (as(await now())) return; }
     // What makes it larger with the one button of the mouse makes it smaller with the other.
     for (const t of [...this.since].reverse().slice(0, 3)) {
       const m = await now(), [x, y] = m ? [m[0] + m[2] / 2, m[1] + m[3] / 2].map(Math.round) : [0, 0];
       if (!m) break;
       await stage.click(t);
-      let is = "";
-      for (let n = 0; n < 8; n++) {
+      for (let n = 0; n < 25; n++) {
         await stage.send({ type: "click", button: "right", x, y, space: "screen" }); await stage.rest(120);
         const p = await now();
-        if (as(p)) { const k = this.marks.get(t.k); if (k) { k.on = "zooms"; delete k.none; } this.since = this.since.filter(x => x !== t); await stage.home(); await stage.normal(); return; }
-        if (String(p) === is) break;
-        is = String(p);
+        if (as(p)) { this.zooms(t); await stage.home(); await stage.normal(); return; }
       }
       await stage.home();
     }
     const p = await now();
     this.say("the paper is shown in another size", { was: this.real, is: p });
+    this.stays = String(p);
     if (p) { this.real = p; this.paper = p as Box; stage.last = null; await stage.keepPaper(); await this.cells(); this.closed = []; this.inked = []; }
   }
+  /** Only one was pressed since the size was as before: that one changes it. */
+  private zooms(t = this.since.length === 1 && this.since[0].role !== "menu item" ? this.since[0] : undefined) { const m = t && this.marks.get(t.k); if (m) { m.on = "zooms"; delete m.none; } this.since = this.since.filter(x => x !== t); }
   private point = ([x, y, w, h]: Box, s: Spot) => [Math.round(x + w * s[0]), Math.round(y + h * s[1])];
   private drag = (c: Box, way: Spot[] = WAY) => ({ type: "path", space: "screen", path: way.map(s => this.point(c, s)), gapUs: 2500 });
 
@@ -177,10 +197,98 @@ export class Strokes {
     }
     // The ones that drew nothing: on something that is there.
     await this.sound(first ?? start);
-    for (const t of idle.filter(t => this.marks.get(t.k)?.on !== "picks").slice(0, 16)) { await this.over(t); if (this.marks.get(t.k)?.none) { this.since = [t]; await this.sound(first ?? start); } }
+    for (const t of idle.filter(t => this.marks.get(t.k)?.on !== "picks").slice(0, 16)) { this.since = [t]; await this.over(t); await this.sized(); if (this.marks.get(t.k)?.none) { this.since = [t]; await this.sound(first ?? start); } }
     this.first = first;
   }
-  private async takeBack(most: number) { const { stage } = this; for (let n = 0; n < most; n++) { const r = (await this.see({ against: true })).relation; if (r && !r.new) return true; await stage.send({ type: "keypress", keys: ["CTRL", "Z"] }); await stage.rest(60); } return false; }
+  /** Boxes of these sizes on the paper, row by row; what has no room is null. */
+  private rooms(sizes: Array<[number, number]>): Array<Box | null> {
+    const [px, py, pw, ph] = this.paper, G = 14;
+    let x = px + G, y = py + G, high = 0;
+    return sizes.map(([w, h]) => {
+      if (x + w + G > px + pw) { x = px + G; y += high + G; high = 0; }
+      if (w + 2 * G > pw || y + h + G > py + ph) return null;
+      const at: Box = [x, y, w, h];
+      x += w + G; high = Math.max(high, h);
+      return at;
+    });
+  }
+  /** Drags in boxes of these sizes, on as many papers as it takes: what the mouse did, and where the ink is then. */
+  private async drags(all: Array<{ id: string; t: Thing; box: [number, number]; way: (b: Box) => [Point, Point] | null }>): Promise<Map<string, DragTrial & { pen: number }>> {
+    const out = new Map<string, DragTrial & { pen: number }>();
+    for (let left = all, n = 0; left.length && n < 12; n++) {
+      await this.clean();
+      const at = this.rooms(left.map(a => a.box)), now = left.flatMap((a, i) => { const b = at[i], w = b && a.way(b); return b && w ? [{ ...a, cell: [b[0] - 6, b[1] - 6, b[2] + 12, b[3] + 12] as Box, w }] : []; });
+      if (!now.length) break;
+      await this.see({ keep: true });
+      const part = (c: Box, p: Point): Spot => [(p[0] - c[0]) / c[2], (p[1] - c[1]) / c[3]], { did } = await this.batch(now.map(a => ({ id: a.id, press: [a.t], cell: a.cell, way: [part(a.cell, a.w[0]), part(a.cell, a.w[1])] })), this.first), [px, py] = this.paper;
+      const figures = ((await this.see({ figures: "new" })).figures ?? []);
+      for (const a of now) {
+        const [x, y, w, h] = a.cell, all = figures.filter(f => { const cx = px + f.box[0] + f.box[2] / 2, cy = py + f.box[1] + f.box[3] / 2; return cx > x && cx < x + w && cy > y && cy < y + h; }).sort((m, n) => n.ink - m.ink), sides = did.get(a.id)?.ink?.sides as Span[] | undefined, f = all[0];
+        // One that is thin at a corner comes in two parts.
+        if (f) out.set(a.id, { start: a.w[0], end: a.w[1], ink: [px + Math.min(...all.map(f => f.box[0])), py + Math.min(...all.map(f => f.box[1])), px + Math.max(...all.map(f => f.box[0] + f.box[2])), py + Math.max(...all.map(f => f.box[1] + f.box[3]))], ...(sides?.length === 4 ? { sides } : {}), pen: thick(f) });
+      }
+      // One that had room and drew nothing is not asked again.
+      left = left.filter(a => !now.some(b => b.id === a.id));
+      if (left.length && left.every(a => a.box[0] + 28 > this.paper[2] || a.box[1] + 28 > this.paper[3])) break;
+    }
+    return out;
+  }
+  /**
+   * From where the button goes down and up to how large it becomes: each tool drags a few sizes (wide, tall, large, from the other corner), the rule that fits them
+   * is worked out, and a size never tried is asked for. What is said then is how many px that one was off.
+   */
+  async learnSizes(only?: (t: Thing) => boolean): Promise<void> {
+    const { stage } = this, tools = [...this.marks.values()].filter(m => m.drew && (m.drew.f.closed || !m.drew.bent) && !this.sizes.has(m.k)).map(m => ({ m, t: stage.things.find(t => t.k === m.k)! })).filter(x => x.t && !x.t.via && (!only || only(x.t)));
+    // What draws as the one before it did is no tool of its own (a colour).
+    const own = tools.filter(({ m: { drew: d, after: a } }) => !a || d!.form !== a.form || d!.straight !== a.straight || d!.bent !== a.bent && !d!.f.closed || Math.abs(d!.f.full - a.f.full) > .012 || Math.abs(d!.f.round - a.f.round) > .012 || far(d!.colour, a.colour) < 40).slice(0, 40);
+    if (!own.length || !this.paper[2]) return;
+    await this.sized();
+    const from = Date.now(), k = Math.min(1, (this.paper[2] - 40) / 340, (this.paper[3] - 40) / 230), of = (w: number, h: number): [number, number] => [Math.round(w * k), Math.round(h * k)];
+    const TRY: Array<{ size: [number, number]; way: (b: Box) => [Point, Point] }> = [
+      { size: of(90, 34), way: ([x, y, w, h]) => [[x, y], [x + w, y + h]] },
+      { size: of(38, 84), way: ([x, y, w, h]) => [[x, y + h], [x + w, y]] },
+      { size: of(150, 100), way: ([x, y, w, h]) => [[x + w, y + h], [x, y]] },
+    ];
+    // Room for one that takes the press as its middle: it becomes twice as large, to both sides.
+    const middle = ([x, y, w, h]: Box, way: (b: Box) => [Point, Point]) => way([x + Math.round(w / 4), y + Math.round(h / 4), Math.round(w / 2), Math.round(h / 2)]);
+    const tries = (some: typeof own, twice: boolean) => this.drags(some.flatMap(({ t }) => TRY.map((r, i) => ({ id: `${t.k}/${i}`, t, box: (twice ? [r.size[0] * 2, r.size[1] * 2] : r.size) as [number, number], way: (b: Box) => twice ? middle(b, r.way) : r.way(b) }))));
+    // The tools of one program have one habit more often than not: how much room the others need is seen by the first of them.
+    const head = own.find(x => x.m.drew!.f.closed) ?? own[0], got = await tries([head], true), its = fitDrag(TRY.map((_, i) => got.get(`${head.t.k}/${i}`)).filter(x => !!x));
+    const others = own.filter(x => x !== head), lineOf = (m: Mark) => !m.drew!.f.closed && m.drew!.straight, alike = its ? others.filter(x => !lineOf(x.m)) : [];
+    type Rule = { t: Thing; rule: DragRule; pen: number };
+    const fitted = (some: typeof own): Rule[] => some.flatMap(({ t, m }) => { const all = TRY.map((_, i) => got.get(`${t.k}/${i}`)).filter(x => !!x), rule = fitDrag(all, lineOf(m)); return rule ? [{ t, rule, pen: Math.round(all.reduce((s, x) => s + x.pen, 0) / all.length) }] : []; });
+    // The proof: a size that none of them had.
+    const wanted = (r: DragRule, small = false): [number, number] => r.kind === "longer" || r.kind === "shorter" ? of(120, 120) : small ? of(130, 80) : of(200, 120);
+    const place = (r: DragRule, [x, y, w, h]: Box): [Point, Point] | null => { const p = placeDrag(r, r.kind === "line" ? { from: [x, y], to: [x + w, y + h] } : { x, y, width: w, height: h }); return p && [p.start, p.end]; };
+    const proves = async (rules: Rule[], small: boolean, most: number) => {
+      const last = await this.drags(rules.map(({ t, rule }) => ({ id: t.k, t, box: wanted(rule, small), way: (b: Box) => place(rule, b) })));
+      for (const { t, rule, pen } of rules) {
+        const l = last.get(t.k), asked = wanted(rule, small);
+        if (!l) continue;
+        const became: [number, number] = [l.ink[2] - l.ink[0], l.ink[3] - l.ink[1]], px = offBy(rule, l.start, l.end, l.ink as Ink);
+        if (px <= most) this.sizes.set(t.k, { ...rule, pen, asked, became, px });
+      }
+    };
+    await proves(fitted([head]), false, 6);
+    // The others are expected to have the habit of the first: one drag each for their edges, one more for the proof. Those that have not learn it from the start.
+    if (its && this.sizes.has(head.t.k) && alike.length) {
+      const one = await this.drags(alike.map(({ t }) => ({ id: t.k, t, box: (its.kind === "centre" ? [TRY[0].size[0] * 2, TRY[0].size[1] * 2] : TRY[0].size) as [number, number], way: (b: Box) => its.kind === "centre" ? middle(b, TRY[0].way) : TRY[0].way(b) })));
+      await proves(alike.flatMap(({ t }) => { const o = one.get(t.k); return o ? [{ t, rule: guessDrag(its, o), pen: o.pen }] : []; }), true, 3);
+    }
+    const left = others.filter(x => !this.sizes.has(x.t.k));
+    if (left.length) { for (const [k, v] of await tries(left, true)) got.set(k, v); await proves(fitted(left), false, 6); }
+    this.say("sizes", { tools: own.length, known: this.sizes.size, seconds: Math.round((Date.now() - from) / 100) / 10, not: own.filter(x => !this.sizes.has(x.t.k)).map(x => ({ name: x.t.name, drags: TRY.map((_, i) => got.get(`${x.t.k}/${i}`)).map(g => g && [g.start, g.end, g.ink].flat().join(" ")) })) });
+    await this.settle();
+    await this.clean();
+  }
+  /** The button that took a drawing back when it was tried. */
+  private undoer?: Thing;
+  /** Taken back: by the keys, and by its button while the keyboard is in a field of the window, which would take back only what stands in the field. */
+  private async undo() {
+    const { stage } = this, by = this.undoer;
+    if (by && !by.via && (await stage.elements()).some(n => (n as { focused?: boolean }).focused && /^(edit|combo box)$/.test(n.role))) await stage.click(by); else await stage.send({ type: "keypress", keys: ["CTRL", "Z"] });
+  }
+  private async takeBack(most: number) { const { stage } = this; for (let n = 0; n < most; n++) { const r = (await this.see({ against: true })).relation; if (r && !r.new) return true; await this.undo(); await stage.rest(60); } return false; }
   private first?: Thing;
   /** What draws something closed. */
   private closer?: Thing;
@@ -210,7 +318,7 @@ export class Strokes {
       if (!drew.has("0")) continue;
       const m = this.marks.get(t.k);
       if (m) { m.on = "picks"; delete m.none; }
-      this.say("takes the colour it touches", { of: t.name });
+      this.say("takes the colour it touches", { of: t.name, k: t.k, since: this.since.map(x => x.name) });
       this.since = [];
       return true;
     }
@@ -250,7 +358,10 @@ export class Strokes {
     this.marks.set(t.k, m);
     try {
       await this.sized();
-      await this.see({ keep: true });
+      // Something to turn and to mirror for what acts on a picture: it looks different from every side.
+      if (this.first && (await this.see({ ink: true })).ink === 0 && this.free.length > 1) { await stage.home(); await this.batch([{ id: "0", press: [this.first], cell: this.free.shift()! }]); await this.settle(); }
+      // As it is found, not where it was at the start: what is compared afterwards is found the same way.
+      await stage.ask("paper", { points: [], keep: true });
       stage.last = null;
       if (t.via) { await stage.home(); this.rest0 = await stage.look(); } else this.rest0 = undefined;
       const x = t.via ? await stage.find(t.k) : t, was = this.rest0 ?? await stage.look(), old = new Map(was.map(y => [sign(y), says(y)])), // With a dialog in front there is no paper.
@@ -265,7 +376,7 @@ export class Strokes {
       if (!m.turned && !m.told.length && !m.opened.length) m.none = true;
       await stage.home();
       const other = async () => { const r = await rel(); return !r || (r.new > 0 || r.size[0] !== r.was[0] || r.size[1] !== r.was[1]); };
-      for (let n = 0; n < 3 && m.turned && await other(); n++) { await stage.send({ type: "keypress", keys: ["CTRL", "Z"] }); await stage.rest(80); }
+      for (let n = 0; n < 3 && m.turned && await other(); n++) { await this.undo(); await stage.rest(80); }
       if (m.told.length) {
         // What it changed is changed back by itself, or by the one beside it (larger, smaller); else by the general way.
         const back = async () => { stage.last = null; const l = await stage.look(); return was.every(y => l.some(z => sign(z) === sign(y) && says(z) === says(y))); };
@@ -304,6 +415,7 @@ export class Strokes {
       await stage.click(t); await stage.rest(80);
       const left = (await this.see({ against: true })).relation?.new ?? 0;
       m.undid = drawn > 0 && (c === "undoes" ? left === 0 : left === drawn); m.told = [`${left} of ${drawn} points are left`];
+      if (m.undid && c === "undoes") this.undoer = t;
       await this.settle();
     }
   }
@@ -331,7 +443,7 @@ export class Strokes {
     if (m.on === "erases" && /^colou?r/.test(c) && colourSeen(this.blank) === colourOf(c)) return { yes: true, saw: `${colourSeen(this.blank)} over what was there`, plan: { steps: [...(this.first ? [{ press: this.first.k }, drag] : []), press, { drag: [[.18, .3], [.62, .3], [.62, .7], [.18, .7], [.18, .3]] }], check: { gone: true } } };
     if (m.on) {
       if (m.on === "picks" && this.first) return { yes: true, saw: "what is drawn next has the colour that was touched", plan: { steps: [{ press: this.first.k }, drag, press, { point: [.4, .5] }, { press: this.first.k }, { drag: [[.3, .8], [.7, .85]] }], check: { ink: "drag" } } };
-      if (m.on === "zooms") return { yes: true, saw: "the paper is shown larger, and with the right button smaller", plan: { steps: [press, drag], check: { size: true } } };
+      if (m.on === "zooms") return { yes: true, saw: "the paper is shown in another size", plan: { steps: [press, drag], check: { size: true } } };
       const want = c.replace(/^erase$/, "erases").replace(/^fill$/, "fills").replace(/^select$/, "selects"), tool = this.first ? [{ press: this.first.k }, drag] : [];
       if (m.on === "fills" && this.first) return { yes: want === "fills" ? true : null, saw: `the inside is ${m.colour ? colourSeen(m.colour) : ""} ${m.colour?.join(",") ?? ""}`, plan: { steps: [...tool, press, { point: [.4, .5] }], check: { ink: "area" } } };
       if (m.on === "erases") return { yes: want === "erases" ? true : null, saw: "what was there is gone where it went", plan: { steps: [...tool, press, { drag: [[.18, .3], [.62, .3], [.62, .7], [.18, .7], [.18, .3]] }], check: { gone: true } } };

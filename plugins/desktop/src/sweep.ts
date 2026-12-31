@@ -28,6 +28,7 @@ export class Sweep {
   private start = "";
   private comma = false;
   private byHand = 0;
+  private windows = 0;
   private readonly base = new Map<string, Thing[]>();
   readonly hits = new Map<string, Hit>();
   constructor(private readonly stage: Stage, private readonly say: (what: string, more?: Record<string, unknown>) => void) {}
@@ -125,16 +126,27 @@ export class Sweep {
   async number(t: Thing): Promise<Hit> {
     const from = Date.now(), hit: Hit = { k: t.k, ms: 0, one: [], told: [], opened: [] };
     let dirty = !!t.via;
+    this.windows ||= (await this.stage.windows()).length;
     try {
       for (const input of INPUTS) {
         const r = await this.once(t, input), d = this.diff(r.was, r.now);
+        // A window of its own came: the number is behind it.
+        if (!d.opened.length && !this.at(r.now)) d.opened.push(...r.now.filter(x => x.name && !/\d/.test(x.name) && !r.was.some(y => this.stage.same(x, y))).map(x => x.name).slice(0, 6));
         hit.one!.push({ in: input, out: this.bare(r.out) });
         if (d.opened.length) this.stage.adopt(t, r.now);
         if (d.told.length || d.opened.length) { hit.told.push(...d.told.filter(x => !hit.told.includes(x))); hit.opened.push(...d.opened.filter(x => !hit.opened.includes(x))); dirty = true; }
         // It turned something: whether that is all it does, the second number does not tell.
         if (d.opened.length || d.told.some(x => !/^[^a-z]*→[^a-z]*$/i.test(x)) && r.out === this.out(r.was)) { hit.one = []; break; }
       }
-      if (hit.one!.length && hit.one!.every(r => r.out === this.bare(this.out(this.base.get(r.in)!)))) {
+      if (hit.one!.length && !hit.opened.length && (await this.stage.windows()).length > this.windows) {
+        // A window that came late: what is typed now would go into it.
+        const before = this.base.get(INPUTS[0]) ?? [];
+        await this.stage.rest(150); this.stage.last = null;
+        const now = await this.stage.look().catch(() => [] as Thing[]), names = now.filter(x => /\p{L}{2}/u.test(x.name) && !/\d/.test(x.name) && !before.some(y => this.stage.same(x, y))).map(x => x.name);
+        hit.opened.push(...names.slice(0, 6)); hit.one = []; dirty = true;
+        this.stage.adopt(t, now);
+      }
+      if (hit.one!.length && !hit.opened.length && hit.one!.every(r => r.out === this.bare(this.out(this.base.get(r.in)!)))) {
         // It leaves the number as it is: it may wait for a second one, or end what was begun.
         await this.stage.send(...this.typed(PAIR.join("*")));
         const was = await this.still(), old = this.out(was);
