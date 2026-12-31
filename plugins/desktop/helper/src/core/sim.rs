@@ -757,7 +757,7 @@ impl Desktop for SimDesktop {
     fn texts(&self) -> Option<Vec<super::Text>> {
         let w = self.windows.first().filter(|w| self.ask(w))?;
         let mute = self.basics.as_ref().is_some_and(|b| b.mute);
-        Some(w.elements.iter().filter(|e| matches!(e.role.as_str(), "edit" | "document") && !e.password).map(|e| super::Text { role: e.role.clone(), name: e.name.clone(), rect: e.rect, text: (!mute).then(|| e.value.clone().unwrap_or_default()), look: Some("plain".into()) }).collect())
+        Some(w.elements.iter().filter(|e| matches!(e.role.as_str(), "edit" | "document") && !e.password).map(|e| super::Text { role: e.role.clone(), name: e.name.clone(), rect: e.rect, text: (!mute).then(|| e.value.clone().unwrap_or_default()), look: Some("plain".into()), fixed: Some(e.name.ends_with("log")) }).collect())
     }
 
     fn text_runs(&self) -> Option<Vec<super::Run>> {

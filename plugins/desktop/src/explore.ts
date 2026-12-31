@@ -51,6 +51,7 @@ export class Explorer {
   private dearest = 0;
   constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { app: string; title: string; limit: number; mode?: Mode; about?: string; /** Functions he asked for by a click: also one that was given up. */ want?: string[]; /** Only look, try nothing: no credits. */ look?: boolean; /** Look into its maker's pages and others on the web, through Real Browser. */ read?: boolean; readMs?: number; /** Without the quick round (tests of the closer look). */ sweep?: boolean; /** How many openings deep: 1, what the window shows. */ levels?: number; /** How long he is waited for. */ waitMs?: number }, private readonly changed: () => void) {
     this.stage = new Stage(task);
+    if ((o.mode ?? "own") === "own") this.stage.pace = "brisk";
     this.stage.guarded = true;
     this.stage.say = (what, more) => this.note(what, more);
     this.about = o.about ?? "";
@@ -189,6 +190,8 @@ export class Explorer {
   /** Does it; when its window is lost, that is cleared first. */
   private async held<T>(act: () => Promise<T>): Promise<T> {
     for (let n = 0; ; n++) try { return await act(); } catch (error) {
+      // It led out of the program: noted, and back.
+      if (n < 4 && !this.task.final && /is not one of the apps allowed|did not bring .* to the front/.test((error as Error).message)) { this.note("led outside", { why: (error as Error).message }); await this.stage.comeBack(); continue; }
       if (n > 3 || this.task.final || error instanceof Interrupted || error instanceof Halt && !(error instanceof Lost) || error instanceof Limit) throw error;
       const need = error instanceof Lost ? error.need : await this.stage.gone() ? "closed" : null;
       if (!need) throw error;
@@ -293,12 +296,12 @@ export class Explorer {
         await this.held(() => strokes.makers(groups));
         done += made.size;
         await settle();
-        for (const t of todo.filter(t => !made.has(t))) { this.task.doing({ kind: "quick", n: ++done, of }); s.round = { n: 1, done, of }; await this.held(() => strokes.alone(t)); this.changed(); }
+        for (const t of todo.filter(t => !made.has(t))) { this.task.doing({ kind: "quick", n: ++done, of }); s.round = { n: 1, done, of }; await this.held(async () => { if (!strokes.marks.get(t.k)?.why) await strokes.alone(t); }); this.changed(); }
         await settle();
       } else for (const t of todo) {
         this.task.doing({ kind: "quick", n: ++done, of });
         s.round = { n: 1, done, of };
-        await this.held(async () => { for (let n = 0; ; n++) try { return void await (lines ? lines.alone(t) : sweep.number(t)); } catch (e) { if (!(e instanceof Interrupted) || n > 4 || !(await this.task.myTurn())) throw e; } });
+        await this.held(async () => { if ((hits.get(t.k) as { why?: string } | undefined)?.why) return; for (let n = 0; ; n++) try { return void await (lines ? lines.alone(t) : sweep.number(t)); } catch (e) { if (!(e instanceof Interrupted) || n > 4 || !(await this.task.myTurn())) throw e; } });
         await settle();
         this.changed();
       }
@@ -413,7 +416,7 @@ export class Explorer {
       line.push(...plans);
       this.changed();
     };
-    const text = await this.think(messages, 8000, more => { const e = reading.feed(more); if (e.plans.length || e.bare.length) turn = turn.then(() => put(e)); }, true);
+    const text = await this.think(messages, about ? 2500 + 600 * about.size : 8000, more => { const e = reading.feed(more); if (e.plans.length || e.bare.length) turn = turn.then(() => put(e)); }, true);
     await turn;
     const said = read(text);
     if (said.about) this.says = said.about;

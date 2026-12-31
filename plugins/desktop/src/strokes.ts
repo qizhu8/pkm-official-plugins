@@ -5,7 +5,7 @@
 import { colourOf, colourSeen, shapeOf } from "./figures.js";
 import type { Fresh } from "./judge.js";
 import type { Verdict } from "./sweep.js";
-import { Halt, HUES, Interrupted, mayPress, type Spot, type Stage, type Thing } from "./trial.js";
+import { byInterface, Halt, HUES, Interrupted, mayPress, type Spot, type Stage, type Thing } from "./trial.js";
 
 type Box = [number, number, number, number];
 /** What one control drew: its form, its colour, and whether it followed the bend of the drag. */
@@ -60,7 +60,6 @@ export class Strokes {
     await this.cells();
     return is;
   }
-  private press = (t: Thing) => ({ type: "press_element", x: t.at[0], y: t.at[1], space: "screen", role: t.role, name: t.name, id: t.id ?? "", waitMs: 0 });
   private point = ([x, y, w, h]: Box, s: Spot) => [Math.round(x + w * s[0]), Math.round(y + h * s[1])];
   private drag = (c: Box, way: Spot[] = WAY) => ({ type: "path", space: "screen", path: way.map(s => this.point(c, s)), gapUs: 2500 });
 
@@ -69,7 +68,7 @@ export class Strokes {
     const { stage } = this, did = new Map<string, Did>(), drew = new Map<string, Drew>();
     let left = all;
     for (let n = 0; left.length && n < 6; n++) {
-      const r = await stage.ask<{ status: string; reason?: string; next?: number; steps: Did[] }>("batch", { steps: [...left.map(a => ({ id: a.id, see: a.cell, do: [...a.press.map(this.press), this.drag(a.cell, a.way)] })), ...(end ? [{ id: "", quiet: true, do: [this.press(end)] }] : [])] }, 120_000);
+      const r = await stage.ask<{ status: string; reason?: string; next?: number; steps: Did[] }>("batch", { steps: [...left.map(a => ({ id: a.id, see: a.cell, do: [...a.press.map(byInterface), this.drag(a.cell, a.way)] })), ...(end ? [{ id: "", quiet: true, do: [byInterface(end)] }] : [])] }, 120_000);
       for (const s of r.steps) if (s.id) did.set(s.id, s);
       if (r.status === "completed") break;
       if (r.status === "interrupted" || r.status === "paused") { if (!(await stage.task.myTurn())) throw new Halt("the task is over"); } else if (r.next === undefined) throw new Error(r.reason ?? r.status);
@@ -83,6 +82,7 @@ export class Strokes {
     for (const [i, a] of all.entries()) {
       const [x, y, w, h] = a.cell, f = (p.figures ?? []).filter(f => { const cx = px + f.box[0] + f.box[2] / 2, cy = py + f.box[1] + f.box[3] / 2; return cx > x && cx < x + w && cy > y && cy < y + h; }).sort((m, n) => n.box[2] * n.box[3] - m.box[2] * m.box[3])[0];
       const sides = did.get(a.id)?.ink?.sides;
+      if (f) for (const t of a.press) stage.easy.add(t.k);
       if (f) drew.set(a.id, { straight: !f.closed && (!sides || sides[0][1] < .4 && sides[1][1] < .4 && sides[2][0] > .6 && sides[3][0] > .6), f, form: shapeOf(f), colour: f.outline ?? did.get(a.id)?.ink?.colour ?? [], bent: far(p.at[i], p.colour) > 60 });
     }
     return { did, drew };
@@ -182,7 +182,7 @@ export class Strokes {
       let r = await rel(), now = await stage.look();
       for (const end = Date.now() + 400; Date.now() < end && !r?.new && now.every(y => old.get(sign(y)) === says(y));) { await stage.rest(25); stage.last = null; r = await rel(); now = await stage.look(); }
       await stage.rest(40); r = await rel(); stage.last = null; now = await stage.look();
-      for (const y of now) { const o = old.get(sign(y)); if (o === undefined) { if (/button|item|check box|radio/.test(y.role) && !stage.covers(y, y) && !stage.things.some(b => stage.same(b, y))) m.opened.push(y.name); } else if (o !== says(y)) m.told.push(`${o} → ${says(y)}`); }
+      for (const y of now) { const o = old.get(sign(y)); if (o === undefined) { if (/button|item|check box|radio/.test(y.role) && !stage.covers(y, y) && !stage.things.some(b => stage.same(b, y))) m.opened.push(y.name); } else if (o !== says(y) && !/^(edit|document)$/.test(y.role)) m.told.push(`${o} → ${says(y)}`); }
       const best = r && Object.entries(r.off).filter(([k]) => k !== "same").sort((a, b) => a[1] - b[1])[0];
       if (r?.new || r && (r.size[0] !== r.was[0] || r.size[1] !== r.was[1])) m.turned = best && best[1] < .03 && (r.off.same ?? 1) > .06 ? best[0] : Math.abs(r.size[0] - r.was[0]) > 2 || Math.abs(r.size[1] - r.was[1]) > 2 ? "another size" : "changed";
       if (!m.turned && !m.told.length && !m.opened.length) m.none = true;
