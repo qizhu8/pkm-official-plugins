@@ -2,13 +2,14 @@
 
 ## 0.7.0-beta.28
 
+- **The mouse is careful with what is yours, too**: PKM neither draws, fills nor drags in a picture that was open before the task, not even with one click, unless your task names it or you said yes. An empty picture without a name is used at once. In a viewer, commands directly in a menu, such as *Rotate left*, are written down, not pressed; switches and the View menu are tried.
+- **Known gaps, please save your work before a task**: where a program tells neither its text nor a name, PKM cannot see that what is open is yours. In a viewer with a file of yours it may ask you once before it clicks or drags on the model. None of this has been tried on Windows.
 - **A task you keep in Automation can be done with other values**: "a disc 120 mm wide" gets a field for the width, and a number PKM read in the program comes out as a number, a file as a file, so that other Actions can go on with it. With the same values it still needs no model. An Action opens its program itself. (Needs PKM 5.1.67.)
 - **Three new Actions for Automation**: make a part, a document or a picture in a program on your screen. What was made lies in a folder of its own among your documents.
 - **A drawing is handed on as a picture file**, never over one that is there, and a sketch of a part shows its holes.
 - **A drawing that lacks a part, or has a line nobody drew, is no longer called good**; it says what is wrong: “Not right: 6 small outlines are missing, 3 lines too many.” Several pictures that are all there are not called failed because of it.
 - **Several pictures drawn at once each get as much time as one alone**, and the bar says how many are being drawn and how long it takes.
 - **Colours of its own**: before PKM paints a picture it mixes up to 16 colours the picture needs, where the program has a dialog for that. How this is done there PKM finds out once and keeps as “Mix any colour” in the program's manual. In a program without room for more colours they take the place of those the picture does not need, only in a window PKM opened for the drawing; the palette in your own window stays as it is.
-- **The mouse is careful with what is yours, too**: PKM neither draws, fills nor drags in a picture that was open before the task, not even with one click, unless your task names it or you said yes. An empty picture without a name is used at once. In a viewer, commands directly in a menu, such as *Rotate left*, are written down, not pressed; switches and the View menu are tried. Not yet tried on Windows.
 
 ## 0.7.0-beta.27
 
