@@ -59,7 +59,7 @@ export default { capabilities: { "pkm.model": { describe: () => ({ kind: "copilo
   const until = async (what, so, ms = 60_000) => { let last; for (const end = Date.now() + ms; ; await wait(200)) { const v = await so().catch(e => { last = e.message; }); if (v) return v; if (Date.now() > end) throw new Error(`${what}: ${last ?? "never"}`); } };
   await until("the Actions", async () => (await au("cards", { names: ["do_in_program", "measure_part", "make_sheet"] }))?.cards?.filter(c => c?.card).length === 3);
   // He allowed each Action once and for always, as with "Allow, and stop asking".
-  for (const name of ["do_in_program", "make_part_on_screen", "make_document_on_screen", "make_image_on_screen", "draw_picture", "check_drawing", "read_picture", "measure_part", "picture_of_part", "make_sheet"]) { const a = await au("read", { name }).catch(() => null); if (a?.fingerprint) await au("allow", { name, fingerprint: a.fingerprint, always: true }).catch(e => say("allow", `${name}: ${e.message}`)); }
+  for (const name of ["do_in_program", "make_plate", "make_part_on_screen", "make_document_on_screen", "make_image_on_screen", "draw_picture", "check_drawing", "read_picture", "measure_part", "picture_of_part", "make_sheet"]) { const a = await au("read", { name }).catch(() => null); if (a?.fingerprint) await au("allow", { name, fingerprint: a.fingerprint, always: true }).catch(e => say("allow", `${name}: ${e.message}`)); }
   say("ready", `${names.join(", ")} · ${root}`);
 
   /** He says yes to what the desktop asks; his first offer answers a question. */
@@ -77,11 +77,13 @@ export default { capabilities: { "pkm.model": { describe: () => ({ kind: "copilo
   /** What the ear (bench/concert) judges: the values that were asked for, and what each step handed over. Both from the run, nothing from a sentence. */
   const forEar = async (goal, run) => {
     const all = (r, out = []) => { if (r) { out.push(r); for (const s of r.steps) all(s.of, out); } return out; }, runs = all(run), last = f => runs.map(f).filter(v => v !== undefined && v !== null).at(-1), rel = f => f && path.relative(display.home, f);
-    const maker = runs.find(r => r.output?.part && r.steps.length && r !== run) ?? (run.output?.part ? run : null); if (!maker) return null;
+    const maker = runs.find(r => r.output?.part && r.steps.length && r !== run) ?? runs.find(r => r.output?.part && !r.steps.length); if (!maker) return null;
     const card = (await au("read", { name: maker.name })).automation.card, inputs = {};
     for (const line of card.proof ?? []) { const m = /^\$output\.(\w+) ~= \$inputs\.(\w+)$/.exec(line); if (m) inputs[{ x: "diameter", y: "diameter", z: "thickness" }[m[1]] ?? m[1]] = maker.inputs?.[m[2]] ?? card.inputs.properties[m[2]].default; }
+    // A program that chose the sizes he did not say tells them; what he said stands above it.
+    if (!card.proof?.some(l => /~= \$inputs/.test(l))) for (const k of ["diameter", "bore", "holes", "thickness", "circle", "hole"]) inputs[k] = maker.inputs?.[k] ?? Math.round(maker.output[k] * 1e6) / 1e6;
     const file = path.join(display.home, `piece-${all.name && path.basename(path.dirname(maker.output.part))}.json`.replace(/[^\w./ -]/g, ""));
-    fs.writeFileSync(file, JSON.stringify({ goal, inputs, density: last(r => r.inputs?.density), date: last(r => r.output?.date), part: rel(maker.output.part), picture: rel(last(r => r.output?.picture)), volume: { value: last(r => r.output?.volume), unit: "mm3" }, weight: { value: last(r => r.output?.weight), unit: "g" }, sheet: rel(last(r => r.output?.sheet)) }, null, 1));
+    fs.writeFileSync(file, JSON.stringify({ goal, inputs, density: last(r => r.inputs?.density), date: last(r => r.output?.date), part: rel(maker.output.part), picture: rel(last(r => r.output?.picture)), volume: { value: last(r => r.output?.volume), unit: "mm3" }, weight: { value: last(r => r.output?.weight), unit: "g" }, sheet: rel(last(r => r.output?.sheet)), drawing: rel(last(r => r.output?.drawing)) ?? false }, null, 1));
     return `"${path.join(out, "home", path.basename(file))}"`;
   };
   const all = [];
