@@ -58,7 +58,7 @@ const notOn = (said: string): Deaf => /NotAllowed|Security/.test(said) ? "denied
 /** The test of his microphone: the one that is used beside the recording, on the same way. Voice says which link is broken. */
 export class Trying {
   state: "saying" | "over" = "saying";
-  say: Both | null = null; words = ""; level = 0;
+  say: Both | null = null; words = ""; level = 0; soon = 0;
   place: Place | null = null;
   result: { ok: boolean; text?: Both; deaf?: Deaf; broken?: string } | null = null;
   offer: Offer | null = null;
@@ -87,9 +87,9 @@ export class Trying {
     this.microphones = await this.microphone.all?.().catch(() => null) ?? this.microphones;
     this.changed();
   }
-  private event(e: { ev: string; text?: unknown; level?: number; at?: string; name?: string; ok?: boolean; broken?: string }) {
+  private event(e: { ev: string; ms?: number; text?: unknown; level?: number; at?: string; name?: string; ok?: boolean; broken?: string }) {
     if (this.ended) return;
-    if (e.ev === "say") this.say = e.text as Both; else if (e.ev === "level") this.level = Number(e.level) || 0; else if (e.ev === "partial") this.words = String(e.text ?? "");
+    if (e.ev === "say") this.say = e.text as Both; else if (e.ev === "preparing" || e.ev === "prepared") this.soon = e.ev === "prepared" ? 0 : Math.round(Number(e.ms) / 1000) || 0; else if (e.ev === "level") this.level = Number(e.level) || 0; else if (e.ev === "partial") this.words = String(e.text ?? "");
     else if (e.ev === "where") this.place = e.at === "here" && !e.name ? null : e as unknown as Place;
     else if (e.ev === "verdict") return this.over({ ok: e.ok === true, text: e.text as Both, ...(e.broken ? { broken: e.broken } : {}) });
     this.changed();
@@ -107,6 +107,8 @@ export class Talk {
   place: Place | null = null;
   /** No sound comes from the microphone: why, for the bar. */
   silent: Both | null = null;
+  /** The other computer still loads its models: seconds. */
+  soon = 0;
   readonly voiced = new Voiced();
   private begun = 0;
   private pieces = 0;
@@ -146,9 +148,10 @@ export class Talk {
     this.voiced.add(pcm, this.begun + this.pieces++ * PIECE_MS);
     void this.asr?.write(new Uint8Array(pcm)).catch(() => undefined);
   }
-  private event(e: { ev: string; at?: string; name?: string; text?: string; audioMs?: number; pauseMs?: number; asrMs?: number; heard?: string; fixed?: unknown }) {
+  private event(e: { ev: string; ms?: number; at?: string; name?: string; text?: string; audioMs?: number; pauseMs?: number; asrMs?: number; heard?: string; fixed?: unknown }) {
     if (e.ev === "gone") return this.ended === null ? this.fail("failed") : undefined;
     if (e.ev === "where") { this.place = e.at === "here" && !e.name ? null : e as unknown as Place; this.on.changed(); return; }
+    if (e.ev === "preparing" || e.ev === "prepared") { this.soon = e.ev === "prepared" ? 0 : Math.round(Number(e.ms) / 1000) || 0; this.on.changed(); return; }
     if (e.ev === "silent") { this.silent = e.text as unknown as Both; this.on.changed(); return; }
     this.silent = null;
     if (e.ev === "partial") { this.words = String(e.text ?? ""); this.on.changed(); return; }

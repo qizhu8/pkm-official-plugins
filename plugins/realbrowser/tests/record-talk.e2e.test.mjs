@@ -135,7 +135,8 @@ test("no model here: he is asked once whether his other computer may listen, is 
   await (await p.bar()).press("Mic off");
   await until(async () => /Use it/.test((await p.bar()).text), "the question again");
   await (await p.bar()).press("Use it");
-  await until(async () => /Mic on → A6000-CG2/.test((await p.bar()).text), "the sign", 20_000);
+  await until(async () => /Getting ready… \d s, then talk/.test((await p.bar()).text), "when he can talk", 20_000);
+  await until(async () => /Mic on → A6000-CG2/.test((await p.bar()).text) && !/Getting ready/.test((await p.bar()).text), "the sign", 20_000);
   await shot("talk-there");
   assert.deepEqual([(await state()).mic, (await state()).place.name], ["on", "A6000-CG2"]);
   await rb("record.stop");

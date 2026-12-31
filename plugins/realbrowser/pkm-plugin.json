@@ -1579,7 +1579,7 @@
   },
   "files": {
     "bin/win32-x64/pkm-eye.exe": "9c2e3db2cfcb50ef9bd99f5f35331d1d3009eaf6e25074e5349d1c4ac2646c4f",
-    "dist/index.js": "1766f94645ff89bdee148788dd8318970b0eec92c0684ea3c4cbd5ec0a4baae2",
+    "dist/index.js": "eddca4045ee26d5ae8860b8276db3f631bd3f1ee983332875880ba526b2c792f",
     "dist/launcher.js": "5675dd95be328b0d51ed4e78383ca0887c28e6023f39062c6ac8094dfb079b43",
     "dist/saver.js": "2773833092de617e87d966493bbd2faa0bc1d170f6135d74455e9f2a0c034564",
     "extension/eye16.png": "0f2e8344b8014c6b6be25e6ec95b7d5ba15022f96060576eab35e0f61f12212e",

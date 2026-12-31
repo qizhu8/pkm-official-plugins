@@ -31,7 +31,8 @@ export default { capabilities: { "pkm.speech": {
   async transcribe(_p, ctx, call) {
     if (!(await ctx.call("pkm.realbrowser.record", "listening", {})).on) throw new Error("PKM speaks and listens only when the user asked for it (not-asked)");
     if (mode === "there") await call.stream.write(`${JSON.stringify({ ev: "where", at: "server", name: "A6000-CG2", lines: LINES, ms: 540 })}\n`);
-    await wait(2000);
+    if (mode === "there") for (let s = 2; s > 0; s--) { await call.stream.write(`${JSON.stringify({ ev: "preparing", ms: s * 1000 })}\n`); await wait(1000); }
+    if (mode === "there") await call.stream.write(`${JSON.stringify({ ev: "prepared" })}\n`); else await wait(2000);
     const say = e => call.stream.write(`${JSON.stringify(e)}\n`);
     let spoke = 0, quiet = 0, said = false;
     const end = async () => { if (said) { const heard = SAYS[next++ % SAYS.length], { names } = await ctx.call("pkm.realbrowser.record", "listening", {}), put = heard.includes("jokes") && names.includes("Jobs"); await say({ ev: "final", ...(put ? { text: heard.replace("jokes", "Jobs"), heard, fixed: [{ was: "jokes", now: "Jobs" }] } : { text: heard }), audioMs: spoke, pauseMs: quiet, asrMs: 0 }); } spoke = quiet = 0; said = false; };

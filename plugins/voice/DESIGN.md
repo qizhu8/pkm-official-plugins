@@ -80,6 +80,9 @@ disk is full.
 - While he speaks the growing sentence is read there about once a second. At the pause it is read once more and put right. It works with beta.12 on the other computer.
 - Real models, 14 sentences spoken in real time (`bench/alone.mjs`): the text comes 0.54 s after the last word (p90 0.63 s), with a round trip of 0 or 60 ms. The first words show 2.1 s after he begins.
   The very first sentence waits for the models: 5 to 9 s; after a rest, or with the page opened 5 s before, 0.6 to 4 s.
+- The models there are not kept loaded while nobody talks: they would hold 6 GB of a card that he also uses for other work, and nothing of Voice runs without his click. Instead he is told how long to wait. That
+  computer says it; for one before beta.15 it is taken as 7 s after a rest. Real models, twice after a rest: it said 9 s and 4 s, and a
+  sentence begun when it said ready was there 0.56 and 0.62 s after its end.
 - A sentence waits up to 25 s for that computer. After that it is lost, and PKM says so.
 
 ## Measured
