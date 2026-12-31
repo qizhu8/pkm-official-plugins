@@ -8,6 +8,7 @@
 mod atspi;
 mod input;
 
+use self::atspi::covers;
 use crate::core::frame::Bgra;
 use crate::core::held::{self, Held};
 use crate::core::keys::Key;
@@ -102,12 +103,6 @@ fn app_of(pid: u32, class: &str) -> String {
 fn here(path: &str) -> std::path::PathBuf {
     let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()));
     path.get(3..).unwrap_or("").split('\\').filter(|p| !p.is_empty()).fold(home, |at, p| at.join(p))
-}
-
-fn covers(a: Rect, b: Rect) -> f64 {
-    let area = |r: Rect| r.width as f64 * r.height as f64;
-    let both = a.intersect(b).map_or(0.0, area);
-    both / (area(a) + area(b) - both).max(1.0)
 }
 
 impl X11Desktop {
@@ -218,7 +213,7 @@ impl X11Desktop {
         let alone = frames.len() == 1 && !w.popup;
         let fits = |f: &atspi::Acc| covers(f.rect, w.inner).max(covers(f.rect, w.rect)) + if !w.popup && f.name == w.title { 0.6 } else { 0.0 };
         let best = frames.into_iter().max_by(|a, b| fits(a).total_cmp(&fits(b)))?;
-        if !alone && fits(&best) < 0.5 {
+        if !alone && fits(&best) < if w.popup { 0.9 } else { 0.5 } {
             return None;
         }
         let same = |r: Rect| (r.width - best.rect.width).abs() <= 2 && (r.height - best.rect.height).abs() <= 2;
@@ -237,12 +232,15 @@ impl X11Desktop {
             return Vec::new();
         }
         let Some(bus) = self.bus() else { return Vec::new() };
-        // The menus of some programs are told as parts of the window they belong to.
-        let over = all.iter().find(|o| o.id == Self::outermost(&all, w)).filter(|o| o.id != w.id).or_else(|| all.iter().find(|o| w.popup && o.pid == w.pid && !o.popup));
-        let ask = |w: &Win| self.frame(&bus, w).map(|(f, by)| bus.at(&f, by, p)).unwrap_or_default();
-        let found = ask(w);
-        if found.len() < 2 { if let Some(more) = over.map(ask).filter(|m| m.len() > found.len()) { return more } }
-        found
+        if let Some((f, by)) = self.frame(&bus, w) {
+            let found = bus.at(&f, by, p, None);
+            if found.len() > 1 || !w.popup {
+                return found;
+            }
+        }
+        // The menus of many programs are told as parts of the window they belong to.
+        let main = all.iter().find(|o| o.id == Self::outermost(&all, w) && o.id != w.id).or_else(|| all.iter().find(|o| w.popup && o.pid == w.pid && !o.popup));
+        main.and_then(|m| self.frame(&bus, m)).map(|(f, by)| bus.at(&f, by, p, Some(w.rect))).unwrap_or_default()
     }
     fn may(&self, all: &[Win], w: &Win) -> bool {
         self.reads.may(&self.info(all, w), || web_class(&w.class))

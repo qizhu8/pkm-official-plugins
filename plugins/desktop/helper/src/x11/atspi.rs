@@ -105,6 +105,13 @@ fn property<'a>(r: &'a Ref, interface: &'static str, name: &'static str) -> Ask<
     Ask(r, PROPERTIES, "Get", Body::Property(interface, name))
 }
 
+/// How much of both together they share.
+pub fn covers(a: Rect, b: Rect) -> f64 {
+    let area = |r: Rect| r.width as f64 * r.height as f64;
+    let both = a.intersect(b).map_or(0.0, area);
+    both / (area(a) + area(b) - both).max(1.0)
+}
+
 fn text(m: Option<&Message>) -> String {
     m.and_then(|m| m.body().deserialize::<OwnedVariant>().ok()).and_then(|v| String::try_from(v).ok()).unwrap_or_default()
 }
@@ -224,6 +231,11 @@ impl Bus {
                 if !a.is(state::SHOWING) {
                     continue;
                 }
+                // Qt says of a closed list that it shows, somewhere at the corner of the screen.
+                let closed = |c: &Acc| c.role == role::COMBO_BOX && !c.is(state::EXPANDED);
+                if a.role == role::LIST && a.parent.is_some_and(|p| closed(&out[p])) {
+                    continue;
+                }
                 let menu = matches!(a.role, role::MENU | role::POPUP_MENU);
                 let a = shift(a);
                 let above = clip[a.parent.unwrap_or(0)];
@@ -233,7 +245,7 @@ impl Bus {
                     continue;
                 }
                 // An open menu and an open list lie outside of what they belong to.
-                let frees = menu || a.role == role::COMBO_BOX;
+                let frees = menu || matches!(a.role, role::COMBO_BOX | role::MENU_BAR | role::MENU_ITEM);
                 if let What::At(p) = what {
                     if seen && !frees && !a.rect.contains(p) {
                         continue;
@@ -301,12 +313,31 @@ impl Bus {
         }
     }
 
-    /// What is at a point of this window, from the inside to the outside.
-    pub fn at(&self, root: &Acc, by: Point, p: Point) -> Vec<(Acc, Element)> {
+    /// What is at a point of this window, from the inside to the outside. `over`: only what is in this part of the screen, an open menu
+    /// or list, which the program tells as a part of its window.
+    pub fn at(&self, root: &Acc, by: Point, p: Point, over: Option<Rect>) -> Vec<(Acc, Element)> {
         let mut all = self.read(root, What::At(p), by);
-        let deep = |mut i: usize| { let mut n = 0; while let Some(p) = all[i].parent { n += 1; i = p; } n };
-        let Some(best) = (0..all.len()).filter(|i| all[*i].rect.contains(p)).max_by_key(|i| (deep(*i), *i)) else { return Vec::new() };
-        let mut chain = vec![best];
+        let mut kids: Vec<Vec<usize>> = vec![Vec::new(); all.len()];
+        // What the point is in, and what has more to say there than that it is an area.
+        let mut there: Vec<(bool, bool)> = all.iter().enumerate().map(|(i, a)| { let is = a.rect.contains(p); (is, is && !matches!(word(&all, i), "pane" | "group" | "window")) }).collect();
+        for i in (1..all.len()).rev() {
+            let up = all[i].parent.unwrap_or(0);
+            there[up] = (there[up].0 || there[i].0, there[up].1 || there[i].1);
+            kids[up].insert(0, i);
+        }
+        let from = match over {
+            None => 0,
+            Some(r) => match (1..all.len()).rev().find(|i| there[*i].0 && matches!(word(&all, *i), "menu" | "list" | "tool tip" | "window") && covers(all[*i].rect, r) > 0.8) { Some(i) => i, None => return Vec::new() },
+        };
+        // Of things that lie over each other the later one is on top.
+        let mut at = from;
+        while let Some(next) = kids[at].iter().rev().find(|k| there[**k].1).or_else(|| kids[at].iter().rev().find(|k| there[**k].0)) {
+            at = *next;
+        }
+        if !all[at].rect.contains(p) {
+            return Vec::new();
+        }
+        let mut chain = vec![at];
         while let Some(p) = all[chain[chain.len() - 1]].parent {
             chain.push(p);
         }
