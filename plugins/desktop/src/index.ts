@@ -79,7 +79,7 @@ export * as manualStore from "./store.js";
 import { readWays, type Way as Given } from "./ways.js";
 export { byNames, readWays, toolsFor, wayLine } from "./ways.js";
 export { mayKey, mayPress, wanted } from "./trial.js";
-export { hide, mask, masked as maskAll, veiled } from "./mask.js";
+export { askable, forgetOpen, hide, hideOpen, mask, masked as maskAll, veiled } from "./mask.js";
 export { cover, levels, nextOf, usable } from "./cover.js";
 export { Reading } from "./expect.js";
 export { judge } from "./judge.js";

@@ -5,6 +5,7 @@
  */
 import type { PluginContext } from "@pkm/sdk";
 import type { ChatMessage } from "@pkm/sdk/contracts/model";
+import { askable } from "./mask.js";
 import { clean } from "./request.js";
 import { chord, mayKey } from "./trial.js";
 
@@ -28,7 +29,9 @@ export class Reader {
     }
   }
   /** The best pages for these questions, the maker's first; `most` of them are read. */
-  async pages(queries: string[], maker: string | undefined, most: number, chars: number, /** What fits the question best comes first, the maker's page a little before others; else the maker's always. */ fit = false): Promise<Page[]> {
+  async pages(asked: string[], maker: string | undefined, most: number, chars: number, /** What fits the question best comes first, the maker's page a little before others; else the maker's always. */ fit = false): Promise<Page[]> {
+    const queries = asked.map(askable).filter((q): q is string => !!q);
+    if (!queries.length) return [];
     const found = await this.call<{ searches: Array<{ query: string; results?: Hit[] }> }>("web_search", { query: queries.slice(0, 5), count: 10 });
     if (!found) return [];
     const seen = new Set<string>(), hits = found.searches.flatMap(s => (s.results ?? []).filter(h => h.url && h.kind === "result").slice(0, 8).map((h, n) => ({ ...h, url: h.url!, n, official: official(h.site, maker) })))
