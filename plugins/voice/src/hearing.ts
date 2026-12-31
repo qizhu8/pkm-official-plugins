@@ -33,7 +33,27 @@ export function readShort(better: CardEar | null, pcm: Buffer, first: Read, wait
 export class Hearing {
   private open = 0;
   constructor(readonly engine: Engine, readonly better: CardEar | null, readonly tidy: Tidy | null, private readonly names: Names, /** His other computer with a graphics card, asked first. */ readonly far: Far | null = null, private readonly wishes: () => string = () => "") {}
-  start(): Promise<void> { void this.names.refresh(); this.better?.start(); this.tidy?.start(); return this.engine.start(); }
+  /** Only his other computer can listen: nothing was downloaded here. */
+  get alone() { return this.engine.alone; }
+  async start(): Promise<void> {
+    void this.names.refresh();
+    if (this.alone) { if (!this.far!.up) await this.far!.look(); if (!this.far!.up || !this.far!.can.ear) throw this.away(); }
+     this.better?.start(); this.tidy?.start();
+    return this.engine.start();
+  }
+  away() { const name = this.far?.to.alias ?? ""; return Object.assign(new Error(`${name} does not answer. It listens for this computer.`), { reason: "server-gone" }); }
+  /** Each sentence is read there; `lost`: that computer is away, and the sentence could not wait any longer. */
+  private there(wait: number, lost: () => void, answering?: () => boolean, names?: () => Promise<readonly unknown[]>): Second {
+    let before = "", size = 0;
+    return async (pcm, _first, live = false) => {
+      // Shorter than a moment ago: it is another sentence.
+      if (pcm.length < size) before = "";
+      size = pcm.length;
+      const own = names && !live ? sayable(await names().catch(() => [])) : [], read = await this.far!.hear(pcm, before, [...own, ...this.names.terms.all], this.wishes(), wait, { live, answer: !live && !!answering?.() && isShort(pcm) });
+      if (read) before = read.text; else if (!live) lost();
+      return read;
+    };
+  }
   private second(wait: number, answering?: () => boolean): Second | undefined {
     if (!this.better && !this.tidy && !this.far && !answering) return undefined;
     return async (pcm, first) => {
@@ -53,6 +73,12 @@ export class Hearing {
   }
   private need(more: number) { this.open += more; this.far?.need(more); for (const c of [this.better, this.tidy]) if (c) c.engine.needed = this.open > 0; }
   listen(on: (event: EarEvent) => void, mode: "free" | "hold", options?: object, wait = WAIT_MS.call, answering?: () => boolean, names?: () => Promise<readonly unknown[]>): Ear {
+    if (this.alone) {
+      let closed = false;
+      const mine = this.engine.listen(e => { if (!closed) on("text" in e ? { ...e, text: written(e.text, this.names.terms) } : e); }, mode, options, this.there(wait, () => { if (closed) return; end(); on({ ev: "gone", away: this.far!.to.alias }); }, answering, names)), end = () => { if (closed) return; closed = true; mine.close(); this.need(-1); };
+      this.need(1);
+      return { ...mine, close: end };
+    }
     const ear = this.engine.listen(e => on("text" in e && !("fixed" in e) ? { ...e, text: written(e.text, this.names.terms) } : e), mode, options, names ? this.withNames(names, this.second(wait, answering)) : this.second(wait, answering));
     this.need(1);
     let closed = false;
@@ -61,6 +87,12 @@ export class Hearing {
   /** A whole recording. */
   async read(pcm: Uint8Array): Promise<any> {
     await Promise.all([this.names.refresh(), this.far?.fresh(2000)]);
+    if (this.alone) {
+      if (!this.far!.up || !this.far!.can.ear) throw this.away();
+      let lost = false;
+      const r = await this.engine.read(pcm, this.there(WAIT_MS.dictation, () => { lost = true; })).catch(error => { throw lost ? this.away() : error; });
+      return { ...r, text: written(r.text, this.names.terms) };
+    }
     const first = await this.engine.read(pcm), better = await this.second(WAIT_MS.dictation)?.(Buffer.from(pcm), first).catch(() => null);
     return { ...first, text: better?.text ?? written(first.text, this.names.terms) };
   }

@@ -381,7 +381,7 @@ test("a company's network that does not let the file through is named as such", 
     const w = await world(t, { voice: null, options: { host: null, fetch: async () => answer() } }), setup = (method, p) => w.host.call("pkm.setup", method, p, undefined, { provider: "pkm.voice" });
     await setup("run", { step: "voice", choice: "matcha", confirmBytes: (await w.call("models")).models.find(x => x.id === "matcha").bytes });
     const failed = await until("the failure", async () => { const s = (await setup("status")).steps.find(x => x.id === "voice"); return s.state === "failed" && s; });
-    assert.match(failed.error.message.en, /does not let PKM fetch.*administrator/);
+    assert.match(failed.error.message.en, /^Your administrator blocks registry\.npmjs\.org/);
   }
 });
 
