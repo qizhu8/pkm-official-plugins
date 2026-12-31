@@ -1,4 +1,5 @@
-//! Cursor paths: the agent's cursor moves visibly, at the speed the user chose (Slow · Normal · Fast · Instant).
+//! Cursor paths: the agent's cursor moves visibly, at the speed the user chose (Slow · Normal · Fast · Instant). Brisk is for learning a program: seen as a
+//! movement and no more; what is pressed next has a frame, and that stays.
 
 use super::Point;
 
@@ -7,8 +8,12 @@ pub enum Speed {
     Slow,
     Normal,
     Fast,
+    Brisk,
     Instant,
 }
+
+/// So long is Brisk on its way, however far.
+pub const BRISK_MS: u64 = 40;
 
 impl Speed {
     pub fn parse(name: &str) -> Option<Speed> {
@@ -16,6 +21,7 @@ impl Speed {
             "slow" => Speed::Slow,
             "normal" => Speed::Normal,
             "fast" => Speed::Fast,
+            "brisk" => Speed::Brisk,
             "instant" => Speed::Instant,
             _ => return None,
         })
@@ -26,7 +32,7 @@ impl Speed {
         match self {
             Speed::Slow => 35,
             Speed::Normal => 12,
-            Speed::Fast => 4,
+            Speed::Fast | Speed::Brisk => 4,
             Speed::Instant => 0,
         }
     }
@@ -37,7 +43,7 @@ impl Speed {
             Speed::Slow => 300,
             Speed::Normal => 150,
             Speed::Fast => 60,
-            Speed::Instant => 0,
+            Speed::Brisk | Speed::Instant => 0,
         }
     }
 
@@ -47,6 +53,7 @@ impl Speed {
             Speed::Slow => (400.0, 0.8, 1500.0),
             Speed::Normal => (150.0, 0.35, 600.0),
             Speed::Fast => (60.0, 0.12, 220.0),
+            Speed::Brisk => (BRISK_MS as f64, 0.0, BRISK_MS as f64),
             Speed::Instant => return 0,
         };
         if distance < 1.0 {

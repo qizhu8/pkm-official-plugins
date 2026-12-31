@@ -5,7 +5,7 @@
 import { colourOf, colourSeen, shapeOf } from "./figures.js";
 import type { Fresh } from "./judge.js";
 import type { Verdict } from "./sweep.js";
-import { Halt, HUES, Interrupted, mayPress, type Spot, type Stage, type Thing } from "./trial.js";
+import { byInterface, Halt, HUES, Interrupted, mayPress, type Spot, type Stage, type Thing } from "./trial.js";
 
 type Box = [number, number, number, number];
 /** What one control drew: its form, its colour, and whether it followed the bend of the drag. */
@@ -60,7 +60,6 @@ export class Strokes {
     await this.cells();
     return is;
   }
-  private press = (t: Thing) => ({ type: "press_element", x: t.at[0], y: t.at[1], space: "screen", role: t.role, name: t.name, id: t.id ?? "", waitMs: 0 });
   private point = ([x, y, w, h]: Box, s: Spot) => [Math.round(x + w * s[0]), Math.round(y + h * s[1])];
   private drag = (c: Box, way: Spot[] = WAY) => ({ type: "path", space: "screen", path: way.map(s => this.point(c, s)), gapUs: 2500 });
 
@@ -69,7 +68,7 @@ export class Strokes {
     const { stage } = this, did = new Map<string, Did>(), drew = new Map<string, Drew>();
     let left = all;
     for (let n = 0; left.length && n < 6; n++) {
-      const r = await stage.ask<{ status: string; reason?: string; next?: number; steps: Did[] }>("batch", { steps: [...left.map(a => ({ id: a.id, see: a.cell, do: [...a.press.map(this.press), this.drag(a.cell, a.way)] })), ...(end ? [{ id: "", quiet: true, do: [this.press(end)] }] : [])] }, 120_000);
+      const r = await stage.ask<{ status: string; reason?: string; next?: number; steps: Did[] }>("batch", { steps: [...left.map(a => ({ id: a.id, see: a.cell, do: [...a.press.map(byInterface), this.drag(a.cell, a.way)] })), ...(end ? [{ id: "", quiet: true, do: [byInterface(end)] }] : [])] }, 120_000);
       for (const s of r.steps) if (s.id) did.set(s.id, s);
       if (r.status === "completed") break;
       if (r.status === "interrupted" || r.status === "paused") { if (!(await stage.task.myTurn())) throw new Halt("the task is over"); } else if (r.next === undefined) throw new Error(r.reason ?? r.status);
@@ -83,6 +82,7 @@ export class Strokes {
     for (const [i, a] of all.entries()) {
       const [x, y, w, h] = a.cell, f = (p.figures ?? []).filter(f => { const cx = px + f.box[0] + f.box[2] / 2, cy = py + f.box[1] + f.box[3] / 2; return cx > x && cx < x + w && cy > y && cy < y + h; }).sort((m, n) => n.box[2] * n.box[3] - m.box[2] * m.box[3])[0];
       const sides = did.get(a.id)?.ink?.sides;
+      if (f) for (const t of a.press) stage.easy.add(t.k);
       if (f) drew.set(a.id, { straight: !f.closed && (!sides || sides[0][1] < .4 && sides[1][1] < .4 && sides[2][0] > .6 && sides[3][0] > .6), f, form: shapeOf(f), colour: f.outline ?? did.get(a.id)?.ink?.colour ?? [], bent: far(p.at[i], p.colour) > 60 });
     }
     return { did, drew };

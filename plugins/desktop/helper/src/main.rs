@@ -1084,7 +1084,7 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 overlay.annotate(a["shape"].as_str().unwrap_or("circle"), at, a["text"].as_str().unwrap_or(""), a["ttlMs"].as_u64().unwrap_or(4000));
             }
             let ctx = engine::Context { speed, pace: *lock(&shared.pace), pause: &Shared::exactly, blocked: &blocked, allowed: &allowed, only: &only, consoles: &consoles, interrupt: &shared.interrupt, map, screens: &monitors, within,
-                point: &|pt| overlay.point(Some(pt), None), on_drag: &|pt| overlay.drag(pt), on_act: &|act, ms| overlay.act(act, ms), on_target: &|r| overlay.target(r),
+                point: &|pt| overlay.point(Some(pt), (speed == Speed::Brisk).then_some(core::motion::BRISK_MS)), on_drag: &|pt| overlay.drag(pt), on_act: &|act, ms| overlay.act(act, ms), on_target: &|r| overlay.target(r),
                 home, opening: &|app, before| { lock(&shared.workplace).0.opening(app, before); overlay.opening(true) },
                 kin: &|app| lock(&shared.session).only.push(app.into()),
                 bring: &|desktop, id| shared.uses(desktop, id), arrived: &|desktop| drop(shared.follow(desktop)), make_way: &|targets| overlay.make_way(targets), held: &|| overlay.held(),
@@ -1324,7 +1324,7 @@ fn page_point(shared: &Shared, p: &Value) -> Result<Value, String> {
     let act = match act["kind"].as_str() {
         None => {
             overlay.make_way(&[at.center()]);
-            let ms = overlay.point(Some(at.center()), p["ms"].as_u64());
+            let ms = overlay.point(Some(at.center()), p["ms"].as_u64().map(core::mark::quick_row));
             overlay.target(Some(at));
             return Ok(json!({ "shown": true, "ms": ms, "at": [at.x, at.y, at.width, at.height] }));
         }
