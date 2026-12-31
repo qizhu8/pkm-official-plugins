@@ -55,7 +55,8 @@ import { isChat, isPortal, NextTasks, Refused, whoAsks, type Who } from "./who.j
 
 export { HandsTest };
 export * as manual from "./manual.js";
-export { toolsOf } from "./picture.js";
+export { drawPicture, toolsOf } from "./picture.js";
+export { fetchPicture, findPictures, given, waysToGive, wikis } from "./give.js";
 export * as known from "./known.js";
 export { attempts, fromTask } from "./attempts.js";
 export { review } from "./safety.js";

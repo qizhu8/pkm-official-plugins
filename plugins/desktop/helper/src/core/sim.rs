@@ -98,6 +98,7 @@ pub struct SimDesktop {
     /// Where boards can be, and the one that is drawn on.
     boards: Vec<Rect>,
     pub easel: Option<super::easel::Easel>,
+    pub clipboard: Option<Vec<u8>>,
     /// So often a key that is held is let go when the button goes down: by somebody else, or (false) it only gets lost.
     pub lets_go: (u32, bool),
     /// The photo of the self-test is there, of this number.
@@ -157,7 +158,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { programs: installed(), picture: None, monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, dumb: false, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, dumb: false, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, clipboard: None, lets_go: (0, false), photo: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -754,6 +755,7 @@ impl Desktop for SimDesktop {
     fn programs(&self) -> Vec<super::programs::Program> { self.programs.clone() }
     fn program_icon(&self, id: &str) -> Option<super::frame::Bgra> { (!id.contains("NoIcon")).then(|| super::frame::Bgra { width: 32, height: 32, data: [200, 120, 40, 255].repeat(32 * 32) }) }
     fn picture_file(&self) -> Box<dyn FnOnce() -> Option<String> + Send> { let p = self.picture.clone(); Box::new(move || p) }
+    fn clipboard_picture(&self) -> Option<Vec<u8>> { self.clipboard.clone() }
     fn program_file(&self) -> Option<super::programs::Program> { self.programs.iter().find(|p| p.id.starts_with("C:")).cloned() }
     fn about(&self, pid: u32) -> Option<Value> {
         let w = self.windows.iter().find(|w| Self::pid(&w.app) == pid)?;

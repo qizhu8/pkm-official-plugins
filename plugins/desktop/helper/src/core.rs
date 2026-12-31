@@ -288,6 +288,8 @@ pub trait Desktop: Send + open::Shell {
     /// He picks a picture, in a window of Windows.
     /// What asks him, to be called when nothing is locked: he takes his time.
     fn picture_file(&self) -> Box<dyn FnOnce() -> Option<String> + Send> { Box::new(|| None) }
+    /// The picture he copied last, as the clipboard has it (CF_DIB). Only after he clicked that it shall be taken from there.
+    fn clipboard_picture(&self) -> Option<Vec<u8>> { None }
     /// He picks one as a file, in a window of Windows.
     fn program_file(&self) -> Option<programs::Program> { None }
     /// The outermost window at a point: only its number, which is quick.

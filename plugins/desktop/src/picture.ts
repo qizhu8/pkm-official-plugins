@@ -10,7 +10,7 @@ import type { Manual } from "./store.js";
 export const WAYS = ["dots", "outlines", "sketch"] as const;
 /** Names of the program's own controls. `sizes`: buttons, or one slider. */
 export interface Tools { pen?: string; sizes?: string[]; fill?: string }
-export interface Wish { /** A file on this computer (png, jpeg). */ picture: string; way?: typeof WAYS[number]; seconds?: number; tools?: Tools; /** What is on the paper stays; only what is missing is drawn. */ goesOn?: boolean; seed?: number }
+export interface Wish { /** A file on this computer (png, jpeg), or one that the helper of this task has already. */ picture: string | { kept: number }; way?: typeof WAYS[number]; seconds?: number; tools?: Tools; /** What is on the paper stays; only what is missing is drawn. */ goesOn?: boolean; seed?: number }
 export interface Drawn { ok: boolean; why?: string; /** Of 100; a sketch has its brightness and its contours instead. */ like?: number; /** The most that this program's colours allow. */ most?: number; bright?: number; lines?: number; /** Places that stayed bare. */ bare?: number; strokes?: number; seconds?: number; way?: string; colours?: number; pens?: number; app?: string; /** The user took the mouse so often. */ taken?: number }
 
 /** What its manual says: the proven functions that draw, choose a size and fill, by their role, never by their names. */
@@ -31,7 +31,7 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
   let app: string | undefined, taken = 0;
   try {
     if (!(WAYS as readonly string[]).includes(way)) throw new Error(`way: ${WAYS.join(", ")}`);
-    const { picture } = await link.request<{ picture: number }>("paint.read", { path: wish.picture }, 30_000);
+    const picture = typeof wish.picture === "string" ? (await link.request<{ picture: number }>("paint.read", { path: wish.picture }, 30_000)).picture : wish.picture.kept;
     if (!(await task.myTurn())) throw new Error("the task is over");
     const place = await link.request<{ canvas: number[]; app: string }>("paint.canvas", {}, 20_000), has = await link.request<Has>("paint.tools", { canvas: place.canvas }, 20_000);
     app = place.app;

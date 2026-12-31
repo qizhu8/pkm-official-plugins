@@ -235,6 +235,7 @@ impl Desktop for SimBox {
     fn programs(&self) -> Vec<crate::core::programs::Program> { self.0.programs() }
     fn program_icon(&self, id: &str) -> Option<crate::core::frame::Bgra> { self.0.program_icon(id) }
     fn picture_file(&self) -> Box<dyn FnOnce() -> Option<String> + Send> { self.0.picture_file() }
+    fn clipboard_picture(&self) -> Option<Vec<u8>> { self.0.clipboard_picture() }
     fn program_file(&self) -> Option<crate::core::programs::Program> { self.0.program_file() }
     fn about(&self, pid: u32) -> Option<Value> { self.0.about(pid) }
     fn pressed(&self) -> Vec<String> { self.0.pressed() }
@@ -299,6 +300,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
                 sim.marked.push(p["app"].as_str().unwrap_or("chrome.exe").into());
             }
         }
+        "copied" => sim.clipboard = p["dib"].as_str().and_then(|d| base64::Engine::decode(&base64::engine::general_purpose::STANDARD, d).ok()),
         "atelier" => return Ok(json!({ "names": sim.show_atelier(p["seed"].as_u64().unwrap_or(1)) })),
         "over" => sim.show_over(),
         "viewer" => sim.show_viewer(p["part"].as_str().unwrap_or("")),
