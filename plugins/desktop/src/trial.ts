@@ -98,6 +98,8 @@ export class Stage {
 
   /** Where the time goes, for Copy result and for making it faster. */
   papers = 0; cleanings = 0;
+  /** For a task of his he is asked before anything is typed into a console; learning a program never does that. */
+  asksConsole = false;
   readonly time = new Timeline();
   async rest(ms: number) { const at = performance.now(); await new Promise<void>(r => setTimeout(r, ms)); this.time.count("waits", performance.now() - at); }
   async ask<T>(op: string, p: Record<string, unknown> = {}, ms = 20_000): Promise<T> {
@@ -114,7 +116,7 @@ export class Stage {
     if (this.guarded && !this.proven && !this.toTab && actions.some(a => !/^(move|wait|open)$/.test(String(a.type)))) throw new Lost("unsure", UNSURE);
     if (this.last) this.last.old = true;
     if (this.his !== null) for (const a of actions) if (a.type === "type") this.typed.push(String(a.text ?? ""));
-    const r = await this.ask<{ status: string; reason?: string; results?: Array<{ error?: string }> }>("act", { actions, speed: "fast" }, 60_000);
+    const at = performance.now(), r = await this.task.acts<{ status: string; reason?: string; results?: Array<{ error?: string }> }>({ actions, speed: "fast" }, 60_000, this.asksConsole).finally(() => this.time.count("hands", performance.now() - at));
     if (r.status === "interrupted" || r.status === "paused") throw new Interrupted("you took the mouse or the keyboard");
     if (r.status !== "completed") throw new Error(r.results?.map(x => x.error).find(Boolean) ?? r.reason ?? r.status);
   }

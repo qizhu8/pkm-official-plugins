@@ -295,6 +295,12 @@ impl SimDesktop {
         self.windows.insert(0, win("Code.exe", "PKM - notes - Visual Studio Code", Rect { x: 0, y: 0, width: 1280, height: 760 }, [30, 30, 30], vec![el("edit", "Terminal", 10, 600, 900, 150)]));
     }
 
+    /// A drawing program with a console in it.
+    pub fn show_console(&mut self) {
+        self.windows.insert(0, win("cad.exe", "Part - CAD", Rect { x: 100, y: 60, width: 900, height: 640 }, [240, 240, 240], vec![el("button", "Make a disc", 120, 100, 120, 30), el("edit", "Python Console", 120, 500, 800, 150)]));
+        self.windows[0].elements[1].value = Some("Python 3.11\n>>> ".into());
+    }
+
     pub fn show_password_dialog(&mut self) {
         let mut pwd = vec![el("edit", "Password", 470, 330, 340, 30), el("button", "Sign in", 690, 380, 120, 30)];
         pwd[0].password = true;
