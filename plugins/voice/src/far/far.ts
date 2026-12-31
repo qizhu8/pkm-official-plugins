@@ -15,10 +15,10 @@ import { connect, type Line } from "./seal.js";
 
 /** The computer he chose with a click, and its key at that moment: with another key it is not that one any more. */
 export interface Chosen { hostId: string; alias: string; key: string; /** It could listen when he chose it. */ ear?: boolean; /** Its voice speaks too. */ voice: boolean }
-export interface FarTimes { /** An answer to a short question. */ answer: number; /** After it was gone, it is asked again so soon while he talks. */ again: number; /** While he talks it is kept awake. */ keep: number; /** One message of a voice. */ sound: number; /** Known to be there, or gone, for so long. */ fresh: number; /** A sentence that nobody here can read waits. */ longest: number }
+export interface FarTimes { /** An answer to a short question. */ answer: number; /** After it was gone, it is asked again so soon while he talks. */ again: number; /** While he talks it is kept awake. */ keep: number; /** One message of a voice. */ sound: number; /** Known to be there, or gone, for so long. */ fresh: number; /** After so long its models have ended: when he was done there, and when it was woken and nothing came. */ over: number; rest: number; /** A sentence that nobody here can read waits. */ longest: number }
 /** When only that computer can listen, a sentence waits for it so long. Its model needs some seconds to load the first time. */
-const LONGEST_MS = 25_000, LATELY_MS = 60_000;
-const TIMES: FarTimes = { answer: 4000, again: 5000, keep: 40_000, sound: POLL_MS + 1000, fresh: 20_000, longest: LONGEST_MS };
+const LONGEST_MS = 25_000, LATELY_MS = 60_000, COLD_MS = 7000;
+const TIMES: FarTimes = { answer: 4000, again: 5000, keep: 40_000, sound: POLL_MS + 1000, fresh: 20_000, over: 13_000, rest: 70_000, longest: LONGEST_MS };
 const PATIENT_MS = 12_000, NAMES = 160;
 
 export async function askFar(ctx: PluginContext, node: string, args: object, ms: number): Promise<any> {
@@ -82,7 +82,16 @@ export class Far {
   wake(): Promise<void> {
     if (this.changed) return this.look();
     return this.once(async () => {
-      try { const { m } = await this.do({ op: "wake", voice: this.voiceToo && this.to.voice }, this.times.answer); this.set(m.can.ear || !!m.can.voice, m.can); }
+      try {
+        const { m } = await this.do({ op: "wake", voice: this.voiceToo && this.to.voice }, this.times.answer);
+        const now = Date.now();
+        // Its models end some seconds after he was done, or a minute after it was woken for nothing: then they load again.
+        if (!this.wokenAt || (this.overAt ? now - this.overAt > this.times.over : now - this.busyAt > this.times.rest)) this.wokenAt = now;
+        this.busyAt = now; this.overAt = 0;
+        this.readyAt = typeof m.left === "number" ? now + m.left : null;
+        this.set(m.can.ear || !!m.can.voice, m.can);
+        if (this.left > 0) this.onChange();
+      }
       catch (error) { this.ctx.log.info?.(`${this.to.alias}: ${(error as Error).message}`); this.set(false); }
     });
   }
@@ -94,7 +103,7 @@ export class Far {
   need(more: number) {
     this.open += more;
     if (more > 0) void (this.at ? Promise.resolve() : this.look()).then(() => this.wake());
-    if (this.open <= 0) { this.voiceToo = false; if (this.up) void this.do({ op: "over" }, 2000).catch(() => undefined); }
+    if (this.open <= 0) { this.voiceToo = false; this.overAt = Date.now(); if (this.up) void this.do({ op: "over" }, 2000).catch(() => undefined); }
     this.watch();
   }
   /** Somebody waits for an answer that is spoken. */
@@ -118,6 +127,18 @@ export class Far {
   }
 
   private readAt = 0;
+  /** He talked there, or it was woken. */
+  private busyAt = 0;
+  /** When its models can work, as it said itself; an older one does not say it. */
+  private readyAt: number | null = null;
+  private wokenAt = 0;
+  private overAt = 0;
+  /** Until a sentence is read there without waiting for the model, in ms. */
+  get left(): number {
+    if (!this.up || !this.can.ear) return 0;
+    if (this.readyAt !== null) return Math.max(0, this.readyAt - Date.now());
+    return this.readAt > this.wokenAt || !this.wokenAt ? 0 : Math.max(0, this.wokenAt + COLD_MS - Date.now());
+  }
   /** From the end of a sentence here to its text from there, the last one. */
   tookMs: number | null = null;
   /**
@@ -130,7 +151,7 @@ export class Far {
     for (let tries = 1; ; tries++) {
       if (!this.up && !how.live) await this.look();
       const read = await this.read(pcm, first, names, wishes, wait, how.answer), there = this.up && this.can.ear;
-      if (read) { this.readAt = Date.now(); const { sure: _s, readings: _r, ...plain } = read; return how.answer ? read : plain; }
+      if (read) { this.readAt = this.busyAt = Date.now(); this.readyAt = null; const { sure: _s, readings: _r, ...plain } = read; return how.answer ? read : plain; }
       // It answers, and finds no words in it: a noise.
       if (there && tries > 1 && Date.now() - this.readAt < LATELY_MS) return { text: "" };
       if (this.changed || Date.now() >= until) return there && !how.live ? { text: "" } : null;

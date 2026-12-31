@@ -237,6 +237,7 @@ PKM.i18n.register("en", {
   "fa.no": "No",
   "ca.place.here": "→ this computer",
   "ca.place.nowhere": "{name} cannot be reached",
+  "ca.place.soon": "getting ready… {n} s",
   "ca.place.ms": "Last sentence: {n} s",
   "fa.now.both": "You are heard on {name}, and its voice speaks.",
   "fa.now.ear": "You are heard on {name}.",

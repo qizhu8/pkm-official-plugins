@@ -279,7 +279,7 @@ export class Service {
   where(): Where | null {
     if (!this.far) return null;
     const on = this.heardOn(), f = this.far, lines = this.lines(f.to.alias, f.changed ? "changed" : f.up ? "ready" : "away");
-    return on ? { at: "server", name: on, lines, ...(f.tookMs !== null ? { ms: f.tookMs } : {}) } : { at: this.listening() ? "here" : "nowhere", name: f.to.alias, lines };
+    return on ? { at: "server", name: on, lines, ...(f.tookMs !== null ? { ms: f.tookMs } : {}), ...(!this.listening() && f.left > SOON_MS ? { left: f.left } : {}) } : { at: this.listening() ? "here" : "nowhere", name: f.to.alias, lines };
   }
   listensThere(): string | null { return this.onlyThere() ? this.far!.to.alias : null; }
   ear(): Hearing | null {
@@ -619,10 +619,12 @@ export class Service {
   async dispose() { this.far?.close(); this.aloud.stop(); this.dictation?.end(); await this.vscode.close(true); await this.calls.close(); void this.host?.stop(); await Promise.all([...this.locals.map(v => v.stop()), ...[...this.ears.values(), this.lone].map(e => e.stop()), this.better?.stop(), this.tidy?.stop(), this.thinker?.stop()]); }
 }
 
+/** Shorter is not worth a word. */
+const SOON_MS = 700;
 /** How it ended when this computer was to get a recognizer; nothing is known: it has none. */
 export type Ending = "blocked" | "broken";
 const ENDED: Record<Ending | "none", [en: string, zh: string]> = { none: ["Voice model not found", "没有找到语音模型"], blocked: ["download blocked by your administrator", "下载被管理员拦截"], broken: ["the download broke off", "下载中断"] };
-export interface Where { at: "here" | "server" | "nowhere"; name: string; lines: Localized[]; /** From a sentence to its text, the last time. */ ms?: number }
+export interface Where { at: "here" | "server" | "nowhere"; name: string; lines: Localized[]; /** From a sentence to its text, the last time. */ ms?: number; /** Its models are still loading: about so many ms. */ left?: number }
 const goesTo = (name: string) => L(`Your voice goes from this computer to ${name}, is written down there and not kept. Nothing goes to anybody else.`, `你的声音会从这台电脑传到 ${name}，在那里写成文字，不保存。不会传给别人。`);
 const partName = (m: Model) => catalog("linux-x64").find(p => p.id === m.part)!.name.replace(/ \(.*$/, "").replace(/ (?:zh-en|[\d.]+B)$/, "");
 const gb = (mb: number) => Math.ceil((mb + 400) / 1024);
@@ -703,12 +705,13 @@ async function keptAway(error: unknown): Promise<boolean> {
 }
 /** What the user is told when a download fails; the exact error is in the log. */
 function told(error: unknown): { error: SetupError; words: [en: string, zh: string] } {
-  const e = error as { code?: string; message?: string; need?: number; free?: number; host?: string; cause?: { code?: string } }, code = e.code ?? e.cause?.code ?? "";
+  const e = error as { code?: string; message?: string; need?: number; free?: number; host?: string; cause?: { code?: string; message?: string } }, net = /^pkm egress/.test(e.cause?.message ?? e.message ?? ""), code = net ? "ENETWORK" : e.code ?? e.cause?.code ?? "";
   const text = code === "SPACE" ? [`There is not enough room on the disk: ${e.need} MB are needed, ${e.free} MB are free.`, `磁盘空间不够：需要 ${e.need} MB，还剩 ${e.free} MB。`]
     : code === "ENOSPC" ? ["The disk is full.", "磁盘已满。"]
     : code === "DAMAGED" || /^Z_/.test(code) ? ["What arrived is not the published file, so it was thrown away. Try again.", "下载到的不是发布的文件，已经删除。请重试。"]
     : code === "BLOCKED" ? [`Your administrator blocks ${e.host ?? "the publisher"}, or this network does. Only they can allow it.`, `管理员或这个网络拦截了 ${e.host ?? "发布者"}，只有他们能放行。`]
     : code === "HTTP" ? ["The publisher's server does not give the file now. Try again later.", "发布者的服务器现在没有提供这个文件。请稍后重试。"]
+    : (e as { held?: boolean }).held ? ["Everything is downloaded, but another program has a file of it open, perhaps the virus scanner. Try again in a minute; nothing is downloaded twice.", "已经下载完了，但有别的程序正在使用其中的文件，可能是杀毒软件。请过一分钟重试，不用重新下载。"]
     : /^(?:EBUSY|EPERM|EACCES|ENOTEMPTY)$/.test(code) ? ["Another program has a file of it open, perhaps the virus scanner. Try again in a minute.", "有别的程序正在使用其中的文件，可能是杀毒软件。请过一分钟重试。"]
     : /^(?:E[A-Z]+|UND_ERR_\w+)$/.test(code) || /fetch failed|terminated|network/i.test(e.message ?? "") ? ["The connection broke off, or this network does not allow it. Check the internet and try again.", "连接中断，或者这个网络不允许下载。请检查网络后重试。"]
     : ["Something went wrong. Try again.", "出了点问题，请重试。"];
@@ -784,6 +787,14 @@ const setUp: ReturnType<typeof setupProvider> = (() => {
     return run(agreed > 0 && bytes <= agreed * 1.05 ? { ...p, confirmBytes: bytes } : p, ctx, call);
   } };
 })();
+/** `{ ev: "preparing", ms }` about once a second while the models of the other computer load: he may wait with speaking. Then `{ ev: "prepared" }`. What he says meanwhile is not lost. */
+function preparing(engine: Hearing, tell: (e: object) => void) {
+  let said = 0, shown = 0;
+  return () => {
+    const { left } = engine;
+    if (left > SOON_MS) { if (Date.now() - said > 900) { said = Date.now(); shown++; tell({ ev: "preparing", ms: Math.ceil(left / 1000) * 1000 }); } } else if (shown) { shown = 0; tell({ ev: "prepared" }); }
+  };
+}
 /** Sound as it comes from another plugin (a meeting, a recording) → text. When it is another computer, first and each time it changes: `{ ev: "where", at, name?, lines?, ms? }`. */
 async function hearStream(s: Service, call: CallInfo, names?: () => Promise<readonly unknown[]>) {
   const engine = s.ear();
@@ -804,9 +815,10 @@ async function hearStream(s: Service, call: CallInfo, names?: () => Promise<read
     const v = new Trial(); if (trial.mute === "silent") v.add(Buffer.alloc(2));
     writing = writing.then(() => call.stream!.write(`${JSON.stringify({ ev: "silent", ...v.verdict(null, "ready") })}\n`)).catch(() => undefined);
   };
-  const place = () => { const w = s.where() ?? { at: "here" as const }, now = `${w.at}|${"lines" in w ? JSON.stringify(w.lines) : ""}`; if (now === (sign || "here|")) return; sign = now; writing = writing.then(() => call.stream!.write(`${JSON.stringify({ ev: "where", ...w })}\n`)).catch(() => undefined); };
+  const place = () => { const { left: _left, ...w } = s.where() ?? { at: "here" as const, left: 0 }, now = `${w.at}|${"lines" in w ? JSON.stringify(w.lines) : ""}`; if (now === (sign || "here|")) return; sign = now; writing = writing.then(() => call.stream!.write(`${JSON.stringify({ ev: "where", ...w })}\n`)).catch(() => undefined); };
   place();
-  const watching = setInterval(() => { place(); quiet(); }, 500);
+  const patience = preparing(engine, e => { writing = writing.then(() => call.stream!.write(`${JSON.stringify(e)}\n`)).catch(() => undefined); });
+  const watching = setInterval(() => { place(); quiet(); patience(); }, 500);
   const ready = names && !engine.alone ? engine.engine.readWith(new Uint8Array(0), []).catch(() => undefined) : null;
   try {
     const input = call.input![Symbol.asyncIterator]();
@@ -836,9 +848,10 @@ const SILENT_MS = 6000, TRY_MS = 15_000;
 async function tryMicrophone(s: Service, call: CallInfo): Promise<Tried> {
   const write = (e: object) => call.stream!.write(`${JSON.stringify(e)}\n`).catch(() => undefined), trial = new Trial(), hearing = s.ear(), waiting: Uint8Array[] = [], input = call.input![Symbol.asyncIterator]();
   let ears: "ready" | "away" | "none" = hearing ? "ready" : "none", ear: ReturnType<Hearing["listen"]> | null = null, over: () => void = () => undefined, said = false;
-  const enough = new Promise<"over">(r => { over = () => r("over"); }), timer = setTimeout(over, TRY_MS);
+  const enough = new Promise<"over">(r => { over = () => r("over"); }), began = Date.now(), timer = setInterval(() => { if (Date.now() - began > TRY_MS + (hearing?.left ?? 0)) over(); }, 500);
   void write({ ev: "say", text: SAY });
   void write({ ev: "where", ...(s.where() ?? { at: "here" }) });
+  const patience = hearing && preparing(hearing, e => void write(e)), waits = setInterval(() => patience?.(), 500);
   const ready = hearing?.start().then(() => {
     ear = hearing.listen(e => {
       if (e.ev === "partial") void write(e);
@@ -863,7 +876,7 @@ async function tryMicrophone(s: Service, call: CallInfo): Promise<Tried> {
     const verdict = trial.verdict(s.where(), ears);
     await write({ ev: "verdict", ...verdict });
     return verdict;
-  } finally { clearTimeout(timer); (ear as ReturnType<Hearing["listen"]> | null)?.close(); }
+  } finally { clearInterval(timer); clearInterval(waits); (ear as ReturnType<Hearing["listen"]> | null)?.close(); }
 }
 
 /** A text as one sound, for whoever may have it (`started`, `stepOf`). It is only made here, never played. */

@@ -4,6 +4,7 @@ import { AsyncLocalStorage, AsyncResource } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { spawnProcess } from "@pkm/sdk/process";
 import { AccessError, Audit, Grants, redact, type GrantKind } from "./agent.js";
 import { Capture, deleteRecording, listRecordings, parseWav, recordingFile, type RecordingMeta } from "./audio.js";
 import { forHost, parseCookies, toJson, toNetscape, type Cookie } from "./cookies.js";
@@ -135,7 +136,9 @@ const jobHost: JobHost = {
 const jobs = new Jobs(() => current, jobHost);
 /** The user's own steps, recorded and done again. */
 const recorder: Recorder = new Recorder({ ctx: () => current, identities: () => store.list().map(i => i.id), folder: id => store.folder(id),
-  microphone: w => ({ open: async sound => await w.label.frame?.listen(sound) ?? "window", close: async () => { await w.label.frame?.quiet(); } }), audit: entry => audit.append(entry as Parameters<Audit["append"]>[0]) });
+  microphone: w => ({ open: async (sound, name) => await w.label.frame?.listen(sound, name) ?? "window", all: async () => await w.label.frame?.microphones() ?? { names: [], now: "" }, close: async () => { await w.label.frame?.quiet(); } }), audit: entry => audit.append(entry as Parameters<Audit["append"]>[0]),
+  // Windows shows its own page; nothing is changed.
+  ...(process.platform === "win32" ? { privacy: () => { spawnProcess(path.join(process.env.SystemRoot ?? "C:\\Windows", "explorer.exe"), ["ms-settings:privacy-microphone"], { stdio: "ignore", detached: true }).on("error", () => undefined).unref(); } } : {}) });
 const repeats = new Repeats(recorder, {
   ctx: () => current, windows: windowOf, driver: (w, tab) => driverOf(w, tab).driver,
   ask: (w, _tab, url, risk, approval) => askHim(w, url, risk, approval),
@@ -2676,6 +2679,8 @@ function userApi() {
     "record.mic": u("record.mic", p => recorder.mic(p.on)),
     /** `{ yes }`: his answer whether another computer of his may listen. */
     "record.there": u("record.there", p => recorder.there(p.yes)),
+    /** The test of his microphone in the bar: `{ do: "start" | "next" | "again" | "end" }`. */
+    "record.test": u("record.test", p => recorder.test(p.do)),
     "record.stop": u("record.stop", () => recorder.stop()),
     "record.list": u("record.list", async () => ({ recordings: recorder.list() })),
     "record.get": u("record.get", async p => recorder.get(p.id)),
