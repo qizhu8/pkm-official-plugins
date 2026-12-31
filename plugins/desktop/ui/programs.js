@@ -141,5 +141,20 @@
     if (missing?.app === app) return;
     missing = { app, then }; chosen = null; input.value = ""; say(t("dc.which.gone", { name }));
   }
-  window.Chooser = { mount, lost, face, sure, names, called, icon, take, get chosen() { return chosen; }, get id() { return chosen && (chosen.id ? { id: chosen.id } : { window: chosen.window }); } };
+  /** A program that is let go over the dock. Its place is only told by VS Code's own list of files, or as text; of a file of Windows' Explorer a page learns only the name. */
+  function drops(bar, begin) {
+    const has = e => [...e.dataTransfer?.types ?? []].some(x => /^(Files|text\/uri-list|text\/plain|application\/vnd\.code\.uri-list)$/i.test(x));
+    bar.ondragover = e => { if (!has(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; bar.classList.add("drop"); };
+    bar.ondragleave = e => { if (!bar.contains(e.relatedTarget)) bar.classList.remove("drop"); };
+    bar.ondrop = e => {
+      if (!has(e)) return;
+      e.preventDefault(); bar.classList.remove("drop");
+      const of = kind => e.dataTransfer.getData(kind).split(/[\r\n]+/).map(x => x.trim()).find(x => x && !x.startsWith("#")) ?? "", uri = of("application/vnd.code.uri-list") || of("text/uri-list"), text = of("text/plain");
+      const path = /^file:/i.test(uri) ? decodeURIComponent(new URL(uri).pathname).replace(/^\/(?=[A-Za-z]:)/, "").replaceAll("/", "\\") : /^"?[A-Za-z]:[\\/]/.test(text) ? text : "", name = e.dataTransfer.files?.[0]?.name ?? "";
+      if (!path && !name) return;
+      begin();
+      if (path) { input.value = path; void ask(); } else say(t("dc.which.dropped", { name }));
+    };
+  }
+  window.Chooser = { mount, drops, lost, face, sure, names, called, icon, take, get chosen() { return chosen; }, get id() { return chosen && (chosen.id ? { id: chosen.id } : { window: chosen.window }); } };
 })();

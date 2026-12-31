@@ -175,7 +175,7 @@ export class Loop {
   /** The picture he gave, stroke by stroke; how good it became is read from the paper. `over`: something is on it already. */
   private async byPicture(over = false): Promise<null> {
     if (over) await this.stage.open(this.o.app, 4000).catch(() => undefined);
-    const { trail } = this.task, id = trail.begin({ words: this.w.drawIt, how: "hand" }), seconds = Math.min(240, this.o.limits.minutes * 60);
+    const { trail } = this.task, id = trail.begin({ words: this.w.drawIt, how: "action", name: words(this.lang).picture.action, run: this.runs = randomUUID(), ref: { automation: "draw_picture", app: this.m.app } }), seconds = Math.min(240, this.o.limits.minutes * 60);
     let r: Drawn = await this.task.timed("act", drawPicture(this.task, { picture: this.file!, seconds: this.task.timing.drawS ?? DRAW_S }, this.m));
     if (r.ok && r.like !== undefined && r.like < (r.most ?? 100) * .8 && !this.task.final) r = await this.task.timed("act", drawPicture(this.task, { picture: this.file!, seconds, goesOn: true }, this.m));
     this.note("picture", { ...r });

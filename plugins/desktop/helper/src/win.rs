@@ -48,7 +48,7 @@ use windows::Win32::System::Registry::*;
 use windows::Win32::System::RemoteDesktop::{ProcessIdToSessionId, WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
 use windows::Win32::System::StationsAndDesktops::*;
 use windows::Win32::System::Threading::*;
-use windows::Win32::System::Variant::{VARIANT, VT_BOOL, VT_I4};
+use windows::Win32::System::Variant::*;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -80,6 +80,21 @@ pub(crate) fn truth(v: &VARIANT) -> Option<bool> {
 fn whole(v: &VARIANT) -> Option<i32> {
     let v = unsafe { &v.Anonymous.Anonymous };
     (v.vt == VT_I4).then(|| unsafe { v.Anonymous.lVal })
+}
+
+/// A value in words. None: an object, as for letters that look different in one text.
+fn said(v: &VARIANT) -> Option<String> {
+    let v = unsafe { &v.Anonymous.Anonymous };
+    unsafe {
+        match v.vt {
+            t if t == VT_I4 => Some(v.Anonymous.lVal.to_string()),
+            t if t == VT_BOOL => Some(v.Anonymous.boolVal.0.to_string()),
+            t if t == VT_R8 => Some(v.Anonymous.dblVal.to_string()),
+            t if t == VT_BSTR => Some(v.Anonymous.bstrVal.to_string()),
+            t if t == VT_EMPTY => Some(String::new()),
+            _ => None,
+        }
+    }
 }
 
 fn rect_of(r: RECT) -> Rect {
@@ -1170,6 +1185,30 @@ impl Desktop for WinDesktop {
         }
     }
 
+    fn texts(&self) -> Option<Vec<crate::core::Text>> {
+        let front = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) };
+        if !self.may_ask_front() || self.0.is_mute(&window_info(front)) {
+            return None;
+        }
+        unsafe {
+            let uia = uia()?;
+            let kind = |k: UIA_CONTROLTYPE_ID| uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(k.0)).ok();
+            let both = uia.CreateOrCondition(&kind(UIA_DocumentControlTypeId)?, &kind(UIA_EditControlTypeId)?).ok()?;
+            let all = uia.ElementFromHandle(front).ok()?.FindAll(TreeScope_Descendants, &both).ok()?;
+            const MOST: i32 = 200_000;
+            const LOOKS: [UIA_TEXTATTRIBUTE_ID; 8] = [UIA_FontNameAttributeId, UIA_FontSizeAttributeId, UIA_FontWeightAttributeId, UIA_IsItalicAttributeId, UIA_ForegroundColorAttributeId, UIA_BackgroundColorAttributeId, UIA_UnderlineStyleAttributeId, UIA_HorizontalTextAlignmentAttributeId];
+            Some((0..all.Length().ok()?.min(60)).filter_map(|i| all.GetElement(i).ok()).filter(|e| !e.CurrentIsPassword().map_or(true, |p| p.as_bool()) && !e.CurrentIsOffscreen().map_or(false, |o| o.as_bool())).map(|e| {
+                let range = e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok().and_then(|p| p.DocumentRange().ok());
+                let text = range.as_ref().and_then(|r| r.GetText(MOST).ok()).map(|t| t.to_string()).or_else(|| e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok()?.CurrentValue().ok().map(|v| v.to_string()));
+                // A text that is longer than that is not known to its end.
+                let text = text.filter(|t| t.encode_utf16().count() < MOST as usize);
+                // An attribute that differs within the text comes as an object, not as a value.
+                let look = range.and_then(|r| LOOKS.iter().map(|a| r.GetAttributeValue(*a).ok().and_then(|v| said(&v))).collect::<Option<Vec<_>>>()).map(|v| v.join("|"));
+                crate::core::Text { role: role_name(e.CurrentControlType().map(|t| t.0).unwrap_or(0)).into(), name: e.CurrentName().map(|n| n.to_string()).unwrap_or_default().chars().take(200).collect(), rect: e.CurrentBoundingRectangle().map(rect_of).unwrap_or_default(), text, look }
+            }).collect())
+        }
+    }
+
     fn ui_tree(&self, max_nodes: usize, depth: usize) -> Option<Vec<Node>> {
         // The same window is asked about and read, also when another one comes to the front meanwhile.
         let front = unsafe { GetForegroundWindow() };
@@ -1213,6 +1252,7 @@ impl Desktop for WinDesktop {
         if let Some(id) = programs::id_of(pid) { a["id"] = json!(id); }
         Some(a)
     }
+    fn about_file(&self, path: &str) -> Option<Value> { about_file(path) }
     fn programs(&self) -> Vec<crate::core::programs::Program> { programs::list() }
     fn program_icon(&self, id: &str) -> Option<Bgra> { programs::icon(id) }
     fn picture_file(&self) -> Box<dyn FnOnce() -> Option<String> + Send> { Box::new(programs::picture) }
@@ -2457,7 +2497,12 @@ fn about_program(pid: u32) -> Option<Value> {
         let found = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, windows::core::PWSTR(path.as_mut_ptr()), &mut n);
         let _ = CloseHandle(process);
         found.ok()?;
-        let file = String::from_utf16_lossy(&path[..n as usize]);
+        about_file(&String::from_utf16_lossy(&path[..n as usize]))
+    }
+}
+/// What a program file says of itself: its names, its maker and its version.
+fn about_file(file: &str) -> Option<Value> {
+    unsafe {
         let exe = file.rsplit(['\\', '/']).next().unwrap_or("").to_string();
         let mut out = json!({ "exe": exe, "path": file });
         let name: Vec<u16> = file.encode_utf16().chain([0]).collect();

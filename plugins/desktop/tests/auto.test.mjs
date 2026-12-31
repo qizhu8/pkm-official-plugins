@@ -7,6 +7,7 @@ import path from "node:path";
 import { describe, test } from "node:test";
 import { landscape } from "./support/hills.mjs";
 import { act, setup, skip } from "./support/session.mjs";
+import { wiki } from "./support/wiki.mjs";
 
 const STORED = fs.readFileSync(new URL("./fixtures/paint-2026-12-30.json", import.meta.url), "utf8"), USER = { actor: "user:local", userAction: true }, parts = l => ({ text: JSON.stringify({ parts: l }) });
 /** As the real model answered on 2026-12-31: red and blue are said, but nothing chooses them. */
@@ -72,6 +73,17 @@ describe("a program with proven functions", { concurrency: 14 }, () => {
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
     assert.match(e.r.result.summary, /^The picture is drawn: \d+ of \d+ % possible with the colours of Paint\.$/);
     assert.equal(e.calls(), 1);
+  });
+  test("his sentence, and Find: looked up after his click only, shown with its maker, drawn after his Yes; the list names the Action with its run", { skip, timeout: 60_000 }, async t => {
+    const w = wiki(), was = globalThis.fetch; globalThis.fetch = w.get; t.after(() => { globalThis.fetch = was; });
+    const e = await go(t, [() => { assert.equal(w.asked.length, 0); return { text: '{"needs": "picture", "subject": "Liberty Leading the People"}' }; }, () => assert.fail("a second question")], LIBERTY, { answer: "allow:give:find", during: async e => {
+      const r = await e.until(e.taskId, x => x.trail?.asks || x.endedAt, 20_000);
+      assert.match(r.trail.asks?.text ?? r.result?.summary, /^“Liberty Leading the People”, Eugène Delacroix\. Wikimedia Commons, free to use\. This one\?$/);
+      await e.call("trail.answer", { taskId: e.taskId, ask: r.trail.asks.id, button: "yes" });
+    } });
+    assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
+    assert.match(e.r.result.summary, /^The picture is drawn: \d+ of \d+ % possible/);
+    assert.deepEqual(e.r.trail.steps.map(s => [s.how, s.name, s.state, s.run?.length]), [["action", "Draw a picture", "done", 36]]);
   });
   test("only a simple sketch: its parts are named; looked at once after two of them, and what goes wrong is asked", { skip, timeout: 60_000 }, async t => {
     const part = (name, y, colour) => ({ name, do: "shapes/draw-a-rectangle-shape", at: [[[.3, y], [.7, y + .12]]], colour, shape: "rectangle" });

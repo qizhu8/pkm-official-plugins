@@ -15,7 +15,7 @@
     "ru": "Управление рабочим столом"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.7.0-beta.25",
+  "version": "0.7.0-beta.26",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -1693,6 +1693,468 @@
       {
         "calls": {
           "capability": "pkm.desktop",
+          "method": "picture.read"
+        },
+        "card": {
+          "name": "read_picture",
+          "title": {
+            "en": "Get a picture",
+            "zh-hans": "取一张图片"
+          },
+          "about": {
+            "en": "From a file, the clipboard, or by its name: then a free one from Wikipedia. Gives the file.",
+            "zh-hans": "来自文件、剪贴板，或按名字从维基百科取一张可自由使用的图片。给出图片文件。"
+          },
+          "version": "1.0",
+          "when": "Use this when a picture is needed as a file: one the user named (a painting, a photo he has), or the one in the clipboard. Names are looked up on Wikipedia, public domain only.",
+          "notWhen": "The picture is on the screen now: capture takes it.",
+          "asks": [
+            "get the picture of Liberty Leading the People",
+            "take the picture from the clipboard",
+            "找《自由引导人民》这幅画"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "picture"
+            ],
+            "properties": {
+              "picture": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000,
+                "description": "A file, clipboard, or its name",
+                "title": "Picture",
+                "titles": {
+                  "zh-hans": "图片"
+                }
+              },
+              "number": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8,
+                "title": "Which one found",
+                "titles": {
+                  "zh-hans": "第几张"
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "file",
+              "width",
+              "height"
+            ],
+            "properties": {
+              "file": {
+                "type": "string",
+                "kind": "file"
+              },
+              "title": {
+                "type": "string"
+              },
+              "by": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "width": {
+                "type": "integer"
+              },
+              "height": {
+                "type": "integer"
+              },
+              "others": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "effects": [
+            "read"
+          ],
+          "again": "safe",
+          "proof": [
+            "$output.width > 0"
+          ],
+          "reasons": {
+            "no-picture": {
+              "en": "No such picture was found",
+              "zh-hans": "没有找到这样的图片"
+            }
+          },
+          "runs": {
+            "platforms": [
+              "windows"
+            ],
+            "longest": 120
+          }
+        }
+      },
+      {
+        "calls": {
+          "capability": "pkm.desktop",
+          "method": "picture.draw"
+        },
+        "card": {
+          "name": "draw_picture",
+          "title": {
+            "en": "Draw a picture",
+            "zh-hans": "画一张图片"
+          },
+          "about": {
+            "en": "Draws a picture file stroke by stroke in a drawing program and says how like it became. A paper with something on it is not touched.",
+            "zh-hans": "在画图程序里一笔一笔画出图片，并说明有多像。纸上已有内容时不会动它。"
+          },
+          "version": "1.0",
+          "when": "Use this when a picture that is there as a file is to be drawn in a drawing program on the screen (Paint, GIMP and others), stroke by stroke. It finds paper and colours by looking.",
+          "notWhen": "The picture only has to be shown or put into the program: open or paste the file.",
+          "asks": [
+            "draw this picture in Paint",
+            "在画图里把这张图画出来",
+            "copy this painting by hand"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "picture"
+            ],
+            "properties": {
+              "picture": {
+                "type": "string",
+                "kind": "file",
+                "minLength": 1,
+                "maxLength": 1000,
+                "title": "Picture",
+                "titles": {
+                  "zh-hans": "图片"
+                }
+              },
+              "program": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "title": "Program",
+                "titles": {
+                  "zh-hans": "程序"
+                }
+              },
+              "way": {
+                "type": "string",
+                "enum": [
+                  "dots",
+                  "outlines",
+                  "sketch"
+                ],
+                "title": "Way of drawing",
+                "titles": {
+                  "zh-hans": "画法"
+                }
+              },
+              "seconds": {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 3600,
+                "title": "Seconds",
+                "titles": {
+                  "zh-hans": "秒数"
+                }
+              },
+              "goes_on": {
+                "type": "boolean",
+                "title": "Draw over what is there",
+                "titles": {
+                  "zh-hans": "在已有内容上继续画"
+                }
+              },
+              "more": {
+                "type": "boolean",
+                "title": "Another step follows here",
+                "titles": {
+                  "zh-hans": "后面还有步骤"
+                }
+              },
+              "tools": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "pen": {
+                    "type": "string"
+                  },
+                  "sizes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 12
+                  },
+                  "fill": {
+                    "type": "string"
+                  }
+                },
+                "title": "Tools by name",
+                "titles": {
+                  "zh-hans": "工具名称"
+                }
+              },
+              "task": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "like",
+              "most",
+              "good",
+              "strokes",
+              "seconds",
+              "program"
+            ],
+            "properties": {
+              "like": {
+                "type": "number"
+              },
+              "most": {
+                "type": "number"
+              },
+              "good": {
+                "type": "boolean"
+              },
+              "bare": {
+                "type": "number"
+              },
+              "strokes": {
+                "type": "integer"
+              },
+              "seconds": {
+                "type": "integer"
+              },
+              "way": {
+                "type": "string"
+              },
+              "program": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              }
+            }
+          },
+          "effects": [
+            "write-local"
+          ],
+          "again": "once",
+          "counts": {
+            "en": "seconds",
+            "zh-hans": "秒"
+          },
+          "resumes": true,
+          "proof": [
+            "$output.like > 0"
+          ],
+          "choices": {
+            "draw-over": {
+              "en": "Draw over it",
+              "zh-hans": "直接画在上面"
+            }
+          },
+          "reasons": {
+            "different": {
+              "en": "The window is not as it was expected",
+              "zh-hans": "窗口和预期的不一样"
+            },
+            "covered": {
+              "en": "Another window is in front",
+              "zh-hans": "被其他窗口挡住了"
+            },
+            "needs-ok": {
+              "en": "You did not allow it",
+              "zh-hans": "你没有允许"
+            },
+            "paper-used": {
+              "en": "Something is on the paper already",
+              "zh-hans": "纸上已经有内容"
+            }
+          },
+          "runs": {
+            "platforms": [
+              "windows"
+            ],
+            "longest": 14400
+          }
+        }
+      },
+      {
+        "calls": {
+          "capability": "pkm.desktop",
+          "method": "picture.check"
+        },
+        "card": {
+          "name": "check_drawing",
+          "title": {
+            "en": "Compare a drawing, and mend it",
+            "zh-hans": "对比画作并补画"
+          },
+          "about": {
+            "en": "Says how like the picture the drawing is. With seconds to mend, what is missing is drawn, too.",
+            "zh-hans": "说明画得有多像原图。给出补画秒数时，还会补上缺的部分。"
+          },
+          "version": "1.0",
+          "when": "Use this after a picture was drawn in a drawing program, to measure on the screen how like the picture it is and to draw what is still missing.",
+          "notWhen": "Nothing was drawn yet: draw_picture does that and measures, too.",
+          "asks": [
+            "how like the picture is it",
+            "补画缺的部分",
+            "finish the drawing"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "picture"
+            ],
+            "properties": {
+              "picture": {
+                "type": "string",
+                "kind": "file",
+                "minLength": 1,
+                "maxLength": 1000,
+                "title": "Picture",
+                "titles": {
+                  "zh-hans": "图片"
+                }
+              },
+              "program": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "title": "Program",
+                "titles": {
+                  "zh-hans": "程序"
+                }
+              },
+              "way": {
+                "type": "string",
+                "enum": [
+                  "dots",
+                  "outlines",
+                  "sketch"
+                ],
+                "title": "Way of drawing",
+                "titles": {
+                  "zh-hans": "画法"
+                }
+              },
+              "repair": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 600,
+                "title": "Seconds to mend",
+                "titles": {
+                  "zh-hans": "补画秒数"
+                }
+              },
+              "more": {
+                "type": "boolean",
+                "title": "Another step follows here",
+                "titles": {
+                  "zh-hans": "后面还有步骤"
+                }
+              },
+              "task": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "like",
+              "most",
+              "good",
+              "strokes",
+              "seconds",
+              "program"
+            ],
+            "properties": {
+              "like": {
+                "type": "number"
+              },
+              "most": {
+                "type": "number"
+              },
+              "good": {
+                "type": "boolean"
+              },
+              "bare": {
+                "type": "number"
+              },
+              "strokes": {
+                "type": "integer"
+              },
+              "seconds": {
+                "type": "integer"
+              },
+              "way": {
+                "type": "string"
+              },
+              "program": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              }
+            }
+          },
+          "effects": [
+            "write-local"
+          ],
+          "again": "once",
+          "counts": {
+            "en": "seconds",
+            "zh-hans": "秒"
+          },
+          "resumes": true,
+          "proof": [
+            "$output.like > 0"
+          ],
+          "reasons": {
+            "different": {
+              "en": "The window is not as it was expected",
+              "zh-hans": "窗口和预期的不一样"
+            },
+            "covered": {
+              "en": "Another window is in front",
+              "zh-hans": "被其他窗口挡住了"
+            },
+            "needs-ok": {
+              "en": "You did not allow it",
+              "zh-hans": "你没有允许"
+            }
+          },
+          "runs": {
+            "platforms": [
+              "windows"
+            ],
+            "longest": 14400
+          }
+        }
+      },
+      {
+        "calls": {
+          "capability": "pkm.desktop",
           "method": "kept"
         },
         "card": {
@@ -1811,17 +2273,17 @@
   },
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
-    "bin/win32-x64/pkm-desktop-helper.exe": "9f9f25ebeb6d136245582cdcee980204193e7460360b163b305643e3345bb892",
-    "dist/index.js": "edd6869a3ff9fdbb549d04aa9158bc03ee32c73ee2709042eabd194b2349b65e",
+    "bin/win32-x64/pkm-desktop-helper.exe": "d030d900b2df9ddca343aa7878b46e3f5779c82ef40ff33944460dcec0f35826",
+    "dist/index.js": "795fd12a33c435519d4aa4e928e532f55af556cac6e69c38cd77a22798aee35f",
     "ui/app.js": "e28189986218a866799532f8bbf9b4c443065baf02ddb836ca8e4d8a36bdcd73",
     "ui/dock.js": "b0fb806760484a8a7d48c8b8fd8129d2d20e19ad5ae8589ec2ee13452156c6cd",
-    "ui/index.html": "2ef80ce88f57ecc909849a863bd0a808c6eb17eedcf5cba9879ee4d11b7adb0a",
-    "ui/known.js": "c129d2d6cb607df44dd02833f41abd35acf9863a91760dece0067eba25d3d11d",
+    "ui/index.html": "582cc766e66666e574899855682d883380eaf01e04623090d8e208d20950beb0",
+    "ui/known.js": "e46ba006611d07b7fac28f557dee8692f66aa87d9ea21a78d38cd03047a84f57",
     "ui/learn.js": "d01d7f0724bd34ea24a5dad6d7ff18ea14924e9c0d52ecf8f9c2adb00a7a7c5e",
     "ui/links.js": "21dd304ce1137cc94bd05369f392fee7da1cb6650de896bffc53d08177227d5b",
     "ui/locales/ar.js": "008fcc9a3b1ef84fa7e03023ab893e70f4182d275c94bc64db78d9cbceb99523",
     "ui/locales/de.js": "e5868359279c5fda7e19be6f8e45e12525d9451a8edc22011d1244f3a44d0d02",
-    "ui/locales/en.js": "e3a7c19f46d64583dd396acb832c52b57a252ef2ff250853db5267f5195aaf3c",
+    "ui/locales/en.js": "31cde00983b75a8affd80147ed99b5dcaf032e7346d7652cd4a0d378baf943f8",
     "ui/locales/es.js": "95c3b7e24d6ed153142226c87f719168b962ed6dae175142ddb53d9b01f4807a",
     "ui/locales/fr.js": "615ee806045ddcd89095ea54d2d693252c099b28e0be266bd30e8d00241eb565",
     "ui/locales/it.js": "9b5c2210cfcee093be72e6322901da6e8f9f0edad221c0f7dd79c0313900e914",
@@ -1829,16 +2291,16 @@
     "ui/locales/ko.js": "20922c4a5c78666f276beebf0d294775146ddb14c5003db1a3e8f2e5888528ab",
     "ui/locales/pt-br.js": "5ef62b5685597daafeab6cbc332a6288b9db0bd37cb64700d1cda5f9ae910a1e",
     "ui/locales/ru.js": "dcaddd69047e8cce2de0864e73673c2a84860bc6187c9151a4a647f7c0429c51",
-    "ui/locales/zh-hans.js": "18d36884deb8571e826ab6bb22567d31654b3e958189b1d12886ac17694b20f2",
+    "ui/locales/zh-hans.js": "ecaa1a9a9884227259377011a4e550d800240a171e085c54fcca40580e7fe43e",
     "ui/loop.js": "c56e8c805e67b4b23b0f053ef1f8a619f14a9d6ae4eb5436e1c93fd8b2f05e2c",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
     "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
-    "ui/programs.js": "a26a702db572d14ccb4d4af8aacf1372f1d600ddf126817ee5961a9f2dd8efc4",
-    "ui/room.js": "2e435b7e66f0707b7a4c47c1978b8d9f0c2209c934351fd3fc88605e3b21032f",
+    "ui/programs.js": "f4e10625d0ea1f2e565534eb6bf72ad86d9844cfd2e998856d9781f8399f6b74",
+    "ui/room.js": "7116f61cb21f6a43e142c0a791d1e8620bcb4dbf5886949bd34f1fa7f330be76",
     "ui/seen.js": "8066821794cc29aa65418a32d04c771c7caad95169e4db00e605ebdcf8718aae",
-    "ui/show.js": "9e3b5fc374cf1add2f673a64a4214bb4118c9ca65ec165402cab8a2b39848f37",
+    "ui/show.js": "56e004ccc2400e51b564a8340cadfcaeda591c0ea738f848fd1d93c945a0cf95",
     "ui/tip.js": "77acb9b0d2901829ee9073b905d088caaba3513ec5b6264896831a20894cd081",
     "ui/tree.js": "eb78df3555fded6245c5fa45a2996057c414f77839fbfd75062eabf14689acb7"
   }

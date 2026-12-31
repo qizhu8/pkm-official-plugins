@@ -229,6 +229,7 @@ impl Run<'_, '_> {
             let is = |e: &super::Element| name.is_empty() || e.name.to_lowercase().contains(&name) || name.contains(&e.name.to_lowercase()) && !e.name.is_empty() || !id.is_empty() && e.automation_id.as_deref() == Some(id);
             // Many buttons have a picture or a text on them, and layers without a name between: outwards, until something else that has a name takes the press.
             let on = self.desktop.element_at(p);
+            let mut aim = on.as_ref().map(|e| e.rect);
             if !on.as_ref().is_some_and(is) {
                 let above = self.desktop.above(p);
                 let first = above.iter().position(|e| is(e) || !e.name.trim().is_empty() && !super::is_decor(&e.role));
@@ -236,7 +237,10 @@ impl Run<'_, '_> {
                     let there: Vec<String> = above.iter().take(8).map(|e| format!("{} “{}”{}", e.role, e.name.chars().take(40).collect::<String>(), e.automation_id.as_ref().map_or(String::new(), |i| format!(" #{i}")))).collect();
                     return Err(Halt::Failed(format!("stale-target: {} is no longer there (there: {})", expected["name"].as_str().unwrap_or("the element"), if there.is_empty() { on.map_or("nothing that says what it is".into(), |e| format!("{} “{}”", e.role, e.name)) } else { there.join(" < ") })));
                 }
+                aim = first.map(|i| above[i].rect);
             }
+            // He sees what it goes to press. A whole page or list is no button.
+            if let Some(r) = aim.filter(|r| r.width > 0 && r.width < 700 && r.height < 300) { (self.ctx.on_act)(Act::Aim(r), 0) }
         }
         Ok(p)
     }
@@ -1275,6 +1279,15 @@ mod tests {
         run(&mut d, &[json!({ "type": "click", "x": 300, "y": 300, "button": "right" }), json!({ "type": "double_click", "x": 300, "y": 300 }), json!({ "type": "scroll", "x": 300, "y": 300, "dy": 200 }),
             json!({ "type": "type", "text": "C:\\work\\list.csv" }), json!({ "type": "type", "text": "hello" }), json!({ "type": "keypress", "keys": ["CTRL", "S"] })], &c);
         assert_eq!(log.borrow().join(" "), "to 300,300 right-click to 300,300 double-click to 300,300 scroll file type keys", "each kind says what it is, a double click once");
+        log.borrow_mut().clear();
+        d.show_basics(None, false);
+        d.basics.as_mut().unwrap().real = Some(crate::core::paint11::Real::new());
+        d.start("mspaint.exe", None).unwrap();
+        let w = d.windows[0].rect;
+        for (name, said) in [("Eraser", ""), ("Pencil", "aim to ")] {
+            run(&mut d, &[json!({ "type": "click", "x": w.x + 37, "y": w.y + 77, "space": "screen", "verify": { "name": name } })], &c);
+            assert!(log.borrow().join(" ").starts_with(said) && (said.is_empty() == log.borrow().is_empty()), "a frame around the button before the pointer goes there, none when another is there: {}", log.borrow().join(" "));
+        }
     }
 
     #[test]

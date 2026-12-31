@@ -17,6 +17,10 @@ pub struct Basics {
     pub restores: bool,
     /// Its keys make no new tab, only the button beside the last one does.
     pub nokeys: bool,
+    /// Its texts do not say what is in them.
+    pub mute: bool,
+    pub inked: bool,
+    pub blank: bool,
     /// Paint with the control tree of the real one (core/paint11.rs).
     pub real: Option<super::paint11::Real>,
     /// Calculator as Windows 11 has it (core/calc11.rs).
@@ -55,7 +59,7 @@ impl SimDesktop {
     /// VS Code is in front, his Notepad is open; the others are started.
     pub fn show_basics(&mut self, loses: Option<char>, nameless: bool) {
         self.windows.clear();
-        self.basics = Some(Basics { single: false, restores: false, nokeys: false, real: None, calc: None, note: None, sum: Default::default(), fresh: true, display: "0".into(), tabs: vec![("mine.txt".into(), "my own words".into())], tab: 0, asks: false, paper: vec![[255; 3]; (PAPER.width * PAPER.height) as usize],
+        self.basics = Some(Basics { single: false, restores: false, nokeys: false, mute: false, inked: false, blank: false, real: None, calc: None, note: None, sum: Default::default(), fresh: true, display: "0".into(), tabs: vec![("mine.txt".into(), "my own words".into())], tab: 0, asks: false, paper: vec![[255; 3]; (PAPER.width * PAPER.height) as usize],
             history: Vec::new(), tool: "Brushes".into(), colour: [0; 3], last: None, menu: false, loses, nameless, future: Vec::new(), notes: Default::default(), typing: false, renamed: None, tip: None, from: None });
         self.windows.push(win("Code.exe", "work - Visual Studio Code", Rect { x: 0, y: 0, width: 1280, height: 780 }, [30, 30, 30], Vec::new()));
         self.windows.push(win(NOTE, "mine.txt - Notepad", Rect { x: 60, y: 40, width: 700, height: 480 }, [250, 250, 250], Vec::new()));
@@ -111,6 +115,8 @@ impl SimDesktop {
             _ => return false,
         };
         self.windows.insert(0, win(app, title, at, colour, Vec::new()));
+        // A few points only: no sample of the paper falls on them.
+        if let Some(b) = self.basics.as_mut().filter(|b| b.inked && app == PAINT) { for q in 0..9 { b.paper[((41 + q / 3) * PAPER.width + 37 + q % 3) as usize] = [0; 3] } }
         self.basics.iter_mut().filter(|_| app == CALC).filter_map(|b| b.calc.as_mut()).for_each(|c| c.since = Some(std::time::Instant::now()));
         self.basics_draw();
         true
@@ -139,13 +145,16 @@ impl SimDesktop {
         }
     }
 
-    fn basics_draw(&mut self) {
+    pub fn basics_draw(&mut self) {
         let cursor = self.cursor;
         let Some(b) = self.basics.as_ref() else { return };
         for w in &mut self.windows {
             let (x, y) = (w.rect.x, w.rect.y);
             match w.app.as_str() {
-                CALC if b.calc.is_some() => w.elements = b.calc.as_ref().map(|c| c.elements(w.rect)).unwrap_or_default(),
+                CALC if b.calc.is_some() => {
+                    w.elements = b.calc.as_ref().map(|c| c.elements(w.rect)).unwrap_or_default();
+                    if b.blank && !w.elements.is_empty() { w.elements.push(el("pane", "", x, y, w.rect.width, w.rect.height / 2)) }
+                }
                 CALC => {
                     w.elements = vec![el("text", &format!("Display is {}", b.display), x + 10, y + 60, 300, 50), el("button", "Equals", x + 250, y + 460, 70, 40)];
                     for (i, n) in ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Multiply by"].iter().enumerate() {

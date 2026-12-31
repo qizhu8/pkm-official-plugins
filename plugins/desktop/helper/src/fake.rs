@@ -8,7 +8,12 @@ use crate::core::sim::SimDesktop;
 use crate::core::ways::Sent;
 
 pub fn desktop(ways: Arc<Ways>) -> Box<dyn Desktop> {
-    Box::new(SimBox(SimDesktop::scene(), ways))
+    let mut desktop: Box<dyn Desktop> = Box::new(SimBox(SimDesktop::scene(), ways));
+    // Started by a real PKM nobody can set the scene: it lies beside the program.
+    if let Some(p) = std::env::current_exe().ok().and_then(|e| std::fs::read(e.with_file_name("scene.json")).ok()).and_then(|b| serde_json::from_slice(&b).ok()) {
+        let _ = sim_scene(desktop.as_mut(), &p);
+    }
+    desktop
 }
 
 pub fn teams() -> crate::core::teams_sim::Sim {
@@ -229,6 +234,7 @@ impl Desktop for SimBox {
     fn reads(&self) -> &crate::core::reads::Reads { self.0.reads() }
     fn stops_reading(&self) { self.0.stops_reading() }
     fn may_ask_front(&self) -> bool { self.0.may_ask_front() }
+    fn texts(&self) -> Option<Vec<crate::core::Text>> { self.0.texts() }
     fn ui_tree(&self, m: usize, d: usize) -> Option<Vec<crate::core::Node>> { self.0.ui_tree(m, d) }
     fn root_at(&self, p: Point) -> isize { self.0.root_at(p) }
     fn tree_in(&self, w: &[isize], m: usize, d: usize) -> Vec<crate::core::Node> { self.0.tree_in(w, m, d) }
@@ -239,6 +245,7 @@ impl Desktop for SimBox {
     fn program_file(&self) -> Option<crate::core::programs::Program> { self.0.program_file() }
     fn folder(&self, path: &str) -> Option<Vec<crate::core::portable::Exe>> { self.0.folder(path) }
     fn about(&self, pid: u32) -> Option<Value> { self.0.about(pid) }
+    fn about_file(&self, path: &str) -> Option<Value> { self.0.about_file(path) }
     fn pressed(&self) -> Vec<String> { self.0.pressed() }
     fn move_to(&mut self, p: Point) {
         if self.1.sends(Sent::Move, 1) { self.0.move_to(p) }
@@ -332,13 +339,17 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
                 sim.dumb = p["dumb"] == true;
                 b.real.iter_mut().for_each(|r| r.boxes = p["boxes"] == true);
             }
-            if let Some(b) = sim.basics.as_mut() { b.single = p["single"] == true; b.restores = p["restores"] == true; b.nokeys = p["nokeys"] == true }
+            if let Some(b) = sim.basics.as_mut() { b.single = p["single"] == true; b.restores = p["restores"] == true; b.nokeys = p["nokeys"] == true; b.mute = p["mute"] == true }
             // His Notepad is not open.
             if p["alone"] == true { sim.windows.retain(|w| w.app != "Notepad.exe"); }
             if let (Some(b), true) = (sim.basics.as_mut(), p["calc"] == true) { b.calc = Some(crate::core::calc11::Calc::new());
                 if p["sci"] == true { b.calc.iter_mut().for_each(|c| c.sci = Some(crate::core::calcsci::Sci::new())) }
             }
             if let (Some(b), true) = (sim.basics.as_mut(), p["note"] == true) { b.note = Some(crate::core::note11::Note::new()) }
+            // His text is another one; something is on the paper; a part of the calculator says nothing of itself.
+            if let (Some(b), Some(w)) = (sim.basics.as_mut(), p["words"].as_str()) { b.tabs[0].1 = w.into(); sim.basics_draw() }
+            if let (Some(b), true) = (sim.basics.as_mut(), p["inked"] == true) { b.inked = true }
+            if let (Some(b), true) = (sim.basics.as_mut(), p["blank"] == true) { b.blank = true }
             if p["deep"] == true { sim.deep = Some(Default::default()) }
             // Open already: he works in it.
             if let Some(app) = p["starts"].as_str() { sim.basics_start(app); }

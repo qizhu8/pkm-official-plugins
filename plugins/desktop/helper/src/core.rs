@@ -8,6 +8,7 @@ pub mod art;
 pub mod atelier;
 #[cfg(any(test, feature = "fake"))]
 pub mod basics;
+pub mod batch;
 #[cfg(any(test, feature = "fake"))]
 pub mod calc11;
 #[cfg(any(test, feature = "fake"))]
@@ -183,6 +184,18 @@ pub fn is_decor(role: &str) -> bool {
     matches!(role, "image" | "text" | "group" | "pane" | "custom" | "")
 }
 
+/// What stands in a field or a text, for PKM itself.
+#[derive(Debug, Clone)]
+pub struct Text {
+    pub role: String,
+    pub name: String,
+    pub rect: Rect,
+    /// None: it does not tell what is in it.
+    pub text: Option<String>,
+    /// How its letters look, when all of them look the same; None: they differ, or it does not tell.
+    pub look: Option<String>,
+}
+
 /// One node of a UI tree snapshot: an element and its parent's index.
 #[derive(Debug, Clone, Serialize)]
 pub struct Node {
@@ -277,6 +290,10 @@ pub trait Desktop: Send + open::Shell {
     fn focused(&self) -> Option<Element>;
     /// All that stands in the field that gets the keys. None: a password, or it does not tell.
     fn field_text(&self) -> Option<String>;
+    /// Every field and text of the window in front, whole. None: not asked, or nobody can say.
+    fn texts(&self) -> Option<Vec<Text>> {
+        None
+    }
     /// None: the window in front is no window of the task and was not asked.
     fn ui_tree(&self, max_nodes: usize, depth: usize) -> Option<Vec<Node>>;
     /// What is in these windows, the first one first (core/show.rs). Only those that may be asked.
@@ -284,6 +301,7 @@ pub trait Desktop: Send + open::Shell {
         Vec::new()
     }
     /// What a program says of itself: `{exe, product, version, maker}`.
+    fn about_file(&self, _path: &str) -> Option<serde_json::Value> { None }
     fn about(&self, _pid: u32) -> Option<serde_json::Value> {
         None
     }

@@ -206,7 +206,8 @@ export class Programs {
     const moved = !!keptOf(m)?.path && !isOf(m, p);
     await setData(ctx, app, { program: now });
     // Another place may be another version: what was proven is to be checked again there.
-    if (moved && p.version && p.version !== m.version) await learn(ctx, app, { version: p.version });
+    const version = p.version ?? (moved && p.path ? (await (await this.helper()).request<{ version?: string } | null>("about", { path: p.path }, 5000).catch(() => null))?.version : undefined);
+    if (moved && version && version !== m.version) await learn(ctx, app, { version });
   }
   /** The manual of this file name is of a program at another place, and he has not said yet that it is the same one. */
   async taken(p: Program): Promise<string | null> {
