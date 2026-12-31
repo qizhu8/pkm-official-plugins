@@ -8,6 +8,7 @@ pub mod art;
 pub mod atelier;
 #[cfg(any(test, feature = "fake"))]
 pub mod basics;
+pub mod batch;
 #[cfg(any(test, feature = "fake"))]
 pub mod calc11;
 #[cfg(any(test, feature = "fake"))]
