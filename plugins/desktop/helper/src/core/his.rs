@@ -24,6 +24,12 @@ pub struct Keep {
     pub shared: Vec<Page>,
     /// Windows whose unsaved text may be thrown away.
     pub drops: Vec<isize>,
+    /// Windows in which the mouse may drag: a view that is turned.
+    pub turns: Vec<isize>,
+    /// He said no to that: nothing is clicked on the model there either.
+    pub still: Vec<isize>,
+    /// Whether one paints in this window, with its title then.
+    paints: Vec<(isize, String, bool)>,
     /// Files that may be written over.
     pub files: Vec<String>,
     /// The windows there were when PKM last did something: a window of its own that came since is what it asked for.
@@ -97,6 +103,20 @@ pub fn changes(e: &Element) -> bool { let n = low(&e.name.replace(['&', '_'], ""
 const HANDLES: [&str; 12] = ["slider", "scroll bar", "title bar", "button", "tab item", "thumb", "split button", "spinner", "header item", "menu item", "check box", "combo box"];
 /// What a paper is for Windows, when it is anything.
 const PAPERS: [&str; 7] = ["", "pane", "custom", "image", "group", "window", "unknown"];
+const PICTURES: [&str; 18] = ["png", "jpg", "jpeg", "jfif", "bmp", "dib", "gif", "tif", "tiff", "webp", "heic", "avif", "tga", "xcf", "kra", "ora", "psd", "pdn"];
+const TOOLS: [&str; 15] = ["pencil", "brush", "eraser", "bucket", "flood fill", "铅笔", "画笔", "橡皮", "油漆桶", "填充", "bleistift", "pinsel", "radierer", "crayon", "gomme"];
+fn colours(d: &mut dyn Desktop, window: isize) -> bool {
+    let Some((.., rect)) = d.windows().into_iter().find(|(id, ..)| *id == window) else { return false };
+    let Ok(b) = d.capture(rect) else { return false };
+    let paper = super::paper::find(&b).map_or(super::Rect { x: 0, y: 0, width: 0, height: 0 }, |(r, _)| r);
+    !super::paper::palette(&b, paper).is_empty()
+}
+fn tools(d: &dyn Desktop) -> bool {
+    let Some(all) = d.ui_tree(600, 24) else { return false };
+    let names: Vec<String> = all.iter().filter(|n| matches!(n.element.role.as_str(), "button" | "radio button" | "check box" | "list item" | "split button")).map(|n| low(&n.element.name)).collect();
+    TOOLS.iter().filter(|t| names.iter().any(|n| n.contains(*t))).count() > 1
+}
+fn bare(d: &mut dyn Desktop, rect: super::Rect) -> bool { d.capture(rect).ok().is_some_and(|b| super::paper::find(&b).is_some_and(|(r, c)| blank(&b, r, c))) }
 /// Nothing is on this paper; its edge may have a line of its own.
 fn blank(b: &super::frame::Bgra, r: super::Rect, c: [u8; 3]) -> bool {
     let (w, h) = (b.width as i32, b.height as i32);
@@ -107,14 +127,14 @@ fn blank(b: &super::frame::Bgra, r: super::Rect, c: [u8; 3]) -> bool {
 }
 
 /// For what has rules of its own: a drawing in PKM's window, a try of the mouse.
-pub static OFF: std::sync::Mutex<Keep> = std::sync::Mutex::new(Keep { on: false, asks: false, before: Vec::new(), mine: Vec::new(), shared: Vec::new(), drops: Vec::new(), files: Vec::new(), last: Vec::new(), front: None });
+pub static OFF: std::sync::Mutex<Keep> = std::sync::Mutex::new(Keep { on: false, asks: false, before: Vec::new(), mine: Vec::new(), shared: Vec::new(), drops: Vec::new(), turns: Vec::new(), still: Vec::new(), paints: Vec::new(), files: Vec::new(), last: Vec::new(), front: None });
 
 impl Keep {
     pub fn begin(&mut self, on: bool, asks: bool, d: &dyn Desktop) {
         *self = Keep { on, asks, before: if on { d.windows().into_iter().filter(|(_, w, _)| !w.own).map(|(id, w, _)| Page { window: id, name: document(&w.title, &w.app) }).collect() } else { Vec::new() }, ..Default::default() };
     }
     /// The page that would be changed now, and why it may not be. None: it may.
-    pub fn refuses(&mut self, d: &dyn Desktop) -> Option<String> {
+    pub fn refuses(&mut self, d: &mut dyn Desktop) -> Option<String> {
         if !self.on { return None }
         let f = d.front()?;
         let w = d.foreground();
@@ -127,7 +147,7 @@ impl Keep {
         if is == Content::None || is == Content::Unknown {
             // Windows hides the ending as a rule ("holiday - Paint"): then it is a page when the keys go to no field, list or button.
             let page_has_keys = || d.focused().is_none_or(|e| PAPERS.contains(&e.role.as_str()) || e.role == "document");
-            let his = !page.name.is_empty() && f.id == f.main && self.before.contains(&page) && (super::cover::file_like(&page.name) || page_has_keys());
+            let his = !page.name.is_empty() && f.id == f.main && self.before.contains(&page) && (super::cover::file_like(&page.name) || page_has_keys() || self.paints(d, f.main, &w.title));
             if !his { return None }
         }
         let say = |why: &str| Some(format!("HIS: {}\t{}\t{}\t{why}", page.window, w.app, page.name));
@@ -136,6 +156,20 @@ impl Keep {
         // Saved under a name, it is still the same: its text is as PKM left it.
         if let Some(at) = self.mine.iter().position(|(p, t)| p.window == page.window && t.is_some() && *t == text) { self.mine[at].0 = page; return None }
         say("full")
+    }
+    /// Whether one paints in this program: colours stand in a row beside the page, or it has a pen and an eraser. A view of parts or maps has neither.
+    fn paints(&mut self, d: &mut dyn Desktop, window: isize, title: &str) -> bool {
+        if let Some((.., is)) = self.paints.iter().find(|(w, t, _)| *w == window && t == title) { return *is }
+        let picture = document(title, "").rsplit_once('.').is_some_and(|(_, e)| PICTURES.contains(&low(e).as_str()));
+        let is = picture || colours(d, window) || tools(d);
+        self.paints.push((window, title.into(), is));
+        is
+    }
+    /// A key that in a view only shows it otherwise (H, F, 3): a letter or a number alone, where nobody paints and nothing is written.
+    pub fn shows(&mut self, d: &mut dyn Desktop, chord: &[Key]) -> bool {
+        if !chord.iter().all(|k| matches!(k, Key::Char(_) | Key::Vk(0x30..=0x5A | 0x60..=0x69))) || !matches!(content(d).0, Content::None | Content::Unknown) { return false }
+        let (Some(f), w) = (d.front(), d.foreground()) else { return false };
+        d.focused().is_none_or(|e| PAPERS.contains(&e.role.as_str())) && !self.paints(d, f.main, &w.title)
     }
     /// The page a drag, a line or a dot that begins at `p` would change, and why it may not be. On a slider, a bar or a title it changes none.
     /// `click`: a click does so only on the bare paper of a picture, where a pen makes a dot and a bucket fills; in a text it puts the cursor there.
@@ -158,9 +192,14 @@ impl Keep {
             Content::Empty => true,
             // A window that calls no document: a list, settings, a calculator.
             _ if page.name.is_empty() && !super::cover::untitled(&w.title, &w.app) => return None,
+            // Nobody paints there: a part, a map. A click chooses, a drag turns it as a rule; in some programs it moves a part, so he is asked for that, once.
+            Content::None | Content::Unknown if !self.paints(d, main, &w.title) => {
+                if click && !self.still.contains(&main) || self.turns.contains(&main) || page.name.is_empty() && bare(d, rect) { return None }
+                return Some(format!("HIS: {main}\t{}\t{}\tturn", w.app, page.name));
+            }
             // Free is only a page without a name with nothing on it. One with a name is his also when it is white, with an ending or without: Windows hides
             // it as a rule. A picture larger than its window shows no paper at all, and an empty page always does.
-            Content::None | Content::Unknown => page.name.is_empty() && d.capture(rect).ok().is_some_and(|b| super::paper::find(&b).is_some_and(|(r, c)| blank(&b, r, c))),
+            Content::None | Content::Unknown => page.name.is_empty() && bare(d, rect),
         };
         if empty && !self.asks { self.mine.push((page, text)); return None }
         Some(format!("HIS: {main}\t{}\t{}\t{}", w.app, page.name, if self.asks { "asks" } else { "drag" }))
@@ -270,14 +309,14 @@ mod tests {
         let mut d = notepad("Untitled - Notepad", "");
         let mut k = Keep::default();
         k.begin(true, false, &d);
-        assert_eq!(k.refuses(&d), None);
+        assert_eq!(k.refuses(&mut d), None);
         asks(&mut d, "Do you want to save changes?", &["Don't save", "Cancel"]);
         assert_eq!(k.loses(&d, Some("Don't save")), None);
         let mut d = notepad("*list.txt - Notepad", "his words");
         k.begin(true, false, &d);
-        assert!(k.refuses(&d).is_some_and(|w| w.ends_with("list.txt\tfull")));
+        assert!(k.refuses(&mut d).is_some_and(|w| w.ends_with("list.txt\tfull")));
         k.allow_front(&d);
-        assert_eq!(k.refuses(&d), None);
+        assert_eq!(k.refuses(&mut d), None);
         asks(&mut d, "Do you want to save changes?", &["Don't save", "Cancel"]);
         assert!(k.loses(&d, Some("Don't save")).is_some(), "his own unsaved words may be in it");
     }    #[test]
@@ -302,11 +341,22 @@ mod tests {
         assert!(k.marks(&mut d, super::super::Point { x: at.x, y: r.y + 4 }, true).is_some_and(|w| w.ends_with("his.png\tdrag")));
         k.allow_front(&d);
         assert_eq!(k.marks(&mut d, at, false), None, "he said yes");
+        // A view of a part: a click is free, a drag asks for turning, and that is kept by itself.
+        d.windows[0].title = "Bracket - Viewer".into();
+        k.begin(true, true, &d);
+        assert_eq!(k.marks(&mut d, at, true), None);
+        assert!(k.marks(&mut d, at, false).is_some_and(|w| w.ends_with("Bracket\tturn")));
+        k.still.push(d.windows[0].id);
+        assert!(k.marks(&mut d, at, true).is_some(), "after his No a click asks, too");
+        k.turns.push(d.windows[0].id);
+        assert_eq!(k.marks(&mut d, at, false), None);
+        assert!(k.refuses(&mut d).is_some(), "Delete is no turning");
+        d.windows[0].elements.extend([button("Pencil"), button("Eraser")]);
         // Without its ending, as Windows shows it.
         d.windows[0].title = "holiday - Paint".into();
         k.begin(true, false, &d);
         for click in [false, true] { assert!(k.marks(&mut d, at, click).is_some_and(|w| w.ends_with("holiday\tdrag")), "{click}") }
-        assert!(k.refuses(&d).is_some_and(|w| w.ends_with("holiday\tfull")), "nor by a key");
+        assert!(k.refuses(&mut d).is_some_and(|w| w.ends_with("holiday\tfull")), "nor by a key");
         d.windows[0].title = "Untitled - Paint".into();
         k.begin(true, false, &d);
         for click in [false, true] { assert!(k.marks(&mut d, at, click).is_some_and(|w| w.ends_with("\t\tdrag")), "never saved, and something is on it: {click}") }

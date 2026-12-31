@@ -151,6 +151,10 @@ impl X11Desktop {
             _ => outer,
         };
         let mut title = self.words(id, a._NET_WM_NAME);
+        // Windows hides the ends of file names unless he has changed it.
+        if std::env::var("PKM_X11_NO_ENDINGS").is_ok() {
+            for end in [".png", ".jpg", ".txt", ".rtf"] { title = title.replace(end, "") }
+        }
         if title.is_empty() {
             title = self.words(id, AtomEnum::WM_NAME.into());
         }

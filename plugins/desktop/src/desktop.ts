@@ -1748,6 +1748,7 @@ export class DesktopTask {
    */
   async notSeen(): Promise<{ wrong: string[]; open: string[] }> {
     const wrong: string[] = [], open: string[] = [], goal = this.record.goal, flat = (t: string) => t.replace(/[\s\u00a0]+/g, " ").trim(), w = words(this.lang).his;
+    open.push(...this.left);
     if (asksOnly(goal)) return { wrong, open };
     if (this.undone) open.push(this.undone);
     if (!this.hands && !this.stood.length && !this.record.ways && changes(goal) && !/^\W*(open|start|launch|show|bring|switch|go to|close|打开|启动|切换|显示|关闭)/i.test(goal)) wrong.push(w.nothing);
@@ -2093,26 +2094,37 @@ export class DesktopTask {
 
   /** How often something was stopped at this document or file: the first time the model is told how to go on without it; when it insists, he is asked. */
   private readonly stopped = new Map<string, number>();
+  /** What he said no to, with what the model is told each time. */
+  private readonly refused = new Map<string, string>();
+  /** What was left out because of his No, for the answer. */
+  private readonly left: string[] = [];
   /**
    * The next input would change a document that was there before the task, write over a file, or write something for a mere question. True: the task's own words
    * mean just that, or he said yes. The model is never the one who says so.
    */
   private async itsHis(k: Kept, asks: boolean, atOnce = false): Promise<true | { why: string; status?: string }> {
-    const goal = this.record.goal, w = words(this.lang).his, name = k.is === "file" ? k.file : k.name, drop = k.is === "page" && !!k.drop, key = k.is === "file" ? `file ${name}` : `${drop ? "drop " : ""}${k.window} ${name}`, n = this.stopped.get(key) ?? 0;
-    const allow = () => this.link.request("keep.allow", k.is === "file" ? { file: k.file || "*" } : { window: k.window, name: k.name, ...(drop ? { drop } : {}) }, 5000).then(() => true as const);
+    const goal = this.record.goal, w = words(this.lang).his, name = k.is === "file" ? k.file : k.name, drop = k.is === "page" && !!k.drop, turn = k.is === "page" && !!k.turn, key = k.is === "file" ? `file ${name}` : `${drop ? "drop " : turn ? "turn " : ""}${k.window} ${name}`, n = this.stopped.get(key) ?? 0;
+    const allow = () => this.link.request("keep.allow", k.is === "file" ? { file: k.file || "*" } : { window: k.window, name: k.name, ...(drop ? { drop } : turn ? { turn } : {}) }, 5000).then(() => true as const);
     if (k.is === "file" ? over(goal, k.file) : drop ? drops(goal) : !k.asks && means(goal, k.name)) return allow();
+    const no = this.refused.get(key);
+    if (no) return { why: no };
     this.stopped.set(key, n + 1);
     const shown = clean(name.split(/[\\/]/).at(-1) ?? "", 80) || (k.is === "page" ? k.app.replace(/\.exe$/i, "") : "");
     // A page of his: there is another way, and the model is told of it once.
     if (drop && !n && !atOnce) return { why: `NOT DONE: this would throw away text in “${shown}” that was never saved, and it was there before this task. Press Cancel and leave it open. Only if the task cannot be done otherwise, say the same step again: then the user is asked` };
-    if (k.is === "page" && !n && !atOnce) return { why: k.asks ? "NOT DONE: the user only asked something, so nothing is written, typed or changed in any document. Answer in words with done"
+    // To turn a part there is no other way to tell the model of: he is asked at once, also when the task is a question.
+    if (k.is === "page" && !n && !atOnce && !turn) return { why: k.asks ? "NOT DONE: the user only asked something, so nothing is written, typed or changed in any document. Answer in words with done"
       : k.drag ? `NOT DONE: “${shown}” was there before this task, the task does not say that it is to be changed, and a click or a drag on it can draw in it or move something. Tools, colours and menus are free. To draw, work in a new, empty document (open with newWindow, or the program's New). To turn or move a view, use a button or a menu. Only if the task cannot be done otherwise, say the same step again: then the user is asked`
       : `NOT DONE: “${shown}” was there before this task and the task does not say that it is to be changed, so nothing in it is changed. Work in a new, empty document (open with newWindow, or the program's New). Only if the task cannot be done without changing this one, say the same step again: then the user is asked` };
     if (!asks || this.final) return { why: `NOT DONE: ${k.is === "file" ? `a file “${shown}” is there already, and only the user may let it be replaced` : `“${shown}” is the user's`}` };
-    const said = await this.confirm({ level: "approve", kind: "unknown", label: fill(k.is === "file" ? w.file : drop ? w.drop : k.asks ? w.asks : w.page, { name: shown }), why: k.is === "file" ? w.fileWhy : drop ? w.dropWhy : w.pageWhy, his: true }, [], []);
+    const said = await this.confirm({ level: "approve", kind: "unknown", label: fill(k.is === "file" ? w.file : drop ? w.drop : turn ? w.turn : k.asks ? w.asks : w.page, { name: shown }), why: k.is === "file" ? w.fileWhy : drop ? w.dropWhy : turn ? w.turnWhy : w.pageWhy, his: true }, [], []);
     if (said.by === "user:takeover" || said.by === "user:lock") return { why: "the user paused before it ran", status: "interrupted" };
     if (said.decision === "proceed") return allow();
-    return { why: k.is === "file" ? `NOT DONE: the user does not want “${shown}” replaced. Close the question with its Cancel or No, and save under another name; tell them the name you took` : `NOT DONE: the user does not want “${shown}” changed. Do not try it again; work in a new document, or say that it cannot be done so` };
+    // Asked once for this task: his No stands as his Yes does.
+    const why = turn ? `NOT DONE: the user does not want the mouse used in “${shown}”. Do not drag or click on what it shows; read what the window says, or say in done what could not be found out without it` : k.is === "file" ? `NOT DONE: the user does not want “${shown}” replaced. Close the question with its Cancel or No, and save under another name; tell them the name you took` : `NOT DONE: the user does not want “${shown}” changed. Do not try it again; work in a new document, or say that it cannot be done so`;
+    this.refused.set(key, why);
+    if (turn && k.is === "page") { this.left.push(fill(w.turnNo, { name: shown })); await this.link.request("keep.allow", { window: k.window, name: k.name, still: true }, 5000).catch(() => undefined); }
+    return { why };
   }
 
   private async confirm(v: Review & { console?: true; his?: true }, actions: Array<Record<string, unknown>>, pointers: number[]): Promise<{ decision: "proceed" | "stop"; by: string }> {

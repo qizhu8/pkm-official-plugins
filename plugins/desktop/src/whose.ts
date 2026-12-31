@@ -47,11 +47,11 @@ export const drops = (goal: string): boolean => /\bwithout saving\b|\b(do not|do
 /** The files a sentence names. */
 export const filesIn = (goal: string): string[] => [...new Set([...goal.matchAll(/[\p{L}\p{N}_][\p{L}\p{N}_ .()-]{0,80}?\.(?:txt|md|docx?|xlsx?|pptx?|pdf|png|jpe?g|bmp|gif|csv|rtf|odt|ods|html?|json|xml|svg|stl|step|fcstd|dxf)\b/giu)].map(m => m[0].trim().split(/(?:^|\s+)(?:as|to|in|into|named|called|als|nach|unter)\s+|["“”]/i).at(-1)!.trim()).map(f => /[\u3400-\u9fff]([a-z\d][\w .()-]*\.\w+)$/i.exec(f)?.[1] ?? f))];
 
-export type Kept = { is: "page"; window: number; app: string; name: string; asks: boolean; drop?: true; drag?: true } | { is: "file"; file: string };
+export type Kept = { is: "page"; window: number; app: string; name: string; asks: boolean; drop?: true; drag?: true; turn?: true } | { is: "file"; file: string };
 /** Why the helper stopped, when it was for this. */
 export function kept(reason: string | undefined): Kept | null {
   const page = /^HIS: (-?\d+)\t([^\t]*)\t([^\t]*)\t(\w+)$/.exec(reason ?? "");
-  if (page) return { is: "page", window: Number(page[1]), app: page[2], name: page[3], asks: page[4] === "asks", ...(page[4] === "drop" ? { drop: true as const } : page[4] === "drag" ? { drag: true as const } : {}) };
+  if (page) return { is: "page", window: Number(page[1]), app: page[2], name: page[3], asks: page[4] === "asks", ...(page[4] === "drop" ? { drop: true as const } : page[4] === "drag" ? { drag: true as const } : page[4] === "turn" ? { turn: true as const } : {}) };
   const file = /^REPLACE: (.*)$/s.exec(reason ?? "");
   return file ? { is: "file", file: clean(file[1], 260) } : null;
 }
