@@ -82,6 +82,7 @@ export function wanted(shape: Shape, way: Spot[], filled = false): { ink: Spot[]
   return { ink: [...edge, ...(filled ? inner : [])], bare: [...(filled ? [] : inner), ...(shape === "ellipse" ? corners : [])] };
 }
 
+const placed = (t: Thing) => `${t.role}|${t.name}|${t.id ?? ""}|${t.state ?? ""}|${t.at.join()}`;
 interface Start { there?: Thing[]; told?: string; size?: number[]; width?: number; number?: number; numbers?: Map<string, number>; /** Pixels that were drawn before they had to go. */ ink?: number; texts: string[] }
 
 export class Stage {
@@ -425,6 +426,16 @@ export class Stage {
     this.last = { at: Date.now(), things, old: false };
     return things;
   }
+  /** What is there when it is so and stands still: the same in two looks. At the latest after `ms`, whatever is there then. */
+  private async until(ms: number, so: (all: Thing[]) => boolean): Promise<Thing[]> {
+    for (let end = performance.now() + ms, was = ""; ;) {
+      await this.rest(Math.max(1, Math.min(30, end - performance.now())));
+      if (this.last) this.last.old = true;
+      const all = await this.look(), is = all.map(placed).join("\n");
+      if (performance.now() >= end || is === was && so(all)) return all;
+      was = is;
+    }
+  }
   /** Reads of the whole window: how many, how long together, the longest. */
   readonly looks = { n: 0, ms: 0, most: 0, things: 0 };
   last: { at: number; things: Thing[]; /** Something was done since. */ old: boolean } | null = null;
@@ -508,11 +519,12 @@ export class Stage {
     for (const p of places) {
       const x = (await this.look()).find(y => this.like(y, t)) ?? t;
       if (x.state === "expanded") await this.home();
+      const before = new Set((this.last?.things ?? []).map(placed));
       await this.click(x, p);
-      await this.rest(350);
-      now = await this.look();
       // One that says whether it is open is asked; of another, what is new tells it.
-      if (t.opens ? now.find(y => this.like(y, t))?.state === "expanded" || now.some(y => this.covers(y, t)) : now.some(y => PRESSABLE.test(y.role) && !this.things.some(b => !b.via && this.same(b, y)))) { this.edge.set(t.k, p); break; }
+      const open = (all: Thing[]) => t.opens ? all.find(y => this.like(y, t))?.state === "expanded" || all.some(y => this.covers(y, t)) : all.some(y => PRESSABLE.test(y.role) && !this.things.some(b => !b.via && this.same(b, y)));
+      now = await this.until(350, all => open(all) && all.some(y => !before.has(placed(y))));
+      if (open(now)) { this.edge.set(t.k, p); break; }
     }
     return now;
   }
@@ -541,7 +553,8 @@ export class Stage {
       if (w.front !== false && is === was) { more.forEach(x => this.stays.add(sign(x))); return; }
       was = is;
       await this.send({ type: "keypress", keys: ["ESC"] });
-      await this.rest(150);
+      // One Esc closes one of them.
+      await this.until(150, all => { const there = new Set(all.map(sign)); return more.some(m => !there.has(sign(m))); });
     }
   }
   async click(t: Thing, at: Spot = [.5, .5]) {
@@ -619,10 +632,22 @@ export class Stage {
   /** A slider to the number it showed before: near it with the mouse, the rest with the arrow keys. */
   private async slideTo(k: string, want: number): Promise<boolean> {
     let [low, high] = [0, 1], is = await this.numberOf(k);
-    for (let n = 0; n < 6 && is !== undefined && is !== want; n++) { const part = n ? (low + high) / 2 : want <= is ? .05 : .5; await this.slide(k, part); is = await this.numberOf(k); if (is !== undefined && is > want) high = part; else low = part; }
+    const from = is, stuck = this.stuck.get(k);
+    // Left there twice already, by all that is tried here: once more would end there again.
+    if (is !== undefined && is !== want && stuck?.at === is && stuck.want === want && stuck.n > 1) return false;
+    let moved = false;
+    for (let n = 0; n < 6 && is !== undefined && is !== want; n++) {
+      const part = n ? (low + high) / 2 : want <= is ? .05 : .5; await this.slide(k, part); is = await this.numberOf(k); if (is !== undefined && is > want) high = part; else low = part;
+      moved ||= is !== from;
+      // Two places, and it has not moved: it does not follow the mouse.
+      if (n && !moved) break;
+    }
     for (let n = 0; n < 30 && is !== undefined && is !== want; n++) { const was: number = is; await this.send({ type: "keypress", keys: [is > want ? "LEFT" : "RIGHT"] }); is = await this.numberOf(k); if (is === was || is !== undefined && (is > want) !== (was > want) && is !== want) break; }
+    if (is !== undefined && is !== want) this.stuck.set(k, { at: is, want, n: stuck?.at === is && stuck.want === want ? stuck.n + 1 : 1 }); else this.stuck.delete(k);
     return is === want;
   }
+  /** Sliders that could not be put back, and where they stayed. */
+  private readonly stuck = new Map<string, { at: number; want: number; n: number }>();
   /** What each slider showed before this trial moved it: a tool has sizes of its own, so it goes back while that tool is still chosen. */
   private readonly slid = new Map<string, number>();
   /** A program without paper starts each trial with what it said at first: a calculator with 0, an editor empty. */
