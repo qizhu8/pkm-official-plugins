@@ -82,7 +82,7 @@ import { readWays, type Way as Given } from "./ways.js";
 export { byNames, readWays, toolsFor, wayLine } from "./ways.js";
 export { mayKey, mayPress, wanted } from "./trial.js";
 export { askable, forgetOpen, hide, hideOpen, mask, masked as maskAll, veiled } from "./mask.js";
-export { asDepth, Depth, families, further, rootsOf, seenBefore } from "./depth.js";
+export { asDepth, Depth, families, further, nextCosts, rootsOf, seenBefore, timeLeft } from "./depth.js";
 export { cover, levels, nextOf, usable } from "./cover.js";
 export { Reading } from "./expect.js";
 export { judge } from "./judge.js";

@@ -1,7 +1,7 @@
 // How deep a run goes: 3 levels unless he says more, then deeper from where it ended, or one branch down to its end; and where it does not go on.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { Depth, doingLine, families, rootsOf, seenBefore, textOf } from "../dist/index.js";
+import { Depth, doingLine, families, nextCosts, rootsOf, seenBefore, textOf, timeLeft } from "../dist/index.js";
 import { JUMPS, key, learn } from "./support/learn.mjs";
 import { skip } from "./support/session.mjs";
 
@@ -17,7 +17,7 @@ describe("a run", { concurrency: 2 }, () => {
     assert.equal(env.s.state, "done", env.s.why);
     assert.equal(env.s.cover.levels.length, 3, JSON.stringify(env.s.cover.levels));
     assert.deepEqual(env.s.cover.left, []);
-    assert.ok(env.s.depth.deeper > 0 && env.s.depth.next === 5 && env.s.depth.of === 3, JSON.stringify(env.s.depth));
+    assert.ok(env.s.depth.deeper > 0 && env.s.depth.next === 5 && env.s.depth.of === 3 && env.s.depth.next1?.controls > 0, JSON.stringify(env.s.depth));
     assert.ok(!used(env.s).some(n => /Shaft [45678]/.test(n)));
     assert.deepEqual([...lines].filter(n => n > 3), [], "it is never at a level that was not asked for");
     const five = await over(env, { depth: 5 });
@@ -72,5 +72,11 @@ test("a window that was seen is known again, also with a few other things in it;
 });
 test("the bar says the level first, in his language; with all levels only which one", () => {
   const said = (lang, more) => doingLine({ kind: "quick", n: 14, of: 60, at: Date.now(), ...more }, textOf(lang).trail);
-  assert.deepEqual([said("en", { level: 2, levels: 3 }), said("en", { level: 6 }), said("zh-hans", { level: 2, levels: 3 }), said("en", {})], ["Level 2 of 3 · Quick round · 14 of 60", "Level 6 · Quick round · 14 of 60", "第 2 / 3 层 · 快速一轮 · 14 / 60", "Quick round · 14 of 60"]);
+  assert.deepEqual([said("en", { level: 2, levels: 3 }), said("en", { level: 6 }), said("zh-hans", { level: 2, levels: 3 }), said("en", {}), said("en", { level: 2, levels: 3, left: 130_000 }), said("zh-hans", { left: 20_000 })], ["Level 2 of 3 · Quick round · 14 of 60", "Level 6 · Quick round · 14 of 60", "第 2 / 3 层 · 快速一轮 · 14 / 60", "Quick round · 14 of 60", "Level 2 of 3 · Quick round · 14 of 60 · ~2 min", "快速一轮 · 14 / 60 · 不到 1 分钟"]);
+});
+test("what the rest takes, and what the next level costs, are reckoned from this run and never from nothing", () => {
+  assert.deepEqual([timeLeft(4, 60, 9000), timeLeft(10, 60, 20_000), timeLeft(60, 60, 9000)], [undefined, 100_000, undefined]);
+  const all = [c("k1", "File"), c("k2", "New", { via: "k1" }), c("k3", "Old", { via: "k1" }), c("k4", "View"), ...Array.from({ length: 4 }, (_, i) => c(`v${i}`, `v${"abcd"[i]}`, { via: "k4" }))];
+  assert.deepEqual(nextCosts(all, 5, { tried: 10, ms: 20_000, nano: 1e9 }), { controls: 15, ms: 30_000, nano: 1.5e9 });
+  assert.deepEqual([nextCosts(all, 0, { tried: 10, ms: 1, nano: 1 }), nextCosts(all, 5, { tried: 2, ms: 1, nano: 1 })], [null, null]);
 });
