@@ -323,6 +323,8 @@ export interface GrantAsk {
   model: string;
   /** Copilot goes through VS Code, and could be used directly. */
   direct?: boolean;
+  /** Its credits are reported: they are the limit, not the tokens. */
+  credits?: boolean;
   /** Whoever asks does it itself. */
   hands?: boolean;
   ways?: Way[];
@@ -385,7 +387,7 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
     note(fill(w.grantShort, { model: ask.model })), ...(ask.direct ? [note(w.grantDirect)] : []), note(fill(w.grantShortEnds, { minutes: settings.workMinutes, credits: Math.min(settings.maxCredits ?? DEFAULTS.maxCredits, ask.most?.credits ?? Infinity) }))] };
   return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [
     { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...parts.slice(0, 12).map((p, i) => text(`${i + 1}. ${p}`)), ...(doubt ? [text(doubt.text)] : []), ...web, ...(ask.ways ? [text(fill(w.ways.card, { ways: ask.ways.map(o => w.ways.names[o]).join(w.ways.and) }))] : []), apps, ...reads, ...screens, ...(ask.hands ? [note(w.ownCard), note(w.ownEnds)] : [note(fill(w.grantModel, { model: ask.model })), ...(ask.direct ? [note(w.grantDirect)] : []),
-    note(fill(ask.job && ask.job.only === undefined ? w.job.ends : w.grantEnds, { minutes: settings.workMinutes, credits: settings.maxCredits ?? DEFAULTS.maxCredits, pictures: settings.maxPictures ?? DEFAULTS.maxPictures, tokens: number(settings.maxTokens, lang) })), ...mostLine(ask.most, lang).map(note)]),
+    note(fill(ask.job && ask.job.only === undefined ? w.job.ends : ask.credits ? w.grantEndsCredits : w.grantEnds, { minutes: settings.workMinutes, credits: settings.maxCredits ?? DEFAULTS.maxCredits, pictures: settings.maxPictures ?? DEFAULTS.maxPictures, tokens: number(settings.maxTokens, lang) })), ...mostLine(ask.most, lang).map(note)]),
     ...(ask.next ? [{ style: "check", id: "next", value: false, text: fill(w.grantNext, { who: ask.next.short, time: clock(ask.next.until, lang) }) }] : []), ...(ask.shows && !ask.hands ? [{ style: "check", id: "shows", value: false, text: fill(w.grantShows, { who: ask.shows }) }] : []), note(stopLine(ask.settings, w)), ...(ask.web ? [note(w.web.stopMixed)] : [])] };
 }
 
@@ -460,7 +462,6 @@ export class DesktopTask {
   /** The dearest call so far: the next one may be like it. */
   private dearest = 0;
   private ticks: NodeJS.Timeout | undefined;
-  private warned = false;
   private blocked = 0;
   /** The last look: what the model saw of the screen. */
   private pictured = false;
@@ -617,7 +618,7 @@ export class DesktopTask {
     if (task) this.record.limits = { tokens: this.settings.maxTokens, minutes: this.settings.workMinutes, steps: this.settings.maxSteps, ...this.shownLimits() };
     const nextUntil = Date.now() + this.settings.grantMinutes * this.minute;
     const next = task && this.around.who?.key && this.around.allowNext ? { short: this.around.who.short, until: nextUntil } : undefined;
-    const d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, ...(this.record.appNames ? { names: this.record.appNames } : {}), ...(this.record.appEntries ? { entries: this.record.appEntries } : {}), hands: this.record.hands, ways: this.record.ways?.only, most: this.record.most, ...(task && this.ahead ? { ahead: this.ahead } : {}), direct, job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, ...(task && this.around.who?.key && this.settings.keepSeen !== false ? { shows: this.around.who.short } : {}), minuteMs: this.minute });
+    const d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, ...(this.record.appNames ? { names: this.record.appNames } : {}), ...(this.record.appEntries ? { entries: this.record.appEntries } : {}), hands: this.record.hands, ways: this.record.ways?.only, most: this.record.most, ...(task && this.ahead ? { ahead: this.ahead } : {}), direct, ...(source?.copilot ? { credits: true } : {}), job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, ...(task && this.around.who?.key && this.settings.keepSeen !== false ? { shows: this.around.who.short } : {}), minuteMs: this.minute });
     this.knows();
     if (!d.allow) {
       if (/^(user|approval):/.test(d.by)) this.around.refused?.();
@@ -739,7 +740,7 @@ export class DesktopTask {
     const title = (w: typeof en, lang: Lang) => (task ? `${w.grantTitle} ${goal}` : fill(w.sessionTitle, { who: who ?? "PKM", time: until(lang) })).slice(0, 480);
     const lines = (w: typeof en, lang: Lang) => [...(who && task ? [fill(w.grantFrom, { who })] : []), ...(task ? [] : [fill(w.sessionFor, { goal })]), ...(ask.ahead ? [ask.ahead.parts.length ? `${ask.ahead.parts.join(w.used.comma)}.` : "", ask.ahead.doubt?.text ?? ""].filter(Boolean) : []), this.record.apps?.length ? fill(w.grantAppsOnly, { apps: this.record.apps.join(", ") }) : w.grantApps,
       ...(this.record.web ? webLines(this.record.web, w) : []),
-      ...(this.record.job?.learn ? [w.web.learns, w.web.reviews] : this.record.job?.steps ? [w.web.noModel, w.web.reviews] : [fill(w.grantModel, { model: ask.model })]), task ? [fill(w.grantEnds, { minutes: this.settings.workMinutes, credits: this.settings.maxCredits, pictures: this.settings.maxPictures, tokens: number(this.settings.maxTokens, lang) }), ...mostLine(this.record.most, lang)].join(" ") : w.sessionEnds, stopLine(this.settings, w)].join(lang === "en" ? " " : "");
+      ...(this.record.job?.learn ? [w.web.learns, w.web.reviews] : this.record.job?.steps ? [w.web.noModel, w.web.reviews] : [fill(w.grantModel, { model: ask.model })]), task ? [fill(ask.credits ? w.grantEndsCredits : w.grantEnds, { minutes: this.settings.workMinutes, credits: this.settings.maxCredits, pictures: this.settings.maxPictures, tokens: number(this.settings.maxTokens, lang) }), ...mostLine(this.record.most, lang)].join(" ") : w.sessionEnds, stopLine(this.settings, w)].join(lang === "en" ? " " : "");
     const by = this.record.asker ? "plugin" : kind === "machine" ? "remote" : "agent", name = who ?? ask.model;
     const a = await this.ctx.call<{ id: string }>("pkm.approvals", "request", {
       title: title(en, "en"), action: "desktop.grant", resource: this.record.id, arguments: { task: this.record.id, ...(task ? {} : { minutes }) }, operationId: `grant:${this.record.id}`,
@@ -1045,7 +1046,6 @@ export class DesktopTask {
     this.tokensBefore = weighed(this.record.usage);
     this.limits = this.more();
     if (this.record.limits) Object.assign(this.record.limits, this.shownLimits());
-    this.warned = false;
     this.record.next = undefined;
     this.changed(true);
     return { goal: job.only !== undefined ? this.record.goal : forItem(this.record.goal, job.items[i].name),
@@ -1120,11 +1120,6 @@ export class DesktopTask {
   private emergency = false;
   private wentBack = false;
   private spent: Usage = { ...NOTHING };
-  /** 80 % of the tokens are used: the model is told once. */
-  nearLimit(): boolean {
-    if (this.warned || !this.limits.tokens || weighed(this.record.usage) - this.tokensBefore < 0.8 * (this.limits.tokens - this.tokensBefore)) return false;
-    return this.warned = true;
-  }
   private tokensBefore = 0;
   /** What it may use from now on. */
   private more() {
@@ -1149,8 +1144,8 @@ export class DesktopTask {
     const u = this.record.usage, most = this.shownLimits(), left = most.pictures - u.pictures - (picture ? 1 : 0), out: string[] = [];
     const part = Math.max((u.pictures + (picture ? 1 : 0)) / Math.max(1, most.pictures), (u.copilotNanoAiu ?? 0) / 1e9 / Math.max(0.001, most.credits));
     if (picture && left <= 0 && this.record.most?.pictures !== undefined) out.push("This is the last picture you get. Write down in seen, or in the summary of done, everything in it that the goal asks for.");
-    else if (part >= 0.75 && !this.told75) { this.told75 = true; out.push("Three quarters of what this task may use is used. Answer what you can now; leave out what is not needed for the goal."); }
-    if (this.nearLimit()) out.push("You have used 80 % of the tokens this task may use. Finish what matters most.");
+    // At his own limits he is asked whether to go on; a model that hears of them gives up instead.
+    else if (this.record.most && part >= 0.75 && !this.told75) { this.told75 = true; out.push("Three quarters of what this task may use is used. Answer what you can now; leave out what is not needed for the goal."); }
     return out;
   }
   /** One more picture for the model: null, or the limit it would break. */
@@ -1191,7 +1186,9 @@ export class DesktopTask {
     const nano = this.record.usage.copilotNanoAiu ?? 0, most = (this.record.most?.credits ?? Infinity) * 1e9, credits = Math.round(nano / 1e7) / 100;
     // The next call may cost as much as the dearest one, and one without a picture comes after it: the caller's limit is not passed by them.
     if (nano > 0 && nano + this.dearest * 1.5 > most) return this.asksFor("credits", credits, true);
-    const why = tokens >= this.limits.tokens ? "tokens" : ms >= this.limits.ms ? "time" : step >= this.limits.steps ? "steps" : nano >= this.limits.nano ? "credits" : null;
+    // Where every call says its credits, those are the limit he was told; tokens are for a model that says none.
+    const told = !this.record.job && nano > 0 && (this.record.usage.creditCalls ?? 0) >= this.record.usage.calls;
+    const why = tokens >= this.limits.tokens && !told ? "tokens" : ms >= this.limits.ms ? "time" : step >= this.limits.steps ? "steps" : nano >= this.limits.nano ? "credits" : null;
     return why && this.asksFor(why, why === "tokens" ? tokens : why === "time" ? Math.round(ms / this.minute) : why === "credits" ? credits : step, false);
   }
 
@@ -1207,8 +1204,7 @@ export class DesktopTask {
       this.tokensBefore = weighed(this.record.usage);
       this.limits = this.more();
       if (this.record.limits) Object.assign(this.record.limits, this.shownLimits());
-      this.warned = false;
-      await this.link.request("control", { action: "resume", after: "answer" }).catch(() => undefined);
+        await this.link.request("control", { action: "resume", after: "answer" }).catch(() => undefined);
       if (this.final) return false;
       this.goOn(`goes on by ${a.by}`);
       return true;

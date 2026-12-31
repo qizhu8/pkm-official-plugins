@@ -54,7 +54,7 @@ test("the card of a task: the whole task, who asks, apps, model, limits; no minu
   assert.equal(c.rows.find(r => r.style === "task").text, goal, "the whole task; the card scrolls it");
   assert.deepEqual(c.buttons.map(b => [b.id, b.label]), [["allow", "Allow"], ["deny", "Don't allow"]]);
   assert.match(texts(c), /The model Fake vision .*gets pictures/);
-  assert.match(texts(c), /ends when the task is done\. After 30 minutes of work, 20 credits, 40 pictures or 150,000 tokens, PKM asks you/);
+  assert.match(texts(c), /ends when the task is done\. After 30 minutes of work, 40 pictures or 150,000 tokens, PKM asks you/);
   assert.ok(!c.rows.some(r => r.id === "screen" || r.id === "minutes" || r.id === "next"), "one screen, no time, nobody known to allow more for");
   assert.equal(c.copy, "Copy");
 });
@@ -79,7 +79,7 @@ test("the tokens are used up: it stops acting and asks; Keep going gives the sam
   assert.equal(c.title, "Not finished yet. Keep going?");
   assert.match(texts(c), /^PKM has used what one task may use \(13,200 tokens\)\.\n.*\nDone: Open the list; Read the list; Write the sum\nStill to do: the rest of the task\n[\s\S]*Keep going\nStop$/);
   assert.equal(env.model.state.calls, 3, "what came from the cache counts a tenth");
-  assert.ok(env.model.state.seen.some(s => /You have used 80 % of the tokens/.test(s)), "warned before");
+  assert.ok(!env.model.state.seen.some(s => /80 %/.test(s)), "a model that hears of a limit gives up, though he would only be asked");
   const s = await status(env, env.taskId);
   assert.deepEqual([s.state, s.request.type, s.request.why, s.usage.tokens, s.usage.cachedInputTokens, s.usage.estimated, s.usage.mostTokens], ["paused", "keep-going", "tokens", 24_000, 12_000, false, 11_000]);
   await assert.rejects(env.host.callTool("pkm.desktop", "desktop_task_steer", { taskId: env.taskId, message: "x" }).then(r => { if (r.state === "paused") throw new Error("still paused"); }), /still paused/, "an agent cannot make it go on");

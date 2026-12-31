@@ -336,8 +336,8 @@ Each step is one call of the model. The task list, the last card and PKM Chat's 
 GitHub Copilot reported for the calls, and the model (*1.24 credits · GitHub Copilot, Auto*). Calls, pictures, tokens and the share of
 the task's limit are in the details of PKM Chat's card and in `desktop_task_status`. Nothing is guessed: if Copilot reports credits for only
 some calls it says *at least*, for none *Credits not reported*. Models that are not billed through Copilot show their tokens. With *Auto*
-the model is named only if Copilot says which one answered; through VS Code it does not. The limit is 200,000 tokens per task; the
-model is told at 80 %. Tasks replayed with a scripted model and counted one way (4 bytes of text = 1 token, a picture =
+the model is named only if Copilot says which one answered; through VS Code it does not. A task asks after 20 credits; where no
+credits are reported, after 200,000 tokens. Tasks replayed with a scripted model and counted one way (4 bytes of text = 1 token, a picture =
 width × height / 750; `tests/cost.test.mjs`; the windows are modelled after real ones):
 
 | Task | 0.5.0 | 0.6.0 | Pictures | Not repeated from the call before |

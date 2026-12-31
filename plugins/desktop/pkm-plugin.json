@@ -1160,18 +1160,18 @@
       },
       {
         "key": "maxTokens",
-        "title": "A task may use this many tokens before PKM asks you whether to keep going",
+        "title": "A task may use this many tokens before PKM asks you whether to keep going (models that report no credits)",
         "titles": {
-          "zh-hans": "任务用满多少 token 后，PKM 先问你再继续",
-          "de": "So viele Tokens darf eine Aufgabe verbrauchen, bevor PKM fragt, ob es weitergehen soll",
-          "fr": "Jetons qu’une tâche peut utiliser avant que PKM vous demande s’il faut continuer",
-          "es": "Cuántos tokens puede usar una tarea antes de que PKM te pregunte si sigue",
-          "it": "Quanti token può usare un’attività prima che PKM ti chieda se continuare",
-          "pt-br": "Quantos tokens uma tarefa pode usar antes de o PKM perguntar se continua",
-          "ru": "Сколько токенов может потратить задача, прежде чем PKM спросит, продолжать ли",
-          "ja": "続けるかどうか PKM が尋ねるまでに、タスクが使えるトークン数",
-          "ko": "계속할지 PKM이 묻기 전까지 작업이 쓸 수 있는 토큰 수",
-          "ar": "عدد الرموز (tokens) التي تستخدمها المهمة قبل أن يسألك PKM هل يتابع"
+          "zh-hans": "任务用满多少 token 后，PKM 先问你再继续（不报告 credits 的模型）",
+          "de": "So viele Tokens darf eine Aufgabe verbrauchen, bevor PKM fragt, ob es weitergehen soll (Modelle ohne Credits)",
+          "fr": "Jetons qu’une tâche peut utiliser avant que PKM vous demande s’il faut continuer (modèles sans crédits)",
+          "es": "Cuántos tokens puede usar una tarea antes de que PKM te pregunte si sigue (modelos sin créditos)",
+          "it": "Quanti token può usare un’attività prima che PKM ti chieda se continuare (modelli senza crediti)",
+          "pt-br": "Quantos tokens uma tarefa pode usar antes de o PKM perguntar se continua (modelos sem créditos)",
+          "ru": "Сколько токенов может потратить задача, прежде чем PKM спросит, продолжать ли (модели без кредитов)",
+          "ja": "続けるかどうか PKM が尋ねるまでに、タスクが使えるトークン数（クレジットを報告しないモデル）",
+          "ko": "계속할지 PKM이 묻기 전까지 작업이 쓸 수 있는 토큰 수 (크레딧을 알리지 않는 모델)",
+          "ar": "عدد الرموز (tokens) التي تستخدمها المهمة قبل أن يسألك PKM هل يتابع (لنماذج لا تذكر الرصيد)"
         },
         "type": "integer",
         "default": 200000,
@@ -2274,7 +2274,7 @@
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
     "bin/win32-x64/pkm-desktop-helper.exe": "55f3ad1b0742c4845cc5ad5917b14a2e5c2b8094b86bc862a4b3361e73e01e6f",
-    "dist/index.js": "0c1df1d2396c8c8bd67445289b7c85f2a20694a5542e1b878501addb9973ca7f",
+    "dist/index.js": "cb761d4452789057d5ad36b9a716a7560f81b941425b054bd071276a6d42d558",
     "ui/app.js": "e28189986218a866799532f8bbf9b4c443065baf02ddb836ca8e4d8a36bdcd73",
     "ui/dock.js": "b0fb806760484a8a7d48c8b8fd8129d2d20e19ad5ae8589ec2ee13452156c6cd",
     "ui/index.html": "582cc766e66666e574899855682d883380eaf01e04623090d8e208d20950beb0",

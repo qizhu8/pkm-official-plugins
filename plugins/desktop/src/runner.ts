@@ -27,7 +27,7 @@ import { type MoreSpec, ABOUT, canSay, clean, DO_KINDS, readHandoff, readQuestio
 import { kindOf } from "./safety.js";
 import { Talk } from "./talk.js";
 import { answerWithout } from "./seen.js";
-import { again as repeats, change as changeRoute, keepRoute, readShort, type Route, shortQuestion } from "./route.js";
+import { again as repeats, goesOnAt, change as changeRoute, keepRoute, readShort, type Route, shortQuestion, type Went as Replayed } from "./route.js";
 import { inWords as checksInWords, open as openChecks } from "./checks.js";
 import { canvases } from "./canvas.js";
 import { drawPicture, keepWidths, pictureText, toolsOf, WAYS } from "./picture.js";
@@ -227,8 +227,7 @@ const PICTURE_TOOL: ToolDefinition = { name: "draw_picture", description: "Draws
   tools: { type: "object", description: "names of controls in this window, when you see them: the pen or brush, its sizes (buttons or one slider), the bucket", properties: { pen: S, sizes: { type: "array", items: S }, fill: S } }, goes_on: { type: "boolean", description: "true: keep what is there and draw only what is missing" } }, required: ["intent", "picture"] } };
 /** In a program without names each message has a picture, which is gone after it: what was read in it is written down at once. */
 const SEEN = { type: "string", description: "what here answers the goal (point 2 of it: \"2: …\")" };
-/** Without it "finish what matters most" stays the last word, and the model gives up although he wants it finished. */
-const GOES_ON = "The user said: keep going. You may use the same amount once more; forget the warning about tokens and finish the whole goal.";
+const GOES_ON = "The user said: keep going. You may use the same amount once more; finish the whole goal.";
 /** Only in a program whose manual is too long to be told whole. */
 const MANUAL_TOOL: ToolDefinition = { name: "manual", description: "Read a page of this program's manual.", parameters: { type: "object", properties: { page: { type: "string", description: "its id, or area:<name>" } }, required: ["page"] } };
 const withSeen = (tools: ToolDefinition[]) => tools.map(t => t.name === "act" || t.name === "look" ? { ...t, parameters: { ...t.parameters as object, properties: { seen: SEEN, ...(t.parameters as { properties: object }).properties } } } as ToolDefinition : t);
@@ -565,33 +564,44 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   };
   let whole = false;
   /** The same steps as the last time, without a model; what came of them, for the model that looks at the end. */
-  const goesAgain = async (r: Route): Promise<string> => {
-    if (!r.need) {
-      const messages = shortQuestion(r), stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools: [], maxOutputTokens: 400 }, { provider: choice.provider, deadlineMs: 60_000 });
-      const said = await task.timed("model", (async () => { for await (const _ of readChatChunks(stream)) { /* only the end counts */ } return stream.result; })()).catch(() => null);
-      if (said) { task.spend(callUsage(said, estimateInput(messages, []), false), answeredBy(choice, said.model)); r.need = readShort(said.text ?? "", r); }
-      if (task.final) return "";
-    }
+  let sawEnd = false;
+  let unfinished: Replayed | null = null, bridged = 0;
+  const goesAgain = async (r: Route, from = 0): Promise<string> => {
     const look = async () => {
       const f = await task.observe({ uiTree: true, settleMs: 0, image: { what: "none" } }), nodes = f.uiTree?.nodes ?? [];
       task.trace?.saw(nodes, f.foreground.title);
       return { nodes, title: f.foreground.title, window: (await task.link.request<{ window: number[] } | null>("front", {}, 5000).catch(() => null))?.window ?? [] };
     };
     const act = (actions: Array<Record<string, unknown> & { type: string }>, intent: string) => task.act(actions as never, intent, undefined, undefined, true);
-    if (!r.steps[(r.need?.[0] ?? 1) - 1]?.do.some(d => d.type === "open")) { await look(); await task.program?.(r.app); const o = await act([{ type: "open", app: r.app }], fill(textOf(lang).opens, { app: r.app.replace(/\.exe$/i, "") })); if (o.status !== "completed") return `PKM tried to begin as the last time, but: ${o.reason ?? o.status}.`; }
-    const went = await task.timed("act", repeats(r, { get final() { return task.final; }, look, act, note: (what, more) => ctx.log.info(`the known way: ${what} ${JSON.stringify(more ?? {})}`) }));
-    whole = !went.why;
-    r.went.of++; if (whole) r.went.ok++;
-    await changeRoute(ctx, r).catch(() => undefined);
-    const did = went.steps.slice(0, went.done).map((s, i) => `${i + 1}. ${s}`).join("\n");
-    return whole ? `PKM has just repeated by itself all ${went.of} steps that reached this very goal the last time:\n${did}\nThey were the right ones then. Look at the picture and the elements: when the goal is reached, call done and say what you see there. Only if something is plainly missing or wrong, put that right first.`
-      : `This very goal was reached once before in ${went.of} steps. PKM has just repeated the first ${went.done} of them by itself:\n${did || "(none)"}\nThen it ended: ${went.why}. Still to do, as it went the last time:\n${went.steps.slice(went.done).map((s, i) => `${went.done + i + 1}. ${s}`).join("\n")}\nGo on from what you see now; do not begin again.`;
+    const shorter = async () => {
+      const messages = shortQuestion(r), stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools: [], maxOutputTokens: 400 }, { provider: choice.provider, deadlineMs: 60_000 });
+      const said = await (async () => { for await (const _ of readChatChunks(stream)) { /* only the end counts */ } return stream.result; })().catch(() => null);
+      if (said) { task.spend(callUsage(said, estimateInput(messages, []), false), answeredBy(choice, said.model)); r.need = readShort(said.text ?? "", r); }
+    };
+    if (!from) {
+      // The program starts while a model reads which steps matter.
+      const reads = r.need ? null : shorter();
+      if (!r.steps[0]?.do.some(d => d.type === "open")) {
+        await look(); await task.program?.(r.app);
+        const o = await act([{ type: "open", app: r.app }], fill(textOf(lang).opens, { app: r.app.replace(/\.exe$/i, "") }));
+        if (o.status !== "completed") { await reads; return `PKM tried to begin as the last time, but: ${o.reason ?? o.status}.`; }
+      }
+      if (reads) await task.timed("model", reads);
+      if (task.final) return "";
+    }
+    const went = await task.timed("act", repeats(r, { get final() { return task.final; }, look, act, note: (what, more) => ctx.log.info(`the known way: ${what} ${JSON.stringify(more ?? {})}`) }, from));
+    unfinished = went.why ? went : null;
+    whole = !went.why && !bridged;
+    if (!from || !went.why) { if (!from) r.went.of++; if (!went.why) r.went.ok++; await changeRoute(ctx, r).catch(() => undefined); }
+    const list = (a: number, b: number) => went.steps.slice(a, b).map((s, i) => `${a + i + 1}. ${s}`).join("\n") || "(none)";
+    return !went.why ? `PKM has just repeated by itself ${bridged ? "the rest of the" : `all ${went.of}`} steps that reached this very goal the last time:\n${list(0, went.of)}\nThey were the right ones then. Look at the picture and the elements: when the goal is reached, call done and say what you see there. Only if something is plainly missing or wrong, put that right first.`
+      : `This very goal was reached once before in ${went.of} steps. PKM has just repeated the first ${went.done} of them by itself:\n${list(0, went.done)}\nThen it ended: ${went.why}. Still to do, as it went the last time:\n${list(went.done, went.of)}\nDo ONLY step ${went.done + 1} now, from what you see, with the same values; do not begin again. PKM then goes on by itself with the rest.`;
   };
   /** It worked: the way is kept for the next time. One that was repeated as a whole is known already. */
   const routed = async () => {
     if (whole || task.record.job || task.web) return;
     const app = [...task.record.steps].reverse().find(s => s.app)?.app ?? program;
-    if (app && !BROWSERS.test(app)) await keepRoute(ctx, task.trace!, { goal: task.record.goal, app: app.toLowerCase(), name: programName(app), ms: Date.now() - task.record.createdAt, nano: task.record.usage.copilotNanoAiu ?? 0 });
+    if (app && !BROWSERS.test(app)) await keepRoute(ctx, task.trace!, { goal: task.record.goal, app: app.toLowerCase(), name: programName(app), ms: Date.now() - task.record.createdAt, nano: task.record.usage.copilotNanoAiu ?? 0, mended: !!route });
   };
   try {
     await task.toItsApp().catch(error => ctx.log.warn(`bringing the task's program to the front: ${(error as Error).message}`));
@@ -619,7 +629,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         if (task.final) return;
         if (page) {
           lesson?.looked(page);
-          const look = pageLook(page, task.web!.plan.browser, words, [...told, ...(steering.length ? [`The user says: ${steering.map(s => `“${s}”`).join(" ")}`] : []), ...(task.nearLimit() ? ["You have used 80 % of the tokens this task may use. Finish what matters most."] : [])]);
+          const look = pageLook(page, task.web!.plan.browser, words, [...told, ...(steering.length ? [`The user says: ${steering.map(s => `“${s}”`).join(" ")}`] : [])]);
           [told, words] = [[], false];
           const messages = talk.look(look);
           task.setPanelPhase("choosing");
@@ -698,6 +708,10 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         throw error;
       }
       if (task.final) return;
+      if (route && unfinished && acted && bridged < 8) {
+        const at = goesOnAt(route, unfinished, frame.uiTree?.nodes ?? []);
+        if (at !== null) { bridged++; await task.releaseFrame(); told.push(await goesAgain(route, at)); if (task.final) return; acted = false; want = { why: "review", glance: WINDOW }; continue; }
+      }
       const cut = !!frame.ref && !!want?.glance.at;
       [quiet, part] = [false, null];
       told.push(...task.prove());
@@ -766,6 +780,12 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       looks = call.name === "look" ? looks + 1 : 0;
       switch (call.name) {
         case "done": case "handoff": case "ask_user": case "manual": {
+          // "Please look yourself", without having looked: it looks first.
+          if (call.name === "done" && args.status === "check" && !picture && !sawEnd && !lesson && !task.record.job && !w.refused && task.record.steps.length) {
+            sawEnd = true; want = { why: "asked", glance: WINDOW };
+            outcome = "not ended yet: look at it yourself first; the next message has the picture. Then call done: status done when the goal is reached there, check only for what no picture can show";
+            break;
+          }
           const over = await common(call.name, args);
           if (over === "ended") return;
           if (over === "next") continue;

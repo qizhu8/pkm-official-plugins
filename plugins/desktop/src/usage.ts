@@ -80,7 +80,7 @@ export function used(r: { usage: Usage; steps: Array<{ usage?: { picture?: boole
   const told = u.creditCalls ?? 0, amount = credits(u.copilotNanoAiu ?? 0, lang), one = u.copilotNanoAiu === 1e9;
   const about = u.about ? words(lang).about : "", shown = n(u.about ? Math.round(tokens / 100) * 100 : tokens);
   const cost = told >= u.calls ? fill(one ? w.credit : w.credits, { n: amount }) : told ? fill(one ? w.atLeastOne : w.atLeast, { n: amount }) : source.copilot ? w.notTold : fill(w.tokens, { about, n: shown });
-  const share = r.limits?.tokens ? Math.round(weighed(u) / r.limits.tokens * 100) : 0;
+  const share = r.limits?.tokens && told < u.calls ? Math.round(weighed(u) / r.limits.tokens * 100) : 0;
   return { line: `${cost[0].toUpperCase()}${cost.slice(1)} · ${who}`, details: [
     ...(source.routed && !answered ? [w.autoUnknown] : []),
     ...(told ? [fill(told >= u.calls ? w.toldAll : w.toldSome, { n: told, calls: u.calls })] : source.copilot ? [w.toldNone] : []),
