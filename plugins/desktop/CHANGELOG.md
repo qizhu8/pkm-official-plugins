@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0-beta.30
+
+- **Paint in a small window, or one that has just opened**: PKM no longer gives up with "no palette is seen". It waits for the toolbar, makes the window larger when the colours are folded away, and finds everything again at its new place.
+- **What was not done stays on the screen with its reason until you click OK.** Before, that card was gone after eight seconds.
+
 ## 0.7.0-beta.29
 
 - **Drawing in Paint works again when Opacity stood low**: PKM had taken *Opacity* for how thick a line is, and tried strokes nobody could see ("what was drawn is not seen on the paper"). It sets Opacity to full now before it draws, also when an older attempt left it low.
