@@ -17,7 +17,7 @@ import { type Block, type Look as Styled, ofManual, wordsOf, Writer } from "./do
 import { Enough, type Way } from "./enough.js";
 import { given, type Given, waysToGive } from "./give.js";
 import { type Beside, drawTogether, room } from "./four.js";
-import { drawPicture, goodEnough, nearEnough, wrongText, type Drawn, keepWidths, PLACES, toolsOf, WAYS, type Width, widthsOf } from "./picture.js";
+import { drawPicture, nearEnough, wrongText, type Drawn, keepWidths, PLACES, toolsOf, WAYS, type Width, widthsOf } from "./picture.js";
 import { keepMix, mixOf } from "./mix.js";
 import { fitting, runHis, type HisRun } from "./his.js";
 import { like, remap } from "./goon.js";
@@ -38,7 +38,7 @@ export interface LoopLimits { nano: number; minutes: number }
 /** So often another way is tried after the first; what came in between, or his hand, is no try. */
 const MORE_TRIES = 2, BETWEEN = 3, HANDS = 6;
 /** For a picture he gave; what is still off gets more. */
-const DRAW_S = 60, MORE_S = 90, BESIDE_S = 45;
+const DRAW_S = 60, MORE_S = 90;
 /** So long he is asked to show a part before PKM looks for a way itself. */
 const SHOW_MS = 60_000;
 const ALL_WAYS: readonly Way[] = ["sketch", "dots", "outlines", "close"];
@@ -307,7 +307,7 @@ export class Loop {
       pen = press && this.stage.things.find(t => t.k === press.press)?.name;
     }
     this.m = this.take(got.manual);
-    const ids = trail.plan(all.map(way => ({ words: one ? this.w.drawIt : ways[way], ...how }))), came: string[] = [];
+    const ids = trail.plan(all.map(way => ({ words: one ? this.w.drawIt : ways[way], ...how }))), came: string[] = [], wrong: string[] = [];
     if (!one) await this.shows(original, "", typeof this.file === "string" ? { path: this.file } : { picture: this.file!.kept });
     const beside = one ? null : await this.beside(got, all, bucket, pen);
     for (const [i, way] of all.entries()) {
@@ -333,14 +333,18 @@ export class Loop {
       } catch (error) { if (this.task.final || error instanceof Limit) throw error; r = { ok: false, way, why: (error as Error).message }; }
       this.note("picture", { ...r });
       if (this.task.final) return null;
-      const like = r.like ?? Math.round(((r.bright ?? 0) + (r.lines ?? 0)) / 2), most = r.like === undefined ? 100 : r.most ?? 100, fine = r.ok && goodEnough(r), off = wrongText(r, this.lang), full = r.like === undefined || most >= 100, of = r.ok ? `${fill(full ? this.w.like : this.w.likeOf, { like, most })}${off ? `. ${fill(words(this.lang).picture.wrong.is, { what: off })}` : ""}` : clean(r.why, 300);
-      if (fine) good++;
-      came.push(one ? r.ok ? `${fill(full ? this.w.drawnLike : this.w.drawn, { like, most, app: this.title })}${off ? ` ${fill(words(this.lang).picture.wrong.is, { what: off })}` : ""}` : of : `${ways[way]}: ${of}`);
-      trail.end(ids[i], fine ? { state: "done", saw: of } : { state: "failed", why: of });
+      const like = r.like ?? Math.round(((r.bright ?? 0) + (r.lines ?? 0)) / 2), most = r.like === undefined ? 100 : r.most ?? 100, off = wrongText(r, this.lang), full = r.like === undefined || most >= 100, of = r.ok ? `${fill(full ? this.w.like : this.w.likeOf, { like, most })}${off ? `. ${fill(words(this.lang).picture.wrong.is, { what: off })}` : ""}` : clean(r.why, 300);
+      // It is drawn, also with something in it that is not right: that is said, and it is no failure.
+      const there = r.ok && nearEnough(r);
+      if (there) good++;
+      if (there && off) wrong.push(one ? off : fill(this.w.offIn, { what: off, where: ways[way] }));
+      came.push(one ? r.ok ? `${fill(full ? this.w.drawnLike : this.w.drawn, { like, most, app: this.title })}${off ? ` ${fill(words(this.lang).picture.wrong.is, { what: off })}` : ""}` : of : `${ways[way]}: ${there ? of.split(". ")[0] : of}`);
+      trail.end(ids[i], there ? { state: "done", saw: of } : { state: "failed", why: of });
       if (r.ok && !one) await this.shows(ways[way], of, { picture: beside?.[i].picture });
       if (r.ok && sizes && r.widths?.length) { sizes = false; this.m = this.take(await enough.measured(this.m, got.tools, r.widths)); }
     }
-    const says = came.join(" · ");
+    const says = `${!one && wrong.length && good === all.length ? `${fill(this.w.drawnAll, { n: all.length })} ${fill(words(this.lang).picture.wrong.is, { what: wrong.join(", ") })} ` : ""}${came.join(" · ")}`;
+    this.task.partly = good === all.length && wrong.length > 0;
     await this.task.end(good === all.length ? "done" : "failed", says, says);
     return null;
   }
@@ -356,7 +360,10 @@ export class Loop {
     catch (error) { if (this.task.final || error instanceof Limit) throw error; this.note("not beside", { why: (error as Error).message }); return null; }
     finally { this.task.doing(null); }
     const tools = { ...got.tools, ...(pen && !got.tools.pen ? { pen } : {}) };
-    return this.task.timed("act", drawTogether(this.task, { windows, ways, picture: this.file!, seconds: this.task.timing.drawS ?? BESIDE_S, tools, mix: mixOf(this.m) })).then(async r => { const d = r?.find(d => d.mix); if (d) { await keepMix(this.ctx, this.o.app, this.m, d); this.m = this.take(await manual(this.ctx, this.o.app) ?? this.m); } return r; }).catch(error => { if (this.task.final) throw error; return ways.map(way => ({ ok: false, way, why: (error as Error).message })); });
+    // One mouse draws all of them: each gets the time it would have alone, so it takes as long as one after the other.
+    const seconds = this.task.timing.drawS ?? DRAW_S, end = Date.now() + seconds * ways.length * 1000, tell = () => this.task.doing({ kind: "draw", n: ways.length, left: Math.max(1, end - Date.now()) }), timer = setInterval(tell, 5000);
+    tell();
+    return this.task.timed("act", drawTogether(this.task, { windows, ways, picture: this.file!, seconds, tools, mix: mixOf(this.m) })).then(async r => { const d = r?.find(d => d.mix); if (d) { await keepMix(this.ctx, this.o.app, this.m, d); this.m = this.take(await manual(this.ctx, this.o.app) ?? this.m); } return r; }).catch(error => { if (this.task.final) throw error; return ways.map(way => ({ ok: false, way, why: (error as Error).message })); }).finally(() => { clearInterval(timer); this.task.doing(null); });
   }
   private aboutText(d: NonNullable<Divided["document"]>): string { const say = (b: Block) => clean(wordsOf(b).replace(/\{([a-z][a-z0-9_]*)\}/gi, (all, k: string) => this.given[k.toLowerCase()] ?? all), 60); return d.of ? fill(this.w.textOf, { app: d.of }) : fill(this.w.text, { what: say(d.blocks!.find(b => b.is === "title") ?? d.blocks!.find(b => b.is === "heading") ?? d.blocks!.reduce((a, b) => wordsOf(b).length > wordsOf(a).length ? b : a)), n: d.blocks!.length }); }
   /** A whole text on an empty page: how this program formats is learned first, on the same page; then it is written and read back. */

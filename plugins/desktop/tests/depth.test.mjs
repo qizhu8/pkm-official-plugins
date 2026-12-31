@@ -86,3 +86,9 @@ test("what the rest takes, and what the next level costs, are reckoned from this
   assert.deepEqual(nextCosts(all, 5, { tried: 10, ms: 20_000, nano: 1e9 }), { controls: 15, ms: 30_000, nano: 1.5e9 });
   assert.deepEqual([nextCosts(all, 0, { tried: 10, ms: 1, nano: 1 }), nextCosts(all, 5, { tried: 2, ms: 1, nano: 1 })], [null, null]);
 });
+
+test("several pictures at once: the bar says what is drawn and how long it still takes", () => {
+  const said = (lang, left) => doingLine({ kind: "draw", n: 4, left, at: Date.now() - 60_000 }, textOf(lang).trail);
+  assert.match(said("en", 4 * 60_000), /^Drawing 4 pictures side by side · .*4/); assert.match(said("zh-hans", 4 * 60_000), /^4 幅画同时在画 · .*4/);
+  assert.doesNotMatch(said("en", 20_000), /0 min/);
+});
