@@ -553,9 +553,9 @@ export class DesktopTask {
 
   private get who(): string | undefined { return this.record.asker ? shownName(this.record.asker) : this.around.who?.name; }
 
-  /** Show the permission card on the screen and wait for the user's decision: the only question before it works. */
-  /** The names of the limit are being looked up: only then it is asked, and can be allowed. */
-  known: Promise<void> | null = null;
+  /** Names are looked up and parts worked out first: only when the question is there it can be answered. */
+  private knows: () => void = () => undefined;
+  readonly known: Promise<void> = new Promise(r => { this.knows = r; });
   /** By what Windows starts them: file name → its entry. */
   programs?: Record<string, string>;
   /** Which programs are meant by the names of the limit (programs.ts); in words why not, when nobody could say. */
@@ -569,11 +569,10 @@ export class DesktopTask {
   /** Working out the parts, before he is asked. */
   thinks(on: boolean) { if (on) this.record.thinks = true; else delete this.record.thinks; this.changed(); }
 
+  /** Show the permission card on the screen and wait for the user's decision: the only question before it works. */
   async requestGrant(model: string, source?: Source, direct?: boolean): Promise<boolean> {
     const looking = this.which?.().catch((error: Error) => error.message);
-    this.known = looking ? looking.then(() => undefined) : null;
     const no = await looking;
-    this.known = null;
     if (this.final) return false;
     if (no) { await this.end("failed", no, no); return false; }
     const limit = this.record.apps ?? [], task = this.record.kind === "task";
@@ -584,6 +583,7 @@ export class DesktopTask {
     const nextUntil = Date.now() + this.settings.grantMinutes * this.minute;
     const next = task && this.around.who?.key && this.around.allowNext ? { short: this.around.who.short, until: nextUntil } : undefined;
     const d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, ...(this.record.appNames ? { names: this.record.appNames } : {}), ...(this.record.appEntries ? { entries: this.record.appEntries } : {}), hands: this.record.hands, ways: this.record.ways?.only, most: this.record.most, ...(task && this.ahead ? { ahead: this.ahead } : {}), direct, job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, ...(task && this.around.who?.key && this.settings.keepSeen !== false ? { shows: this.around.who.short } : {}), minuteMs: this.minute });
+    this.knows();
     if (!d.allow) {
       if (/^(user|approval):/.test(d.by)) this.around.refused?.();
       if (!this.final) await this.end("denied", d.by === "timeout" ? "you did not allow it within 5 minutes" : "you did not allow it");
@@ -627,6 +627,7 @@ export class DesktopTask {
 
   private async askGrant(ask: GrantAsk): Promise<Decision> {
     const decided = new Promise<Decision>(resolve => { this.grantDecision = resolve; });
+    this.knows();
     const known = Date.now();
     await this.link.request("card", grantCard(this.lang, ask));
     // Their own task from PKM Chat: they are here and wait for the card.
@@ -890,6 +891,7 @@ export class DesktopTask {
 
   async end(state: "done" | "failed" | "stopped" | "denied", reason: string, summary?: string) {
     this.watch?.end();
+    this.knows();
     if (this.final) return;
     const job = this.record.job, now = job?.items[this.item];
     // What was pressed stays in sight, for the user to look at.
