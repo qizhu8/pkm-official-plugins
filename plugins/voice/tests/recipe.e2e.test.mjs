@@ -39,7 +39,7 @@ test("a Recipe that makes a sound file: by his click, on a schedule, for an agen
   for (const p of catalog()) if (["runtime", "vad", "asr", "tts"].includes(p.id)) { const dir = path.join(data, "voice", `${p.id}-${p.version}`); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "part.json"), JSON.stringify({ version: p.version })); }
   await k.call("plugins.install", { path: copy, bundled: true });
   const cap = (capability, method, params = {}, more = {}) => k.call("capabilities.call", { capability, method, params, ...more }), au = (method, params, more) => cap("pkm.workflows", `automations.${method}`, params, more);
-  const engines = () => execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }).split("\n").filter(l => l.includes(`${scratch}/`) && l.includes("engine.js")).length;
+  const engines = () => execFileSync("ps", ["-eo", "args"], { encoding: "utf8", maxBuffer: 1e9 }).split("\n").filter(l => l.includes(`${scratch}/`) && l.includes("engine.js")).length;
   const sounds = () => { try { return fs.readdirSync(path.join(root, "automations/.files")).filter(f => f.startsWith("voice-")).length; } catch { return 0; } };
   const silent = async () => assert.equal((await cap("pkm.voice", "now")).now, null, "nothing is being read aloud");
   const pending = async () => (await k.call("approvals.list", { state: "pending" })).approvals;

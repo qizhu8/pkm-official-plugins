@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0-beta.14
+
+- **Test your microphone where you use it.** Voice now tells other parts of PKM which link is broken: the microphone, this computer, the computer that listens, or the text. *Test the microphone* in Settings › Voice
+  also says which computer heard you.
+- Your first sentence comes sooner: the models get ready when you turn the microphone on, or open a page where you talk.
+- Beside a recording, Voice says after six seconds that no sound comes from the microphone.
+
 ## 0.4.0-beta.13
 
 **Another computer of yours can listen for this one, with nothing downloaded here**

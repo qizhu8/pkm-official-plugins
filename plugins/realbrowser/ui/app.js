@@ -428,6 +428,11 @@
       $("recordMic").setAttribute("aria-pressed", String(mic !== "off"));
       $("recordMic").classList.toggle("danger", mic === "on");
       $("recordMic").title = t("rb.rec.mic.title");
+      const say = x => (/^zh/i.test(document.documentElement.lang) ? x?.["zh-hans"] : x?.en) ?? "";
+      $("recordThere").hidden = $("recordAlone").hidden = !mine.offer; $("recordMic").hidden = !!mine.offer;
+      if (mine.offer) { setText($("recordText"), say(mine.offer.text)); $("recordThere").title = mine.offer.lines.map(say).join("\n"); }
+      else if (mine.silent) setText($("recordText"), say(mine.silent));
+      if (mine.place && mic === "on") { setText($("recordMicText"), `${t("rb.rec.mic.on")} → ${mine.place.at === "server" ? mine.place.name : mine.place.at === "here" ? t("rb.rec.here") : t("rb.rec.away", { name: mine.place.name })}`); $("recordMic").title = [t("rb.rec.mic.title"), ...mine.place.lines.map(say)].join("\n"); }
       if (mine.deaf) setText($("recordText"), t(`rb.rec.deaf.${mine.deaf}`));
       setText($("recordPause"), t(mine.why === "you" ? "rb.rec.resume" : "rb.rec.pause"));
     }
@@ -571,6 +576,8 @@
       pollSteps();
     };
     $("recordMic").onclick = () => call("record.mic").then(pollSteps, fail);
+    $("recordThere").onclick = () => call("record.there", { yes: true }).then(pollSteps, fail);
+    $("recordAlone").onclick = () => call("record.there", { yes: false }).then(pollSteps, fail);
     $("recordPause").onclick = () => call(rec.now?.why === "you" ? "record.resume" : "record.pause").then(pollSteps, fail);
     $("recordStop").onclick = () => call("record.stop").then(async r => { rec.now = null; rec.list = null; showPart("steps"); await openSteps(r.id); }, fail);
     $("stepsBack").onclick = () => openSteps(null);

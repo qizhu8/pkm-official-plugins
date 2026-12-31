@@ -16,6 +16,7 @@ import { newTabPage } from "./acting.js";
 import { control } from "./control.js";
 import { Frames, type Frame } from "./frames.js";
 import { command, putRight, Talk, type Deaf, type Heard, type Microphone } from "./hear.js";
+import { type Both, listenAt, type Offer } from "./hear.js";
 import { recordBar, type BarState } from "./recordbar.js";
 import { changed, derive, fixedAgain, fixedIn, join, NEAR_MS, safeUrl, stepAt, type Derived, type Mark, type Note, type Pause, type Recording, type Step, type Why } from "./recordmodel.js";
 import type { Identity } from "./model.js";
@@ -34,7 +35,7 @@ interface Live {
   rec: Recording; w: BrowserWindow; tabs: Map<string, Tab>; front: string; byUser: boolean; lang: "en" | "zh"; count: number; notes: number;
   /** The step that is not over, and how the page was before. */ open: { step: Step; tab: Tab; before: Mark[]; url: string } | null;
   /** The page's own numbers of steps. */ ids: Map<string, string>; /** The next one is left out, said then. */ skip: number | null; timer: NodeJS.Timeout; writing: NodeJS.Timeout | null; turn: Promise<unknown>; ended: boolean; /** Pictures that are being cut. */ cutting: Set<Promise<void>>;
-  /** He turned the microphone on; it listens only while something is recorded. */ mic: boolean; talk: Talk | null; /** Said in the bar for a moment: why it does not listen. */ notice: { why: Deaf; until: number } | null;
+  /** He turned the microphone on; it listens only while something is recorded. */ mic: boolean; talk: Talk | null; /** Said in the bar for a moment: why it does not listen. */ notice: { why: Deaf; until: number } | null; /** Another computer of his would listen: he is asked. */ offer: Offer | null;
 }
 
 /** In the page's own world of PKM: a part of a picture, as JPEG. */
@@ -52,11 +53,11 @@ const WORDS = {
   en: { recording: "Recording", step: (n: number, name: string) => name ? `Step ${n}: ${name}` : `Step ${n}`, none: "Do it as you always do", weak: (n: number) => `Step ${n}: PKM may not find this again`, you: "Paused", "sign-in": "Not recorded: sign-in page", code: "Not recorded: page for a code", payment: "Not recorded: page for paying", check: "Not recorded: check for people", hidden: "Not recorded: you hide this tab from agents", pkm: "Not recorded: this is PKM",
     pause: ["Pause", "Record nothing until you go on"], resume: ["Go on", "Record again"], undo: ["Undo", "Take the last step out of the recording. The page stays as it is."], stop: ["Stop", "End the recording"], secret: "not recorded",
     micOff: ["Mic off", "Turn the microphone on and talk while you work. Your words are written down beside the step, on your own computers. The sound is not kept."], micOn: ["Mic on", "Turn the microphone off"], starting: "Getting ready to listen…",
-    deaf: { none: "To talk here, install Voice: Plugins › Voice", setup: "Voice cannot listen yet: Settings › Voice", old: "To talk here, update Voice: Plugins", denied: "This computer does not let the browser use the microphone", "no-microphone": "No microphone was found", window: "This window cannot listen. Close it and open it again", failed: "Voice does not answer. Try again" } },
+    deaf: { none: "To talk here, install Voice: Plugins › Voice", setup: "Voice cannot listen yet: Settings › Voice", old: "To talk here, update Voice: Plugins", denied: "This computer does not let the browser use the microphone", "no-microphone": "No microphone was found", window: "This window cannot listen. Close it and open it again", failed: "Voice does not answer. Try again", gone: "Your other computer cannot be reached: listening stopped" }, use: "Use it", no: "No", away: "not reachable", last: (s: string) => `Last sentence: ${s} s` },
   zh: { recording: "正在记录", step: (n: number, name: string) => name ? `第 ${n} 步：${name}` : `第 ${n} 步`, none: "照常操作即可", weak: (n: number) => `第 ${n} 步：PKM 下次可能找不到它`, you: "已暂停", "sign-in": "登录页面，不记录", code: "验证码页面，不记录", payment: "付款页面，不记录", check: "人机验证，不记录", hidden: "您对智能体隐藏了这个标签页，不记录", pkm: "这是 PKM 自己的页面，不记录",
     pause: ["暂停", "暂停期间什么都不记录"], resume: ["继续", "继续记录"], undo: ["撤销", "从记录里去掉最后一步，网页保持不变"], stop: ["结束", "结束记录"], secret: "未记录",
     micOff: ["麦克风已关", "打开麦克风，边做边说。您的话会写在对应步骤旁边，只在您自己的电脑上处理，声音不保存。"], micOn: ["麦克风已开", "关闭麦克风"], starting: "正在准备听您说话…",
-    deaf: { none: "要在这里说话，请先安装 Voice：插件 › Voice", setup: "Voice 还不能听：设置 › Voice", old: "要在这里说话，请更新 Voice：插件", denied: "这台电脑不允许浏览器使用麦克风", "no-microphone": "没有找到麦克风", window: "这个窗口不能听。请关闭后重新打开", failed: "Voice 没有回应，请重试" } },
+    deaf: { none: "要在这里说话，请先安装 Voice：插件 › Voice", setup: "Voice 还不能听：设置 › Voice", old: "要在这里说话，请更新 Voice：插件", denied: "这台电脑不允许浏览器使用麦克风", "no-microphone": "没有找到麦克风", window: "这个窗口不能听。请关闭后重新打开", failed: "Voice 没有回应，请重试", gone: "连不上您的另一台电脑，已停止听写" }, use: "使用", no: "不用", away: "连不上", last: (s: string) => `上一句：${s} 秒` },
 };
 
 export interface RecordHost {
@@ -100,7 +101,7 @@ export class Recorder {
     // The browser's own page for a new tab cannot show the red frame; nothing of his is in it.
     if (newTabPage(w.tabs.get(front)?.url ?? "")) await w.cdp.send("Page.navigate", { url: "about:blank" }, w.tabs.get(front)?.sessionId ?? undefined, 5000).catch(() => undefined);
     const rec: Recording = { schema: "pkm.realbrowser.record/v1", privacy: "private", id: randomUUID(), title: String(p.title ?? "").replace(/\s+/g, " ").trim().slice(0, 120), clock: "epoch-ms", browser: w.engineUserAgent.match(/(?:Edg|Chrome)\/[\d.]+/)?.[0] ?? "", identity: w.identity.name, identityId: w.identity.id, size: { width: 0, height: 0, dpr: 1 }, startedAt: at, tabs: [], pauses: [], steps: [], notes: [] };
-    const live: Live = this.live = { rec, w, tabs: new Map(), front, byUser: false, lang: /^zh/i.test(String(p.lang ?? "")) ? "zh" : "en", count: 0, notes: 0, open: null, ids: new Map(), skip: null, cutting: new Set(), mic: false, talk: null, notice: null, timer: setInterval(() => { for (const t of this.live?.tabs.values() ?? []) void t.frames.mend(); void this.show(); }, SHOWN_MS / 10), writing: null, turn: Promise.resolve(), ended: false };
+    const live: Live = this.live = { rec, w, tabs: new Map(), front, byUser: false, lang: /^zh/i.test(String(p.lang ?? "")) ? "zh" : "en", count: 0, notes: 0, open: null, ids: new Map(), skip: null, cutting: new Set(), mic: false, talk: null, notice: null, offer: null, timer: setInterval(() => { for (const t of this.live?.tabs.values() ?? []) void t.frames.mend(); void this.show(); }, SHOWN_MS / 10), writing: null, turn: Promise.resolve(), ended: false };
     live.timer.unref?.();
     // From here on the window is his alone.
     control.keep(w.id, true);
@@ -177,12 +178,28 @@ export class Recorder {
   async mic(on?: unknown) {
     const l = this.running();
     l.mic = typeof on === "boolean" ? on : !l.mic;
-    l.notice = null;
+    l.notice = null; l.offer = null;
     this.listens(l);
     await this.show();
     this.told();
     return this.status();
   }
+  /** His answer to "another computer of yours would listen": asked once, Voice keeps the yes. */
+  async there(yes?: unknown) {
+    const l = this.running(), offer = l.offer;
+    l.offer = null;
+    if (offer && yes === true) {
+      this.askedAt = Date.now();
+      try { await listenAt(this.host.ctx(), offer); l.mic = true; this.listens(l); } catch { l.notice = { why: "gone", until: Date.now() + 9000 }; }
+      this.askedAt = 0;
+    }
+    await this.show();
+    this.told();
+    return this.status();
+  }
+  private askedAt = 0;
+  /** He clicked yes just now: Voice asks before it believes that. */
+  asked() { return Date.now() - this.askedAt < 10_000; }
   /** Whether it listens now (for Voice, which hears only what he asked for). */
   hears() { return !!this.live?.talk || this.understood.size > 0; }
   /**
@@ -206,7 +223,7 @@ export class Recorder {
     if (live.talk) return;
     const talk: Talk = live.talk = new Talk(this.host.ctx(), this.host.microphone(live.w), {
       heard: h => this.heard(live, h), changed: () => { if (this.live === live && live.talk === talk) this.speaks(live); },
-      deaf: why => { if (live.talk !== talk) return; live.talk = null; live.mic = false; live.notice = { why, until: Date.now() + 9000 }; if (this.live === live) { void this.show(); this.told(); setTimeout(() => { if (this.live === live) void this.show(); }, 9100).unref?.(); } },
+      deaf: why => { if (live.talk !== talk) return; live.talk = null; live.mic = false; live.offer = talk.offer; if (!talk.offer) live.notice = { why, until: Date.now() + 9000 }; if (this.live === live) { void this.show(); this.told(); setTimeout(() => { if (this.live === live) void this.show(); }, 9100).unref?.(); } },
     });
     void talk.start().catch(() => undefined);
   }
@@ -248,7 +265,7 @@ export class Recorder {
     // `writing`: the recording that still gets what was said at its end.
     if (!l) return { recording: null, writing: (this.understood.size || this.comparing.size) && this.late ? this.late.rec.id : null, now: Date.now(), clock: "epoch-ms" as const };
     const s = l.rec.steps.at(-1), why = this.why(l);
-    return { recording: { id: l.rec.id, window: l.w.id, title: l.rec.title, state: why ? "paused" as const : "recording" as const, ...(why ? { why } : {}), startedAt: l.rec.startedAt, steps: l.rec.steps.length, notes: l.rec.notes.length, mic: l.talk?.state === "on" ? "on" as const : l.talk ? "starting" as const : "off" as const, ...(l.notice && l.notice.until > Date.now() ? { deaf: l.notice.why } : {}),
+    return { recording: { id: l.rec.id, window: l.w.id, title: l.rec.title, state: why ? "paused" as const : "recording" as const, ...(why ? { why } : {}), startedAt: l.rec.startedAt, steps: l.rec.steps.length, notes: l.rec.notes.length, mic: l.talk?.state === "on" ? "on" as const : l.talk ? "starting" as const : "off" as const, ...(l.notice && l.notice.until > Date.now() ? { deaf: l.notice.why } : {}), ...(l.offer ? { offer: l.offer } : {}), ...(l.talk?.place ? { place: l.talk.place } : {}), ...(l.talk?.silent ? { silent: l.talk.silent } : {}),
       ...(s ? { last: { id: s.id, from: s.from, to: s.to, what: s.do.tool === "act" ? s.do.action.type : s.do.tool, name: s.target?.name ?? "" } } : {}) }, now: Date.now(), clock: "epoch-ms" as const };
   }
 
@@ -374,7 +391,15 @@ export class Recorder {
     const top = t.frames.top, L = WORDS[live.lang];
     if (!top || live.ended) return;
     const why = this.whyIn(live, t), n = live.rec.steps.length, s = live.rec.steps.at(-1), name = s ? s.target?.name || s.target?.near || (s.do.tool === "navigate" ? s.do.url ?? "" : "") : "", button = (what: "pause" | "resume" | "undo" | "stop") => ({ do: what, text: L[what][0], title: L[what][1] }), hears = live.talk?.state === "on", words = live.talk?.words ?? "";
-    const mic = hears ? { do: "mic", text: L.micOn[0], title: L.micOn[1], on: true } : { do: "mic", text: L.micOff[0], title: L.micOff[1] }, notice = live.notice && live.notice.until > Date.now() ? L.deaf[live.notice.why] : live.talk?.state === "starting" ? L.starting : words ? `“${words.length > 34 ? `…${words.slice(/[\u3400-\u9fff]/.test(words) ? -17 : -33)}` : words}”` : "";
+    const say = (x: Both) => live.lang === "zh" ? x["zh-hans"] : x.en, place = live.talk?.place, silent = live.talk?.silent;
+    if (live.offer && !why) {
+      const { text, lines } = live.offer, more = lines.map(say).join("\n");
+      const r = await t.frames.run<{ seen: boolean } | null>(top, `(${BAR})?.show(${JSON.stringify({ state: "recording", words: "", more: `${say(text)}\n${more}`, asks: true, buttons: [{ do: "there", text: L.use, title: more, on: true }, { do: "alone", text: L.no, title: more }, button("stop")], until: Date.now() + SHOWN_MS, taken: await this.taken(t) } satisfies BarState)}) ?? null`).catch(() => null);
+      if (!!r !== t.shown) { t.shown = !!r; await Promise.all([...t.frames.all.values()].map(f => this.listen(live, t, f))); }
+      return;
+    }
+    const sign = place ? place.at === "server" ? ` → ${place.name}` : place.at === "nowhere" ? ` · ${place.name} ${L.away}` : ` → ${say({ en: "this computer", "zh-hans": "这台电脑" })}` : "", about = place ? [...place.lines.map(say), place.ms ? L.last((place.ms / 1000).toFixed(1)) : ""].filter(Boolean).join("\n") : "";
+    const mic = hears ? { do: "mic", text: `${L.micOn[0]}${sign}`, title: about ? `${L.micOn[1]}\n${about}` : L.micOn[1], on: true } : { do: "mic", text: L.micOff[0], title: L.micOff[1] }, notice = live.notice && live.notice.until > Date.now() ? L.deaf[live.notice.why] : live.talk?.state === "starting" ? L.starting : silent ? say(silent) : words ? `“${words.length > 34 ? `…${words.slice(/[\u3400-\u9fff]/.test(words) ? -17 : -33)}` : words}”` : "";
     const state: BarState = { state: why ? "paused" : "recording", words: why ? L[why] : L.recording, more: notice ? notice : why && why !== "you" ? "" : s ? (s.weak ? L.weak(n) : L.step(n, name.length > 40 ? `${name.slice(0, 39)}…` : name)) : why ? "" : L.none,
       buttons: [mic, ...(why === "you" ? [button("resume")] : [button("pause")]), ...(n ? [button("undo")] : []), button("stop")], until: Date.now() + SHOWN_MS, taken: await this.taken(t), ...(live.talk ? { wide: true } : {}) };
     const r = await t.frames.run<{ seen: boolean } | null>(top, `(${BAR})?.show(${JSON.stringify(state)}) ?? null`).catch(() => null);
@@ -398,7 +423,7 @@ export class Recorder {
     try { m = JSON.parse(payload); } catch { return; }
     if (m.t === "bar") {
       if (f.id !== t.id) return;
-      const what = { pause: () => this.pause(), resume: () => this.resume(), undo: () => this.undo(), stop: () => this.stop(), mic: () => this.mic() }[m.do];
+      const what = { pause: () => this.pause(), resume: () => this.resume(), undo: () => this.undo(), stop: () => this.stop(), mic: () => this.mic(), there: () => this.there(true), alone: () => this.there(false) }[m.do];
       void what?.().catch(() => undefined);
       return;
     }
