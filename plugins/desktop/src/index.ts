@@ -392,7 +392,7 @@ export function createPlugin(options: Options = {}) {
       if (current === task) [current, ended] = [null, task];
       // The screen says what came of it first.
       const over = () => ctx.executions.update(execution.id, execution.epoch, task.state === "failed"
-        ? { state: "failed", error: { message: task.record.reason ?? "failed" } } : { state: "succeeded", result: { state: task.state } }).catch(() => undefined);
+        ? { state: "failed", error: { message: task.record.reason ?? "failed" } } : { state: "succeeded", result: { state: task.state, ...(task.record.result?.status === "partly" ? { status: "partly" } : {}) } }).catch(() => undefined);
       // The list that is still read only keeps the helper alive: an update need not wait for it.
       const list = await resting(words("en").running.list, words("zh-hans").running.list);
       if (list) await over();
