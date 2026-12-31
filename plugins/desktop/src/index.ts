@@ -73,6 +73,8 @@ import { readWays, type Way as Given } from "./ways.js";
 export { byNames, readWays, toolsFor, wayLine } from "./ways.js";
 export { mayKey, mayPress, wanted } from "./trial.js";
 export { mask, masked as maskAll } from "./mask.js";
+export { cover, levels, nextOf, usable } from "./cover.js";
+export { Reading } from "./expect.js";
 export { judge } from "./judge.js";
 export { about as partOf, claims, official } from "./read.js";
 export { planned, queue as queueOf, remap } from "./goon.js";

@@ -138,7 +138,8 @@
     .dc-app { all: unset; box-sizing: border-box; position: relative; flex: none; width: 40px; height: 40px; padding: 2px; border-radius: 11px; cursor: pointer; background: conic-gradient(var(--pkm-ok) var(--part, 0%), var(--pkm-border) 0); transition: transform .12s ease-out; }
     .dc-app:hover { transform: scale(1.12); } .dc-app:focus-visible { outline: 2px solid var(--pkm-accent); outline-offset: 2px; } .dc-app.on { box-shadow: 0 0 0 2px var(--pkm-bg, Canvas), 0 0 0 4px var(--pkm-accent); }
     .dc-app.away { opacity: .8; z-index: 2; transition: none; touch-action: none; } .dc-app.before { box-shadow: -4px 0 0 -1px var(--pkm-accent); } .dc-app.after { box-shadow: 4px 0 0 -1px var(--pkm-accent); }
-    .dc-face { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 9px; background: var(--pkm-panel); overflow: hidden; } .dc-letter { font-weight: 600; font-size: var(--pkm-fs-l); color: var(--pkm-fg); }
+    .dc-face { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 9px; background: var(--pkm-panel); overflow: hidden; } .dc-sign { position: relative; display: inline-flex; flex: none; width: 16px; height: 16px; } .dc-sign > .codicon { position: absolute; bottom: -5px; inset-inline-end: -6px; font-size: var(--pkm-fs-s); background: var(--pkm-panel, Canvas); border-radius: 50%; }
+    .dc-letter { font-weight: 600; font-size: var(--pkm-fs-l); color: var(--pkm-fg); }
     .dc-plus { position: sticky; inset-inline-end: 0; background: var(--pkm-bg, Canvas); border: 1px dashed var(--pkm-border); } .dc-plus > .dc-face { background: none; color: var(--pkm-muted); }
     .dc-open { position: absolute; bottom: -6px; inset-inline-start: 18px; width: 4px; height: 4px; border-radius: 50%; background: var(--pkm-muted); }
     .dc-app > .codicon { position: absolute; top: -5px; inset-inline-end: -5px; color: var(--pkm-warn); background: var(--pkm-bg, Canvas); border-radius: 50%; }
