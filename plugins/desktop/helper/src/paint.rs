@@ -59,15 +59,39 @@ fn png(bytes: &[u8]) -> Result<Pic, String> {
     Ok(Pic::new(i.width as usize, i.height as usize, px))
 }
 
+/// A picture as the clipboard has it: a header, sometimes masks or colours, then rows of pixels, mostly from below.
+fn dib(b: &[u8]) -> Result<Pic, String> {
+    let bad = || "the picture in the clipboard cannot be read".to_string();
+    let n = |at: usize| b.get(at..at + 4).map(|x| i32::from_le_bytes([x[0], x[1], x[2], x[3]])).ok_or_else(bad);
+    let (head, w, h, kind) = (n(0)? as usize, n(4)?, n(8)?, n(16)?);
+    let bits = b.get(14..16).map(|x| u16::from_le_bytes([x[0], x[1]])).ok_or_else(bad)? as usize;
+    if !(40..=200).contains(&head) || !matches!(bits, 24 | 32) || !matches!(kind, 0 | 3) || !(1..=20_000).contains(&w) || !(1..=20_000).contains(&h.abs()) || w as i64 * h.abs() as i64 > 100_000_000 {
+        return Err(bad());
+    }
+    let (w, high) = (w as usize, h.unsigned_abs() as usize);
+    // Masks stand behind the old header only; colours behind either, when it says so.
+    let start = head + if kind == 3 && head == 40 { 12 } else { 0 } + (n(32)?.max(0) as usize).min(256) * 4;
+    let (each, row) = (bits / 8, (w * bits).div_ceil(32) * 4);
+    let data = b.get(start..start + row * high).ok_or_else(bad)?;
+    let mut px = Vec::with_capacity(w * high);
+    for y in 0..high {
+        let from = if h > 0 { high - 1 - y } else { y } * row;
+        px.extend(data[from..from + w * each].chunks_exact(each).map(|c| [c[2], c[1], c[0]]));
+    }
+    Ok(Pic::new(w, high, px))
+}
+
 fn rect(v: &Value) -> Option<Rect> {
     let n = |i: usize| v[i].as_i64().map(|n| n as i32);
     Some(Rect { x: n(0)?, y: n(1)?, width: n(2)?, height: n(3)? }).filter(|r| r.width > 0 && r.height > 0)
 }
 
-/// `{path}` (png or jpeg), `{data}` (base64 of one), or `{region}` of the screen.
+/// `{path}` (png or jpeg), `{data}` (base64 of one), `{region}` of the screen, or `{clipboard: true}`.
 pub fn read(shared: &Shared, p: &Value) -> Result<Value, String> {
     let pic = if let Some(r) = rect(&p["region"]) {
         of_screen(&lock(&shared.desktop).capture(r)?)
+    } else if p["clipboard"] == true {
+        dib(&lock(&shared.desktop).clipboard_picture().ok_or("no picture is in the clipboard")?)?
     } else {
         let bytes = match (p["path"].as_str(), p["data"].as_str()) {
             (Some(path), _) => std::fs::read(path).map_err(|e| format!("the picture cannot be read: {e}"))?,
@@ -183,4 +207,33 @@ pub fn compare(shared: &Shared, p: &Value) -> Result<Value, String> {
     let at = fitted(&pic, rect(&p["canvas"]).ok_or("where is the paper?")?);
     let seen = of_screen(&lock(&shared.desktop).capture(at)?);
     Ok(paint::compare(p["way"].as_str().unwrap_or("dots"), &pic.scaled(at.width as usize, at.height as usize), &seen))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_from_the_clipboard_is_read_whichever_way_its_rows_go_and_nothing_else_is() {
+        let made = |bits: u16, kind: i32, high: i32, extra: usize| {
+            let (w, h) = (3usize, 2usize);
+            let row = (w * bits as usize).div_ceil(32) * 4;
+            let mut b = vec![0u8; 40];
+            b[0] = 40; b[4] = 3; b[8..12].copy_from_slice(&high.to_le_bytes()); b[12] = 1; b[14..16].copy_from_slice(&bits.to_le_bytes()); b[16..20].copy_from_slice(&kind.to_le_bytes());
+            b.resize(40 + extra, 0);
+            for y in 0..h {
+                let top = if high > 0 { h - 1 - y } else { y };
+                let mut line: Vec<u8> = (0..w).flat_map(|x| { let mut p = vec![(top * 10 + x) as u8, 50, 200]; if bits == 32 { p.push(0) } p }).collect();
+                line.resize(row, 0);
+                b.extend(line);
+            }
+            b
+        };
+        for b in [made(24, 0, 2, 0), made(32, 0, -2, 0), made(32, 3, 2, 12)] {
+            assert_eq!(dib(&b).unwrap().px, [[200, 50, 0], [200, 50, 1], [200, 50, 2], [200, 50, 10], [200, 50, 11], [200, 50, 12]]);
+        }
+        let mut short = made(24, 0, 2, 0);
+        short.truncate(50);
+        assert!(dib(&short).is_err() && dib(&[]).is_err() && dib(&made(8, 0, 2, 0)).is_err() && dib(&made(24, 0, 2_000_000, 0)).is_err());
+    }
 }
