@@ -344,6 +344,7 @@ PKM.i18n.register("en", {
   "dc.show.lesson.nobody": "nobody knows yet: PKM looks elsewhere",
   "dc.tree.unit": "credits at most",
   "dc.state.needs-grant": "Waits for your permission",
+  "dc.state.thinks": "Thinks about how to do it",
   "dc.state.running": "Working",
   "dc.state.waits": "Waits while you use the computer",
   "dc.state.paused": "Paused",

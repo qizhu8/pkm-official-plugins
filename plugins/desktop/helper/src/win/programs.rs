@@ -99,6 +99,18 @@ pub fn id_of(pid: u32) -> Option<String> {
     }
 }
 
+/// The user picks a picture himself, in Windows' own window.
+pub fn picture() -> Option<String> {
+    on_shell(|| unsafe {
+        let open: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let kinds = HSTRING::from("*.png;*.jpg;*.jpeg");
+        let _ = open.SetFileTypes(&[Common::COMDLG_FILTERSPEC { pszName: PCWSTR(kinds.as_ptr()), pszSpec: PCWSTR(kinds.as_ptr()) }]);
+        open.Show(None::<HWND>).ok()?;
+        let path = taken(open.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH));
+        (!path.is_empty()).then_some(path)
+    }).flatten()
+}
+
 /// The user picks a file himself, in Windows' own window. A link leads to its program.
 pub fn file() -> Option<Program> {
     on_shell(|| unsafe {

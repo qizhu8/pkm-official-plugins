@@ -230,6 +230,7 @@ PKM.i18n.register("ko", {
   "dc.saw.wants": "보고 싶어 함",
   "dc.settings": "설정: 속도, 차단한 프로그램, 모델, 한도",
   "dc.state.needs-grant": "허락을 기다림",
+  "dc.state.thinks": "방법을 생각하는 중",
   "dc.state.running": "작업 중",
   "dc.state.waits": "당신이 컴퓨터를 쓰는 동안 기다림",
   "dc.state.paused": "일시 정지됨",

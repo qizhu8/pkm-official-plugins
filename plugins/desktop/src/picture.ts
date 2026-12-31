@@ -17,9 +17,10 @@ export interface Drawn { ok: boolean; why?: string; /** Of 100; a sketch has its
 export function toolsOf(m: Manual | null): Tools {
   const pressed = (role: RegExp) => (m?.functions ?? []).filter(f => f.role && role.test(f.role) && f.state === "proven").map(f => {
     const { plan, elements = [] } = knownOf(f), steps = plan ? [...plan.before ?? [], ...plan.steps] : [], name = (k: string) => elements.find(e => e.k === k)?.name ?? "";
-    return { press: steps.flatMap(s => "press" in s ? [name(s.press)] : []).filter(Boolean), set: steps.flatMap(s => "set" in s ? [name(s.set)] : []).filter(Boolean) };
+    return { free: !!plan && "ink" in plan.check && plan.check.ink === "drag", press: steps.flatMap(s => "press" in s ? [name(s.press)] : []).filter(Boolean), set: steps.flatMap(s => "set" in s ? [name(s.set)] : []).filter(Boolean) };
   });
-  const pen = pressed(/^(draw|tool)$/).find(p => p.press.length)?.press.at(-1), size = pressed(/^size$/), fill = pressed(/^fill$/).find(p => p.press.length)?.press.at(-1), sizes = [...new Set(size.flatMap(s => s.set.length ? s.set : s.press.slice(-1)))].filter(n => n !== pen);
+  // One that follows the hand, before one that makes a line or a frame of every stroke.
+  const drawers = pressed(/^(draw|tool)$/).filter(p => p.press.length), pen = (drawers.find(p => p.free) ?? drawers[0])?.press.at(-1), size = pressed(/^size$/), fill = pressed(/^fill$/).find(p => p.press.length)?.press.at(-1), sizes = [...new Set(size.flatMap(s => s.set.length ? s.set : s.press.slice(-1)))].filter(n => n !== pen);
   return { ...(pen ? { pen } : {}), ...(sizes.length ? { sizes } : {}), ...(fill && fill !== pen ? { fill } : {}) };
 }
 
@@ -35,9 +36,9 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
     const place = await link.request<{ canvas: number[]; app: string }>("paint.canvas", {}, 20_000), has = await link.request<Has>("paint.tools", { canvas: place.canvas }, 20_000);
     app = place.app;
     if (!has.colours.length) throw new Error("no palette is seen in this window: small fields in different colours beside the paper");
-    const all = tools.pen || tools.sizes?.length || tools.fill ? (await task.elements()).filter(n => n.name && n.rect.width > 0) : [];
+    const all = tools.pen || tools.sizes?.length || tools.fill ? (await task.elements()).filter(n => n.name && n.at) : [];
     const find = (name: string) => { const n = all.find(e => e.name.trim().toLowerCase() === name.trim().toLowerCase()); if (!n) throw new Error(`nothing called “${name}” is in this window. It has: ${all.map(e => e.name.trim()).filter(Boolean).slice(0, 60).join(", ")}`); return n; };
-    const spot = (name: string, part = .5): Clicks => { const n = find(name), r = n.rect, c = part === .5 ? n.at ?? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : r.width >= r.height ? { x: r.x + r.width * part, y: r.y + r.height / 2 } : { x: r.x + r.width / 2, y: r.y + r.height * (1 - part) }; return [[Math.round(c.x), Math.round(c.y), 150]]; };
+    const spot = (name: string, part = .5): Clicks => { const n = find(name), at = n.at!, [w, h] = (n as { size?: [number, number] }).size ?? [0, 0], c = w >= h ? { x: at.x + w * (part - .5), y: at.y } : { x: at.x, y: at.y - h * (part - .5) }; return [[Math.round(c.x), Math.round(c.y), 150]]; };
     const pen = tools.pen ? spot(tools.pen) : [], sizes = (tools.sizes ?? []).flatMap(s => find(s).role === "slider" ? [.04, .15, .35, .7].map(p => spot(s, p)) : [spot(s)]);
     if (sizes.length || pen.length) has.pens = sizes.length ? sizes.map(s => ({ clicks: [...pen, ...s] })) : [{ clicks: pen }];
     if (tools.fill) has.fill = spot(tools.fill);

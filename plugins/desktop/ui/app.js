@@ -29,7 +29,7 @@
     const n = (...states) => items.filter(i => states.includes(i.state)).length;
     return [t("dc.rows", { done: n("done"), of: items.length }), ...(n("check") ? [t("dc.rows.check", { n: n("check") })] : []), ...(n("failed") ? [t("dc.rows.failed", { n: n("failed") })] : [])].join(" · ");
   }
-  const stateText = task => t(`dc.state.${task.banner?.auto ? "waits" : task.state}`);
+  const stateText = task => t(`dc.state.${task.thinks ? "thinks" : task.banner?.auto ? "waits" : task.state}`);
   /** A question that only its own card can ask: the page leads to where it is answered. */
   const asks = task => !!task.confirm || !!task.request || task.state === "handoff";
 
@@ -41,8 +41,8 @@
     // PKM's own card for what it asks permission for; without one the question is in Needs You.
     const approval = task.state === "needs-grant" ? task.approvalId : task.confirm?.approvalId;
     if (approval && banner.id !== approval) { banner = { id: approval, at: el("div") }; PKM.approvalBanner(banner.at, { id: approval, message: stateText(task), onDecided: () => void refresh() }); }
-    const buttons = [...(!approval && (asks(task) || task.state === "needs-grant") ? [button("dc.answer", () => open("shell/activity"), " primary")] : []), ...(task.state === "running" ? [button("dc.pause", op("pause"))] : []), ...(task.state === "paused" ? [button("dc.resume", op("resume"), " primary")] : []), ...(task.state === "needs-grant" ? [] : [button("dc.stop", op("stop"))])];
-    return el("div", { className: "dc-item" }, icon(task.state === "running" && !task.banner ? "loading codicon-modifier-spin" : "debug-pause"),
+    const buttons = [...(!approval && !task.thinks && (asks(task) || task.state === "needs-grant") ? [button("dc.answer", () => open("shell/activity"), " primary")] : []), ...(task.state === "running" ? [button("dc.pause", op("pause"))] : []), ...(task.state === "paused" ? [button("dc.resume", op("resume"), " primary")] : []), ...(task.state === "needs-grant" && !task.thinks ? [] : [button("dc.stop", op("stop"))])];
+    return el("div", { className: "dc-item" }, icon(task.thinks || task.state === "running" && !task.banner ? "loading codicon-modifier-spin" : "debug-pause"),
       el("div", {}, el("span", { className: "dc-name dc-goal", textContent: nameOf(task), dir: "auto" }), el("span", { className: "pkm-muted", textContent: [approval ? "" : stateText(task), rows(task)].filter(Boolean).join(" · ") }),
         ...(Loop.steps(task) ? [Loop.steps(task), ...Loop.question(task)] : step ? [el("span", { textContent: step })] : []), ...(approval ? [banner.at] : []), ...(buttons.length ? [el("div", { className: "dc-row" }, ...buttons)] : [])));
   }
