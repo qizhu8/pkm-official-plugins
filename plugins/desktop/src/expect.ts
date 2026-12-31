@@ -13,7 +13,7 @@ export const lines = (things: Thing[]) => masked(things).filter(t => t.name && !
 export const FORM = `Answer with JSON only: {"about": "one sentence: what this program is for", "functions": [ ... ]}.
 A function is one thing a user wants to do ("Draw a straight line"), never just a button. Each:
 {"name": short English name, "zh": the same in Chinese, "area": group, "role": one of tool|size|colour|draw|fill|erase|undo|zoom|text|calculate or omit, "expect": one sentence what it does,
- "before": [steps that make the check false first, if needed], "steps": [steps], "check": one check, "undo": [steps back, omit when Ctrl+Z does it], "cautions": [{"kind": loses|final|asks|costs|sends, "text": ...}] or omit}
+ "before": [steps that make the check false first, if needed], "steps": [steps], "check": one check, "undo": [steps back; needed for what Ctrl+Z does not take back, like zoom or a view], "cautions": [{"kind": loses|final|asks|costs|sends, "text": ...}] or omit}
 Steps: {"press": "k12"} (by its number; a menu it is in is opened by itself) | {"key": "Ctrl+Z"} | {"drag": [[0.2,0.3],[0.6,0.7]]} | {"point": [0.5,0.5]} | {"type": "Hello there"} | {"set": "k9", "to": 0.8} (a slider: 0 least, 1 most) | {"wait": 300}
 Places are parts of the paper, 0,0 upper left to 1,1; use only 0.1 to 0.85.
 Checks, read by a program after the steps; each must be FALSE before them:
@@ -33,13 +33,13 @@ export function askAgain(app: string, things: Thing[], paper: boolean, failed: A
   return [question(app, things, paper, failed.length, "")[0], { role: "user", content: `Program: ${app}\nIts controls (number, kind, name, [state], #id, ="value", in what is opened first):\n${lines(things)}\n\nThese plans were carried out and did not come out. What a program saw stands beside each ("new": what appeared or changed; it has a number now and can be pressed):\n${JSON.stringify(said)}\n\nFor each give a better plan under the SAME name, or {"name": ..., "absent": "why this program does not have it"}. Do not repeat the same plan.\n${FORM}` }];
 }
 
-export interface Wanted { name: string; expect: string; tried: Array<{ steps: string; saw: string }> }
+export interface Wanted { name: string; expect: string; tried: Array<{ steps: string; saw: string }>; /** Keys and place as a page says. */ said?: string }
 /** Learning goes on: what is proven is a tool and not asked for again; what is open is told with what was tried. */
 export function goOn(app: string, things: Thing[], paper: boolean, o: { tools: Array<{ name: string; steps: Step[] }>; open: Wanted[]; have: string[]; fresh: number; areas: string[]; about: string }): ChatMessage[] {
   const can = things.filter(t => !/button|menu item|list item|tab item|check box|radio/.test(t.role) || mayPress(t.name));
   return [question(app, [], paper, 0, "")[0], { role: "user", content: `Program: ${app}\nThere is ${paper ? "a paper to draw on (places as parts of it)" : "no paper to draw on"}.\n${o.about ? `Most important: ${o.about}\n` : ""}\nIts controls (number, kind, name, [state], #id, ="value", in what is opened first):\n${lines(can)}\n
 Proven already. Use their steps as tools, never plan them again:\n${o.tools.map(t => `- ${t.name}: ${JSON.stringify(t.steps)}`).join("\n") || "- nothing yet"}
-${o.have.length ? `Known already, not wanted now: ${o.have.join("; ")}\n` : ""}${o.open.length ? `\nWanted under the SAME name, each by ANOTHER way than those tried ("saw": what a program read then):\n${JSON.stringify(masked(o.open))}\n` : ""}${o.fresh ? `\n${o.open.length ? "And" : "Plan"} the ${o.fresh} most useful functions that are not named above${o.areas.length ? `, first with controls nobody used yet: ${o.areas.slice(0, 8).join(", ")}` : ""}. Fewer, when there are no more that a user would want.` : "\nNo others."}\n${FORM}` }];
+${o.have.length ? `Known already, not wanted now: ${o.have.join("; ")}\n` : ""}${o.open.length ? `\nWanted under the SAME name. "said": what its help says of keys and place, may be old or wrong; "tried": take ANOTHER way than these ("saw": what a program read then). For EACH of them a plan, or its name with "absent": why this program cannot do it:\n${JSON.stringify(masked(o.open))}\n` : ""}${o.fresh ? `\n${o.open.length ? "And" : "Plan"} the ${o.fresh} most useful functions that are not named above${o.areas.length ? `, first with controls nobody used yet: ${o.areas.slice(0, 8).join(", ")}` : ""}. Fewer, when there are no more that a user would want.` : "\nNo others."}\n${FORM}` }];
 }
 
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);

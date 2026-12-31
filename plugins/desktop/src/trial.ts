@@ -113,7 +113,7 @@ export class Stage {
     await this.send({ type: "open", app });
     for (const end = Date.now() + ms; ; await new Promise(r => setTimeout(r, 250))) {
       const now = await this.windows(), mine = now.find(w => !before.has(w.window) && (w.front || now.length === 1)) ?? (Date.now() > end - ms * .6 ? now.find(w => !before.has(w.window)) : undefined);
-      if (mine) { this.window = mine.window!; this.app = mine.app; await this.settled(); return; }
+      if (mine) { this.firstSize = null; this.window = mine.window!; this.app = mine.app; await this.settled(); return; }
       if (Date.now() > end) throw new Error(now.some(w => before.has(w.window)) ? "it opened no new window: it is open already. Close it first, so that PKM touches nothing of yours." : "it opened no window");
     }
   }

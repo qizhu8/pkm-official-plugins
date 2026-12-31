@@ -147,7 +147,7 @@ test("what is never pressed, whatever a plan says; and where ink has to be", () 
   for (const n of ["Save", "Save as…", "Print", "Share", "Delete", "Sign in", "Buy now", "Settings", "Image Creator", "Set as desktop background", "发送", "另存为", "删除", "登录", "设置", "", "Open recent"]) assert.equal(mayPress(n), false, n);
   for (const n of ["Pencil", "Red", "Undo", "Eraser", "Shapes", "File", "Fill", "View", "铅笔", "橡皮擦", "Rotate"]) assert.equal(mayPress(n), true, n);
   for (const k of ["Ctrl+S", "Ctrl+Shift+S", "Alt+F4", "Win+R", "Ctrl+P", "Ctrl+W", "F12", "Shift+Delete", "Ctrl+Enter", "Control + O", "nonsense", ""]) assert.equal(mayKey(k), false, k);
-  for (const k of ["Ctrl+Z", "Ctrl+Y", "Esc", "B", "Ctrl+Plus"]) assert.equal(mayKey(k), true, k);
+  for (const k of ["Ctrl+Z", "Ctrl+Y", "Esc", "B", "Ctrl+Plus", "Ctrl++", "Ctrl + -"]) assert.equal(mayKey(k), true, k);
   const oval = wanted("ellipse", [[.2, .2], [.6, .6]]);
   assert.ok(oval.ink.every(([x, y]) => Math.abs(Math.hypot(x - .4, y - .4) - .2) < 1e-9) && oval.bare.some(([x]) => x < .25));
   const r = readPlans('x {"functions":[{"name":"A","steps":[{"press":"k1"}],"check":{"text":56}},{"name":"a","steps":[]},{"name":"B","steps":[{"delete":"all"}],"check":{"text":"x"}},{"name":"C","steps":[{"key":"B"}],"check":{"believe":true}}]} y');
