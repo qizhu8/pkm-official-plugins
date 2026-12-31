@@ -65,7 +65,13 @@ export function join(notes: Note[], steps: Step[]): void {
 // ---- listening ----
 
 /** Why it does not listen. `none`: Voice is not installed; `setup`: it has no model that listens; `old`: this version of Voice does not do it for a recording. */
-export type Deaf = "none" | "setup" | "old" | "denied" | "no-microphone" | "window" | "failed";
+export type Deaf = "none" | "setup" | "old" | "denied" | "no-microphone" | "window" | "failed" | "gone";
+/** His words of both languages, as Voice says them. */
+export interface Both { en: string; "zh-hans": string }
+/** Another computer of his could listen, after his yes. */
+export interface Offer { id: string; name: string; text: Both; lines: Both[] }
+/** Where he is heard, when he chose another computer of his. */
+export interface Place { at: "here" | "server" | "nowhere"; name: string; lines: Both[]; ms?: number }
 export interface Heard { from: number; to: number; text: string; /** The words before Voice put names of the page right, and which. */ heard?: string; fixed?: unknown }
 export interface Microphone { /** Sound in pieces of a tenth of a second; "on", or why not. */ open(sound: (pcm: Buffer) => void): Promise<string>; close(): Promise<void> }
 
@@ -74,13 +80,63 @@ const PIECE_MS = 100, WARM_MS = 6000, LAST_MS = 9000;
 const apart = new AsyncResource("pkm.desktop.hear");
 
 /** Whether Voice is there and can listen. */
-export async function whyDeaf(ctx: PluginContext): Promise<Deaf | null> {
-  try { return (await ctx.call<{ transcribe?: boolean }>("pkm.speech", "status", {}, { deadlineMs: 8000 })).transcribe ? null : "setup"; }
-  catch (error) { return /no enabled plugin provides|not enabled|unavailable/i.test((error as Error).message) ? "none" : "failed"; }
+export async function whyDeaf(ctx: PluginContext): Promise<{ why: Deaf; offer?: Offer } | null> {
+  const s = await voice(ctx);
+  return s.transcribe ? null : { why: s.why ?? "setup", ...(s.offer ? { offer: s.offer } : {}) };
+}
+/** What Voice says of itself: whether it listens now, where, and which other computer of his would. */
+export async function voice(ctx: PluginContext): Promise<{ transcribe: boolean; why?: Deaf; offer?: Offer; on?: string }> {
+  try {
+    const s = await ctx.call<{ transcribe?: boolean; offer?: Offer; listensOn?: { at: string; name?: string } }>("pkm.speech", "status", {}, { deadlineMs: 8000 });
+    return { transcribe: !!s.transcribe, ...(s.transcribe ? {} : s.listensOn?.at === "server" ? { why: "gone" as const } : s.offer?.id && s.offer.text ? { offer: s.offer } : {}), ...(s.listensOn?.at === "server" && s.listensOn.name ? { on: s.listensOn.name } : {}) };
+  } catch (error) { return { transcribe: false, why: /no enabled plugin provides|not enabled|unavailable/i.test((error as Error).message) ? "none" : "failed" }; }
+}
+/** His yes to an offer: from now on that computer listens. */
+export const listenAt = (ctx: PluginContext, o: Offer) => apart.runInAsyncScope(() => ctx.call("pkm.speech", "listenAt", { at: "server", id: o.id }, { deadlineMs: 20_000 }));
+/** He is about to talk: the first sentence need not wait for the models. An older Voice does not know it. */
+export const warm = (ctx: PluginContext) => void ctx.call("pkm.speech", "warm", {}, { deadlineMs: 8000 }).catch(() => undefined);
+
+export interface Tested { state: "starting" | "says" | "over"; say: string; level: number; words: string; device: string; /** The computer that listens, when it is another one. */ on?: string; verdict?: { ok: boolean; text: string; broken?: string }; /** This Voice has no test. */ none?: true }
+/** The test before he talks: the very microphone and the very way that are used afterwards. Its sound is not kept. */
+export class Test {
+  readonly is: Tested = { state: "starting", say: "", level: 0, words: "", device: "" };
+  private duplex: ReturnType<PluginContext["callDuplex"]> | null = null;
+  constructor(private readonly ctx: PluginContext, private readonly zh: boolean, private readonly microphone: Microphone & { device(): string }, private readonly changed: () => void) {}
+  async run(): Promise<Tested> {
+    const both = (t: unknown) => typeof t === "string" ? t : (t as Both | undefined)?.[this.zh ? "zh-hans" : "en"] ?? "", { is } = this, voiced = new Voiced();
+    try {
+      const d = this.duplex = apart.runInAsyncScope(() => this.ctx.callDuplex("pkm.speech", "try", {}, { priority: "interactive" } as never));
+      const reading = (async () => {
+        let rest = "";
+        for await (const chunk of d.output as AsyncIterable<Uint8Array>) {
+          rest += Buffer.from(chunk).toString("utf8"); const lines = rest.split("\n"); rest = lines.pop()!;
+          for (const l of lines) if (l) {
+            const e = JSON.parse(l) as { ev: string; text?: unknown; at?: string; name?: string; ok?: boolean; broken?: string };
+            if (e.ev === "say") { is.say = both(e.text); is.state = "says"; } else if (e.ev === "where") { if (e.at === "server" && e.name) is.on = e.name; } else if (e.ev === "partial") is.words = both(e.text);
+            else if (e.ev === "verdict") { is.verdict = { ok: e.ok === true, text: both(e.text), ...(e.broken ? { broken: e.broken } : {}) }; return; }
+            this.changed();
+          }
+        }
+        await (d.output as { result?: Promise<unknown> }).result;
+      })();
+      reading.catch(() => undefined);
+      const said = await this.microphone.open(pcm => { voiced.add(pcm, Date.now()); is.level = voiced.level; void d.write(new Uint8Array(pcm)).catch(() => undefined); this.changed(); }).catch(e => String((e as Error).message));
+      is.device = this.microphone.device();
+      if (said !== "on") is.verdict = { ok: false, broken: "microphone", text: said }; else await reading;
+    } catch (error) {
+      const e = error as { code?: string; message?: string };
+      if (/(no|unknown|no such) (method|operation)|does not implement|unsupported/i.test(`${e.code} ${e.message}`)) is.none = true; else is.verdict ??= { ok: false, text: String(e.message ?? error) };
+    } finally { await this.end(); }
+    is.state = "over";
+    this.changed();
+    return is;
+  }
+  /** Also when he skips it. */
+  async end() { const d = this.duplex; this.duplex = null; await this.microphone.close().catch(() => undefined); d?.end(); setTimeout(() => (d?.output as { cancel?: () => void } | undefined)?.cancel?.(), 500).unref?.(); }
 }
 /** Names of what he did beside a sentence, heard as something that sounds like them, put right by Voice. null: this Voice does not do it, or there is none. */
 export const putRight = (ctx: PluginContext, text: string, done: string[], known: string[]) => apart.runInAsyncScope(() => ctx.call<{ text: string; fixed: unknown }>("pkm.speech", "put", { text, done, known }, { deadlineMs: 4000 })).catch(() => null);
-const deafOf = (error: unknown): Deaf => { const e = error as { reason?: string; code?: string; message?: string }, text = `${e.reason ?? ""} ${e.code ?? ""} ${e.message ?? ""}`; return /not-asked|only when the user asked/i.test(text) ? "old" : /needs-setup|not set up/i.test(text) ? "setup" : /no enabled plugin provides/i.test(text) ? "none" : "failed"; };
+const deafOf = (error: unknown): Deaf => { const e = error as { reason?: string; code?: string; message?: string }, text = `${e.reason ?? ""} ${e.code ?? ""} ${e.message ?? ""}`; return /server-gone|does not answer\. It listens/.test(text) ? "gone" : /not-asked|only when the user asked/i.test(text) ? "old" : /needs-setup|not set up/i.test(text) ? "setup" : /no enabled plugin provides/i.test(text) ? "none" : "failed"; };
 
 /** Where in the sound somebody spoke, by its loudness: to know when a sentence began, also when it was understood much later. */
 export class Voiced {
@@ -108,6 +164,9 @@ export class Talk {
   state: "starting" | "on" | "over" = "starting";
   /** The sentence that is being said, as far as it is understood. */
   words = "";
+  /** Nobody listens here, but another computer of his would. */ offer: Offer | null = null;
+  place: Place | null = null;
+  /** No sound comes from the microphone: why, for the bar. */ silent: Both | null = null;
   readonly voiced = new Voiced();
   private begun = 0;
   private pieces = 0;
@@ -121,7 +180,7 @@ export class Talk {
 
   async start(): Promise<void> {
     const no = await whyDeaf(this.ctx);
-    if (no) return this.fail(no);
+    if (no) { this.offer = no.offer ?? null; return this.fail(no.why); }
     if (this.ended !== null) return;
     apart.runInAsyncScope(() => {
       const asr = this.asr = this.ctx.callDuplex("pkm.speech", "transcribe", {}, { priority: "interactive" } as never);
@@ -149,8 +208,11 @@ export class Talk {
     this.voiced.add(pcm, this.begun + this.pieces++ * PIECE_MS);
     void this.asr?.write(new Uint8Array(pcm)).catch(() => undefined);
   }
-  private event(e: { ev: string; text?: string; audioMs?: number; pauseMs?: number; asrMs?: number; heard?: string; fixed?: unknown }) {
+  private event(e: { ev: string; at?: string; name?: string; text?: string; audioMs?: number; pauseMs?: number; asrMs?: number; heard?: string; fixed?: unknown }) {
     if (e.ev === "gone") return this.ended === null ? this.fail("failed") : undefined;
+    if (e.ev === "where") { this.place = e.at === "here" && !e.name ? null : e as unknown as Place; this.on.changed(); return; }
+    if (e.ev === "silent") { this.silent = e.text as unknown as Both; this.on.changed(); return; }
+    this.silent = null;
     if (e.ev === "partial") { this.words = String(e.text ?? ""); this.on.changed(); return; }
     if (e.ev !== "final") return;
     this.words = "";

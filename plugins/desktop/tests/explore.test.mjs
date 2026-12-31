@@ -87,11 +87,10 @@ test("a run that ended with PKM in the middle, and one of an older version of wh
   assert.deepEqual([a.id, a.kind, a.state, a.say, a.nano, a.proven, a.of], ["task:t1", "own", "failed", { is: "covered", name: "Fill", twice: true }, 7, 1, 2]);
 });
 
-test("nothing can be pressed: it stops at the second time, asks no model again, and leaves in the manual where things are and no claim", { skip, timeout: 60_000 }, async t => {
-  const env = await learn(t, "Calculator", [m => text(["Seven", "Eight", "Nine", "Zero"].map(n => ({ name: `Use ${n}`, area: "Draw", expect: "x", steps: [{ press: key(m, n) }, DRAG], check: { ink: "line" } })))(), () => assert.fail("no second call")]);
-  assert.equal(env.s.state, "failed");
-  assert.match(env.s.why, /twice for the same reason/);
-  assert.deepEqual(Object.values(env.of), ["blocked", "blocked", "expected", "expected"]);
+test("plans that can't be carried out: each is said to be so, it goes on, and the manual says where things are and claims nothing", { skip, timeout: 60_000 }, async t => {
+  const env = await learn(t, "Calculator", [m => text(["Seven", "Eight", "Nine", "Zero"].map(n => ({ name: `Use ${n}`, area: "Draw", expect: "x", steps: [{ press: key(m, n) }, DRAG], check: { ink: "line" } })))()]);
+  assert.equal(env.s.state, "done", env.s.why);
+  assert.deepEqual(Object.values(env.of), ["blocked", "blocked", "blocked", "blocked"]);
   // What the look found stays: it says where things are, and no trial is needed for that.
   const [m] = (await env.call("learn.get")).manuals;
   assert.equal(m.places.find(g => g.names.includes("Seven")).menu, false);
@@ -109,12 +108,6 @@ test("what a version before wrote when it could press nothing is taken out; prov
   assert.deepEqual(manuals.map(m => [m.app, m.functions.map(x => x.name)]).sort(), [["mspaint", ["erase"]], ["other", []], ["third", ["undo"]]]);
   assert.deepEqual(manuals.find(m => m.app === "other").places, [{ name: "Tools", menu: false, names: ["Pencil"] }, { name: "", menu: false, names: ["Signed in as ‹name›", "File"] }, { name: "File", menu: true, names: ["Rotate"] }]);
   assert.deepEqual([fs.existsSync(path.join(dir, "mspaint/draw/line.md")), fs.existsSync(path.join(dir, "mspaint/draw/erase.md")), fs.existsSync(path.join(dir, "other/draw/line.md"))], [false, true, false]);
-});
-
-test("an open document of his is never used: a program without tabs that opens no second window is left alone", { skip, timeout: 60_000 }, async t => {
-  const env = await learn(t, "Notepad", [], { scene: { single: true } });
-  assert.deepEqual([env.s.state, env.s.calls], ["failed", 0]);
-  assert.match(env.s.why, /open already/);
 });
 
 for (const [how, scene, his] of [["his text is open in it", {}, 1], ["it comes up with the text of the last time", { alone: true, restores: true }, 1]]) test(`Notepad, ${how}: PKM learns in an empty tab of its own, and his text stays as it was`, { skip, timeout: 60_000 }, async t => {

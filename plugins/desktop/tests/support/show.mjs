@@ -8,14 +8,26 @@ const plugin = (id, capability, methods, extra = {}) => ({ manifest: { schema: "
 /** Some plugin that asks what is not its business. */
 export const anyOther = plugin("pkm.other", "pkm.other", {});
 /** Voice that hears what a test says: each piece of sound carries its words. It asks who turned the microphone on, as the real one does. */
-export function fakeVoice({ put = () => null } = {}) {
-  const state = { asked: [] };
+export function fakeVoice({ put = () => null, there = null, silent = false, verdict, older = false } = {}) {
+  const state = { asked: [], at: there ? null : "here", warm: 0, tries: 0 }, both = (en, zh) => ({ en, "zh-hans": zh }), OFFER = { at: "server", id: "m2", name: there, text: both(`Listen on ${there}? Your voice goes there.`, `在 ${there} 上听写吗？你的声音会传到那里。`), lines: [both("It is not kept.", "不保存。")] };
+  const where = { ev: "where", at: "server", name: there, lines: OFFER.lines, ms: 640 }, line = x => new TextEncoder().encode(`${JSON.stringify(x)}\n`);
   const definition = {
-    status: () => ({ ready: true, transcribe: true }), put: a => put(a),
+    status: () => ({ ready: true, transcribe: !!state.at, ...(state.at ? { listensOn: { at: state.at, ...(state.at === "server" ? { name: there } : {}) } } : { offer: OFFER }) }), put: a => put(a), warm: () => { state.warm++; return {}; },
+    listenAt: async (a, context) => { if (!(await context.call("pkm.desktop.record", "listening", {})).asked) throw new Error("not-asked"); if (a.id !== "m2") throw new Error("which?"); state.at = "server"; return {}; },
+    try: async (_a, context, call) => {
+      if (!(await context.call("pkm.desktop.record", "listening", {})).asked) throw new Error("not-asked");
+      state.tries++;
+      await call.stream.write(line({ ev: "say", text: both("I click Pencil and draw a line", "我点铅笔，然后画一条线") }));
+      if (state.at === "server") await call.stream.write(line(where));
+      for await (const c of call.input) { const t = Buffer.from(c).toString("utf8").replace(/\0+$/, ""); if (!t) continue; await call.stream.write(line({ ev: "partial", text: t })); await call.stream.write(line({ ev: "verdict", ...(verdict?.() ?? { ok: true, text: both(`Heard you well · ${there ?? "here"} · 0.6 s`, `听得很清楚 · ${there ?? "这里"} · 0.6 秒`), heard: t }) })); break; }
+      return {};
+    },
     transcribe: async (_a, context, call) => {
       const mine = await context.call("pkm.desktop.record", "listening", {});
       state.asked.push(mine);
       if (!mine.on) throw new Error("not-asked");
+      if (state.at === "server") await call.stream.write(line(where));
+      if (silent) await call.stream.write(line({ ev: "silent", text: both("No sound comes from the microphone.", "麦克风没有声音。") }));
       for await (const c of call.input) {
         const t = Buffer.from(c).toString("utf8").replace(/\0+$/, "");
         if (!t) continue;
@@ -25,6 +37,7 @@ export function fakeVoice({ put = () => null } = {}) {
       return {};
     },
   };
+  if (older) for (const m of ["try", "warm", "listenAt"]) delete definition[m];
   return { state, plugin: plugin("pkm.voice", "pkm.speech", definition) };
 }
 

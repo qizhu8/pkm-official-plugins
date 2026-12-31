@@ -10,7 +10,7 @@ import { again, type Caution, type Fn, groups, idOf, type Manual, type Way } fro
 export type StageName = "where" | "use" | "result" | "undo" | "settings" | "limits";
 export interface Stage { stage: StageName; state: "open" | "said" | "proven"; text?: string; at?: number; saw?: string; version?: string }
 /** Why something did not work, as a code with a name; the words are the page's. The technical reason stands beside it, for "Copy result" only. */
-export interface Say { is: "covered" | "notSure" | "gone" | "nothing" | "before" | "mayHarm" | "notThere" | "notEmpty" | "openAlready" | "noWindow" | "limit" | "you" | "ended" | "taken" | "noPlan" | "other"; name?: string; /** It ended the run. */ twice?: true }
+export interface Say { is: "covered" | "notSure" | "gone" | "nothing" | "before" | "mayHarm" | "notThere" | "notEmpty" | "openAlready" | "noWindow" | "limit" | "you" | "ended" | "taken" | "noPlan" | "paused" | "other"; name?: string; /** It ended the run. */ twice?: true }
 export interface Known {
   id: string; kind: "app" | "area" | "fn" | "part"; name: string; zh?: string; stages?: Stage[]; done?: { proven: number; of: number };
   cautions: Caution[]; /** In it and under it. */ warns: number; does: Way[]; autos: number;
@@ -35,6 +35,7 @@ export function sayOf(why: string): Say {
   if (/window is gone|closed/.test(t)) return say("gone");
   if (/^limit$|limit is reached/.test(t)) return say("limit");
   if (/stopped by (the )?user|stopped by you|^user:/.test(t)) return say("you");
+  if (/^paused/.test(t)) return say("paused");
   if (/PKM ended/.test(t)) return say("ended");
   if (/gave no plan/.test(t)) return say("noPlan");
   if (/stands nowhere|is there$|not in sight|nothing called|not found|no line|no paper|beside it|px|shows no number|nothing was drawn|without a state|it was /.test(t)) return say("nothing");

@@ -49,7 +49,7 @@ export class Lend {
     for (const [k, v] of this.said) if (now - v.at > SPOKEN_MS) { w.hush(k); this.said.delete(k); }
     switch (m.op) {
       case "over": w.asleep(); return { head: {} };
-      case "wake": w.awake(); w.better()?.start(); w.tidy()?.start(); if (m.voice === true) w.wakeVoice(); return { head: { can: await w.can() } };
+      case "wake": w.awake(); w.better()?.start(); w.tidy()?.start(); if (m.voice === true) w.wakeVoice(); return { head: { can: await w.can(), left: w.better()?.engine?.left } };
       case "hear": {
         const part = Number(m.part), of = Number(m.of);
         if (!(Number.isInteger(part) && of >= 1 && of <= MOST_PARTS && part >= 0 && part < of)) return { head: {} };

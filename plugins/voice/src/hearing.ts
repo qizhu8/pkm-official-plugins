@@ -35,6 +35,8 @@ export class Hearing {
   constructor(readonly engine: Engine, readonly better: CardEar | null, readonly tidy: Tidy | null, private readonly names: Names, /** His other computer with a graphics card, asked first. */ readonly far: Far | null = null, private readonly wishes: () => string = () => "") {}
   /** Only his other computer can listen: nothing was downloaded here. */
   get alone() { return this.engine.alone; }
+  /** Until the first sentence can be read without waiting for a model, in ms, as far as it is known. */
+  get left() { return this.alone ? this.far?.left ?? 0 : 0; }
   async start(): Promise<void> {
     void this.names.refresh();
     if (this.alone) { if (!this.far!.up) await this.far!.look(); if (!this.far!.up || !this.far!.can.ear) throw this.away(); }

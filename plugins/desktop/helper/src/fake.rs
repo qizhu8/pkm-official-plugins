@@ -337,7 +337,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
                 sim.dumb = p["dumb"] == true;
                 b.real.iter_mut().for_each(|r| r.boxes = p["boxes"] == true);
             }
-            if let Some(b) = sim.basics.as_mut() { b.single = p["single"] == true; b.restores = p["restores"] == true }
+            if let Some(b) = sim.basics.as_mut() { b.single = p["single"] == true; b.restores = p["restores"] == true; b.nokeys = p["nokeys"] == true }
             // His Notepad is not open.
             if p["alone"] == true { sim.windows.retain(|w| w.app != "Notepad.exe"); }
             if let (Some(b), true) = (sim.basics.as_mut(), p["calc"] == true) { b.calc = Some(crate::core::calc11::Calc::new());
@@ -351,6 +351,10 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             if let (Some(b), true) = (sim.basics.as_mut(), p["colour"] == "Red") { b.colour = [237, 28, 36] }
         }
         // Paint is not as it was: a button has another name, a tip comes in between.
+        // He did something in his Notepad himself: these are its texts now, the last one is in front.
+        "his-note" => sim.his_note(p["tabs"].as_array().into_iter().flatten().map(|t| (t[0].as_str().unwrap_or("").to_string(), t[1].as_str().unwrap_or("").to_string())).collect()),
+        // He closed a program.
+        "he-closes" => { let app = p["app"].as_str().unwrap_or("").to_string(); sim.windows.retain(|w| w.app != app); }
         "paint-changes" => sim.paint_changes(p["was"].as_str().zip(p["is"].as_str()), p["tip"].as_u64().map(|n| n as usize)),
         "cover-corner" => sim.cover_corner_after(p["after"].as_u64().unwrap_or(0) as usize),
         "steal-focus" => sim.steal_focus_after(p["after"].as_u64().unwrap_or(0) as usize),

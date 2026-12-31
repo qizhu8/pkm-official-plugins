@@ -15,7 +15,8 @@ import { about as partOf, type Claim, claims, type Page, Reader, whatItCan } fro
 import { clean } from "./request.js";
 import { mask, masked } from "./mask.js";
 import { type By, change1, type Fn, idOf, learn, manual, prove, setData } from "./store.js";
-import { Halt, reasonOf, Interrupted, type Plan, type Say, Stage, type Tried } from "./trial.js";
+import { Halt, Lost, type Need, needOf, reasonOf, Interrupted, type Plan, type Say, Stage, type Tried } from "./trial.js";
+import { fill, words } from "./text.js";
 import { callUsage, estimateInput } from "./usage.js";
 
 export type Mode = "own" | "with";
@@ -23,6 +24,8 @@ export interface Item { id: string; name: string; zh?: string; area: string; exp
 export interface Session {
   id: string; /** The version of Desktop Control. */ plugin?: string; app: string; title: string; mode: Mode; state: "asks" | "opens" | "looks" | "reads" | "thinks" | "tries" | "done" | "stopped" | "failed"; why?: string; startedAt: number; endedAt?: number; taskId: string;
   /** In nano credits, as everywhere. */ limit: number; spent: number; calls: number; /** The provider does not say what it cost. */ unpriced?: true; model?: string;
+  /** The one question that is open: he has to clear something. */ asks?: { id: string; text: string; buttons: Array<{ id: string; label: string; main?: boolean }> } | null;
+  /** In a document of his that it was allowed to use something is left that was not there. */ changed?: true;
   things: number; /** Proven when it began, and what this run added; `known`: the look of the last time was good. */ before: number; fresh: number; confirmed: number; known?: true; look?: true; /** Credits for each function proven for the first time. */ each?: number; /** Of all harmless controls, how many a proven function uses, how many were tried at all, and which nobody used. */ cover?: Cover & { tried: number }; /** A small task to try it with. */ example?: { en: string; zh?: string }; /** Where nothing was tried yet, for him to choose. */ next?: string[]; /** Two ways did not work: only when he says so. */ given?: number;
   items: Item[]; /** What is needed to repair it: names, never pictures. */ log: Array<Record<string, unknown>>;
 }
@@ -41,7 +44,7 @@ export class Explorer {
   readonly session: Session;
   private readonly stage: Stage;
   private dearest = 0;
-  constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { app: string; title: string; limit: number; mode?: Mode; about?: string; /** Functions he asked for by a click: also one that was given up. */ want?: string[]; /** Only look, try nothing: no credits. */ look?: boolean; /** Look into its maker's pages and others on the web, through Real Browser. */ read?: boolean; readMs?: number }, private readonly changed: () => void) {
+  constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { app: string; title: string; limit: number; mode?: Mode; about?: string; /** Functions he asked for by a click: also one that was given up. */ want?: string[]; /** Only look, try nothing: no credits. */ look?: boolean; /** Look into its maker's pages and others on the web, through Real Browser. */ read?: boolean; readMs?: number; /** How long he is waited for. */ waitMs?: number }, private readonly changed: () => void) {
     this.stage = new Stage(task);
     this.stage.say = (what, more) => this.note(what, more);
     this.about = o.about ?? "";
@@ -79,9 +82,7 @@ export class Explorer {
     const s = this.session;
     try {
       this.is("opens");
-      await this.stage.open(s.app);
-      const full = await this.stage.isEmpty(true);
-      if (full) throw new Halt(`The new window is not empty: ${full}. PKM did nothing in it.`);
+      await this.opens();
       this.is("looks");
       const had = await manual(this.ctx, s.app), v = await this.version(), mine = !s.look && s.mode === "own" && this.o.read !== false && !this.o.want?.length;
       // Beside the look: it needs no mouse.
@@ -97,7 +98,7 @@ export class Explorer {
       // Where everything is, is known now, whatever becomes of the trials.
       await learn(this.ctx, s.app, { name: s.title, match: [...new Set([s.app, this.stage.app])], ...v });
       await setData(this.ctx, s.app, { elements: this.stored(), looked: { at: Date.now(), ...v, lang: Intl.DateTimeFormat().resolvedOptions().locale } });
-      if (s.mode === "with" && other) await other.begin(s, this.stage, this.frame()); else if (!s.look) { await this.own(paper); if (!this.task.final) await this.stage.normal().catch(() => undefined); if (!this.task.final) await this.stage.leaveTab().catch(() => undefined); }
+      if (s.mode === "with" && other) await other.begin(s, this.stage, this.frame()); else if (!s.look) { await this.own(paper); if (!this.task.final) await this.stage.normal().catch(() => undefined); if (!this.task.final) await this.leaves(); }
       await this.sum();
       const proven = s.items.filter(i => i.state === "proven").length;
       s.endedAt = Date.now();
@@ -109,9 +110,72 @@ export class Explorer {
       await this.sum().catch(() => undefined);
       s.endedAt = Date.now();
       this.note("ended", { why: (error as Error).message });
-      if (error instanceof Limit) { this.is("stopped", "limit"); if (!this.task.final) await this.task.end("done", "the limit is reached", "The limit is reached. What was learned is kept."); return; }
+      if (error instanceof Ended && !this.task.final) { await this.leaves(); this.is("stopped", error.message); await this.task.end("stopped", error.said); return; }
+      if (error instanceof Limit) { if (!this.task.final) await this.leaves(); this.is("stopped", "limit"); if (!this.task.final) await this.task.end("done", "the limit is reached", "The limit is reached. What was learned is kept."); return; }
       this.is(over ? "stopped" : "failed", over ? this.task.record.reason ?? "stopped" : clean((error as Error).message, 300));
       if (!this.task.final) await this.task.end("failed", clean((error as Error).message, 300));
+    }
+  }
+  /** Its own tab is closed; in one of his that it was allowed to use, his text is as it was. */
+  private async leaves() {
+    await this.stage.leaveTab().catch(() => undefined);
+    if (!(await this.stage.putBack().catch(() => false))) { this.note("his text is not as it was"); this.session.changed = true; }
+  }
+  /** An empty window of the program. What PKM can't make by itself he is asked for. */
+  private async opens(again = false) {
+    let need: Need | null = null;
+    try { await this.stage.open(this.session.app); } catch (error) {
+      if (error instanceof Halt && !(error instanceof Lost) || error instanceof Interrupted && this.task.final) throw error;
+      need = error instanceof Lost ? error.need : "none";
+      this.note("could not open", { why: (error as Error).message });
+    }
+    const full = need ? null : await this.stage.isEmpty(!again);
+    if (need || full) await this.needs(need ?? needOf(full!));
+  }
+  /**
+   * Something is in the way that only he can clear. It says so in one line and waits, without a credit; it sees by itself when it is done. It ends by his Stop, and
+   * when he does not come for ten minutes: then it is paused, and goes on another time.
+   */
+  private async needs(need: Need): Promise<void> {
+    const w = words(this.task.lang).need, app = this.session.title, end = Date.now() + (this.o.waitMs ?? 600_000), seen = await this.stage.windowsNow(), stop = { id: "stop", label: w.stop };
+    const buttons = need === "stuck" || need === "further" ? [{ id: "again", label: words(this.task.lang).loop.tryAgain, main: true }, stop] : need === "closed" ? [{ id: "reopen", label: w.reopen, main: true }, stop]
+      : [{ id: "opened", label: need === "none" ? w.itsOpen : w.opened, main: true }, ...(need === "text" ? [{ id: "use", label: w.use }] : []), stop];
+    let said = fill(w[need], { app }), answer: string | undefined;
+    const ask = () => { answer = undefined; void this.task.trail.ask(said, buttons).then(a => { answer = a ?? (this.task.final ? "over" : "found"); }); this.session.asks = this.task.trail.asks; this.changed(); };
+    this.note("asks him", { need });
+    this.task.doing(null);
+    ask();
+    for (;;) {
+      await new Promise(r => setTimeout(r, 500));
+      if (this.task.final) { delete this.session.asks; throw new Halt("the task is over"); }
+      if (answer === undefined) {
+        if (Date.now() > end) { this.task.trail.unask(); delete this.session.asks; throw new Ended("paused: nobody answered", w.late); }
+        if (need === "stuck" || need === "further" || !(await this.stage.found(need !== "text" && need !== "paper", seen))) continue;
+        this.task.trail.unask();
+        answer = "found";
+      }
+      delete this.session.asks; this.changed();
+      this.note("he answered", { need, answer });
+      if (answer === "stop") throw new Ended("stopped by you", w.stopped);
+      if (!(await this.task.myTurn())) throw new Halt("the task is over");
+      if (answer === "again") return;
+      if (answer === "use") { await this.stage.use(); return; }
+      if (answer === "reopen") return this.opens(true);
+      if (answer === "opened" && !(await this.stage.found(false, seen))) { said = fill(w.notYet, { ask: fill(w[need], { app }) }); ask(); continue; }
+      // It may have come up with his texts.
+      const full = need === "none" || need === "closed" ? await this.stage.isEmpty(true) : null;
+      if (full) return this.needs(needOf(full));
+      return;
+    }
+  }
+  /** Does it; when its window is lost, that is cleared first. */
+  private async held<T>(act: () => Promise<T>): Promise<T> {
+    for (let n = 0; ; n++) try { return await act(); } catch (error) {
+      if (n > 3 || this.task.final || error instanceof Interrupted || error instanceof Halt && !(error instanceof Lost) || error instanceof Limit) throw error;
+      const need = error instanceof Lost ? error.need : await this.stage.gone() ? "closed" : null;
+      if (!need) throw error;
+      this.note("lost", { why: (error as Error).message });
+      await this.needs(need);
     }
   }
   private stored() { return masked(this.stage.things).map(({ at: _a, rect: _r, size: _s, value: _v, ...t }) => t); }
@@ -182,7 +246,7 @@ export class Explorer {
         const opens = menus && this.stage.waits(this.level), p = opens && since >= 3 ? undefined : line.take();
         since = p ? since + 1 : 0;
         if (p) { this.busy = true; this.now = { n: ++n, of: n + line.length }; if (this.session.state !== "tries") this.is("tries"); await this.attempt(p); this.busy = false; line.push(); continue; }
-        if (opens) { if (await this.stage.more(this.level)) { this.session.things = this.stage.things.length; this.changed(); } line.push(); continue; }
+        if (opens) { if (await this.held(() => this.stage.more(this.level))) { this.session.things = this.stage.things.length; this.changed(); } line.push(); continue; }
         if (line.closed) return;
         if (this.session.state !== "thinks") this.is("thinks");
         await line.change();
@@ -283,14 +347,18 @@ export class Explorer {
     return all;
   }
   private stuck = "";
+  private same = 1;
   private now = { n: 1, of: 1 };
   private async attempt(plan: Plan) {
-    if (!(await this.stage.ready(plan)) && !(await this.fresh())) throw new Halt("the paper could not be made empty again");
-    const tried = await this.one(plan), why = tried.verdict === "blocked" ? reasonOf(tried.why ?? "") : "";
+    const tried = await this.held(async () => {
+      if (!(await this.stage.ready(plan)) && !(await this.fresh())) throw new Lost(this.stage.flat ? "text" : "paper", "it could not be made empty again");
+      return this.one(plan);
+    }), why = tried.verdict === "blocked" ? reasonOf(tried.why ?? "") : "";
     this.covered((await manual(this.ctx, this.session.app))?.functions ?? []);
     // The same fault twice in a row is one fault of ours, not two functions that do not work.
-    if (why && why === this.stuck) throw new Halt(`PKM could not do its steps, twice for the same reason: ${tried.why}. It stopped, so that no more credits are spent.`);
-    this.stuck = why;
+    // Something lies over its buttons: he is asked at the second time. A plan that can't be carried out is a fault of the plan; many of them are one of ours.
+    this.same = why && why === this.stuck ? this.same + 1 : 1; this.stuck = why;
+    if (why && this.same >= (why === "stale-target" ? 2 : 6)) { this.note("stuck", { why: tried.why }); await this.needs(why === "stale-target" ? "stuck" : "further"); this.stuck = ""; }
   }
   /** It worked in the version before; that is said, and it counts as proven no longer. */
   private notNow(f: { id: string; proof?: Fn["proof"] }, why: string) { return change1(this.ctx, this.session.app, f.id, x => { x.why = `It worked in version ${x.proof?.version ?? "before"}: ${why}`; x.state = "partly"; delete x.proof; x.does?.forEach(w => { w.again = true; }); }); }
@@ -298,7 +366,7 @@ export class Explorer {
   private async fresh(): Promise<boolean> {
     if (++this.windows > 4) return false;
     this.note("another window");
-    await this.stage.open(this.session.app);
+    try { await this.stage.open(this.session.app); } catch (error) { if (error instanceof Lost) return false; throw error; }
     return (await this.stage.isEmpty()) === null;
   }
   private windows = 0;
@@ -368,6 +436,8 @@ export class Explorer {
     } };
   }
 }
+/** By his word, or because he did not come: no fault. */
+class Ended extends Halt { constructor(why: string, readonly said: string) { super(why); } }
 class Limit extends Error { constructor() { super("limit"); } }
 
 /** Everything that is needed to repair it, as text; no pictures, no titles of other windows. */

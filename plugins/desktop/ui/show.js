@@ -10,7 +10,7 @@
 
   const button = (key, act, cls = "", vars) => { const b = el("button", { type: "button", className: `pkm-btn${cls}`, textContent: t(key, vars) }); b.onclick = () => during(b, act); return b; };
   const small = (name, key, act) => { const b = el("button", { type: "button", className: "pkm-btn icon", }, icon(name)); b.setAttribute("aria-label", t(key)); Tip.set(b, t(key)); b.onclick = () => during(b, act); return b; };
-  async function during(b, act) { const restore = PKM.busy(b); try { problem = ""; await act(); } catch (error) { problem = words(error); } finally { restore(); await refresh(); } }
+  async function during(b, act) { const restore = b ? PKM.busy(b) : () => undefined; try { problem = ""; await act(); } catch (error) { problem = words(error); } finally { restore(); await refresh(); } }
   /** A field that is saved when he leaves it. */
   const field = (label, value, save, props = {}) => { const i = el("input", { className: "pkm-input dc-fill", value: value ?? "", placeholder: label, dir: "auto", maxLength: 300, ...props }); i.setAttribute("aria-label", label); i.onchange = () => during(i, () => save(i.value)); i.onkeydown = e => { if (e.key === "Enter") i.blur(); }; return i; };
 
@@ -44,9 +44,32 @@
   }
 
   // ---- before ----
-  const start = talk => async () => { const window = chosen.id; await rec("start", { window, talk, ...(wants ? { asked: wants } : {}) }); chosen = windows = wants = null; };
+  /** `voice`: what Voice said when he answered "Yes"; `only`: he tests the microphone and nothing begins by itself. */
+  let voice = null, only = false, starts = null;
+  const lang = () => document.documentElement.lang, both = x => /^zh/i.test(lang()) ? x["zh-hans"] : x.en;
+  const start = talk => async () => { const window = chosen.id; voice = null; clearTimeout(starts); starts = null; if (state.test) await rec("mic.tested"); await rec("start", { window, talk, ...(wants ? { asked: wants } : {}) }); chosen = windows = wants = null; };
+  /** Yes: another computer of his may have to be allowed once, and the microphone is tried the first time, before he talks into nothing. */
+  const begins = use => async () => { only = false; voice = await rec("talk", use ? { use } : {}); if (voice.offer) return; if (voice.test) await rec("mic.test", { lang: lang() }); else await start(true)(); };
+  const cancel = () => small("close", "dc.show.cancel", () => { chosen = windows = wants = voice = null; clearTimeout(starts); starts = null; if (state.test) void rec("mic.tested"); });
+  /** Is he heard? The level moves, his words come, then one line says it or what is wrong. */
+  function trying(x) {
+    const v = x.verdict, on = [x.device, x.on].filter(Boolean).join(" → ");
+    if (!v && !x.none) {
+      const level = el("meter", { min: 0, max: 1, value: Math.sqrt(x.level) }); level.setAttribute("aria-label", t("dc.show.level"));
+      return el("div", { className: "dc-row dc-mic" }, icon("mic"), Tip.set(el("strong", { textContent: x.words ? `“${x.words}”` : x.say ? t("dc.show.say", { text: x.say }) : t("dc.show.mic.starting"), dir: "auto", tabIndex: 0 }), on), level, button("dc.show.skip", only ? () => rec("mic.tested") : start(true)), cancel());
+    }
+    if (v?.ok && !only || x.none) { starts ??= setTimeout(() => { starts = null; void during(null, start(true)); }, x.none ? 0 : 1200); }
+    if (x.none) return el("div", { className: "dc-row" }, icon("mic"));
+    const again = () => rec("mic.test", { lang: lang() });
+    return el("div", { className: "dc-row dc-mic" }, icon(v.ok ? "pass" : "error", v.ok ? "dc-ok" : "dc-bad"), Tip.set(el("strong", { textContent: v.text, dir: "auto", tabIndex: 0 }), on),
+      ...(v.ok ? only ? [button("dc.show.lesson.close", () => rec("mic.tested"))] : [] : [button("dc.show.mic.again", again, " primary"), ...(v.broken === "microphone" ? [button("dc.show.mic.settings", () => rec("mic.settings", { page: "sound" }))] : []), ...(only ? [] : [button("dc.show.mic.without", start(false))])]), cancel());
+  }
   /** Asked each time, so that it is not forgotten; both begin at once. */
-  const talk = () => el("div", { className: "dc-row" }, icon("mic"), Tip.set(el("strong", { textContent: t("dc.show.talk"), dir: "auto", tabIndex: 0 }), t("dc.show.promise")), button("dc.show.talk.yes", start(true), " primary"), button("dc.show.talk.no", start(false)), small("close", "dc.show.cancel", () => { chosen = windows = wants = null; }));
+  function talk() {
+    if (state.test) return trying(state.test);
+    if (voice?.offer) return el("div", { className: "dc-row" }, icon("mic"), Tip.set(el("strong", { textContent: both(voice.offer.text), dir: "auto", tabIndex: 0 }), voice.offer.lines.map(both)), button("dc.show.use", begins(true), " primary"), button("dc.show.talk.no", start(false)), cancel());
+    return el("div", { className: "dc-row" }, icon("mic"), Tip.set(el("strong", { textContent: t("dc.show.talk"), dir: "auto", tabIndex: 0 }), t("dc.show.promise")), button("dc.show.talk.yes", begins(), " primary"), button("dc.show.talk.no", start(false)), small("pulse", "dc.show.mic.test", async () => { only = true; await rec("mic.test", { lang: lang() }); }), cancel());
+  }
   function choose() {
     if (chosen) return talk();
     const rows = (windows ?? []).map(w => {

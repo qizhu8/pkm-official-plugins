@@ -25,7 +25,7 @@ impl Drop for On {
 }
 
 /// What Windows calls the microphone it chose: the one he can change in its settings.
-fn device() -> String {
+pub fn device() -> String {
     unsafe {
         let (mut id, mut flags) = (u32::MAX, 0u32);
         // DRVM_MAPPER_PREFERRED_GET
