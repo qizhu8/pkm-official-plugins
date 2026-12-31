@@ -13,8 +13,12 @@ const THERE = /\b(this|these|current(ly)?|existing|open(ed)?|already|selected|my
 const names = (m: Manual) => [...new Set([m.name, m.app, ...m.match, ...namesOf(m)].map(bare).filter(n => n.length > 1))];
 const says = (goal: string, name: string) => /[\u3400-\u9fff]/.test(name) ? goal.includes(name) : new RegExp(`(^|[^\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "iu").test(goal);
 
+/** His words ask for a drawing. */
+export const DRAWS = /\b(draws?|sketch|paint|dessine[rz]?|zeichne|dibuja)\b|画|畫|描い/iu;
+/** One can draw freely in it. */
+export const draws = (m: Manual) => usable(m) && m.functions.some(f => f.role === "draw" && f.state === "proven" && (planOf(f)!.check as { ink?: string }).ink === "drag");
 /** As Windows starts it. */
-const exe = (m: Manual) => m.match.find(x => /\.exe$/i.test(x)) ?? m.app;
+export const exe = (m: Manual) => m.match.find(x => /\.exe$/i.test(x)) ?? m.app;
 /** Only an ordinary task: no table, no page, no way that was asked for. */
 export const ordinary = (r: TaskRecord) => r.kind === "task" && !r.job && !r.web && !r.hands && !r.ways && !THERE.test(r.goal);
 /** The program that is named, in the task or as its only one, and the others with a manual that may do a part of it; null: none is. */
