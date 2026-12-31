@@ -46,6 +46,7 @@ export class Explorer {
   private dearest = 0;
   constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { app: string; title: string; limit: number; mode?: Mode; about?: string; /** Functions he asked for by a click: also one that was given up. */ want?: string[]; /** Only look, try nothing: no credits. */ look?: boolean; /** Look into its maker's pages and others on the web, through Real Browser. */ read?: boolean; readMs?: number; /** How long he is waited for. */ waitMs?: number }, private readonly changed: () => void) {
     this.stage = new Stage(task);
+    this.stage.guarded = true;
     this.stage.say = (what, more) => this.note(what, more);
     this.about = o.about ?? "";
     this.reader = new Reader(ctx, (what, more) => this.note(what, more), () => task.final, o.readMs);
@@ -122,14 +123,14 @@ export class Explorer {
     if (!(await this.stage.putBack().catch(() => false))) { this.note("his text is not as it was"); this.session.changed = true; }
   }
   /** An empty window of the program. What PKM can't make by itself he is asked for. */
-  private async opens(again = false) {
+  private async opens() {
     let need: Need | null = null;
     try { await this.stage.open(this.session.app); } catch (error) {
       if (error instanceof Halt && !(error instanceof Lost) || error instanceof Interrupted && this.task.final) throw error;
       need = error instanceof Lost ? error.need : "none";
       this.note("could not open", { why: (error as Error).message });
     }
-    const full = need ? null : await this.stage.isEmpty(!again);
+    const full = need ? null : await this.stage.prove();
     if (need || full) await this.needs(need ?? needOf(full!));
   }
   /**
@@ -139,7 +140,7 @@ export class Explorer {
   private async needs(need: Need): Promise<void> {
     const w = words(this.task.lang).need, app = this.session.title, end = Date.now() + (this.o.waitMs ?? 600_000), seen = await this.stage.windowsNow(), stop = { id: "stop", label: w.stop };
     const buttons = need === "stuck" || need === "further" ? [{ id: "again", label: words(this.task.lang).loop.tryAgain, main: true }, stop] : need === "closed" ? [{ id: "reopen", label: w.reopen, main: true }, stop]
-      : [{ id: "opened", label: need === "none" ? w.itsOpen : w.opened, main: true }, ...(need === "text" ? [{ id: "use", label: w.use }] : []), stop];
+      : [{ id: "opened", label: need === "none" ? w.itsOpen : w.opened, main: true }, ...(need === "text" && await this.stage.usable() ? [{ id: "use", label: w.use }] : []), ...(need === "paper" || need === "unsure" ? [{ id: "empty", label: w.itIs }] : []), stop];
     let said = fill(w[need], { app }), answer: string | undefined;
     const ask = () => { answer = undefined; void this.task.trail.ask(said, buttons).then(a => { answer = a ?? (this.task.final ? "over" : "found"); }); this.session.asks = this.task.trail.asks; this.changed(); };
     this.note("asks him", { need });
@@ -150,7 +151,7 @@ export class Explorer {
       if (this.task.final) { delete this.session.asks; throw new Halt("the task is over"); }
       if (answer === undefined) {
         if (Date.now() > end) { this.task.trail.unask(); delete this.session.asks; throw new Ended("paused: nobody answered", w.late); }
-        if (need === "stuck" || need === "further" || !(await this.stage.found(need !== "text" && need !== "paper", seen))) continue;
+        if (need === "stuck" || need === "further" || !(await this.stage.found(need === "none" || need === "closed", seen))) continue;
         this.task.trail.unask();
         answer = "found";
       }
@@ -159,11 +160,12 @@ export class Explorer {
       if (answer === "stop") throw new Ended("stopped by you", w.stopped);
       if (!(await this.task.myTurn())) throw new Halt("the task is over");
       if (answer === "again") return;
-      if (answer === "use") { await this.stage.use(); return; }
-      if (answer === "reopen") return this.opens(true);
+      if (answer === "empty") { this.stage.heSays(); return; }
+      if (answer === "use") { if (await this.stage.use()) return; ask(); continue; }
+      if (answer === "reopen") return this.opens();
       if (answer === "opened" && !(await this.stage.found(false, seen))) { said = fill(w.notYet, { ask: fill(w[need], { app }) }); ask(); continue; }
       // It may have come up with his texts.
-      const full = need === "none" || need === "closed" ? await this.stage.isEmpty(true) : null;
+      const full = need === "none" || need === "closed" ? await this.stage.prove() : null;
       if (full) return this.needs(needOf(full));
       return;
     }
@@ -367,7 +369,7 @@ export class Explorer {
     if (++this.windows > 4) return false;
     this.note("another window");
     try { await this.stage.open(this.session.app); } catch (error) { if (error instanceof Lost) return false; throw error; }
-    return (await this.stage.isEmpty()) === null;
+    return (await this.stage.prove()) === null;
   }
   private windows = 0;
   private says = "";

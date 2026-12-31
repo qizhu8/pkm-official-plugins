@@ -355,6 +355,8 @@ impl SimDesktop {
         for e in w.elements.iter().take(if silent { 0 } else { w.shown.unwrap_or(usize::MAX) }) {
             let mut e = e.clone();
             e.focused = focused.as_ref().is_some_and(|(t, n)| *t == w.title && *n == e.name);
+            // As on Windows: a list of everything has only the beginning of a long text.
+            if matches!(e.role.as_str(), "edit" | "document") { e.value = e.value.filter(|_| !self.basics.as_ref().is_some_and(|b| b.mute)).map(|v| v.chars().take(200).collect()) }
             if e.password {
                 e.value = None;
             }
@@ -733,6 +735,12 @@ impl Desktop for SimDesktop {
 
     fn field_text(&self) -> Option<String> {
         self.focused().filter(|e| !e.password && matches!(e.role.as_str(), "edit" | "document")).map(|e| { let v = e.value.unwrap_or_default(); let waits = self.queue.map_or(0, |q| self.free_at.saturating_sub(self.now()) / q.1) as usize; v.chars().take(v.chars().count().saturating_sub(waits)).collect() })
+    }
+
+    fn texts(&self) -> Option<Vec<super::Text>> {
+        let w = self.windows.first().filter(|w| self.ask(w))?;
+        let mute = self.basics.as_ref().is_some_and(|b| b.mute);
+        Some(w.elements.iter().filter(|e| matches!(e.role.as_str(), "edit" | "document") && !e.password).map(|e| super::Text { role: e.role.clone(), name: e.name.clone(), rect: e.rect, text: (!mute).then(|| e.value.clone().unwrap_or_default()), look: Some("plain".into()) }).collect())
     }
 
     fn ui_tree(&self, max_nodes: usize, _depth: usize) -> Option<Vec<Node>> {
