@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 105,
+  "sequence": 106,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -943,6 +943,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.30",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "9fa9193c2181043e251aa83184bfe54c0f1765916a6392e0a3802b3592bfe27e",
+            "size": 2762863,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.30.tgz"
+          },
+          "manifestSha256": "0eb2e29e5ca37f5e096802f975d6b7e6d58c17a2abf01a03eb9e675f0cd18802",
+          "changelog": "- **Paint in a small window, or one that has just opened**: PKM no longer gives up with \"no palette is seen\". It waits for the toolbar, makes the window larger when the colours are folded away, and finds everything again at its new place.\n- **What was not done stays on the screen with its reason until you click OK.** Before, that card was gone after eight seconds.",
+          "publishedAt": "2026-12-31T18:51:04.248Z"
+        },
         {
           "version": "0.7.0-beta.29",
           "channel": "prerelease",
@@ -2620,6 +2638,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.29",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.30"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.30"
+        },
+        {
           "version": "1.1.0-beta.28",
           "channel": "prerelease",
           "plugins": {
@@ -3124,5 +3150,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-31T18:25:48.136Z"
+  "generatedAt": "2026-12-31T18:51:04.248Z"
 }
