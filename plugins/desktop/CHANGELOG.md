@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0-beta.27
+
+- **Names of your files are covered in every picture a model gets**: in the title, on tabs, in the status bar, in lists of files and of what was open last, and in fields with a path. A name you say in your task stays. While PKM learns a program, these names are left out of the words as well, and a question for the web has only the program, its maker and the function.
+
 ## 0.7.0-beta.26
 
 - **A quick round first when the Agent explores**: everything that shows at once is pressed straight on and measured by the program, without a question to the model for each. A calculator gets telling numbers (never 0), a paint program gets every tool, shape and colour in a cell of its own on one paper, a text program a sample text in PKM's own page. Settings are set back. What shows nothing is not a failure: it gets a closer look afterwards.

@@ -18,6 +18,7 @@ mod fake;
 mod own;
 mod paint;
 mod change;
+mod cover;
 mod show;
 mod tries;
 #[cfg(windows)]
@@ -148,6 +149,10 @@ struct Session {
     asked: bool,
     labels: Value,
     title: String,
+    /// The user's own words for the task: a file they name is no secret (core/cover.rs).
+    names: String,
+    /// Names that are always his.
+    hidden: Vec<String>,
 }
 
 /// The last looks of a task.
@@ -175,6 +180,8 @@ pub struct Shared {
     looked: Mutex<Looked>,
     /// The elements read last: when, of which window.
     read: Mutex<Option<(u64, isize, Vec<core::Node>)>>,
+    /// What programs say they are, by process.
+    pub(crate) said: Mutex<std::collections::HashMap<u32, Vec<String>>>,
     /// A program that is tried out, and its buttons that were learned.
     pub(crate) tries: Mutex<Option<tries::Tries>>,
     pub(crate) marks: Mutex<tries::Marks>,
@@ -724,6 +731,10 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
     }
     let truncated = nodes.len() >= max;
     let mut out = json!({ "snapshot": format!("s{snapshot}"), "window": desktop.foreground().title, "nodes": nodes, "truncated": truncated });
+    if readable {
+        let names = crate::cover::found(shared, desktop, &asked).names;
+        if !names.is_empty() { out["private"] = json!(names); }
+    }
     if unread {
         out["unread"] = json!(true);
     }
@@ -896,13 +907,22 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     }
     let mut map = before;
     let mut picture = None;
+    let mut just = false;
     // `own`: only of a window of the task.
     let others = image["own"] == true && !desktop.may_ask_front();
     if what != "none" && !(what == "window" && (refused.is_some() || others)) {
-        let part = if region == area { shot } else { shot.crop(inside(region)).ok_or("the picture would be empty")? };
+        // Names of his files and documents are covered: what stands where, the elements say. They are read once, for the picture and for the words.
+        let want = p.get("uiTree").filter(|t| t.is_object());
+        let front_id = front.map(|f| f.id);
+        let kept = lock(&shared.read).take().filter(|(at, id, _)| want.is_none_or(|t| t["same"] == true) && now_ms().saturating_sub(*at) < 1500 && front_id == Some(*id));
+        let nodes = match kept { Some((.., nodes)) => nodes, None if here && refused.is_none() => desktop.ui_tree(want.and_then(|t| t["maxNodes"].as_u64()).unwrap_or(700).clamp(1, 1500) as usize, want.and_then(|t| t["depth"].as_u64()).unwrap_or(25).clamp(1, 60) as usize).unwrap_or_default(), None => Vec::new() };
+        crate::cover::hide(shared, desktop.as_ref(), &mut shot, area, &nodes);
+        if !nodes.is_empty() { *lock(&shared.read) = front_id.map(|id| (now_ms(), id, nodes)); just = true; }
+        took("cover", &mut part);
+        let shown = if region == area { shot } else { shot.crop(inside(region)).ok_or("the picture would be empty")? };
         // Models take images up to ~512 KiB (Copilot through VS Code): lower the quality, then the size, until it fits.
         let max_bytes = p["maxBytes"].as_u64().unwrap_or(480_000) as usize;
-        let (mut rgb, _) = frame::downscale(&part, max_edge);
+        let (mut rgb, _) = frame::downscale(&shown, max_edge);
         let mut jpeg = frame::encode_jpeg(&rgb, quality)?;
         let mut edge = max_edge;
         for q in [55u8, 45, 40, 40, 40] {
@@ -911,7 +931,7 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
             }
             if q == 40 {
                 edge = edge * 3 / 4;
-                (rgb, _) = frame::downscale(&part, edge.max(320));
+                (rgb, _) = frame::downscale(&shown, edge.max(320));
             }
             jpeg = frame::encode_jpeg(&rgb, q)?;
         }
@@ -948,7 +968,9 @@ fn observe(shared: &Shared, p: &Value) -> Result<Value, String> {
     }
     if let Some(tree) = p.get("uiTree").filter(|t| !t.is_null() && **t != Value::Bool(false)) {
         part = std::time::Instant::now();
-        out["uiTree"] = tree_json(shared, desktop.as_ref(), tree, &map, here && refused.is_none());
+        let mut tree = tree.clone();
+        if just && tree.is_object() { tree["same"] = json!(true); }
+        out["uiTree"] = tree_json(shared, desktop.as_ref(), &tree, &map, here && refused.is_none());
         took("elements", &mut part);
     }
     out["ms"] = Value::Object(ms);
@@ -1027,7 +1049,10 @@ fn batch_sheet(shared: &Shared, p: &Value) -> Result<Value, String> {
     let all = lock(&shared.batch);
     let some: Vec<_> = all.iter().filter(|d| d.after.is_some() && (only.is_empty() || only.contains(&d.id))).take(40).collect();
     if some.is_empty() { return Err("there is no picture of these".into()); }
-    let cells: Vec<_> = some.iter().enumerate().map(|(i, d)| core::survey::Cell { n: i + 1, icon: d.before.clone().filter(|_| p["before"] == true), came: d.after.clone() }).collect();
+    let desktop = lock(&shared.desktop);
+    let nodes = desktop.ui_tree(700, 25).unwrap_or_default();
+    let covered = |d: &core::batch::Did, mut b: core::frame::Bgra| { if let Some(at) = d.see { crate::cover::hide(shared, desktop.as_ref(), &mut b, at, &nodes); } b };
+    let cells: Vec<_> = some.iter().enumerate().map(|(i, d)| core::survey::Cell { n: i + 1, icon: d.before.clone().filter(|_| p["before"] == true).map(|b| covered(d, b)), came: d.after.clone().map(|b| covered(d, b)) }).collect();
     let s = core::survey::sheet(&cells);
     let jpeg = core::frame::encode_jpeg(&s, 80)?;
     Ok(json!({ "ids": some.iter().map(|d| d.id.clone()).collect::<Vec<_>>(), "width": s.width, "height": s.height, "mime": "image/jpeg", "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, jpeg) }))
@@ -1413,7 +1438,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 let mut s = lock(&shared.session);
                 *s = Session { active: true, paused: false, handed: false, blocked: strings(&p["blocked"]), allowed: strings(&p["allowed"]), only, consoles: strings(&p["consoles"]),
                     speed: p["speed"].as_str().and_then(Speed::parse), continues: p["continues"] != false, elsewhere: false, asked: false, state: String::new(), labels: p["labels"].clone(),
-                    title: p["title"].as_str().unwrap_or("").chars().take(120).collect() };
+                    title: p["title"].as_str().unwrap_or("").chars().take(120).collect(), names: p["title"].as_str().unwrap_or("").into(), hidden: strings(&p["hidden"]) };
             }
             crate::core::open::choose(&p["programs"], false);
             if p["places"].is_object() {
@@ -1960,7 +1985,7 @@ fn build(backend: &'static str) -> Result<Shared, String> {
     let ways = Arc::new(Ways::default());
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
         ways: ways.clone(), out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()), show: show::Stand::default(),
-        desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), view: Mutex::default(), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
+        desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), view: Mutex::default(), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), said: Mutex::default(), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false), unlisted: AtomicBool::new(false),
         mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), hidden: AtomicU64::new(0), still: Mutex::default(), batch: Mutex::default(), pictures: Mutex::default(), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,
     };

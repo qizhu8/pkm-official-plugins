@@ -7,7 +7,7 @@
 import { drifted } from "./evidence.js";
 import type { DesktopTask } from "./desktop.js";
 import { type Fresh, judge, type Judged } from "./judge.js";
-import { title } from "./mask.js";
+import { hideOpen, title } from "./mask.js";
 import { clean } from "./request.js";
 import { kindOf } from "./safety.js";
 import { Timeline } from "./timeline.js";
@@ -117,7 +117,10 @@ export class Stage {
   async rest(ms: number) { const at = performance.now(); await new Promise<void>(r => setTimeout(r, ms)); this.time.count("waits", performance.now() - at); }
   async ask<T>(op: string, p: Record<string, unknown> = {}, ms = 20_000): Promise<T> {
     if (this.task.final) throw new Halt("the task is over");
-    return this.counted(op, () => this.task.link.request<T>(op, p, ms));
+    const r = await this.counted(op, () => this.task.link.request<T>(op, p, ms)), tree = op === "observe" ? (r as { uiTree?: { private?: string[]; nodes?: Array<{ role: string; name?: string }> } }).uiTree : undefined;
+    // What else is open there is no part of this: no word of it goes to a model. The helper leaves out what his task names.
+    if (tree?.private?.length) { const his = new Set(tree.private); hideOpen(tree.private, (tree.nodes ?? []).flatMap(n => n.name && !his.has(n.name) && !/^(window|title bar|document|pane|edit)$/.test(n.role) ? [n.name] : [])); }
+    return r;
   }
   /** What the helper waited itself is no work of the hand. */
   private async counted<T>(op: string, act: () => Promise<T>): Promise<T> {

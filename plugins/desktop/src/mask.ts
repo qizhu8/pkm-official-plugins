@@ -14,11 +14,30 @@ export function hide(name: string, as: string): void {
   const n = name.trim().toLowerCase();
   if (n.length < 2 || HIS.get(n) === as) return;
   HIS.set(n, as);
+  sums();
+}
+function sums(): void {
+  if (!HIS.size) { his = null; return; }
   // With other signs between its words, too: a title writes "a b", a file "a_b".
   his = new RegExp([...HIS.keys()].sort((a, b) => b.length - a.length).map(k => `(?<![\\p{L}\\p{N}])${k.split(/[\s_.-]+/).filter(Boolean).map(w => w.replace(/[*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s_.-]*")}(?:\\.exe)?(?![\\p{L}\\p{N}])`).join("|"), "giu");
 }
 const plain = (t: string) => t.toLowerCase().replace(/\.exe$/, "").replace(/[\s_.-]+/g, "");
 const veil = (t: string) => his ? t.replace(his, m => [...HIS].find(([k]) => plain(k) === plain(m))?.[1] ?? "‹name›") : t;
+/** Names of his documents that a window shows while PKM learns a program: for this task only, the next one may be about them. */
+const OPEN = new Set<string>();
+/** `buttons`: what can be pressed there; a document called like one of them stays, or the button would have no name. */
+export function hideOpen(names: string[], buttons: string[] = []): void {
+  const taken = new Set(buttons.map(b => b.trim().toLowerCase()));
+  for (const n of names.map(x => x.trim().replace(/^[*•●]\s*/, ""))) {
+    const stem = n.split(/[\\/]/).at(-1)!.replace(/\.[\p{L}\p{N}]{1,6}$/u, ""), key = stem.toLowerCase();
+    // A short word is on too many buttons.
+    if (OPEN.size > 200 || HIS.has(key) || taken.has(key) || (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(stem) ? stem.length < 3 : stem.length < 5)) continue;
+    OPEN.add(key); hide(stem, "‹document›");
+  }
+}
+/** What the helper has to cover in pictures, too, whatever the task says. */
+export const hiddenNames = (): string[] => [...HIS.keys()].filter(k => !OPEN.has(k));
+export function forgetOpen(): void { for (const k of OPEN) HIS.delete(k); OPEN.clear(); sums(); }
 export const isHis = (name: string) => HIS.has(name.trim().toLowerCase().replace(/\.exe$/, ""));
 /** What leaves PKM, without these names. Pictures are left alone, and so is everything as long as there are none. */
 export function veiled<T>(v: T): T {
@@ -35,6 +54,12 @@ export function veiling<C extends { call: any; callStream: any }>(ctx: C): C {
     if (k === "call" || k === "callStream") return (cap: string, method: string, params: unknown, ...more: unknown[]) => f.call(o, cap, method, out(cap) ? veiled(params) : params, ...more);
     return typeof f === "function" ? f.bind(o) : f;
   } });
+}
+
+/** A question for the web without a name of a file, a person or a document, and without what stands in quotes. Null: it does not say any more which program. */
+export function askable(q: string): string | null {
+  const t = veil(q.replace(/[“"「『«][^”"」』»]*[”"」』»]/g, " ").replace(MAIL, " ").replace(PATH, " ")).replace(me ?? /$^/, " ").replace(/(?<=\s|^)[^\s.]\S*\.(png|jpe?g|gif|bmp|webp|tiff?|heic|svg|paint|psd|docx?|xlsx?|pptx?|pdf|txt|md|rtf|csv|tsv|json|xml|html?|zip|7z|mp[34]|wav|mov|one|vsdx?|dwg|dxf|stl|step|stp|sldprt|sldasm|easm|eprt|edrw|fcstd)\b/giu, " ").replace(/‹[^›]*›/gu, " ").replace(/\s+/g, " ").trim();
+  return !t || /\bthis program\b/.test(t) ? null : t.split(" ").slice(0, 16).join(" ");
 }
 
 export function mask(text: string): string {

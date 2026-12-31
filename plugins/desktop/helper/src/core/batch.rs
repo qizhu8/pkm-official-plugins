@@ -20,7 +20,7 @@ const LATE: u64 = 3000;
 /// A step that was done, with its place before and after.
 pub struct Did {
     pub id: String,
-    see: Option<Rect>,
+    pub see: Option<Rect>,
     at: u64,
     pub before: Option<Bgra>,
     pub after: Option<Bgra>,

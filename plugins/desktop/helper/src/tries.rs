@@ -101,7 +101,9 @@ pub fn begin(shared: &Shared) -> Result<Value, String> {
         let look = survey::patch(&start, Rect { x: r.x - region.x, y: r.y - region.y, ..*r });
         json!({ "n": i + 1, "at": [c.x, c.y], "rect": rect(*r), "name": name.as_ref().map(|n| &n.1), "role": name.as_ref().map(|n| &n.0), "look": look.map(|p| base64::engine::general_purpose::STANDARD.encode(p)) })
     }).collect();
-    let cells = items.iter().enumerate().filter_map(|(i, (r, _))| Some((i + 1, Cell { n: i + 1, icon: Some(start.crop(Rect { x: r.x - region.x, y: r.y - region.y, ..*r })?), came: None }))).collect();
+    let mut open = Bgra { width: start.width, height: start.height, data: start.data.clone() };
+    crate::cover::hide(shared, desktop.as_ref(), &mut open, region, &nodes);
+    let cells = items.iter().enumerate().filter_map(|(i, (r, _))| Some((i + 1, Cell { n: i + 1, icon: Some(open.crop(Rect { x: r.x - region.x, y: r.y - region.y, ..*r })?), came: None }))).collect();
     let windows = desktop.pieces().iter().map(|p| p.id).collect();
     let main = desktop.front().map(|f| f.main).and_then(|m| desktop.placed(m)).map_or(region, |p| p.rect);
     *lock(&shared.tries) = Some(Tries { region, scale, start, windows, names: named(&nodes), items: items.into_iter().map(|i| i.0).collect(), cells });
@@ -174,6 +176,8 @@ pub fn after(shared: &Shared, p: &Value) -> Result<Value, String> {
     }
     // Of a hover only what has no words is for the sheet.
     if n > 0 && (p["hover"] != true || tip_seen(&new) && out["tip"].is_null()) {
+        let mut shot = shot;
+        crate::cover::hide(shared, desktop.as_ref(), &mut shot, grown, &nodes);
         if let Some(part) = place.or_else(|| new.first().map(|w| w.rect)).and_then(|r| grown.intersect(r)).and_then(|r| shot.crop(inside(r))) {
             t.cells.entry(n).or_insert(Cell { n, icon: None, came: None }).came = Some(part);
         }
