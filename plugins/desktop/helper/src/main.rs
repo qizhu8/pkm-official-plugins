@@ -1444,7 +1444,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "keep.allow" => {
             let desktop = lock(&shared.desktop);
             let mut k = lock(&shared.keep);
-            if p["front"] == true { k.allow_front(desktop.as_ref()) } else if let Some(f) = p["file"].as_str() { k.files.push(f.rsplit(['/', '\\']).next().unwrap_or(f).trim().to_lowercase()) } else { k.allow(p["window"].as_i64().unwrap_or(0) as isize, p["name"].as_str().unwrap_or("")) }
+            if p["front"] == true { k.allow_front(desktop.as_ref()) } else if p["drop"] == true { k.drops.push(p["window"].as_i64().unwrap_or(0) as isize) } else if let Some(f) = p["file"].as_str() { k.files.push(f.rsplit(['/', '\\']).next().unwrap_or(f).trim().to_lowercase()) } else { k.allow(p["window"].as_i64().unwrap_or(0) as isize, p["name"].as_str().unwrap_or("")) }
             Ok(json!({}))
         }
         "console.allow" => {

@@ -361,7 +361,14 @@ impl Run<'_, '_> {
         let Some(e) = e else { return Ok(()) };
         let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).overwrites(&*self.desktop, Some(&e.name));
         if let Some(w) = why { return Err(Halt::Outside(w)) }
+        self.drop_ok(Some(&e.name))?;
         if super::his::changes(e) { self.keep_ok() } else { Ok(()) }
+    }
+
+    /// Before “Don't save”: text of his that was never saved is not thrown away.
+    fn drop_ok(&self, pressed: Option<&str>) -> Result<(), Halt> {
+        let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).loses(&*self.desktop, pressed);
+        why.map_or(Ok(()), |w| Err(Halt::Outside(w)))
     }
 
     /// Before keys: the window in front is the one they are meant for. One that came meanwhile, by itself or by the user's hand, gets none.
@@ -748,6 +755,12 @@ impl Run<'_, '_> {
                     if presses && !in_page {
                         let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).overwrites(&*self.desktop, None);
                         if let Some(w) = why { return Err(Halt::Outside(w)) }
+                    }
+                    // In a dialog a letter alone presses its button, too. Which one Enter and the space bar press is known by what has the keys.
+                    let dialog = self.desktop.front().is_some_and(|f| f.id != f.main);
+                    if !in_page && (presses || dialog && chord.iter().any(|k| matches!(k, Key::Vk(0x41..=0x5A) | Key::Char(_)))) {
+                        let on = self.desktop.focused().filter(|e| e.role == "button" && !e.name.is_empty() && !all.contains(&Key::Vk(keys::VK_MENU)) && presses);
+                        self.drop_ok(on.as_ref().map(|e| e.name.as_str()))?;
                     }
                 }
                 (self.ctx.on_act)(Act::Keys(keys::caps(&names)), 0);

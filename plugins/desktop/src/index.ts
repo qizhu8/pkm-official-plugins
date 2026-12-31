@@ -82,6 +82,8 @@ export { Lines, Wire } from "./link.js";
 export { exitWords, startWords } from "./exit.js";
 export { misplaced, TAKES, tidyActions } from "./tidy.js";
 export { claims as claimed, numbers, unread } from "./claims.js";
+export { asksOnly, drops, filesIn, kept, means, names } from "./whose.js";
+export { ordinary } from "./auto.js";
 export * as manualStore from "./store.js";
 import { readWays, type Way as Given } from "./ways.js";
 export { byNames, readWays, toolsFor, wayLine } from "./ways.js";

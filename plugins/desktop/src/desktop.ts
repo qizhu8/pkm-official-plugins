@@ -35,7 +35,7 @@ import { panel, result, PanelSender, type PanelPhase } from "./panel.js";
 import { canSay, chatAsks, clean, clearNeed, lineOf, moreWords, type MoreSpec, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
 import { review, type Opening, type Probe, type Review } from "./safety.js";
 import { misplaced } from "./tidy.js";
-import { asksOnly, changes, filesIn, kept, type Kept, means, names, over } from "./whose.js";
+import { asksOnly, changes, drops, filesIn, kept, type Kept, means, names, over } from "./whose.js";
 import { clock, fill, number, overlayLabels, words, type Lang } from "./text.js";
 import { byName, describe, holds, MOST_ACTIONS, needsPlan, parts, patience, type Raw } from "./plan.js";
 import type { TreeView } from "./tree.js";
@@ -2096,16 +2096,17 @@ export class DesktopTask {
    * mean just that, or he said yes. The model is never the one who says so.
    */
   private async itsHis(k: Kept, asks: boolean): Promise<true | { why: string; status?: string }> {
-    const goal = this.record.goal, w = words(this.lang).his, name = k.is === "file" ? k.file : k.name, key = k.is === "file" ? `file ${name}` : `${k.window} ${name}`, n = this.stopped.get(key) ?? 0;
-    const allow = () => this.link.request("keep.allow", k.is === "file" ? { file: k.file || "*" } : { window: k.window, name: k.name }, 5000).then(() => true as const);
-    if (k.is === "file" ? over(goal, k.file) : !k.asks && means(goal, k.name)) return allow();
+    const goal = this.record.goal, w = words(this.lang).his, name = k.is === "file" ? k.file : k.name, drop = k.is === "page" && !!k.drop, key = k.is === "file" ? `file ${name}` : `${drop ? "drop " : ""}${k.window} ${name}`, n = this.stopped.get(key) ?? 0;
+    const allow = () => this.link.request("keep.allow", k.is === "file" ? { file: k.file || "*" } : { window: k.window, name: k.name, ...(drop ? { drop } : {}) }, 5000).then(() => true as const);
+    if (k.is === "file" ? over(goal, k.file) : drop ? drops(goal) : !k.asks && means(goal, k.name)) return allow();
     this.stopped.set(key, n + 1);
     const shown = clean(name.split(/[\\/]/).at(-1) ?? "", 80) || (k.is === "page" ? k.app.replace(/\.exe$/i, "") : "");
     // A page of his: there is another way, and the model is told of it once.
+    if (drop && !n) return { why: `NOT DONE: this would throw away text in “${shown}” that was never saved, and it was there before this task. Press Cancel and leave it open. Only if the task cannot be done otherwise, say the same step again: then the user is asked` };
     if (k.is === "page" && !n) return { why: k.asks ? "NOT DONE: the user only asked something, so nothing is written, typed or changed in any document. Answer in words with done"
-      : `NOT DONE: “${shown}” was there before this task and the task does not name it, so nothing in it is changed. Work in a new, empty document (open with newWindow, or the program's New). Only if the task cannot be done without changing this one, say the same step again: then the user is asked` };
+      : `NOT DONE: “${shown}” was there before this task and the task does not say that it is to be changed, so nothing in it is changed. Work in a new, empty document (open with newWindow, or the program's New). Only if the task cannot be done without changing this one, say the same step again: then the user is asked` };
     if (!asks || this.final) return { why: `NOT DONE: ${k.is === "file" ? `a file “${shown}” is there already, and only the user may let it be replaced` : `“${shown}” is the user's`}` };
-    const said = await this.confirm({ level: "approve", kind: "unknown", label: fill(k.is === "file" ? w.file : k.asks ? w.asks : w.page, { name: shown }), why: k.is === "file" ? w.fileWhy : w.pageWhy, his: true }, [], []);
+    const said = await this.confirm({ level: "approve", kind: "unknown", label: fill(k.is === "file" ? w.file : drop ? w.drop : k.asks ? w.asks : w.page, { name: shown }), why: k.is === "file" ? w.fileWhy : drop ? w.dropWhy : w.pageWhy, his: true }, [], []);
     if (said.by === "user:takeover" || said.by === "user:lock") return { why: "the user paused before it ran", status: "interrupted" };
     if (said.decision === "proceed") return allow();
     return { why: k.is === "file" ? `NOT DONE: the user does not want “${shown}” replaced. Close the question with its Cancel or No, and save under another name; tell them the name you took` : `NOT DONE: the user does not want “${shown}” changed. Do not try it again; work in a new document, or say that it cannot be done so` };
