@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+
+- `near` of `pkm.retrieval.backend` (read only): how near some short texts are to a question, without an index. PKM uses it to find
+  the user's Actions and Recipes when he says it in other words or another language. It never waits for the model to load.
+
 ## 1.4.0
 
 - `alike` of `pkm.retrieval.backend` (read only): sections of different documents that mean about the same, from the index as it

@@ -511,6 +511,18 @@ test("alike: sections of different documents that mean the same, named by line; 
   assert.deepEqual([pairs[0].a.line, pairs[0].a.scope], [line, "## One"]);
 });
 
+test("near: short texts by meaning, without an index; many new ones are prepared after the answer; no model: said at once", async t => {
+  const { host, scratch, models, backend } = await setup(t);
+  assert.deepEqual(await backend("near", { query: "car", texts: ["automobile"] }), { ok: false, code: "no-model", scores: [] });
+  await importApproved(host, models, tinyModel(path.join(scratch, "tiny")), { id: "tiny" }); await models("use", { id: "tiny" });
+  const say = async p => { let r; await until(async () => (r = await backend("near", p)).ok); return r; };
+  const { scores } = await say({ query: "car motor", texts: ["bread and butter", "automobile", "automobile"] });
+  assert.ok(scores[1] > scores[0] && scores[1] === scores[2], JSON.stringify(scores));
+  const texts = Array.from({ length: 100 }, (_, i) => `title ${i}`);
+  assert.equal((await backend("near", { query: "car", texts })).code, "preparing"); assert.equal((await say({ query: "car", texts })).scores.length, 100);
+  assert.deepEqual((await backend("near", { query: "", texts })).scores, []);
+});
+
 test("checkpoint files: torn or damaged chunks are dropped, the rest is kept; another identity is deleted", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pkm-dense-ckpt-"));
   try {

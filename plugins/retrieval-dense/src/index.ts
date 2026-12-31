@@ -754,6 +754,29 @@ function buildingMessage(b: NonNullable<typeof building>): string {
 const minutes = (ms: number) => ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : ms < 5_400_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`;
 
 // ---- search --------------------------------------------------------------------------------------------------
+/** Vectors of short texts somebody compares again and again (titles), for the model in use. In memory only. */
+const nearKept: { model: string; vectors: Map<string, Float32Array>; making: Promise<void> | null } = { model: "", vectors: new Map(), making: null };
+const NEAR_MOST = 500, NEAR_CHARS = 400, NEAR_AT_ONCE = 32, NEAR_KEPT = 2_000;
+/** How near each text is to a question. New texts, when they are many, are embedded after the answer `preparing`: nobody waits for them. */
+async function near(params: any, context: PluginContext): Promise<{ ok: boolean; code?: string; model?: string; scores: number[] }> {
+  const { cfg, model } = await activeModel(context), query = String(params?.query ?? "").trim().slice(0, 1_000);
+  const texts: string[] = (Array.isArray(params?.texts) ? params.texts : []).slice(0, NEAR_MOST).map((t: unknown) => String(t).slice(0, NEAR_CHARS));
+  if (!model) return { ok: false, code: "no-model", scores: [] };
+  if (!query || !texts.length) return { ok: true, model: model.id, scores: [] };
+  const ready = embedderFor(context, model, cfg), e = embedder?.value ?? await Promise.race([ready, new Promise<null>(r => setTimeout(() => r(null), WARM_WAIT_MS))]).catch(() => null);
+  if (!e) return { ok: false, code: runtimeProblem ? "runtime-error" : "loading", scores: [] };
+  if (nearKept.model !== model.digest) { nearKept.model = model.digest; nearKept.vectors = new Map(); nearKept.making = null; }
+  const { vectors } = nearKept, fresh = [...new Set(texts)].filter(t => !vectors.has(t));
+  const make = async () => { for (let i = 0; i < fresh.length; i += NEAR_AT_ONCE) { const some = fresh.slice(i, i + NEAR_AT_ONCE); (await e.embed(some, model.prompts.document)).forEach((v, k) => vectors.set(some[k], v)); } while (vectors.size > NEAR_KEPT) vectors.delete(vectors.keys().next().value!); };
+  if (fresh.length > NEAR_AT_ONCE) {
+    nearKept.making ??= detached(make).catch(error => context.log.warn(`near: ${(error as Error).message}`)).finally(() => { if (nearKept.vectors === vectors) nearKept.making = null; });
+    return { ok: false, code: "preparing", scores: [] };
+  }
+  if (fresh.length) await make();
+  const [q] = await e.embed([query], model.prompts.query);
+  return { ok: true, model: model.id, scores: texts.map(t => { const v = vectors.get(t); let sum = 0; if (v) for (let i = 0; i < q.length; i++) sum += q[i] * v[i]; return Math.round(sum * 1e4) / 1e4; }) };
+}
+
 async function searchDense(params: any, context: PluginContext) {
   const { cfg, model } = await activeModel(context);
   const unavailable = (code: string, error: string) => ({ backend: BACKEND, ok: false, code, error, hits: [] as any[] });
@@ -1057,6 +1080,11 @@ export default definePlugin({
         const least = Math.max(0.5, Math.min(Number(params?.least) || 0.7, 1)), limit = Math.max(1, Math.min(Math.trunc(Number(params?.limit) || 200), 1000));
         return { ok: true, generation: g.meta.id, pairs: await alike(g, { kinds, least, limit }) };
       },
+      /**
+       * `{ query, texts }` → `{ ok, scores }`: how near each short text (a title, at most 500) is to the question. Needs a model, no
+       * index. `ok: false` with `code` (no-model, loading, preparing, runtime-error) at once instead of waiting: do without it this time.
+       */
+      near: (params, context) => near(params, context),
       status: async (_params, context) => status(context),
       // In the background (never inside this call's deadline); the caller may wait for it or give up.
       rebuild: async (_params, context) => {
