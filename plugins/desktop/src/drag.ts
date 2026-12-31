@@ -40,6 +40,9 @@ export function fitDrag(trials: DragTrial[], line = false): DragRule | null {
   return { ...best, ...(touched.length === trials.length ? { sides: [0, 1, 2, 3].map(i => [0, 1].map(k => Math.round(middle(touched.map(s => s[i][k])) * 100) / 100) as Span) } : {}) };
 }
 
+/** The habit of another tool of the same program, with the edges this one showed in a single drag: a guess until a second size proves it. */
+export const guessDrag = (r: DragRule, t: DragTrial): DragRule => ({ ...r, off: meant(r.kind, t.start, t.end).map((v, i) => t.ink[i] - v) as Ink, err: 0, tried: 1, ...(t.sides ? { sides: t.sides } : {}) });
+
 /** Where to press and let go, so that the ink fills this box; for a line `from` and `to`. Null: this tool does not make that. */
 export function placeDrag(r: DragRule, want: Wanted | { from: Point; to: Point }): { start: Point; end: Point } | null {
   const round = (p: Point): Point => [Math.round(p[0]), Math.round(p[1])];
@@ -52,3 +55,13 @@ export function placeDrag(r: DragRule, want: Wanted | { from: Point; to: Point }
 }
 /** How far the ink lies from what the rule says, in px: the proof with a size that was not among the trials. */
 export const offBy = (r: DragRule, start: Point, end: Point, ink: Ink): number => Math.round(farthest(inkOf(r, start, end), ink) * 10) / 10;
+
+/** The rule in words, for the manual: what the press is, what the release is. */
+export function dragSaid(r: DragRule & { px: number }): Array<{ of: "start" | "end" | "size"; by: string; px?: number }> {
+  const px = Math.max(1, Math.ceil(r.px)), regular = r.kind === "longer" || r.kind === "shorter";
+  return [
+    { of: "start", by: r.kind === "line" ? "one end of the line" : r.kind === "centre" ? "the middle of the shape" : "one corner of the frame around the shape", px },
+    { of: "end", by: r.kind === "line" ? "the other end" : r.kind === "centre" ? "a corner of the frame around it" : "the opposite corner", px },
+    ...(regular ? [{ of: "size" as const, by: `as wide as high: the ${r.kind} side of the drag counts`, px }] : []),
+  ];
+}

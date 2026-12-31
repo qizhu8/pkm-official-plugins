@@ -53,7 +53,12 @@ test("a paint program: every tool, shape and colour in a cell of its own on one 
   assert.notEqual(env.of.Hexagon, "proven", "it leaves the shape that was chosen before");
   const saw = n => env.s.items.find(i => i.name === n).saw, log = JSON.parse(/\{"id":[\s\S]*\}\s*$/.exec((await env.call("learn.copy")).text)[0]).log;
   assert.deepEqual([saw("Flip horizontal"), saw("Flip vertical"), saw("Rotate 180°"), saw("Fill"), saw("Undo")], ["the picture is mirrored", "the picture is upside down", "the picture is turned half", "the inside is black 0,0,0", "0 of 108 points are left"]);
+  // From where the button goes down and up to how large it becomes: a size that was never tried, of every shape.
+  for (const n of ["Rectangle", "Oval", "Diamond", "Heart", "Triangle"]) { const [w, h, mw, mh] = /asked for (\d+) × (\d+) px it became (\d+) × (\d+)$/.exec(saw(n))?.slice(1).map(Number) ?? assert.fail(`${n}: ${saw(n)}`); assert.ok(w > 120 && h > 70 && Math.abs(w - mw) < 2 && Math.abs(h - mh) < 2, saw(n)); }
+  assert.match(saw("Line"), /both ends within [12] px/);
   assert.match(saw("Choose a colour"), /red 136,0,21; red 237,28,36/);
+  const diamond = (await env.call("programs.manual", { app: "Paint" }).catch(() => null))?.functions?.find(f => f.name === "Diamond");
+  if (diamond) assert.deepEqual(diamond.drag.map(d => d.of), ["start", "end"]);
   const time = env.s.time, round = log.find(x => x.what === "quick round");
   assert.equal(time.papers, 1, "one paper");
   t.diagnostic(`${round.proven} functions in ${round.seconds} s`);

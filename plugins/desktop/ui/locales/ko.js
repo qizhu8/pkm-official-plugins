@@ -285,5 +285,6 @@ PKM.i18n.register("ko", {
   "dc.what.own": "화면에서 아무것이나 찍으세요. PKM이 원본 옆에 점, 채운 윤곽 또는 연필로 그립니다. 보관을 선택하지 않으면 창을 닫을 때 사라집니다.",
   "dc.what.pops": "도형이 점점 짧게 나타나고, PKM이 절반 넘게 놓칠 때까지 계속됩니다.",
   "dc.what.packet": "메시지가 들어옵니다. PKM은 훙바오를 바로 열고 다른 것은 건드리지 않습니다.",
+  "dc.depth.3": "3단계", "dc.depth.5": "5단계", "dc.depth.0": "전체", "dc.depth.which": "깊이", "dc.depth.tip": "버튼이 여는 것이 한 단계입니다. 대부분 3이면 충분하고, 나중에 더 깊이 갈 수 있습니다.", "dc.depth.level": "{n}/{of}단계", "dc.depth.levelAll": "{n}단계", "dc.depth.only": "{name}만", "dc.depth.end": "더 깊이 열리는 것이 없습니다.", "dc.depth.below": "{of}단계를 배웠습니다. 아래에 {n}곳이 더 있습니다.", "dc.depth.below1": "{of}단계를 배웠습니다. 아래에 1곳이 더 있습니다.", "dc.depth.go": "더 깊이", "dc.depth.all": "여기 전부 배우기", "dc.depth.closed": "10번 시도해도 새것이 없어 멈춤: {names}",
   "dc.loop.none": "설명서 없이", "dc.loop.with": "설명서: {name}", "dc.loop.app": "사용 설명서", "dc.loop.credits": "{n} 크레딧"
 });

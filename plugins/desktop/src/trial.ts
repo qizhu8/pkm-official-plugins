@@ -4,6 +4,7 @@
  *
  * What may change, open, save, send or delete something is never pressed here, whatever the plan says.
  */
+import { seenBefore } from "./depth.js";
 import { drifted } from "./evidence.js";
 import type { DesktopTask } from "./desktop.js";
 import { looksLike } from "./document.js";
@@ -13,7 +14,7 @@ import { clean } from "./request.js";
 import { kindOf } from "./safety.js";
 import { Timeline } from "./timeline.js";
 
-export interface Thing { /** It says no name itself: its tip does, and this is its place in the window. */ rel?: [number, number]; /** The named group of the window it stands in. */ group?: string; k: string; role: string; name: string; id?: string; state?: string; value?: string; /** What has to be opened first. */ via?: string; /** It was opened, and what is behind it is written down. */ opened?: true; /** Something can be opened from it; `size` on the screen, where a place inside of it matters. */ opens?: true; size?: [number, number]; at: [number, number]; rect: number[] }
+export interface Thing { /** One of a long list of the same; that one is tried for it. */ as?: string; /** It leads out of the program. */ out?: true; /** It says no name itself: its tip does, and this is its place in the window. */ rel?: [number, number]; /** The named group of the window it stands in. */ group?: string; k: string; role: string; name: string; id?: string; state?: string; value?: string; /** What has to be opened first. */ via?: string; /** It was opened, and what is behind it is written down. */ opened?: true; /** Something can be opened from it; `size` on the screen, where a place inside of it matters. */ opens?: true; size?: [number, number]; at: [number, number]; rect: number[] }
 export type Spot = [number, number];
 /** Places are parts of the paper, from 0,0 at its upper left to 1,1. */
 export type Step = { press: string } | { key: string } | { drag: Spot[] } | { point: Spot } | { type: string } | { set: string; to: number } | { wait: number };
@@ -550,7 +551,7 @@ export class Stage {
   }
 
   /** What is in the window now; names, never pictures. */
-  private async elements() { const at = performance.now(); try { return await this.task.elements(); } finally { this.time.count("elements", performance.now() - at); } }
+  async elements() { const at = performance.now(); try { return await this.task.elements(); } finally { this.time.count("elements", performance.now() - at); } }
   async look(): Promise<Thing[]> {
     // Asked again before anything was done: the same answer, without a second look.
     if (this.last && !this.last.old && Date.now() - this.last.at < 120) return this.last.things;
@@ -614,25 +615,28 @@ export class Stage {
   /** How deep an opening is from the window. */
   deep(t: Thing): number { let n = 0; for (let x: Thing | undefined = t; x?.via && n < 20; n++) x = this.things.find(y => y.k === x!.via); return n; }
   /** States that were seen: the same list behind another button is not explored twice. */
-  private readonly states = new Set<string>();
+  private readonly states = new Set<Set<string>>();
   /** Whether something of this level or a nearer one still waits to be opened. */
-  waits(level: number) { return this.opening || this.folded.some(t => this.deep(t) <= level); }
+  waits(level: number) { return this.opening || this.folded.some(t => this.deep(t) <= level && this.may(t)); }
+  /** How deep and where it goes in at all (depth.ts). */
+  may: (t: Thing) => boolean = () => true;
   private opening = false;
   /**
    * Opens the next one and writes down what is in it; what can be opened from there goes to the END of the queue. Never deeper than `level`: breadth first.
    * False: there is none.
    */
   async more(level = 20): Promise<boolean> {
-    const at = this.folded.findIndex(t => this.deep(t) <= level), t = at < 0 ? undefined : this.folded.splice(at, 1)[0], all = this.things;
+    const at = this.folded.findIndex(t => this.deep(t) <= level && this.may(t)), t = at < 0 ? undefined : this.folded.splice(at, 1)[0], all = this.things;
     if (!t) return false;
     t.opened = true;
     this.opening = true;
-    try { return await this.open1(t, all); } finally { this.opening = false; }
+    try { return await this.open1(t, all); } catch (error) { if (/is not one of the apps allowed/.test((error as Error).message)) t.out = true; throw error; } finally { this.opening = false; }
   }
   private async open1(t: Thing, all: Thing[]): Promise<boolean> {
     try {
-      const now = await this.unfold(t.via ? { ...await this.find(t.k), k: t.k, opens: t.opens } : t), news = now.filter(x => !this.covers(x, t) && !all.some(b => !b.via && this.like(b, x)) && !all.some(b => this.same(b, x) && b.via && (b.via === t.k || this.above(t).includes(b.via)))), sign = news.map(x => `${x.role}|${x.name}`).sort().join("\n");
-      if (news.length && !this.states.has(sign)) { this.states.add(sign); for (const x of news) { const made: Thing = { ...x, k: this.number(), via: t.k }; all.push(made); if (opener(made)) this.folded.push(made); } }
+      const now = await this.unfold(t.via ? { ...await this.find(t.k), k: t.k, opens: t.opens } : t), news = now.filter(x => !this.covers(x, t) && !all.some(b => !b.via && this.like(b, x)) && !all.some(b => this.same(b, x) && b.via && (b.via === t.k || this.above(t).includes(b.via)))), sign = (x: Thing) => `${x.role}|${x.name}`, had = seenBefore(news.map(sign), this.states);
+      // A window that was seen is one node, whatever leads to it; only what is new in it is added.
+      if (news.length) { if (!had) this.states.add(new Set(news.map(sign))); for (const x of news) if (!had?.has(sign(x))) { const made: Thing = { ...x, k: this.number(), via: t.k }; all.push(made); if (opener(made)) this.folded.push(made); } }
     } catch (error) { if (error instanceof Halt || error instanceof Interrupted) throw error; }
     await this.home();
     // What Esc does not close is closed by the same button.

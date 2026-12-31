@@ -20,7 +20,7 @@ function program({ button, fields, takes, adds, ok = "OK", breaks = 0 }) {
   return { task: { link, elements: async () => all() }, colours, said };
 }
 const HTML = c => [{ role: "spinner", name: "Hue:", value: "7" }, { role: "spinner", name: "Red:", value: String(c[0]) }, { role: "spinner", name: "Green:", value: String(c[1]) }, { role: "spinner", name: "Blue:", value: String(c[2]) }, { role: "edit", name: "HTML:", value: hex(c) }];
-const mix = (p, known = null, wishes = WISH) => { const m = new Mixer(p.task, [0, 0, 10, 10]), had = p.colours.map(c => ({ ...c })); return m.all(known, wishes.map((rgb, i) => ({ rgb, instead: 4 - i })), had, Date.now() + 20_000).then(r => ({ ...r, why: m.why })); };
+const mix = (p, known = null, wishes = WISH, takes = true) => { const m = new Mixer(p.task, [0, 0, 10, 10], undefined, takes), had = p.colours.map(c => ({ ...c })); return m.all(known, wishes.map((rgb, i) => ({ rgb, instead: 4 - i })), had, Date.now() + 20_000).then(r => ({ ...r, why: m.why })); };
 
 test("a double click on a colour, and one field takes #rrggbb; known once, the next colours need no search", async () => {
   const p = program({ fields: HTML, takes: v => rgbOf(v[4]) }), r = await mix(p);
@@ -48,4 +48,10 @@ test("no such dialog, or one that takes nothing: the palette stays, and it says 
 test("he takes the mouse in the middle: nothing is left open, and the palette is read as it is then", async () => {
   const p = program({ fields: HTML, takes: v => rgbOf(v[4]), breaks: 2 }), r = await mix(p); assert.equal(r.mixed, 1); assert.match(r.why, /took the mouse/); assert.equal((await p.task.elements()).some(e => e.role === "spinner"), false);
   assert.deepEqual(r.colours.map(c => String(c.rgb)), p.colours.map(c => String(c.rgb))); assert.ok(r.colours.some(c => String(c.rgb) === "51,102,153"));
+});
+
+test("in his own window no colour of his palette is taken; a program that puts new ones beside them may be used", async () => {
+  const p = program({ fields: HTML, takes: v => rgbOf(v[4]) }), was = JSON.stringify(p.colours), r = await mix(p, null, WISH, false); assert.deepEqual([r.mixed, r.mix, JSON.stringify(p.colours) === was, p.said.includes("double_click")], [0, null, true, false]);
+  const known = await mix(program({ fields: HTML, takes: v => rgbOf(v[4]) })), again = await mix(p, known.mix, WISH, false); assert.deepEqual([again.mixed, JSON.stringify(p.colours) === was], [0, true]);
+  const adds = program({ button: "Edit colors", adds: true, fields: () => ["Red", "Green", "Blue"].map(name => ({ role: "edit", name, value: "0" })), takes: v => v.map(Number) }); assert.equal((await mix(adds, null, WISH, false)).mixed, 3);
 });

@@ -20,7 +20,7 @@ test("a learning run says from the first moment what it does", { skip, timeout: 
   const all = said.join("\n");
   assert.match(all, /Opening Paint\n(Looking at the buttons.*\n)?Thinking what to try/, all);
   assert.match(all, /Thinking what to try\nThinking what to try · 3 s/, all);
-  assert.match(all, /Trying: Draw a line \(1 of 2\)\n(.*\n)*Trying: Draw again \(2 of 2\)/, all);
+  assert.match(all, /Level 1 of 3 · Trying: Draw a line \(1 of 2\)\n(.*\n)*Level 1 of 3 · Trying: Draw again \(2 of 2\)/, all);
   assert.doesNotMatch(all, /Choosing the next step|Looking at the screen/, all);
 });
 test("each state in both languages; an ordinary task counts the seconds, too", () => {

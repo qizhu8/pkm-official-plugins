@@ -13,7 +13,7 @@ const usage = () => ({ inputTokens: 1000, outputTokens: 500, copilotNanoAiu: 1e8
 describe("a whole run", { concurrency: 3 }, () => {
 test("four levels and a deep shaft: level by level, each group in turns, the shaft not before its turn", { skip, timeout: 170_000 }, async t => {
   const plan = m => { const w = wanted(m); return answer((w.length ? w : [{ k: key(m, "Draw one"), name: "Draw one" }]).map(({ k, name }) => ({ name: `Use ${name}`, area: name.split(" ")[0], expect: "It says so.", steps: [{ press: k }], check: /^(Alpha|Beta|Gamma|Shaft \d+)$|more$/.test(name) ? { opens: `${name} one` } : { text: name } }))); };
-  const env = await learn(t, "Deep", Array(40).fill(plan), { scene: { deep: true }, limit: 100, usage, ms: 160_000, more: JUMPS });
+  const env = await learn(t, "Deep", Array(40).fill(plan), { scene: { deep: true }, limit: 100, usage, ms: 160_000, more: JUMPS, ask: { depth: 0 } });
   if (process.env.SHOW) console.log("TIME", JSON.stringify(env.s.time));
   assert.equal(env.s.state, "done", env.s.why);
   const { cover: c } = env.s, order = env.s.items.map(i => i.name.slice(4));

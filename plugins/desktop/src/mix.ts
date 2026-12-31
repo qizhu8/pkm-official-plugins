@@ -32,7 +32,7 @@ export function fieldsOf(all: El[], was?: Rgb): Pick<Mix, "hex" | "hash" | "rgb"
 }
 
 export class Mixer {
-  constructor(private readonly task: DesktopTask, private readonly canvas: number[], private readonly signal?: AbortSignal) {}
+  constructor(private readonly task: DesktopTask, private readonly canvas: number[], private readonly signal?: AbortSignal, /** Colours that are there may give their places away. */ private readonly takes = true) {}
   why = ""; broken = false;
   private squares = () => this.task.link.request<{ colours: Swatch[] }>("paint.tools", { canvas: this.canvas }, 20_000).then(r => r.colours, () => [] as Swatch[]);
   private async act(...actions: Array<Record<string, unknown>>): Promise<void> {
@@ -65,7 +65,7 @@ export class Mixer {
   /** Finds out how, with a colour that is needed anyway. */
   async learns(square: Swatch, c: Rgb): Promise<Mix | null> {
     const now = await this.task.elements(), before = new Set(now.map(key)), had = await this.squares();
-    const ways: Array<Sign | undefined> = [...now.filter(e => BUTTON.test(e.role) && e.at && OPEN.test(plain(e.name))).slice(0, 2).map(e => signOf(now, e)), undefined];
+    const ways: Array<Sign | undefined> = [...now.filter(e => BUTTON.test(e.role) && e.at && OPEN.test(plain(e.name))).slice(0, 2).map(e => signOf(now, e)), ...(this.takes ? [undefined] : [])];
     for (const open of ways) {
       const o = await this.opens(open, square, open ? undefined : square.rgb, before).catch(() => null);
       if (!o) { await this.act({ type: "keypress", keys: ["ESC"] }).catch(() => undefined); continue; }
@@ -80,6 +80,7 @@ export class Mixer {
   }
   /** `wishes`: which colour, and in the place of which one. What is there afterwards is read from the palette. */
   async all(known: Mix | null, wishes: Array<{ rgb: Rgb; instead: number }>, colours: Swatch[], until: number): Promise<{ mix: Mix | null; colours: Swatch[]; mixed: number }> {
+    if (known && !known.open && !this.takes) return { mix: null, colours, mixed: 0 };
     let mix = known, mixed = 0, failed = 0; const before = new Set((await this.task.elements()).map(key));
     for (const w of wishes) {
       if (Date.now() > until || this.signal?.aborted || failed > 1) break;
