@@ -4,7 +4,11 @@ import { asksOnly, drops, filesIn, kept, means, names, ordinary } from "../dist/
 
 test("a file named only as the source is not named to be changed", () => {
   for (const goal of ["Read his.txt, which is open in the text editor, and write a summary of it in a new document", "读一下his.txt，把摘要写到新文档里", "Lies his.txt und schreib eine Zusammenfassung in ein neues Dokument"]) assert.equal(means(goal, "his.txt"), false, goal);
+  for (const goal of ["Translate his.txt, which is open in the text editor, into German and save the translation as de.txt.", "Sort the lines of his.txt into sorted.txt", "Translate his.txt and save it under the name German", "Übersetze his.txt und speichere es als de.txt", "把his.txt翻译成德文，保存为de.txt", "把打开的his.txt翻译成德文，另存为 德文"]) assert.equal(means(goal, "his.txt"), false, goal);
+  for (const goal of ["Translate his.txt into German in the file itself", "Copy the first line of a.txt to his.txt", "Add hello world to his.txt and save it as b.txt", "Correct his.txt and save it as his.txt", "把his.txt翻译成德文"]) assert.equal(means(goal, "his.txt"), true, goal);
   for (const goal of ["Add hello world in a new line at the end of his.txt", "Schreib die Zeile hello world ans Ende von his.txt, die Datei ist im Texteditor offen", "Insert a new table in his.txt"]) assert.equal(means(goal, "his.txt"), true, goal);
+  assert.equal(means("Translate the document that is open and save it as de.docx", "Letter"), false);
+  assert.equal(means("Translate the document that is open", "Letter"), true);
 });
 
 test("a name inside a Chinese sentence is found, without its neighbours", () => {

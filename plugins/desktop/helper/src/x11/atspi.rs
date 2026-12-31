@@ -74,6 +74,8 @@ pub struct Acc {
     index: i32,
     value: Option<String>,
     id: Option<String>,
+    /// A menu hangs on it; whether that is open.
+    menu: Option<bool>,
 }
 
 impl Acc {
@@ -168,7 +170,7 @@ mod eye {
             let role = if n["password"] == true { super::role::PASSWORD } else { n["role"].as_u64()? as u32 };
             Some(Acc { at: (bus.into(), super::OwnedObjectPath::try_from(n["at"].as_str()?).ok()?), name: text("name").unwrap_or_default(), rect: Rect { x: r(0), y: r(1), width: r(2), height: r(3) }, role,
                 states: n["states"].as_array()?.iter().filter_map(|b| b.as_u64()).fold(0, |s, b| s | 1 << b), parent: n["parent"].as_u64().map(|p| p as usize), index: n["index"].as_i64().unwrap_or(-1) as i32,
-                value: text("value").filter(|v| !v.is_empty()).map(|v| v.chars().take(200).collect()), id: text("id").filter(|i| !i.is_empty()) })
+                value: text("value").filter(|v| !v.is_empty()).map(|v| v.chars().take(200).collect()), id: text("id").filter(|i| !i.is_empty()), menu: None })
         }).collect()
     }
 }
@@ -245,7 +247,7 @@ impl Bus {
             let states = m[1].as_ref()?.body().deserialize::<Vec<u32>>().ok()?;
             let half = |i: usize| states.get(i).copied().unwrap_or(0) as u64;
             let of = |i: usize| m.get(i).and_then(Option::as_ref);
-            Some(Acc { at, role, states: half(0) | half(1) << 32, rect: rect(of(2)).unwrap_or_default(), name: text(of(3)), parent, index, value: None, id: None })
+            Some(Acc { at, role, states: half(0) | half(1) << 32, rect: rect(of(2)).unwrap_or_default(), name: text(of(3)), parent, index, value: None, id: None, menu: None })
         }).collect()
     }
 
@@ -287,6 +289,10 @@ impl Bus {
             next.truncate(MOST);
             level.clear();
             for a in self.level(next, what != What::Focus) {
+                // Qt calls what opens a menu an entry like any other; the menu is its child, shown or not.
+                if let Some(p) = a.parent.filter(|p| matches!(a.role, role::MENU | role::POPUP_MENU) && out[*p].role == role::MENU_ITEM) {
+                    out[p].menu = Some(a.is(state::SHOWING) && a.rect.height > 0);
+                }
                 if !a.is(state::SHOWING) {
                     continue;
                 }
@@ -599,15 +605,16 @@ fn word(all: &[Acc], i: usize) -> &'static str {
 fn told(all: &[Acc], i: usize) -> Element {
     let a = &all[i];
     let role = word(all, i);
-    let submenu = a.role == role::MENU && role == "menu item";
+    let open = a.menu.or_else(|| (a.role == role::MENU_ITEM && a.parent.is_some_and(|p| all[p].role == role::MENU_BAR)).then_some(false));
+    let submenu = a.role == role::MENU && role == "menu item" || open.is_some();
     let expands = a.is(state::EXPANDABLE) || a.role == role::COMBO_BOX || submenu;
     let state = match a.role {
         role::CHECK_BOX if a.is(state::INDETERMINATE) => Some("mixed"),
         role::CHECK_BOX | role::CHECK_MENU_ITEM | role::TOGGLE_BUTTON => Some(if a.is(state::CHECKED) || a.is(state::PRESSED) { "on" } else { "off" }),
         role::RADIO_BUTTON | role::RADIO_MENU_ITEM if a.is(state::CHECKED) => Some("selected"),
-        role::PUSH_BUTTON | role::MENU_ITEM if a.is(state::CHECKED) => Some("on"),
+        role::PUSH_BUTTON | role::MENU_ITEM if a.is(state::CHECKED) && !submenu => Some("on"),
         _ if a.is(state::SELECTED) && !matches!(role, "menu item" | "menu") => Some("selected"),
-        _ if expands => Some(if a.is(state::EXPANDED) || submenu && a.is(state::SELECTED) { "expanded" } else { "collapsed" }),
+        _ if expands => Some(if a.is(state::EXPANDED) || open == Some(true) || submenu && open.is_none() && a.is(state::SELECTED) { "expanded" } else { "collapsed" }),
         _ => None,
     };
     // As a program that draws its bars itself: its buttons are there and say nothing.

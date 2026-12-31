@@ -27,8 +27,17 @@ const OPEN = /\b(this|the current|the active|my (open|current)|the open(ed)?)\b.
 const NEW = /\b(new|empty|blank|another|fresh)\b.{0,24}\b(document|file|text|note|page|window|drawing|picture|sheet|table|workbook|presentation|email|tab|one)\b|新建|空白|新的(文档|文件|窗口|一页|页面)|另一个(文档|文件)/i;
 /** What is written goes somewhere else: then a file that is named may be only where it comes from. */
 const ELSEWHERE = /\b(new|empty|blank|another|fresh|separate)\b.{0,24}\b(document|file|note|window|drawing|workbook|presentation|tab)\b|\b(neue[nrms]?|leere[nrms]?|andere[nrms]?)\b.{0,24}(dokument|datei|fenster|notiz)|新建|空白|(新的?|另一个|另外一个)(文档|文件|窗口|笔记|标签页)/i;
+const TARGET = /(?:\b(?:as|to|into|in|named|called|als|nach|unter|namens)\s+|(?:为|成|到|叫|进|在)\s*)["“'‘「]?$/i;
+const SAVED_AS = /\bsav(?:e|ing)\b[^.!?;]{0,60}?\b(?:as|under)\s+|\bspeicher\p{L}*[^.!?;]{0,60}?\b(?:als|unter)\s+|(?:另存|存|保存)(?:为|成|到)\s*/giu;
+/** The sentence names another file as the one to be written: then this one is where it comes from, whatever is done with it. Not when it says "to this file" as well. */
+function elsewhere(goal: string, name: string): boolean {
+  const whole = name.split(/[\\/]/).at(-1)!, before = (f: string) => goal.slice(0, Math.max(0, goal.toLowerCase().indexOf(f.toLowerCase())));
+  if (/(?:\b(?:to|into)\s+|(?:加到|写到|写进|加进|添加到)\s*)["“'‘「]?$/i.test(before(whole)) || /\b(?:end|bottom|top|start|beginning) of\s+["“']?$|\bende von\s+$/i.test(before(whole))) return false;
+  if (filesIn(goal).some(f => !names(f, whole) && TARGET.test(before(f)))) return true;
+  return [...goal.matchAll(SAVED_AS)].some(m => !names(goal.slice(m.index + m[0].length).split(/[\s,，。;；]+/).slice(0, 6).join(" "), whole));
+}
 /** He means this page: he says its name, or that it is the one that is open. Not certain when something new is wanted as well. */
-export const means = (goal: string, name: string): boolean => !!name && names(goal, name) && !ELSEWHERE.test(goal) || OPEN.test(goal) && !NEW.test(goal);
+export const means = (goal: string, name: string): boolean => (!!name && names(goal, name) ? !ELSEWHERE.test(goal) : OPEN.test(goal) && !NEW.test(goal)) && !elsewhere(goal, name);
 /** He wants this file written over: he says its name, or, when the question tells none, that what is there is to be replaced. */
 export const over = (goal: string, file: string): boolean => names(goal, file) || !file && /\b(replace|overwrite)\b|覆盖|替换/i.test(goal);
 
@@ -36,7 +45,7 @@ export const over = (goal: string, file: string): boolean => names(goal, file) |
 export const drops = (goal: string): boolean => /\bwithout saving\b|\b(do not|don['’]t) save\b|\bdiscard\b|不(要|用)?保存|放弃(更改|修改)|ohne (zu )?speichern|nicht speichern/i.test(goal);
 
 /** The files a sentence names. */
-export const filesIn = (goal: string): string[] => [...new Set([...goal.matchAll(/[\p{L}\p{N}_][\p{L}\p{N}_ .()-]{0,80}?\.(?:txt|md|docx?|xlsx?|pptx?|pdf|png|jpe?g|bmp|gif|csv|rtf|odt|ods|html?|json|xml|svg|stl|step|fcstd|dxf)\b/giu)].map(m => m[0].trim().split(/\s+(?:as|to|in|into|named|called)\s+|["“”]/i).at(-1)!.trim()).map(f => /[\u3400-\u9fff]([a-z\d][\w .()-]*\.\w+)$/i.exec(f)?.[1] ?? f))];
+export const filesIn = (goal: string): string[] => [...new Set([...goal.matchAll(/[\p{L}\p{N}_][\p{L}\p{N}_ .()-]{0,80}?\.(?:txt|md|docx?|xlsx?|pptx?|pdf|png|jpe?g|bmp|gif|csv|rtf|odt|ods|html?|json|xml|svg|stl|step|fcstd|dxf)\b/giu)].map(m => m[0].trim().split(/(?:^|\s+)(?:as|to|in|into|named|called|als|nach|unter)\s+|["“”]/i).at(-1)!.trim()).map(f => /[\u3400-\u9fff]([a-z\d][\w .()-]*\.\w+)$/i.exec(f)?.[1] ?? f))];
 
 export type Kept = { is: "page"; window: number; app: string; name: string; asks: boolean; drop?: true } | { is: "file"; file: string };
 /** Why the helper stopped, when it was for this. */
