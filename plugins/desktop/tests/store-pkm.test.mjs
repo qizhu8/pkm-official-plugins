@@ -14,8 +14,8 @@ const own = pkmRepo && path.join(pkmRepo, "framework/sdk/dist/testing.js"), { cr
 /** An older PKM has no Library of manuals. */
 const skip = needsPkm || (/"pkm\.manuals"/.test(fs.readFileSync(path.join(pkmRepo, "plugins/knowledge/pkm-plugin.json"), "utf8")) ? false : "needs a PKM with pkm.manuals (5.1.62)");
 
-/** What this PKM can keep of them (5.1.63). */
-const kinds = !skip && fs.existsSync(path.join(pkmRepo, "plugins/knowledge/src/manual-kinds.ts"));
+/** Whether this PKM can keep them (5.1.63); before it they stay in the plugin's own data. */
+const kinds = !skip && /not explored/i.test(fs.readFileSync(path.join(pkmRepo, "plugins/knowledge/dist/index.js"), "utf8"));
 
 const manifest = JSON.parse(fs.readFileSync(new URL("../pkm-plugin.json", import.meta.url), "utf8")), USER = { actor: "user:local", userAction: true };
 /** `library`: whether this PKM keeps user manuals. `as(library)`: the plugin started again, with this PKM or an older one. */
@@ -99,7 +99,7 @@ const TABLE = { name: "Insert a table", area: "Insert", sentence: "Rows and colu
   kind: "steps", needs: ["a document is open"], values: [{ name: "columns", type: "number", range: "1 to 63", example: "3", tried: ["2"] }], drag: [{ of: "end", by: "where it is let go", px: 2 }], tried: { n: 1, of: 9 }, apart: { is: "noway", why: "OK stayed grey", step: 3, said: "Enter a value" } };
 const FACTS = ["kind", "then", "within", "needs", "makes", "values", "drag", "tried", "apart", "effect"], facts = f => JSON.parse(JSON.stringify(Object.fromEntries(FACTS.flatMap(k => f[k] === undefined ? [] : [[k, f[k]]]))));
 
-for (const library of [false, true]) test(`kinds: checkpoints, values and why not by trying are kept (${library ? "PKM's Library" : "the plugin's own folder"})`, { skip: library && (kinds ? false : skip || "needs PKM 5.1.63") }, async t => {
+for (const library of [false, true]) test(`kinds: checkpoints, values and why not by trying are kept (${library ? "PKM's Library" : "the plugin's own folder"})`, { skip: library && skip }, async t => {
   const w = await open(t, scratch(t), library), at = async name => (await store.manual(w.ctx, "calc")).functions.find(f => f.name === name); await store.learn(w.ctx, "calc", { name: "Calc", match: ["calc.exe"], functions: [TABLE] });
   assert.deepEqual(facts(await at("Insert a table")), facts(TABLE)); assert.deepEqual((await at("Insert a table")).steps, TABLE.steps, "the steps are as they were");
   // Proven: why not is over. A value more leaves it proven, another checkpoint does not.
@@ -108,10 +108,11 @@ for (const library of [false, true]) test(`kinds: checkpoints, values and why no
   m = await store.learn(w.ctx, "calc", { functions: [{ name: TABLE.name, area: TABLE.area, steps: TABLE.steps, then: ["it opens"], check: TABLE.check, state: "partly" }] }); f = m.functions[0]; assert.deepEqual([f.state, f.then[0], f.within], ["partly", "it opens", undefined]);
   // A setting: what it changes is a stage of its own.
   await store.learn(w.ctx, "calc", { functions: [{ name: "Digits", area: "View", kind: "mode", ...steps("Digits", "the button shows 4"), effect: { text: "the result has 4 digits" } }] }); m = await store.prove(w.ctx, "calc", "view/digits", { saw: "4" });
-  const effect = x => x.functions.find(y => y.name === "Digits").stages?.find(s => s.stage === "effect")?.state; if (library) assert.equal(effect(m), "said");
-  m = await store.learn(w.ctx, "calc", { functions: [{ name: "Digits", area: "View", effect: { text: "the result has 4 digits", saw: "3.1416" } }] }); if (library) assert.equal(effect(m), "proven"); assert.equal((await at("Digits")).effect.saw, "3.1416");
+  const effect = x => x.functions.find(y => y.name === "Digits").stages?.find(s => s.stage === "effect")?.state; if (library) assert.equal(effect(m), kinds ? "said" : undefined);
+  m = await store.learn(w.ctx, "calc", { functions: [{ name: "Digits", area: "View", effect: { text: "the result has 4 digits", saw: "3.1416" } }] }); if (library && kinds) assert.equal(effect(m), "proven"); assert.equal((await at("Digits")).effect.saw, "3.1416");
   await store.learn(w.ctx, "calc", { functions: [{ name: "Sign in", area: "Account", kind: "yours", apart: { is: "you", why: "your password" } }] }); assert.deepEqual(facts(await at("Sign in")), { kind: "yours", apart: { is: "you", why: "your password" } });
   if (!library) return;
+  if (!kinds) { const text = w.page("Calc/insert/insert-a-table.md"); assert.match(text, /1\. Click “Table…”\n {3}Then: it opens\n2\. Type/); assert.doesNotMatch(text, /Value:|Tried:/); return; }
   assert.match(w.page("Calc/insert/insert-a-table.md"), /1\. Click “Table…”\n {3}Then: it opens\n2\. Type/); assert.match(w.page("Calc/insert/insert-a-table.md"), /\nValue: \{columns\}: number, 1 to 63, for example 3; tried 2, 5\n/); assert.doesNotMatch(w.page("Calc/insert/insert-a-table.md"), /Not explored/);
   // What he writes there counts here, and stays.
   const page = await w.library("page.function", { id: "Calc", function: "insert/insert-a-table" }); await w.library("save", { id: "Calc", function: page.id, text: page.text.replace("1 to 63", "1 to 9"), sha256: page.sha256 });
