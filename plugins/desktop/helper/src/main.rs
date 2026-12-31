@@ -734,7 +734,10 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
     let truncated = nodes.len() >= max;
     let mut out = json!({ "snapshot": format!("s{snapshot}"), "window": desktop.foreground().title, "nodes": nodes, "truncated": truncated });
     if readable {
-        let names = crate::cover::found(shared, desktop, &asked).names;
+        let mut names = crate::cover::found(shared, desktop, &asked).names;
+        names.extend(crate::cover::elsewhere(shared, desktop));
+        names.sort();
+        names.dedup();
         if !names.is_empty() { out["private"] = json!(names); }
     }
     if unread {
@@ -1225,6 +1228,8 @@ fn hands(shared: Arc<Shared>, id: Value, p: Value) {
         shared.emit(json!({ "id": id, "ok": false, "error": "busy, or no session" }));
         return;
     }
+    // Here and not later: a Stop that comes while it still waits for his hand counts.
+    shared.interrupt.clear();
     std::thread::spawn(move || {
         let stays: Mutex<Option<Stays>> = Mutex::new(None);
         let reply = report::guard(|| -> Result<Value, String> {
@@ -1248,11 +1253,12 @@ fn hands(shared: Arc<Shared>, id: Value, p: Value) {
             };
             // He just clicked "Test now": it begins when his hand is still.
             for _ in 0..100 {
-                if now_ms().saturating_sub(shared.last_touch.load(Ordering::SeqCst)) > 1000 {
+                if shared.interrupt.get() == Stop::Stop || now_ms().saturating_sub(shared.last_touch.load(Ordering::SeqCst)) > 1000 {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
+            if shared.interrupt.get() == Stop::Stop { return Ok(json!({ "at": now_ms(), "done": false, "why": "stopped", "list": [] })); }
             again();
             // He takes his own picture and looks at it in peace: PKM's list would lie over it. Moving the mouse stops the drawing.
             if p["picture"] == true {

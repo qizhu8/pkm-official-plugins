@@ -288,6 +288,7 @@ impl Desktop for SimBox {
     fn above(&self, p: Point) -> Vec<crate::core::Element> { self.0.above(p) }
     fn at_work(&self) -> bool { self.0.at_work() }
     fn clips(&self) -> u64 { self.0.clips() }
+    fn fingers(&mut self, all: &[crate::core::fingers::Finger], each: u64, stop: &dyn Fn() -> bool) -> Result<crate::core::fingers::Sent, String> { self.0.fingers(all, each, stop) }
     fn press_element(&mut self, at: Point, role: &str, name: &str, id: &str) -> Result<(), String> { self.stir(); self.0.press_element(at, role, name, id) }
     fn focused(&self) -> Option<crate::core::Element> { self.0.focused() }
     fn field_text(&self) -> Option<String> { self.0.field_text() }
