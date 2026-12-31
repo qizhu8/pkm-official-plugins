@@ -519,7 +519,7 @@ export function createPlugin(options: Options = {}) {
     await owns(program);
     const task = await open({ goal: fill(look ? words(lang).learnLook : words(lang).learnGoal, { app: title, limit }), apps: [app], hands: true }, s, choice.label, undefined, false, undefined, undefined, program);
     if (args?.over === true) await restart(ctx, app);
-    const mine = learning = new Explorer(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, title, limit: look ? 0 : limit * 1e9, mode, about: clean(args?.about, 300), want, look }, () => {
+    const mine = learning = new Explorer(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, title, limit: look ? 0 : limit * 1e9, mode, about: clean(args?.about, 300), want, look, ...(options.timing?.waitMs ? { waitMs: options.timing.waitMs } : {}) }, () => {
       keepLearning(mine.session, !!mine.session.endedAt);
       void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
     });

@@ -18,6 +18,7 @@ export function showMethods(showing: Showing, host: ShowHost, guards: Guards) {
   const seen = (a: any) => showing.view(a.id, tongue(a)), change = (work: (a: any) => unknown) => his(a => { work(a); return seen(a); });
   return {
     state: page(async () => ({ possible: guards.possible(), ...showing.status(), asked: showing.asks(), ...await guards.lesson() })),
+    talk: his(a => showing.talk(a.use)), there: his(a => showing.there(a.yes)), "mic.test": his(async a => { await showing.tries(a.lang); return {}; }), "mic.tested": his(async () => { await showing.tried(); return {}; }), "mic.settings": his(async a => { await showing.settings(a.page); return {}; }),
     windows: his(() => showing.windows()), open: his(async a => { const p = await guards.program(a.program); return showing.open({ entry: p.id, exe: p.exe, name: p.name, ...await guards.limits() }); }),
     start: his(a => showing.start(a)), pause: his(() => showing.pause()), resume: his(() => showing.resume()), undo: his(() => showing.undo()), stop: his(() => showing.stop()), mic: his(a => showing.mic(a.on)),
     list: page(() => ({ recordings: showing.list() })), get: page(seen),
@@ -45,7 +46,7 @@ export function showMethods(showing: Showing, host: ShowHost, guards: Guards) {
     "left.over": his(async () => { await guards.over(); return {}; }),
     "asked.drop": his(a => { showing.answered(a.asked); return {}; }),
     /** For Voice: whether he turned the microphone on here, and what stands in the window he works in. */
-    listening: async (_a: any, _c: PluginContext, info: CallInfo) => { if (info.caller !== "pkm.voice") throw new Error("only PKM's Voice asks this"); return { on: showing.hears(), names: showing.names() }; },
+    listening: async (_a: any, _c: PluginContext, info: CallInfo) => { if (info.caller !== "pkm.voice") throw new Error("only PKM's Voice asks this"); return { on: showing.hears(), asked: showing.clicked(), names: showing.names() }; },
   };
 }
 export { manualOf, programName, proved } from "./manual.js";
