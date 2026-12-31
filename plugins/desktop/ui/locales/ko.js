@@ -116,6 +116,7 @@ PKM.i18n.register("ko", {
   "dc.hands.w.dots": "점으로",
   "dc.hands.w.outlines": "윤곽 뒤 채우기",
   "dc.hands.w.sketch": "연필 스케치",
+  "dc.hands.w.close": "최대한 비슷하게",
   "dc.hands.result": "결과",
   "dc.jobs.text": "표 작업이 끝나면 PKM은 한 줄을 어떻게 하는지 기억합니다. 단계, 버튼, 칸의 이름만 기억하고 표의 내용은 기억하지 않습니다. 다음에 같은 종류의 표에는 모델이 필요 없습니다. 이 컴퓨터에만 저장됩니다.",
   "dc.jobs.step": "{step}: {sign}",

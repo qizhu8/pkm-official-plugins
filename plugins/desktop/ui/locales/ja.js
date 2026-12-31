@@ -116,6 +116,7 @@ PKM.i18n.register("ja", {
   "dc.hands.w.dots": "点で",
   "dc.hands.w.outlines": "輪郭を描いて塗る",
   "dc.hands.w.sketch": "鉛筆スケッチ",
+  "dc.hands.w.close": "できるだけそっくりに",
   "dc.hands.result": "結果",
   "dc.jobs.text": "表の作業のあと、PKM は 1 行のやり方を覚えます。覚えるのは手順、ボタン、欄の名前だけで、表の中身は覚えません。次に同じ種類の表が来たら、モデルは要りません。このパソコンにだけ保存されます。",
   "dc.jobs.step": "{step}：{sign}",

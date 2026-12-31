@@ -28,6 +28,7 @@ pub mod console;
 pub mod cover;
 pub mod drawings;
 pub mod easel;
+pub mod four;
 pub mod parts;
 pub mod turns;
 pub mod engine;

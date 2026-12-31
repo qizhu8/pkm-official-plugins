@@ -116,6 +116,7 @@ PKM.i18n.register("en", {
   "dc.hands.w.dots": "As dots",
   "dc.hands.w.outlines": "Outlines, then filled",
   "dc.hands.w.sketch": "Pencil sketch",
+  "dc.hands.w.close": "As close as possible",
   "dc.hands.result": "Result",
   "dc.jobs.text": "After a table job PKM remembers how a row is done: the names of the steps and of the buttons and fields, never your table. The next table of the same kind then needs no model. This is kept on this computer only.",
   "dc.jobs.step": "{step}: {sign}",

@@ -20,6 +20,8 @@ const Room = (() => {
   const api = { possible: null, changed: () => undefined, /** What was chosen is no longer shown. */ leaves: () => undefined, get at() { return at; } };
 
   // ---- what was measured, in words ----
+  /** Several ways drawn at the same time are told one by one. */
+  const single = drawn => (drawn ?? []).flatMap(d => d.parts ?? [d]).filter(d => !d.why);
   /** What is said about one test: pairs of what, and what came of it. */
   function about(id, m) {
     const rows = [], part = (key, vars) => t(`dc.hands.${key}`, vars), add = (key, text) => text && rows.push([part(key), text]);
@@ -30,7 +32,7 @@ const Room = (() => {
     const d = m.drawings?.find(d => d.name === id);
     if (d) add("result", drawn(d));
     if (id === "basic" && m.long) add("line", m.long.lost || !m.long.whole ? part("lost", { n: n(m.long.lost), of: n(m.long.points) }) : part("whole", { of: n(m.long.points), rate: n(Math.round(m.long.points / Math.max(m.long.seconds, 0.1))) }));
-    if (id === "own") for (const d of m.drawn ?? []) rows.push([part(`w.${d.way}`), d.like === undefined ? part("sketched", { bright: n(Math.round(d.bright)), lines: n(Math.round(d.lines)), strokes: n(d.strokes), seconds: n(d.seconds) }) : part("alike", { like: n(Math.round(d.like)), strokes: n(d.strokes), seconds: n(d.seconds) })]);
+    if (id === "own") for (const d of single(m.drawn)) rows.push([part(`w.${d.way}`), d.like === undefined ? part("sketched", { bright: n(Math.round(d.bright)), lines: n(Math.round(d.lines)), strokes: n(d.strokes), seconds: n(d.seconds) }) : part("alike", { like: n(Math.round(d.like)), strokes: n(d.strokes), seconds: n(d.seconds) })]);
     if (id === "slow" && m.slow) add("slow", m.slow.perSecond ? part("rate", { rate: n(m.slow.perSecond) }) : part("never"));
     if (id === "text" && m.text) {
       add("typed", m.text.wrong === 0 ? part("right", { of: n(m.text.characters), rate: n(m.text.perSecond) }) : part("wrong", { n: n(m.text.wrong), of: n(m.text.characters) }));
@@ -60,7 +62,7 @@ const Room = (() => {
     const d = m.drawings?.find(d => d.name === id), of = (a, b) => `${n(a)} / ${n(b)}`, sum = (all, f) => all.reduce((s, x) => s + f(x), 0), pc = v => `${n(Math.round(v))} %`;
     if (id === "still") return d ? pc(Math.min(d.bright, d.lines)) : "";
     if (d) return `${n(d.largest)} px`;
-    if (id === "own") return m.drawn?.length ? pc(Math.max(...m.drawn.map(d => d.like ?? Math.min(d.bright, d.lines)))) : "";
+    if (id === "own") return m.drawn?.length ? pc(Math.max(0, ...single(m.drawn).map(d => d.like ?? Math.min(d.bright, d.lines)))) : "";
     if (id === "screens") return m.screens?.length ? of(sum(m.screens, s => s.hits.within1), sum(m.screens, s => s.hits.of)) : "";
     if (id === "across") return m.across ? of(m.across.of - m.across.lost, m.across.of) : "";
     if (id === "text") return !m.text ? "" : m.text.wrong ? of(m.text.characters - m.text.wrong, m.text.characters) : m.text.perSecond ? `${n(m.text.perSecond)}/s` : "";

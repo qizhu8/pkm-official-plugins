@@ -22,6 +22,8 @@ pub struct Part {
     pub tools: Option<Tools>,
     /// It has a window of its own.
     pub sheet: Option<Sheet>,
+    /// It has a paper of its own beside the others, in the same window with the same tools: where the whole picture goes.
+    pub paper: Option<Rect>,
 }
 /// A paper in a window of its own, with the tools of that window. `at`: where the whole picture goes.
 #[derive(Debug, Clone)]
@@ -30,7 +32,7 @@ impl Part {
     pub fn read(v: &Value, seconds: u64) -> Option<Part> {
         let at = [0, 1, 2, 3].map(|i| v["at"][i].as_f64().unwrap_or(-1.0));
         let fits = at.iter().all(|n| (0.0..=1.0).contains(n)) && at[2] > 0.0 && at[3] > 0.0 && at[0] + at[2] <= 1.0001 && at[1] + at[3] <= 1.0001;
-        fits.then(|| Part { way: v["way"].as_str().unwrap_or("dots").into(), at, turn: v["turn"].as_u64().unwrap_or(0) as u32, seconds: v["seconds"].as_u64().unwrap_or(seconds).clamp(5, 3600), tools: None, sheet: None })
+        fits.then(|| Part { way: v["way"].as_str().unwrap_or("dots").into(), at, turn: v["turn"].as_u64().unwrap_or(0) as u32, seconds: v["seconds"].as_u64().unwrap_or(seconds).clamp(5, 3600), tools: None, sheet: None, paper: None })
     }
     /// Its pixels of a picture of this size: no gap and no overlap to those beside it.
     pub fn rect(&self, w: usize, h: usize) -> Rect {
@@ -41,7 +43,7 @@ impl Part {
 }
 /// A picture in four quarters: the first three at the same time, the last one alone.
 pub fn quarters(ways: [&str; 4], seconds: u64) -> Vec<Part> {
-    [[0.0, 0.0], [0.5, 0.0], [0.0, 0.5], [0.5, 0.5]].iter().zip(ways).enumerate().map(|(i, (at, way))| Part { way: way.into(), at: [at[0], at[1], 0.5, 0.5], turn: (i == 3) as u32, seconds: (seconds / 4).max(5), tools: None, sheet: None }).collect()
+    [[0.0, 0.0], [0.5, 0.0], [0.0, 0.5], [0.5, 0.5]].iter().zip(ways).enumerate().map(|(i, (at, way))| Part { way: way.into(), at: [at[0], at[1], 0.5, 0.5], turn: (i == 3) as u32, seconds: (seconds / 4).max(5), tools: None, sheet: None, paper: None }).collect()
 }
 
 /// The computer as several threads use it.
@@ -134,7 +136,7 @@ pub fn draws(desktop: &mut dyn Desktop, room: &Room, tools: &Tools, pic: &Pic, p
                 let mut among = homes.clone();
                 if let Some(s) = &p.sheet { among.sort_by_key(|h| h.0 != s.window); }
                 s.spawn(move || {
-                    let (place, whole) = p.sheet.as_ref().map_or_else(|| (room.at, pic.clone()), |s| (s.at, pic.scaled(s.at.width as usize, s.at.height as usize)));
+                    let (place, whole) = p.sheet.as_ref().map_or_else(|| (p.paper.unwrap_or(room.at), pic.clone()), |s| (s.at, pic.scaled(s.at.width as usize, s.at.height as usize)));
                     let r = p.rect(whole.w, whole.h);
                     let lane = Lane::new(turns, i, room.now);
                     let now = || lane.now();
@@ -239,7 +241,7 @@ mod tests {
     #[test]
     #[ignore]
     fn a_program_that_falls_behind_leaves_no_line_that_nobody_drew() {
-        let part = [Part { way: "sketch".into(), at: [0.0, 0.0, 1.0, 1.0], turn: 0, seconds: 14, tools: None, sheet: None }];
+        let part = [Part { way: "sketch".into(), at: [0.0, 0.0, 1.0, 1.0], turn: 0, seconds: 14, tools: None, sheet: None, paper: None }];
         // Quick while its pace is tried, slow from then on.
         let [clean, late] = [None, Some((600, 2500))].map(|late| {
             let (mut d, tools) = scene(5);
@@ -258,7 +260,7 @@ mod tests {
     fn one_way_alone() {
         for (way, at) in [("dots", [0.0, 0.0, 1.0, 1.0]), ("dots", [0.0, 0.0, 0.5, 0.5])] {
             let (mut d, tools) = scene(5);
-            let (r, paper) = runs(&mut d, &tools, &photo(), &[Part { way: way.into(), at, turn: 0, seconds: 20, tools: None, sheet: None }], &Interrupt::default(), &|_, _| {});
+            let (r, paper) = runs(&mut d, &tools, &photo(), &[Part { way: way.into(), at, turn: 0, seconds: 20, tools: None, sheet: None, paper: None }], &Interrupt::default(), &|_, _| {});
             let Ok(r) = r else { panic!() };
             println!("{way} {at:?} {}", r["parts"][0]);
             if let Ok(to) = std::env::var("PARTS_OUT") { std::fs::write(format!("{to}/alone-{way}-{}.ppm", at[2]), [format!("P6 {} {} 255\n", paper.w, paper.h).into_bytes(), paper.px.concat()].concat()).unwrap(); }

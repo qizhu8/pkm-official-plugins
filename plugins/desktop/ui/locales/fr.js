@@ -116,6 +116,7 @@ PKM.i18n.register("fr", {
   "dc.hands.w.dots": "En points",
   "dc.hands.w.outlines": "Contours, puis remplis",
   "dc.hands.w.sketch": "Croquis au crayon",
+  "dc.hands.w.close": "Le plus ressemblant possible",
   "dc.hands.result": "Résultat",
   "dc.jobs.text": "Après une tâche sur un tableau, PKM retient comment une ligne se fait : les noms des étapes, boutons et champs, jamais votre tableau. Le prochain tableau du même genre n’a alors besoin d’aucun modèle. Cela reste seulement sur cet ordinateur.",
   "dc.jobs.step": "{step} : {sign}",

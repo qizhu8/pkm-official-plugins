@@ -455,7 +455,10 @@ impl SimDesktop {
             "easel" => {
                 let palette = what["palette"].as_array().into_iter().flatten().map(|c| { let c = numbers(c); [c[0] as u8, c[1] as u8, c[2] as u8] }).collect();
                 let strip = Rect { x: area.x, y: area.y + area.height + 10, width: area.width, height: 30 };
-                let e = Easel::new(self.boards[what["board"].as_u64().unwrap_or(0) as usize], strip, palette, numbers(&what["pens"]), Ink::from(what["ink"].as_u64().unwrap_or(0)));
+                // Several papers with one bar: one surface over all of them.
+                let first = what["board"].as_u64().unwrap_or(0) as usize;
+                let board = self.boards[first..].iter().take(what["papers"].as_u64().unwrap_or(1) as usize).skip(1).fold(self.boards[first], |a, b| { let (x, y) = (a.x.min(b.x), a.y.min(b.y)); Rect { x, y, width: (a.x + a.width).max(b.x + b.width) - x, height: (a.y + a.height).max(b.y + b.height) - y } });
+                let e = Easel::new(board, strip, palette, numbers(&what["pens"]), Ink::from(what["ink"].as_u64().unwrap_or(0)));
                 let tools: Vec<_> = e.tools.iter().map(|(r, _)| { let c = r.center(); [c.x, c.y] }).collect();
                 self.easel = Some(e);
                 json!({ "tools": tools, "strokes": 0 })
