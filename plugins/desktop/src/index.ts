@@ -36,6 +36,7 @@ import { forRow, rowKey } from "./routine.js";
 import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
+import { meant as manualMeant, opened } from "./auto.js";
 import { Loop } from "./loop.js";
 import { attempts, dropRuns, fromTask, keepRun as keepLearned, putBack as putAttemptBack, sessions as learnRuns, undoable } from "./attempts.js";
 import { copyOf, Explorer, modes, type Mode, type Session } from "./explore.js";
@@ -417,7 +418,17 @@ export function createPlugin(options: Options = {}) {
     const task = await open(goal, s, choice.label, who, fromChat, again);
     void (async () => {
       try {
-        if (await task.requestGrant(choice.label, choice.source, choice.direct)) await runTask(ctx, task, choice, lang, await wayOf(goal.job));
+        if (!(await task.requestGrant(choice.label, choice.source, choice.direct))) return;
+        // A program whose manual has proven functions: they are taken first, from wherever the task comes. The rest goes on as in any task.
+        const byManual = async (app: string, here: boolean): Promise<boolean> => {
+          const mine = working = new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal: goal.goal, limits: { nano: s.maxCredits * 1e9, minutes: s.workMinutes }, auto: { here } }, lang), rest = await mine.run();
+          if (rest === null || task.final) return true;
+          if (rest) task.record.context = [task.record.context, rest].filter(Boolean).join("\n");
+          return false;
+        };
+        const app = await manualMeant(ctx, task.record);
+        if (app && await byManual(app, false)) return;
+        await runTask(ctx, task, choice, lang, await wayOf(goal.job), app ? undefined : async name => await opened(ctx, task.record, name) && await byManual(name, true));
       } catch (error) {
         await task.end("failed", (error as Error).message);
       }

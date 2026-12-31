@@ -70,16 +70,16 @@ test("a tip in between is closed and costs no try and no model", { skip, timeout
 });
 
 test("a wrong line in the manual: once more, another way, corrected; what was wrong is taken back and the part before it stays", { skip, timeout: 90_000 }, async t => {
-  // The parts follow a function whose colour is the wrong one: the ink is not red.
-  const wrong = m => { const k = n => key(m, n), p = red(k, "Draw the lower line", [.1, .7], [.7, .7]); p.steps[1] = { press: k("Indigo") }; return say([red(k, "Draw the upper line", [.1, .2], [.7, .2]), p]); };
-  const e = await learned(t, [wrong, m => { assert.match(JSON.stringify(m), /not red/); return say([red(n => key(m, n), "Draw the lower line", [.1, .7], [.7, .7])]); }]);
+  // The eraser leaves no ink. (A wrong colour would be put right without a try.)
+  const wrong = m => { const k = n => key(m, n), p = red(k, "Draw the lower line", [.1, .7], [.7, .7]); p.steps[0] = { press: k("Eraser") }; return say([red(k, "Draw the upper line", [.1, .2], [.7, .2]), p]); };
+  const e = await learned(t, [wrong, m => { assert.match(JSON.stringify(m), /0 of 13 places/); return say([red(n => key(m, n), "Draw the lower line", [.1, .7], [.7, .7])]); }]);
   assert.equal(e.r.state, "done", e.r.result?.summary);
   assert.deepEqual((await e.ink(BOTH)).filter(c => !isRed(c)), []);
   assert.deepEqual([e.steps[1].turns, e.steps[1].how], [["it did not come out, once more", "another way"], "manual"]);
 });
 
 test("never without end: two more tries, then one line to him; left out is said and is no success", { skip, timeout: 90_000 }, async t => {
-  const bad = m => { const k = n => key(m, n); return say([{ ...red(k, "Draw the upper line", [.1, .2], [.7, .2]), steps: [{ press: k("Pencil") }, { press: k("Black") }, drag([.1, .2], [.7, .2])] }]); };
+  const bad = m => { const k = n => key(m, n); return say([{ ...red(k, "Draw the upper line", [.1, .2], [.7, .2]), steps: [{ press: k("Eraser") }, { press: k("Red") }, drag([.1, .2], [.7, .2])] }]); };
   const e = await learned(t, [bad, bad, () => assert.fail("no third way")], { goal: "one red line", during: async ({ call, taskId, task }) => {
     let asks; while (!(asks = (await task(taskId)).trail?.asks)) await new Promise(r => setTimeout(r, 30));
     assert.match(asks.text, /I can't get this done: Draw the upper line/);
@@ -91,7 +91,7 @@ test("never without end: two more tries, then one line to him; left out is said 
 });
 
 test("the credits end it before they are passed, in the middle of a part, too", { skip, timeout: 90_000 }, async t => {
-  const bad = m => { const k = n => key(m, n); return say([{ ...red(k, "Draw the upper line", [.1, .2], [.7, .2]), steps: [{ press: k("Pencil") }, { press: k("Black") }, drag([.1, .2], [.7, .2])] }]); };
+  const bad = m => { const k = n => key(m, n); return say([{ ...red(k, "Draw the upper line", [.1, .2], [.7, .2]), steps: [{ press: k("Eraser") }, { press: k("Red") }, drag([.1, .2], [.7, .2])] }]); };
   const e = await learned(t, [bad, () => assert.fail("no money for a second call")], { credits: 5, usage: () => ({ inputTokens: 1, outputTokens: 1, copilotNanoAiu: 3e9 }), during: async ({ call, taskId, task }) => {
     let asks; while (!(asks = (await task(taskId)).trail?.asks)) await new Promise(r => setTimeout(r, 30));
     await call("trail.answer", { taskId, ask: asks.id, button: "stop" });
