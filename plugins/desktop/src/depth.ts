@@ -14,8 +14,8 @@ export const further = (n: Levels): Levels | null => n === 3 ? 5 : n === 5 ? 0 :
 const ALL = 20;
 /** So many tries in a row that brought nothing new close a branch. */
 export const DRY = 10;
-/** Of a list of things of one kind so many are tried. */
-const SAMPLE = 3, FAMILY = 7;
+/** Of a list of the same so many are tried. By their numbers (8, 10, 12 …) seven are one; by their role alone only very many behind an opening (fonts, symbols): the tools, shapes and colours of a program are list items, too, and each is something of its own. */
+const SAMPLE = 3, FAMILY = 7, MANY = 40;
 
 /** A control as a run has it. `as`: one of a family of which others are tried; `out`: it leads out of the program; `opened`: what is behind it is known. */
 export interface Place extends Control { k: string; opened?: boolean; as?: string; out?: true }
@@ -36,8 +36,8 @@ const shape = (t: Control) => /\d/.test(t.name) ? t.name.replace(/\d+([.,]\d+)*/
 /** Long lists of the same (fonts, sizes, files): the first, one in the middle and the last stand for all. Entries of a menu are never one family by their role alone. */
 export function families(all: Place[]): Map<string, string> {
   const by = new Map<string, Place[]>(), out = new Map<string, string>();
-  for (const t of all) { const like = PLURAL.test(t.role) ? "*" : shape(t); if (like && t.k) { const key = `${t.via ?? ""}|${t.group ?? ""}|${t.role}|${like}`; by.set(key, [...by.get(key) ?? [], t]); } }
-  for (const f of by.values()) if (f.length >= FAMILY) { const keep = new Set([f[0], f[Math.floor(f.length / 2)], f.at(-1)!].slice(0, SAMPLE)); for (const t of f) if (!keep.has(t)) out.set(t.k, f[0].k); }
+  for (const t of all) { const like = t.via && PLURAL.test(t.role) ? "*" : shape(t); if (like && t.k) { const key = `${t.via ?? ""}|${t.group ?? ""}|${t.role}|${like}`; by.set(key, [...by.get(key) ?? [], t]); } }
+  for (const [key, f] of by) if (f.length >= (key.endsWith("|*") ? MANY : FAMILY)) { const keep = new Set([f[0], f[Math.floor(f.length / 2)], f.at(-1)!].slice(0, SAMPLE)); for (const t of f) if (!keep.has(t)) out.set(t.k, f[0].k); }
   return out;
 }
 

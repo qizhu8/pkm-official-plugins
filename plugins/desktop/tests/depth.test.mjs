@@ -57,7 +57,10 @@ test("ten tries without news close a branch; news begin the count again; the win
 });
 test("a long list of the same: three stand for all; a menu of seven different things is none", () => {
   const fonts = Array.from({ length: 40 }, (_, i) => c(`k${i}`, `Font ${"abcdefgh"[i % 8]}${i}`, { role: "list item", via: "x" })), sizes = Array.from({ length: 9 }, (_, i) => c(`s${i}`, `${8 + i * 2}`, { role: "menu item", via: "y" })), menu = ["Cut", "Copy", "Paste", "Delete", "Find", "Replace", "Go to", "Select all"].map((n, i) => c(`m${i}`, n, { role: "menu item", via: "z" }));
-  const as = families([...fonts, ...sizes, ...menu]);
+  const as = families([...fonts, ...sizes, ...menu]), shapes = Array.from({ length: 23 }, (_, i) => c(`p${i}`, `Shape ${"abcdefghijklmnopqrstuvw"[i]}`, { role: "list item", group: "Shapes" }));
+  assert.equal(families(shapes).size, 0, "each shape is something of its own");
+  // Shapes and colours of a window that names no groups are 45 list items side by side.
+  assert.equal(families(Array.from({ length: 45 }, (_, i) => c(`q${i}`, `Thing ${String.fromCharCode(65 + i)}`, { role: "list item" }))).size, 0);
   assert.deepEqual([40 - fonts.filter(t => as.has(t.k)).length, 9 - sizes.filter(t => as.has(t.k)).length, menu.filter(t => as.has(t.k)).length], [3, 3, 0]);
 });
 test("a window that was seen is known again, also with a few other things in it; small ones only when they are the same", () => {
