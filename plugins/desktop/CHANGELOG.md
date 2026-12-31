@@ -20,6 +20,7 @@
 - **PKM knows how large a shape becomes**: while it learns a paint program it tries out what each tool makes of where the mouse goes down and up, and then asks for a size it has not tried: "asked for 200 × 120 px it became 200 × 120". The rule stands in the manual, with how many px it may be off.
 - How deep: learning a program goes three levels in, five or all. After it one line says whether more opens below, with "Go deeper"; "Learn all of this"
   on an area or a function learns only that, down to its end. The bar says "Level 2 of 3".
+- **PKM examines itself**: after the quick round each page of a program gets one small task (“18 % of 2,450”), done with the manual only. PKM's program works out what is right and reads the window; an answer typed in by the model does not count. A sign in the tree says passed or not, with both numbers in the hover; *Test it* in the “…” asks again with other values. Where a program cannot check the result there is no exam, and it says so.
 
 ## 0.7.0-beta.26
 
