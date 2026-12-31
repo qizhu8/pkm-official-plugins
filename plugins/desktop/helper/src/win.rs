@@ -782,6 +782,7 @@ fn visible(keep: impl Fn(HWND) -> bool) -> Vec<HWND> {
     found
 }
 
+pub fn documents() -> Option<String> { known_folder(&windows::Win32::UI::Shell::FOLDERID_Documents) }
 fn known_folder(id: &GUID) -> Option<String> {
     unsafe {
         let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
