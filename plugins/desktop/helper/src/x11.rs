@@ -96,7 +96,7 @@ fn app_of(pid: u32, class: &str) -> String {
     let file = std::fs::read_link(format!("/proc/{pid}/exe")).ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().trim_end_matches(" (deleted)").to_string())).unwrap_or_default();
     // Written in a language of its own: the file is that of the language.
     let name = if file.is_empty() || ["python", "mono", "java", "perl", "node", "gjs"].iter().any(|l| file.starts_with(l)) { class.to_lowercase().replace(' ', "-") } else { file };
-    if name.is_empty() || name.ends_with(".bin") { name } else { format!("{name}.exe") }
+    if name.is_empty() { name } else { format!("{name}.exe") }
 }
 
 /// `C:\a\b.txt` in the home of this session.
@@ -454,6 +454,14 @@ impl Desktop for X11Desktop {
         }
         let bus = self.bus()?;
         self.frame(&bus, &front).map(|(f, by)| bus.texts(&f, by))
+    }
+    fn text_runs(&self) -> Option<Vec<crate::core::Run>> {
+        let (all, front) = self.in_front()?;
+        if !self.may(&all, &front) || self.reads.is_mute(&self.info(&all, &front)) {
+            return None;
+        }
+        let bus = self.bus()?;
+        self.frame(&bus, &front).and_then(|(f, by)| bus.runs(&f, by))
     }
     fn ui_tree(&self, max: usize, depth: usize) -> Option<Vec<Node>> {
         let (all, front) = self.in_front()?;

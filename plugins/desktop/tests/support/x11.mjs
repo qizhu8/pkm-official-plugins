@@ -33,6 +33,8 @@ const kde = path.join(toolsDir, "kde/usr"), meshlab = path.join(toolsDir, "meshl
 export const PROGRAMS = {
   calculator: { exe: "gnome-calculator.exe", name: "Calculator", at: "/usr/bin/gnome-calculator", run: ["/usr/bin/gnome-calculator"] },
   gedit: { exe: "gedit.exe", name: "Text Editor", at: "/usr/bin/gedit", run: ["/usr/bin/gedit"], opens: ["txt", "md"] },
+  // An editor that formats: styles, lists, tables, links. No start picture and no question about an earlier crash.
+  writer: { exe: "soffice.bin.exe", name: "LibreOffice Writer", at: "/usr/bin/lowriter", run: ["/usr/bin/soffice", "--writer", "--norestore", "--nologo", "--nofirststartwizard"], opens: ["odt", "docx"], version: "6.4.7", large: "libreoffice*", env: { SAL_USE_VCLPLUGIN: "gtk3" } },
   kolourpaint: { exe: "kolourpaint.exe", name: "KolourPaint", at: path.join(kde, "bin/kolourpaint"), run: [path.join(kde, "bin/kolourpaint")], opens: ["png", "jpg", "bmp"], version: "19.12.3",
     env: { LD_LIBRARY_PATH: path.join(kde, "lib/x86_64-linux-gnu"), QT_PLUGIN_PATH: path.join(kde, "lib/x86_64-linux-gnu/qt5/plugins"), XDG_DATA_DIRS: `${kde}/share:/usr/share`, XDG_CONFIG_DIRS: path.join(toolsDir, "kde/etc/xdg") } },
   // A viewer: a 3D view that is drawn, and a bar of icons. samples/flange.stl is a part of our own.
