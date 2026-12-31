@@ -206,6 +206,10 @@ pub struct Shared {
     backend: &'static str,
     /// The steps from data that are being done or can go on, and whether they are to stop at the next safe point.
     stretch: Mutex<Option<crate::core::stretch::Stretch>>,
+    /// Until when PKM's own windows stay out of pictures; 0: they are in them.
+    hidden: AtomicU64,
+    /// How the window in front moves and how quick it is (core/still.rs).
+    still: Mutex<core::still::Known>,
     /// The steps of the last batch, with their places before and after; only in memory.
     batch: Mutex<Vec<core::batch::Did>>,
     /// What is to be drawn (paint.rs).
@@ -984,13 +988,31 @@ fn probe(shared: &Shared, p: &Value) -> Value {
 }
 
 struct Real<'a>(&'a mut dyn Desktop, &'a engine::Context<'a>);
-impl core::batch::Bench for Real<'_> {
-    fn shoot(&mut self, r: Rect) -> Result<core::frame::Bgra, String> { self.0.capture(r) }
+impl core::still::Bench for Real<'_> {
+    fn shoot(&mut self, r: Rect) -> Result<core::frame::Bgra, String> {
+        let mut shot = self.0.capture(r)?;
+        // Of a whole window: what lies over it and is not its own does not count.
+        if r.width as i64 * r.height as i64 > 150_000 {
+            let all = self.0.pieces();
+            let group = self.0.front().map(|f| core::pieces::group(&all, f.id)).unwrap_or_default();
+            for q in core::pieces::foreign(r, &all, &group) { shot.black(Rect { x: q.x - r.x, y: q.y - r.y, ..q }); }
+        }
+        Ok(shot)
+    }
     fn act(&mut self, actions: &[Value]) -> engine::Outcome { engine::run(self.0, actions, self.1) }
     fn text(&mut self, p: Point) -> Option<String> { self.0.element_at(p).filter(|e| !e.password).map(|e| e.value.filter(|v| !v.is_empty()).unwrap_or(e.name)) }
     fn now(&self) -> u64 { now_ms() }
     fn sleep(&mut self, ms: u64) { std::thread::sleep(std::time::Duration::from_millis(ms)); }
-    fn window(&self) -> Option<Rect> { self.0.front().map(|f| f.rect) }
+    fn window(&self) -> Option<Rect> { self.0.front().map(|f| f.area) }
+    fn windows(&self) -> Vec<core::still::Win> {
+        let all = self.0.pieces();
+        let Some(front) = self.0.front() else { return Vec::new() };
+        let mut own: Vec<_> = core::pieces::group(&all, front.id).into_iter().filter(|p| !p.tip).map(|p| core::still::Win { id: p.id, rect: p.rect, title: self.0.text_of(p.id) }).collect();
+        own.sort_by_key(|w| w.id != front.main);
+        own
+    }
+    fn busy(&self) -> bool { self.0.at_work() }
+    fn clips(&self) -> u64 { self.0.clips() }
 }
 /// `{only?: [ids], before?: true}`: the places of the last batch in one picture, numbered, for whoever has to look at the doubtful ones.
 fn batch_sheet(shared: &Shared, p: &Value) -> Result<Value, String> {
@@ -1002,6 +1024,11 @@ fn batch_sheet(shared: &Shared, p: &Value) -> Result<Value, String> {
     let s = core::survey::sheet(&cells);
     let jpeg = core::frame::encode_jpeg(&s, 80)?;
     Ok(json!({ "ids": some.iter().map(|d| d.id.clone()).collect::<Vec<_>>(), "width": s.width, "height": s.height, "mime": "image/jpeg", "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, jpeg) }))
+}
+
+/// PKM's own windows stay out of pictures while steps follow each other: taking them out for each one costs some frames.
+fn hide(shared: &Shared, desktop: &mut dyn Desktop) {
+    if shared.hidden.swap(now_ms() + 60_000, Ordering::SeqCst) == 0 { desktop.leave_out(true); }
 }
 
 fn act(shared: Arc<Shared>, id: Value, p: Value) {
@@ -1058,19 +1085,42 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)) };
             if let Some(steps) = steps {
                 let mut desktop = lock(&shared.desktop);
-                desktop.leave_out(true);
-                let (r, did) = core::batch::run(&mut Real(desktop.as_mut(), &ctx), steps);
-                desktop.leave_out(false);
+                hide(&shared, desktop.as_mut());
+                let (r, did) = core::batch::run(&mut Real(desktop.as_mut(), &ctx), &mut lock(&shared.still), steps);
                 drop(desktop);
                 *lock(&shared.batch) = did;
                 return r;
             }
-            let outcome = {
+            let mut seen = Value::Null;
+            let outcome = if p["until"] == "changed+still" {
+                let mut desktop = lock(&shared.desktop);
+                hide(&shared, desktop.as_mut());
+                let mut b = Real(desktop.as_mut(), &ctx);
+                let mut known = lock(&shared.still);
+                let last = actions.last().cloned().unwrap_or_default();
+                match known.before(&mut b, None) {
+                    Err(e) => return json!({ "status": "failed", "reason": e, "results": [] }),
+                    Ok(before) => {
+                        let o = core::batch::does(&mut b, &actions, true, &mut Default::default());
+                        let sent = now_ms();
+                        if o.status == "completed" {
+                            seen = known.after(&mut b, &before, sent, core::batch::kind(last["type"].as_str().unwrap_or("")), p["expect"].as_str().unwrap_or("picture"), p["mostMs"].as_u64(), false).map_or_else(|e| json!({ "error": e }), |s| s.value);
+                            // Nothing to be seen: what the thing it was about says of itself.
+                            if seen["changed"] == false {
+                                let on = engine::point_of(&map, &last).and_then(|q| b.0.above(q).into_iter().find(|e| !e.name.trim().is_empty())).or_else(|| b.0.focused()).filter(|e| !e.password);
+                                seen["on"] = on.map_or(Value::Null, |e| json!({ "role": e.role, "name": e.name, "value": e.value, "state": e.state }));
+                            }
+                            seen["waits"] = known.told(now_ms());
+                        }
+                        o
+                    }
+                }
+            } else {
                 let mut desktop = lock(&shared.desktop);
                 engine::run(desktop.as_mut(), &actions, &ctx)
             };
             shared.ways.opened(&actions, &outcome.results);
-            json!({ "status": outcome.status, "results": outcome.results, "reason": outcome.reason,
+            json!({ "seen": seen, "status": outcome.status, "results": outcome.results, "reason": outcome.reason,
                 "handoff": outcome.handoff.map(|(kind, reason, w)| json!({ "kind": kind, "reason": reason, "window": w.map(|w| json!({ "app": w.app, "title": w.title })) })) })
         });
         if reply.is_err() {
@@ -1079,6 +1129,7 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
         shared.overlay.target(None);
         shared.overlay.opening(false);
         shared.overlay.back();
+        if shared.hidden.load(Ordering::SeqCst) != 0 { shared.hidden.store(now_ms() + 2000, Ordering::SeqCst); }
         shared.busy.store(false, Ordering::SeqCst);
         shared.emit(match reply {
             Ok(result) => json!({ "id": id, "ok": true, "result": result }),
@@ -1551,6 +1602,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             return None;
         }
         "ways" => Ok(shared.ways.told()),
+        "waits" => Ok(lock(&shared.still).told(now_ms())),
         "batch.sheet" => batch_sheet(shared, p),
         "act" | "batch" => {
             act(shared.clone(), id.clone(), p.clone());
@@ -1811,6 +1863,11 @@ fn main() {
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_millis(50));
         let _ = report::guard(|| watched.watch(watched.pointer_on_own()));
+        // Two seconds without another step: they are in pictures again.
+        let until = watched.hidden.load(Ordering::SeqCst);
+        if until != 0 && now_ms() > until && !watched.busy.load(Ordering::SeqCst) {
+            if let Ok(mut d) = watched.desktop.try_lock() { d.leave_out(false); watched.hidden.store(0, Ordering::SeqCst); }
+        }
     });
     shared.emit(json!({ "event": "ready", "version": VERSION, "backend": backend }));
     for line in rx {
@@ -1843,7 +1900,7 @@ fn build(backend: &'static str) -> Result<Shared, String> {
         ways: ways.clone(), out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()), show: show::Stand::default(),
         desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false), unlisted: AtomicBool::new(false),
-        mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), batch: Mutex::default(), pictures: Mutex::default(), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,
+        mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), hidden: AtomicU64::new(0), still: Mutex::default(), batch: Mutex::default(), pictures: Mutex::default(), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,
     };
     #[cfg(windows)]
     if backend == "win" {
