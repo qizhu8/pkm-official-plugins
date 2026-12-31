@@ -27,7 +27,7 @@ import { type MoreSpec, ABOUT, canSay, clean, DO_KINDS, readHandoff, readQuestio
 import { kindOf } from "./safety.js";
 import { Talk } from "./talk.js";
 import { answerWithout } from "./seen.js";
-import { again as repeats, goesOnAt, change as changeRoute, keepRoute, readShort, type Route, shortQuestion, type Went as Replayed } from "./route.js";
+import { again as repeats, goesOnAt, change as changeRoute, keepRoute, type Route, type Went as Replayed } from "./route.js";
 import { inWords as checksInWords, open as openChecks } from "./checks.js";
 import { canvases } from "./canvas.js";
 import { drawPicture, keepWidths, pictureText, toolsOf, WAYS } from "./picture.js";
@@ -573,20 +573,12 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       return { nodes, title: f.foreground.title, window: (await task.link.request<{ window: number[] } | null>("front", {}, 5000).catch(() => null))?.window ?? [] };
     };
     const act = (actions: Array<Record<string, unknown> & { type: string }>, intent: string) => task.act(actions as never, intent, undefined, undefined, true);
-    const shorter = async () => {
-      const messages = shortQuestion(r), stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools: [], maxOutputTokens: 400 }, { provider: choice.provider, deadlineMs: 60_000 });
-      const said = await (async () => { for await (const _ of readChatChunks(stream)) { /* only the end counts */ } return stream.result; })().catch(() => null);
-      if (said) { task.spend(callUsage(said, estimateInput(messages, []), false), answeredBy(choice, said.model)); r.need = readShort(said.text ?? "", r); }
-    };
     if (!from) {
-      // The program starts while a model reads which steps matter.
-      const reads = r.need ? null : shorter();
       if (!r.steps[0]?.do.some(d => d.type === "open")) {
         await look(); await task.program?.(r.app);
         const o = await act([{ type: "open", app: r.app }], fill(textOf(lang).opens, { app: r.app.replace(/\.exe$/i, "") }));
-        if (o.status !== "completed") { await reads; return `PKM tried to begin as the last time, but: ${o.reason ?? o.status}.`; }
+        if (o.status !== "completed") return `PKM tried to begin as the last time, but: ${o.reason ?? o.status}.`;
       }
-      if (reads) await task.timed("model", reads);
       if (task.final) return "";
     }
     const went = await task.timed("act", repeats(r, { get final() { return task.final; }, look, act, note: (what, more) => ctx.log.info(`the known way: ${what} ${JSON.stringify(more ?? {})}`) }, from));
@@ -601,7 +593,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   const routed = async () => {
     if (whole || task.record.job || task.web) return;
     const app = [...task.record.steps].reverse().find(s => s.app)?.app ?? program;
-    if (app && !BROWSERS.test(app)) await keepRoute(ctx, task.trace!, { goal: task.record.goal, app: app.toLowerCase(), name: programName(app), ms: Date.now() - task.record.createdAt, nano: task.record.usage.copilotNanoAiu ?? 0, mended: !!route });
+    if (app && !BROWSERS.test(app)) await keepRoute(ctx, task.trace!, { goal: task.record.goal, app: app.toLowerCase(), name: programName(app), ms: Date.now() - task.record.createdAt, nano: task.record.usage.copilotNanoAiu ?? 0 });
   };
   try {
     await task.toItsApp().catch(error => ctx.log.warn(`bringing the task's program to the front: ${(error as Error).message}`));

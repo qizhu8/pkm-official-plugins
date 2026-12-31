@@ -455,7 +455,7 @@ export function createPlugin(options: Options = {}) {
         };
         // The same task was done before: the same steps, without thinking.
         const route = his && ordinary(task.record) ? await routeOf(ctx, goal.goal).catch(() => null) : null;
-        if (route) task.ahead = { parts: (route.need ?? route.steps.map((_, i) => i + 1)).map(n => route.steps[n - 1]?.intent ?? "").filter(Boolean), doubt: null, note: fill(words(lang).loop.knownWay, { n: Math.max(1, Math.round(route.ms / 60_000)) }) };
+        if (route) task.ahead = { parts: route.need.map(n => route.steps[n - 1]?.intent ?? "").filter(Boolean), doubt: null, note: fill(words(lang).loop.knownWay, { n: Math.max(1, Math.round(route.ms / 60_000)) }) };
         // His own words: what will be done is worked out first, so that the card can say it. For anybody else nothing is spent before he allows it.
         let loop = his && !route ? await meansIt() : null;
         if (loop) {

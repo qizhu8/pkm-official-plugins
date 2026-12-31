@@ -13,19 +13,19 @@ test("what a step leaves is what appeared and what went; what only moves or coun
   const t = new R.Trace(), before = [n("button", "New"), n("text", "12.5, 30 mm")];
   t.did("Make a disc", [{ type: "click", x: 10, y: 10, space: "screen", element: "button/New" }, { type: "type", text: "50" }, { type: "click", x: 300, y: 260 }, { type: "wait", ms: 5 }], [before[0]], { window: [100, 60, 1000, 800], results: [{ status: "done", place: [10, 10] }, { status: "done" }, { status: "done", place: [600, 460] }, { status: "done" }] }, { nodes: before, title: "Unnamed" });
   t.saw([n("tree item", "Pad"), n("text", "14.1, 2 mm"), n("button", "New")], "* Unnamed");
-  assert.deepEqual(t.steps, [{ intent: "Make a disc", do: [{ type: "click", on: { role: "button", name: "New" } }, { type: "type", text: "50" }, { type: "click", at: [[.5, .5]] }], came: [{ role: "tree item", name: "Pad" }], went: [], ms: t.steps[0].ms, title: "* Unnamed" }]);
+  assert.deepEqual(t.steps, [{ intent: "Make a disc", do: [{ type: "click", on: { role: "button", name: "New" } }, { type: "type", text: "50" }, { type: "click", at: [[.5, .5]], of: [1000, 800] }], came: [{ role: "tree item", name: "Pad" }], went: [], ms: t.steps[0].ms, title: "* Unnamed", was: t.steps[0].was, is: t.steps[0].is }]);
 });
 test("a step that is not asked this time is left out; what does not come ends it there and says what", async () => {
   const step = (intent, name, came) => ({ intent, do: [{ type: "click", on: { role: "button", name } }], came: came ? [{ role: "tree item", name: came }] : [], went: name === "Done" ? [{ role: "button", name: "Done" }] : [], ms: 100 });
-  const w = { steps: [step("Close the welcome", "Done"), step("New", "New", "Document"), step("Oops", "Undo"), step("Disc", "Disc", "Pad")], need: [1, 2, 4], window: [0, 0, 100, 100] };
+  const w = { steps: [step("Close the welcome", "Done"), step("New", "New", "Document"), step("Oops", "Undo"), step("Disc", "Disc", "Pad")], need: [1, 2, 4] };
   const go = async disc => { const nodes = [n("button", "New")], did = [], r = await R.again(w, { final: false, note: () => {}, look: async () => ({ nodes: [...nodes], title: "", window: [0, 0, 100, 100] }), act: async a => { did.push(a[0].element); if (a[0].element === "button/New") nodes.push(n("tree item", "Document"), n("button", "Disc")); else if (disc) nodes.push(n("tree item", disc)); return { status: "completed" }; } }); return [r.done, r.why, did]; };
   assert.deepEqual(await go("Pad"), [3, undefined, ["button/New", "button/Disc"]]);
   assert.deepEqual(await go(""), [2, "after “Disc” this did not come: Pad", ["button/New", "button/Disc"]]);
 });
-test("a step is never left out when a later one uses what it brought; a field without a name is known by its number", () => {
-  const step = (role, name, came = []) => ({ intent: name, do: [{ type: "click", on: { role, name } }], came: came.map(name => ({ role: "list item", name })), went: [], ms: 1 });
-  const w = { steps: [step("button", "Tool", ["Old"]), step("button", "Help"), step("combo box", "Plane", ["Box", "Cylinder"]), step("list item", "Cylinder"), step("button", "Create")] };
-  assert.deepEqual(R.readShort('{"keep": [1, 4, 5]}', w), [1, 3, 4, 5]);
+test("only what led back to the same screen is left out; a field without a name is known by its number", () => {
+  const step = (was, is, seen = true) => ({ intent: `${was}${is}`, do: [], came: seen ? [{ role: "text", name: is }] : [], went: [], ms: 1, was, is });
+  assert.deepEqual(R.straight([step("a", "b"), step("b", "help"), step("help", "more"), step("more", "b"), step("b", "c")]), [1, 5]);
+  assert.deepEqual(R.straight([step("a", "b"), step("b", "b", false), step("b", "c"), step("c", "b", false)]), [1, 2, 3, 4], "what showed nothing may have done something");
   const field = (x, y) => ({ id: `f${x},${y}`, role: "spinner", name: "", rect: { x, y, width: 80, height: 20 } }), before = [field(100, 10), field(100, 40), field(100, 70)], t = new R.Trace();
   t.did("Height", [{ type: "triple_click", x: 140, y: 50 }, { type: "type", text: "12" }], [], { window: [0, 0, 1000, 800], results: [{ status: "done", place: [140, 50] }, { status: "done" }] }, { nodes: before, title: "" });
   const { on } = t.steps[0].do[0];
@@ -48,17 +48,17 @@ describe("in a task", { concurrency: 3 }, () => {
     return out;
   }
   const FIRST = [() => act("Open CAD", [{ type: "open", app: "cad.exe" }]), press("Close the welcome page", "Close welcome"), press("Open the help by mistake", "Help"), press("Close it again", "Close help"), press("Make a disc", "Disc"), press("Make a hole", "Hole"), done];
-  test("the second time without a model, but for what may be left out and one look at the end", { skip, timeout: 90_000 }, async t => {
-    const [a, b] = await twice(t, [...FIRST, m => { assert.match(said(m), /2\. Open the help by mistake/); return { text: '{"keep": [1, 4, 5]}' }; }, m => { assert.match(said(m), /repeated by itself all 3 steps.*Make a hole/s); return done(); }]);
-    assert.deepEqual([a.r.state, a.made, b.r.state, b.made, b.calls], ["done", ["Disc", "Hole"], "done", ["Disc", "Hole"], 2], b.r.result?.summary ?? b.r.reason);
+  test("the second time without a model, but for one look at the end", { skip, timeout: 90_000 }, async t => {
+    const [a, b] = await twice(t, [...FIRST, m => { assert.match(said(m), /repeated by itself all 3 steps.*Make a hole/s); return done(); }]);
+    assert.deepEqual([a.r.state, a.made, b.r.state, b.made, b.calls], ["done", ["Disc", "Hole"], "done", ["Disc", "Hole"], 1], b.r.result?.summary ?? b.r.reason);
     assert.match(JSON.stringify(b.card), /I did this before/);
   });
   test("a model does the one step that is different, then the known way goes on by itself", { skip, timeout: 90_000 }, async t => {
-    const [, b] = await twice(t, [...FIRST, () => ({ text: '{"keep": [1, 4, 5]}' }), m => { assert.match(said(m), /“Disc” is not there.*Do ONLY step 2/s); return press("Make a disc", "Plate")(m); }, m => { assert.match(said(m), /by itself the rest of the steps/); return done(); }], { renamed: ["Disc", "Plate"] });
-    assert.deepEqual([b.r.state, b.made, b.calls], ["done", ["Plate", "Hole"], 3], b.r.result?.summary ?? b.r.reason);
+    const [, b] = await twice(t, [...FIRST, m => { assert.match(said(m), /“Disc” is not there.*Do ONLY step 2/s); return press("Make a disc", "Plate")(m); }, m => { assert.match(said(m), /by itself the rest of the steps/); return done(); }], { renamed: ["Disc", "Plate"] });
+    assert.deepEqual([b.r.state, b.made, b.calls], ["done", ["Plate", "Hole"], 2], b.r.result?.summary ?? b.r.reason);
   });
   test("a tool that is gone: a model goes on from there, and the new way is kept", { skip, timeout: 90_000 }, async t => {
-    const [, b] = await twice(t, [...FIRST, () => ({ text: '{"keep": [1, 4, 5]}' }), m => { assert.match(said(m), /repeated the first 2 of them.*“Hole” is not there.*Still to do.*3\. Make a hole/s); return press("Make a hole in the other way", "Bore")(m); }, done], { renamed: ["Hole", "Bore"] });
-    assert.deepEqual([b.r.state, b.made, b.calls], ["done", ["Disc", "Bore"], 3], b.r.result?.summary ?? b.r.reason);
+    const [, b] = await twice(t, [...FIRST, m => { assert.match(said(m), /repeated the first 2 of them.*“Hole” is not there.*Still to do.*3\. Make a hole/s); return press("Make a hole in the other way", "Bore")(m); }, done], { renamed: ["Hole", "Bore"] });
+    assert.deepEqual([b.r.state, b.made, b.calls], ["done", ["Disc", "Bore"], 2], b.r.result?.summary ?? b.r.reason);
   });
 });
