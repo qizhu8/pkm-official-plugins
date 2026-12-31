@@ -92,17 +92,23 @@ async function run(way, t, seed) {
 const rows = [];
 // SAY=<a sentence|another>: his own words, what came out as a map of colours; the numbers of the controls are moved first, as after another look at the program.
 if (process.env.SAY) {
-  // BOX=<a stored manual>: as he types it in the one box, with his own functions.
+  // BOX=<a stored manual>: as he types it in the one box, with his own functions. CARD=<his click on the card>, ASK=<his answers after it, by ,>, PICK=<the picture he picks>.
   if (process.env.BOX) { fs.mkdirSync(path.join(store, "mspaint/_data"), { recursive: true }); fs.copyFileSync(process.env.BOX, path.join(store, "mspaint/_data/desktop.json")); }
   const file = path.join(store, "mspaint/_data/desktop.json"), m = JSON.parse(fs.readFileSync(file, "utf8")), n = m.data.elements.length, next = k => `k${Number(k.slice(1)) % n + 1}`;
   if (!process.env.BOX) m.data.elements = m.data.elements.map(x => ({ ...x, k: next(x.k), ...(x.via ? { via: next(x.via) } : {}) })); fs.writeFileSync(file, JSON.stringify(m));
   for (const goal of process.env.SAY.split("|")) {
     const from = Date.now(), n = nano, id = process.env.BOX ? (await call("user.start", { goal })).taskId : (await call("loop.start", { app: "Paint", goal, credits: 5, minutes: 5 })).taskId;
-    await begin({ alone: true }); await allow();
-    let x; do { await wait(150); x = (await call("tasks.get", { taskId: id })).task; if (x.trail?.asks) await call("trail.answer", { taskId: id, ask: x.trail.asks.id, button: "stop" }); } while (!["done", "failed", "stopped", "denied"].includes(x.state));
+    await begin({ alone: true });
+    if (process.env.PICK) await link().request("sim.scene", { show: "pick", path: process.env.PICK });
+    let c; for (const end = Date.now() + 40_000; Date.now() < end && (c = (await link().request("sim.state")).overlay?.card)?.card !== "grant";) await wait(100);
+    console.log(`the card after ${((Date.now() - from) / 1000).toFixed(1)} s, ${((nano - n) / 1e9).toFixed(3)} credits:\n  ${c?.rows.map(r => r.text).filter(Boolean).join("\n  ")}\n  ${c?.buttons.map(b => `[${b.label}]`).join(" ")}`);
+    const answers = (process.env.ASK ?? "stop").split(","), button = process.env.CARD ?? "allow";
+    await link().request("sim.physical", { kind: "card", card: "grant", button: c?.buttons.some(b => b.id === button) ? button : c?.buttons[0].id });
+    let x, told = ""; do { await wait(150); x = (await call("tasks.get", { taskId: id })).task; const now = [...(x.trail?.steps ?? []).map(s => `${s.state} ${s.words} ${s.turns.at(-1) ?? ""}`)].findLast(s => !s.startsWith("next")) ?? ""; if (process.env.WATCH && now !== told) console.log(`  ${((Date.now() - from) / 1000).toFixed(0)} s ${told = now}`); if (x.trail?.asks) { console.log(`  asked: ${x.trail.asks.text} ${x.trail.asks.buttons.map(b => `[${b.label}]`).join(" ")}`); await call("trail.answer", { taskId: id, ask: x.trail.asks.id, button: answers.length > 1 ? answers.shift() : answers[0] }); } } while (!["done", "failed", "stopped", "denied"].includes(x.state));
     const w = 56, h = 18, got = await link().request("sim.paper", { near: 5, at: Array.from({ length: w * h }, (_, i) => [(i % w + .5) / w, (Math.floor(i / w) + .5) / h]) });
     console.log(`“${goal}”: ${x.state}, ${x.result?.summary ?? x.reason} · ${((nano - n) / 1e9).toFixed(3)} credits · ${((Date.now() - from) / 1000).toFixed(0)} s\n${(x.shown?.en ?? []).map(s => `  ${s.state} ${s.text} [${s.how?.text}] ${(s.under ?? []).map(u => u.text).join(" / ")}`).join("\n")}`);
     for (let y = 0; y < h; y++) console.log(`  ${got.slice(y * w, y * w + w).map(([r, g, b]) => Math.min(r, g, b) > 200 ? "." : r > 150 && b < 100 ? "r" : b > 150 ? "b" : "#").join("")}`);
+    if (process.env.COPY) { const [w, h] = [480, 256], got = await link().request("sim.paper", { near: 0, at: Array.from({ length: w * h }, (_, i) => [(i % w + .5) / w, (Math.floor(i / w) + .5) / h]) }); fs.writeFileSync(`${process.env.COPY}-say-${goal.length}.ppm`, Buffer.concat([Buffer.from(`P6 ${w} ${h} 255\n`), Buffer.from(got.flat())])); }
     if (process.env.COPY) fs.writeFileSync(`${process.env.COPY}-say-${goal.length}.json`, (await call("loop.copy")).text);
   }
   for (const l of links) await l.kill(); process.exit();

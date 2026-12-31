@@ -10,6 +10,9 @@ use super::hands::{Dice, End, Is};
 use super::{Desktop, Point, Rect};
 use serde_json::{json, Value};
 
+/// So far around the pointer a program may draw the brush it holds: what is there says nothing of the ink.
+const POINTER: i32 = 12;
+fn beside(p: (i32, i32), pointer: Option<(i32, i32)>) -> bool { pointer.is_none_or(|q| (p.0 - q.0).abs().max((p.1 - q.1).abs()) >= POINTER) }
 /// A click on the way to a tool, and how long it takes until the next one makes sense: a menu that opens.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Click {
@@ -203,10 +206,14 @@ impl Painting<'_> {
             // Of the middle of each stroke: what is on it has this colour now.
             let on = |x: i32, y: i32| was.px.get(y as usize * was.w + x as usize).is_some_and(|c| c.iter().zip(p.palette[colour]).all(|(a, b)| a.abs_diff(b) < 40));
             let (mut of, mut there) = (0u32, 0u32);
+            let rests = all.last().and_then(|s| s.points.last().copied());
             for s in &all {
                 for q in s.points.windows(2).map(|q| (q[0], q[1])).chain((s.points.len() == 1).then(|| (s.points[0], s.points[0]))) {
                     let n = ((q.1.0 - q.0.0).abs().max((q.1.1 - q.0.1).abs()) / 4).max(1);
-                    for i in 0..=n { (of, there) = (of + 1, there + on(q.0.0 + (q.1.0 - q.0.0) * i / n, q.0.1 + (q.1.1 - q.0.1) * i / n) as u32) }
+                    for i in 0..=n {
+                        let p = (q.0.0 + (q.1.0 - q.0.0) * i / n, q.0.1 + (q.1.1 - q.0.1) * i / n);
+                        if beside(p, rests) { (of, there) = (of + 1, there + on(p.0, p.1) as u32) }
+                    }
                 }
             }
             Ok(there as f64 / of.max(1) as f64)
@@ -276,7 +283,10 @@ impl Painting<'_> {
                 Ok(is.iter().zip(b.tools.colours[s.colour].0).all(|(a, c)| if b.tools.ink == Ink::Pencil { *a <= c.saturating_add(12) } else { a.abs_diff(c) <= 12 }))
             };
             let mut sign = None;
-            for n in (first..at).rev().take(12) {
+            // Where the pointer rests a program may draw its brush: one that ends beside it is looked at first.
+            let rests = all[first..at].last().map(|s| end(s));
+            let (clear, hidden): (Vec<usize>, Vec<usize>) = (first..at).rev().take(24).partition(|n| beside(end(&all[*n]), rests));
+            for n in clear.into_iter().take(12).chain(hidden) {
                 let (s, (x, y)) = (&all[n], end(&all[n]));
                 let later = all[n + 1..at].iter().any(|l| near(l, x, y, broad(l)));
                 if !later && !seen(self, s)? {

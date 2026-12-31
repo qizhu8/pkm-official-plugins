@@ -47,3 +47,9 @@ test("without a manual there is nothing to start", { timeout: 60_000 }, async t 
   await view.locator("#ask").waitFor();
   assert.equal(await view.locator("#dock").isVisible() || await view.locator(".dc-chip").count() > 0, false);
 });
+test("while it works out the parts it says so, can be stopped, and nobody is asked yet", { timeout: 60_000 }, async t => {
+  const e = await shown(t, { lang: "zh-hans", width: 320, before: before([{ id: "t1", goal: "用画图画一个红色长方形", state: "needs-grant", thinks: true, createdAt: 1798600000000, steps: [] }]) }), said = e.view.locator("#running");
+  await said.getByText("正在想怎么做").waitFor();
+  assert.deepEqual(await said.getByRole("button").allInnerTexts(), ["停止"]);
+  await e.picture("loop-thinks"); await e.fits();
+});

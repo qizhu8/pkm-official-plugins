@@ -439,7 +439,7 @@ export class Stage {
   thing(k: string) { const t = this.things.find(x => x.k === k) ?? this.things.find(x => x.name.toLowerCase() === k.toLowerCase()); if (!t) throw new Error(`nothing here is called ${k}`); return t; }
   /** Where it is now: a list may have moved, a menu has to be opened first. */
   private async find(k: string): Promise<Thing> {
-    const t = this.thing(k), look = async () => { const all = await this.look(); return all.find(x => this.same(x, t)) ?? all.find(x => this.like(x, t)); };
+    const t = this.thing(k), look = async () => { const all = await this.look(); const said = all.filter(x => x.role === t.role && x.name === t.name); return all.find(x => this.same(x, t)) ?? all.find(x => this.like(x, t)) ?? (said.length === 1 && !(said[0].id && t.id) ? said[0] : undefined); };
     // A button of the window that stood there a moment ago stands there still; the press itself asks whether it does.
     if (!t.via && this.last && Date.now() - this.last.at < 4000 && /button/.test(t.role)) { const x = this.last.things.filter(y => this.same(y, t)); if (x.length === 1) return { ...x[0], k: t.k }; }
     let now = await look();
@@ -537,7 +537,10 @@ export class Stage {
     if ("ink" in c || "gone" in c) {
       const shape = "ink" in c ? c.ink : "drag", way = this.way(plan.steps), p = await this.paper();
       if (!p.paper || !way.length) return { yes: false, saw: "no paper to look at" };
-      const w = wanted(shape, way, "ink" in c && c.filled === true), spots = [...w.ink, ...w.bare], r = await this.paper(spots.map(s => this.spot(p, s))), inked = r.at.map((x, i) => far(x, r.colour) > INK && (!start.was || far(x, start.was[i]) > INK / 2)), on = inked.slice(0, w.ink.length).filter(Boolean).length, off = inked.slice(w.ink.length).filter(Boolean).length;
+      const w = wanted(shape, way, "ink" in c && c.filled === true), spots = [...w.ink, ...w.bare], r = await this.paper(spots.map(s => this.spot(p, s))), changed = (x: number[] | null, i: number) => !start.was || far(x, start.was[i]) > INK / 2,
+        // In the colour of the paper it is seen only over something else: then where it was put is that colour now, and some of it was not.
+        blank = "ink" in c && !!c.colour && !!r.colour && !!HUES[c.colour.toLowerCase()]?.(r.colour[0], r.colour[1], r.colour[2]), over = blank && r.at.slice(0, w.ink.length).some(changed),
+        inked = r.at.map((x, i) => blank ? i < w.ink.length ? over && far(x, r.colour) <= INK : changed(x, i) : far(x, r.colour) > INK && changed(x, i)), on = inked.slice(0, w.ink.length).filter(Boolean).length, off = inked.slice(w.ink.length).filter(Boolean).length;
       const seen = r.at.slice(0, w.ink.length).filter((_, i) => inked[i]) as number[][], mid = seen.length ? [0, 1, 2].map(i => seen.map(x => x[i]).sort((a, b) => a - b)[seen.length >> 1]) : null;
       const saw = `${on} of ${w.ink.length} places on the way have ink${w.bare.length ? `, ${off} of ${w.bare.length} beside it` : ""}${mid ? `, colour ${mid.join(",")}` : ""}`, measured = { on, of: w.ink.length, beside: off, bare: w.bare.length, colour: mid };
       if ("gone" in c) return { yes: on === 0, saw, measured };

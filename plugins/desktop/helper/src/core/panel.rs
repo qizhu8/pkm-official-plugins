@@ -125,6 +125,8 @@ pub enum Under {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Trail {
     pub now: String,
+    /// Stands at the top while the steps are open: then the one it does says itself what it is.
+    pub goal: String,
     pub how: Option<Badge>,
     /// "3 of 7 · 0:41 · 3 credits · manual +2", or for a moment what was written into a manual.
     pub sum: String,
@@ -174,7 +176,7 @@ impl Content {
         }).take(400).collect();
         let tools = v["tools"].as_array().into_iter().flatten().filter_map(|t| Some((if t["id"] == "copy" { "copy".into() } else { format!("tool:{}", one_line(&t["id"], 20)) }, one_line(&t["label"], 24)))).filter(|(id, label)| !matches!(id.as_str(), "" | "tool:") && !label.is_empty()).take(3).collect();
         let t = &v["trail"];
-        let trail = t.is_object().then(|| Trail { now: one_line(&t["now"], 300), how: Badge::read(&t["how"]), sum: one_line(&t["sum"], 200), news: t["news"] == true, mouse: t["mouse"] == true, keys: t["keys"] == true, asks: one_line(&t["asks"], 500) });
+        let trail = t.is_object().then(|| Trail { now: one_line(&t["now"], 300), goal: one_line(&t["goal"], 300), how: Badge::read(&t["how"]), sum: one_line(&t["sum"], 200), news: t["news"] == true, mouse: t["mouse"] == true, keys: t["keys"] == true, asks: one_line(&t["asks"], 500) });
         Content { icon: v["icon"].as_str().unwrap_or("").into(), trail, tools, part: v["part"].as_f64().filter(|p| (0.0..=1.0).contains(p)), copy: v["copy"].as_str().unwrap_or("").chars().take(200_000).collect(), short: one_line(&v["short"], 200), stop: one_line(&v["stop"], 80), title: one_line(&v["title"], 2000), usage: one_line(&v["usage"], 200), sees: one_line(&v["sees"], 120), steps }
     }
     pub fn now(&self) -> Option<&str> {

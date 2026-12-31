@@ -59,7 +59,7 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
     : record.state === "running" && watch?.waiting && running ? fill(w.web.stepWaits, { what: running.intent })
     : record.state === "running" && record.waiting ? record.waiting
     : record.state === "running" && record.doing ? doingLine(record.doing, w.trail)
-    : record.state === "running" ? running && `${running.intent}${way(running, w)}${running.moved ? w.movedHere : ""}` || (phase === "looking" ? w.panelLooking : `${w.panelChoosing}${waited(since, w.trail)}`)
+    : record.state === "running" ? running && `${running.intent}${way(running, w)}${running.moved ? w.movedHere : ""}` || `${phase === "looking" ? w.panelLooking : w.panelChoosing}${waited(since, w.trail)}`
     : w.panelYourTurn;
   const asks = !!record.request || record.state === "confirm" || record.state === "handoff" || record.reason === "user:looks" || !!watch?.waiting;
   steps.push({ state: asks ? "waits" : "now", text: line(now) || w.panelChoosing, ...inner, ...(running && record.state === "running" && !asks ? hand : {}) });
@@ -70,8 +70,9 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
   const base: PanelContent = { op: "panel", ...(watch ? { tools: watch.tools(w.web.tools) } : {}), stop: record.way === "browser" ? w.web.panelStop : w.panelStop, ...(job && job.items.length > 1 ? { part: job.items.filter(i => i.state !== "open" && i.state !== "working").length / job.items.length } : {}), ...(job ? { short: `${progress(job, lang)}${at >= 0 ? ` · ${clean(job.items[at].name, 60)}` : ""}` } : {}), title: job ? `${job.title}: ${progress(job, lang)}` : clean(record.goal, 2000), ...(record.usage && !record.hands && !job?.steps ? { usage: head(record, ms, lang) } : {}), ...(record.sees && record.way !== "browser" ? { sees: record.sees.whole ? w.seesAll : fill(w.seesOnly, { app: record.sees.app }) } : {}), ...(only ? { icon: only } : {}), steps: [...over, ...steps] };
   if (job || !record.trail) return base;
   // How each step is done. A task in parts shows them all from the start; else it is the list as it was, each step worked out.
-  const t = trailPanel(record, lang, ms, line(now) || w.panelChoosing, asks), parts = record.trail.steps.length > 0, question = record.trail.asks;
-  return { ...base, trail: t, steps: parts ? [...forBar(record, lang), ...(asks ? [{ state: "waits" as const, text: line(now) }] : [])] : steps,
+  const t = trailPanel(record, lang, ms, line(now) || w.panelChoosing, asks), parts = record.trail.steps.length > 0, list = parts ? [...forBar(record, lang), ...(asks ? [{ state: "waits" as const, text: line(now) }] : [])] : steps, question = record.trail.asks;
+  return { ...base, trail: t, // What the top says is not said again below; only what belongs to it.
+    steps: list.filter(s => s.state !== "now" || s.text !== t.now || "goal" in t),
     tools: [...base.tools ?? [], ...(question?.buttons ?? []).map(b => ({ id: `ask:${b.id}`, label: b.label })), ...(record.teaches && !question ? [{ id: "teach", label: w.trail.teach }] : [])] };
 }
 
