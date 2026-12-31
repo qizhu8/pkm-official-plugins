@@ -18,7 +18,7 @@ export const DRY = 10;
 const SAMPLE = 3, FAMILY = 7, MANY = 40;
 
 /** A control as a run has it. `as`: one of a family of which others are tried; `out`: it leads out of the program; `opened`: what is behind it is known. */
-export interface Place extends Control { k: string; /** It says itself that it opens something. */ opens?: boolean; opened?: boolean; as?: string; out?: true; /** What it opens was seen behind this one. */ same?: string }
+export interface Place extends Control { k: string; /** on, off, collapsed, … */ state?: string | null; /** It says itself that it opens something. */ opens?: boolean; opened?: boolean; as?: string; out?: true; /** What it opens was seen behind this one. */ same?: string }
 /** "Learn all of this": an area of the manual or one function, by its id there. */
 export interface Under { area?: string; fn?: string; name: string }
 
@@ -60,6 +60,8 @@ export function nextCosts(all: Place[], deeper: number, run: { tried: number; ms
   return { controls, ms: Math.round(run.ms / run.tried * controls), nano: Math.round(run.nano / run.tried * controls) };
 }
 
+const SEES = /^(view|ansicht|affichage|ver|视图|查看|显示|表示)$/i;
+
 export class Depth {
   private readonly dry = new Map<string, number>();
   readonly closed = new Set<string>();
@@ -79,9 +81,10 @@ export class Depth {
   private shut(t: Place) { return this.closed.has(t.k) || this.closed.size > 0 && this.up(t).some(x => this.closed.has(x.k)); }
   /**
    * He was told that nothing is changed in what is open in a view. What stands in a menu of a menu, or in a dialog, is a command as a rule ("Invert faces"),
-   * and no name tells it: it is written down and not pressed, unless it says that it opens something.
+   * and no name tells it: it is written down and not pressed, unless it says that it opens something. So is a command directly in a menu ("Rotate left");
+   * a switch there is tried, for it goes back, and so is the View menu, which changes only how it is seen.
    */
-  keeps(t: Place): boolean { if (!this.view() || !t.via || t.opens || /[^.…\s](…|\.{3})$/.test(t.name.trim())) return false; const up = this.up(t); return up.length > 1 || !!up[0] && up[0].role !== "menu item" && !up[0].opens; }
+  keeps(t: Place): boolean { if (!this.view() || !t.via || t.opens || /[^.…\s](…|\.{3})$/.test(t.name.trim())) return false; const up = this.up(t), menu = up[0]?.role === "menu item"; return up.length > 1 || !!up[0] && !menu && !up[0].opens || menu && t.role === "menu item" && !t.state && !SEES.test(up[0].name.replace(/&|\s*[(（].[)）]\s*$/g, "").trim()) && !this.all().some(x => x.via === t.k); }
   /** So many were only written down. */
   kept(): number { return this.view() ? this.all().filter(t => PRESSED.test(t.role) && this.keeps(t) && this.branch(t)).length : 0; }
   /** It may be used. */

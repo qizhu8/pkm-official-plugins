@@ -8,7 +8,7 @@
 //   --only a,b      only these lines (also names, detect); nothing comes into the table        --jobs n (6)
 //   --most c        credits for the first pass (25)                       --most-again c  for all of it with what is repeated (60)
 //   --judge "<cmd>" called as `<cmd> F1 <file.FCStd> --log <timeline.txt>`; only exit 0 is a pass. Also PKM_ROUND_JUDGE. Without it no flange counts.
-// The runs lie in <tools>/runs/round-<commit>; what is there is not done again. This bench and the programs' display come from here, all else from the
+// The runs lie in <tools>/runs/round-<commit>; what is there is not done again. A note.txt there comes into the table. This bench and the programs' display come from here, all else from the
 // commit. What it says about itself is not believed where it can be known.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -127,7 +127,7 @@ async function measure(c) {
   row.names = JSON.parse(read(named) || "null");
   // Faults put in on purpose: no credits, about 10 minutes.
   const faults = path.join(home(c), "detect/detect.json");
-  if ((!only || only.includes("detect")) && !fs.existsSync(faults)) { const real = prepare(c), log = fs.openSync(path.join(home(c), "detect.log"), "w"); spawnSync(process.execPath, [path.join(path.dirname(real), "detect.mjs"), "--jobs", "8", "--out", path.dirname(faults)], { stdio: ["ignore", log, log] }); fs.closeSync(log); }
+  if ((only ? only.includes("detect") : c === commit) && !fs.existsSync(faults)) { const real = prepare(c), log = fs.openSync(path.join(home(c), "detect.log"), "w"); spawnSync(process.execPath, [path.join(path.dirname(real), "detect.mjs"), "--jobs", "8", "--out", path.dirname(faults)], { stdio: ["ignore", log, log] }); fs.closeSync(log); }
   row.detect = heard(JSON.parse(read(faults) || "null"));
   row.checking = proofs.credits + (row.names?.credits ?? 0);
   return row;
@@ -150,7 +150,7 @@ function enter(rows) {
   fs.writeFileSync(table, ["# Rounds on real programs", "", "One line for each commit, made by `round.mjs <commit>`. Every number is one run, none is a mean: where a line has several, the spread between them is chance.", "",
     ...words, "", `| Commit | ${LINES.map(l => l.title).join(" | ")} | Faults put in, not noticed | Name of an open file covered | Seconds, all runs | Credits + checking | Not done |`, `|${"---|".repeat(LINES.length + 6)}`,
     ...all.map(r => `| ${r.commit} | ${LINES.map(l => cell(spread(l, r.lines[l.key]))).join(" | ")} | ${told(r.detect)} | ${covered(r.names)} | ${sum(r, "seconds")} | ${sum(r, "credits").toFixed(1)} + ${r.checking.toFixed(1)} | ${(r.left ?? []).join(", ") || "–"} |`), "",
-    ...all.flatMap(r => [`- ${r.commit}, ${r.at.slice(0, 16).replace("T", " ")}: ${r.subject}`, ...(r.verdicts ?? []).map(v => `  - ${v}`)]), ""].join("\n"));
+    ...all.flatMap(r => [`- ${r.commit}, ${r.at.slice(0, 16).replace("T", " ")}: ${r.subject}`, ...(read(path.join(home(r.commit), "note.txt")).trim() ? [`  - Note: ${read(path.join(home(r.commit), "note.txt")).trim().replace(/\s+/g, " ")}`] : []), ...(r.verdicts ?? []).map(v => `  - ${v}`)]), ""].join("\n"));
 }
 
 fs.mkdirSync(home(commit), { recursive: true });

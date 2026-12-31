@@ -7,6 +7,7 @@
 - **A drawing is handed on as a picture file**, never over one that is there, and a sketch of a part shows its holes.
 - **A drawing that lacks a part, or has a line nobody drew, is no longer called good**; it says what is wrong: “Not right: 6 small outlines are missing, 3 lines too many.”
 - **Colours of its own**: before PKM paints a picture it mixes up to 16 colours the picture needs, where the program has a dialog for that. How this is done there PKM finds out once and keeps as “Mix any colour” in the program's manual. In a program without room for more colours they take the place of those the picture does not need, only in a window PKM opened for the drawing; the palette in your own window stays as it is.
+- **The mouse is careful with what is yours, too**: PKM neither draws, fills nor drags in a picture that was open before the task, not even with one click, unless your task names it or you said yes. An empty picture without a name is used at once. In a viewer, commands directly in a menu, such as *Rotate left*, are written down, not pressed; switches and the View menu are tried. Not yet tried on Windows.
 
 ## 0.7.0-beta.27
 

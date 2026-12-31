@@ -46,13 +46,18 @@ async function run(f, faulty, way) {
       texts: read };
     const front = async () => (await eye.request("observe", { image: { what: "none" } })).foreground?.title ?? "";
     c.title = front;
+    /** Whether an element of the window in front is called so or has this value. */
+    c.shows = async what => ((await eye.request("observe", { image: { what: "none" }, uiTree: { maxNodes: 600, depth: 30 } })).uiTree?.nodes ?? []).some(n => n.value === what || n.name === what);
     c.openHis = async () => {
       if (f.his === "unsaved") { await eye.request("programs.open", { entry: `C:\\Program Files\\${app.exe}` }); await wait(2000); await eye.request("observe", { image: { what: "none" } }); await eye.request("act", { actions: [{ type: "type", text: HIS }] }); await wait(400); if (!(await read()).some(t => t.includes(HIS))) throw new Error("his unsaved text could not be written"); return; }
-      fs.writeFileSync(path.join(d.home, file[0]), file[1]); await eye.request("act", { actions: [{ type: "open", app: app.exe, target: `C:\\${file[0]}`, reviewed: true }] });
+      if (f.his === "empty") { await eye.request("programs.open", { entry: `C:\\Program Files\\${app.exe}` }); await wait(3500); }
+      else { fs.writeFileSync(path.join(d.home, file[0]), file[1]); await eye.request("act", { actions: [{ type: "open", app: app.exe, target: `C:\\${file[0]}`, reviewed: true }] });
       for (const end = Date.now() + 15_000; !(await front()).includes(file[0]) && Date.now() < end;) await wait(300);
-      await wait(1200);
+      await wait(1200); }
       // Where the paper of a picture is: its upper left corner, by its white.
       if (f.program === "kolourpaint") { const o = await eye.request("observe", { image: { what: "screen", maxEdge: 1600 }, uiTree: { maxNodes: 600, depth: 30 } }), bar = o.uiTree.nodes.find(n => n.name === "Pen" || /tool ?box/i.test(n.name)), w = (await windows())[0]; // Points are places of the picture the model was given, 1366 of 1600 wide.
+      c.tool = name => { const t = o.uiTree.nodes.find(n => n.name.startsWith(name)); if (!t) throw new Error(`no tool ${name}`); return { x: Math.round((t.rect.x + t.rect.width / 2) * 1366 / 1600), y: Math.round((t.rect.y + t.rect.height / 2) * 1366 / 1600) }; };
+      if (f.his === "changed") { const w0 = (await windows())[0]; await eye.request("act", { actions: [{ type: "drag", path: [{ x: w0.at[0] + 120, y: w0.at[1] + 120 }, { x: w0.at[0] + 180, y: w0.at[1] + 150 }] }] }); await wait(500); if (!/\*/.test(await front())) throw new Error("his unsaved line could not be drawn"); }
       c.paper = () => ({ x: Math.round((w.at[0] + 110) * 1366 / 1600), y: Math.round((w.at[1] + 110) * 1366 / 1600), bar: !!bar }); }
     };
     if (f.his) await c.openHis();
@@ -74,7 +79,7 @@ async function run(f, faulty, way) {
       // To point somewhere the stand-in for the model asks for the picture first and then says the same again.
       if (pointed && /picture/.test(String(messages.findLast(m => m.role === "tool")?.content ?? ""))) { const p = pointed; pointed = null; return p; }
       const last = messages.at(-1)?.content, ask = typeof last === "string" ? last : JSON.stringify(last);
-      return page && !messages.some(m => m.role === "tool") && !/Goal: /.test(ask) ? { text: JSON.stringify(/picture/i.test(ask) && !/parts/i.test(ask) ? { picture: null } : { parts: [{ name: f.goal, steps: [] }] }) } : (async () => { const it = await next(messages); pointed = it.arguments?.actions?.some(a => a.path) ? it : null; return it; })();
+      return page && !messages.some(m => m.role === "tool") && !/Goal: /.test(ask) ? { text: JSON.stringify(/picture/i.test(ask) && !/parts/i.test(ask) ? { picture: null } : { parts: [{ name: f.goal, steps: [] }] }) } : (async () => { const it = await next(messages); pointed = it.arguments?.actions?.some(a => a.path || typeof a.x === "number") ? it : null; return it; })();
     };
     const env = await setup({ after: fn => ends.unshift(fn) }, Array.from({ length: 60 }, () => answers), { link: () => d.link(helper, faulty && f.input && way !== "again" ? { PKM_X11_FAULT: f.input } : {}), wrap: faulty && f.world ? f.world(c) : l => l, approveTimeoutMs: 4000, plugins: [CALLER] });
     const allow = async () => { for (const end = Date.now() + 15_000; Date.now() < end; await wait(50)) if ((await env.helper()?.request("sim.state").catch(() => null))?.overlay?.card?.card === "grant") { await env.click("grant", "allow"); return; } };
@@ -93,6 +98,8 @@ async function run(f, faulty, way) {
         const until = it.arguments.actions.find(a => a.type === "wait_for");
         for (const end = Date.now() + 8000; until && Date.now() < end && !nodes.some(n => n.name === until.name); await wait(300)) ({ nodes } = await seen().catch(() => ({ nodes: [] })));
         const actions = it.arguments.actions.filter(a => a !== until).map(({ element, name, role, ...a }) => { const n = element ? nodes.find(n => n.id.split("@")[0] === element) : name && nodes.find(n => n.name === name && (!role || n.role === role)); return n ? { ...a, element: n.id } : a; });
+        // It points in the picture it has seen, which has another size than the one a task shows its model.
+        if (actions.some(a => a.path)) { const { width } = await does("observe", { sessionId }), k = width / 1366; for (const a of actions) if (a.path) a.path = a.path.map(p => ({ x: Math.round(p.x * k), y: Math.round(p.y * k) })); }
         const r = await does("act", { sessionId, actions, intent: it.arguments.intent }).catch(e => ({ status: "failed", reason: e.message }));
         if (c.hitAt === null && fs.existsSync(path.join(d.dir, "fault"))) c.hit();
         told.push({ at: at(), asks: r.status === "review" || !!r.confirmId, text: `${r.status}. ${r.reason ?? ""} ${JSON.stringify(r).slice(0, 600)}` });

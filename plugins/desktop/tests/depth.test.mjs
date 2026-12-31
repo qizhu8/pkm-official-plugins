@@ -52,6 +52,11 @@ test("in a view a command in a menu of a menu or in a dialog is written down and
   assert.deepEqual([names(view, "keeps"), view.kept(), own.kept()], [["Invert Faces Orientation", "Process"], 2, 0]);
   assert.deepEqual([names(view, "fits"), names(own, "fits").length], [["Filters", "Normals", "Smooth...", "Align", "Parts", "Wheel"], 8]);
 });
+test("in a view a command directly in a menu is written down; a switch there, the View menu and what opens are tried", () => {
+  const m = { role: "menu item" }, all = [c("k1", "Image", m), c("k2", "Rotate left", { ...m, via: "k1" }), c("k3", "Show grid", { ...m, state: "off", via: "k1" }), c("k4", "Resize…", { ...m, via: "k1" }), c("k5", "Colours", { ...m, state: "collapsed", via: "k1" }), c("k6", "视图(V)", m), c("k7", "放大", { ...m, via: "k6" })];
+  const kept = view => all.filter(t => new Depth(0, () => all, () => view).keeps(t)).map(t => t.name);
+  assert.deepEqual([kept(true), kept(false)], [["Rotate left"], []]);
+});
 test("ten tries without news close a branch; news begin the count again; the window itself is never closed", () => {
   const all = [c("k0", "Fonts"), ...Array.from({ length: 20 }, (_, i) => c(`k${i + 1}`, `f${"abcdefghijklmnopqrst"[i]}`, { via: "k0" })), c("k30", "Pen")], d = new Depth(3, () => all);
   for (let i = 1; i <= 9; i++) assert.equal(d.tried(`k${i}`, false), null);
