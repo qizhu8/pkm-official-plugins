@@ -11,12 +11,13 @@ import { Front } from "./front.js";
 import { clauses } from "../core/text.js";
 import { TURN } from "../core/turns.js";
 import { leastSure, SHORT_S } from "./sure.js";
+import { Silero, type Weights, weightsOf } from "./vad.js";
 import { change, lasts } from "../timbre.js";
 import type { Speaker } from "../speakers.js";
 import { type Along, Listener, RATE, type Read, tidy, WINDOW } from "./listen.js";
 
-/** `asr` and `tts`: a folder and how the model in it is loaded. */
-export interface Paths { runtime: string; vad?: string; asr?: { kind: "x-asr" | "sense-voice" | "parakeet" | "nemotron"; dir: string }; tts?: { kind: "matcha" | "supertonic"; dir: string } }
+/** `asr` and `tts`: a folder and how the model in it is loaded. `alone`: nothing was downloaded here; the pauses are found with this file, and another computer of his reads the sentences. */
+export interface Paths { runtime: string; alone?: string; vad?: string; asr?: { kind: "x-asr" | "sense-voice" | "parakeet" | "nemotron"; dir: string }; tts?: { kind: "matcha" | "supertonic"; dir: string } }
 
 /** The settings of the recognizer for an expected language. */
 let config: (language: string) => object;
@@ -24,6 +25,7 @@ let config: (language: string) => object;
 function expect(language: unknown) {
   if (recognizer && paths.asr?.kind === "sense-voice") addon.offlineRecognizerSetConfig(recognizer, config(/^(?:zh|en|ja|ko|yue)$/.test(String(language)) ? String(language) : "auto"));
 }
+let weights: Weights | null = null;
 let addon: any, recognizer: any, streams = false, voice: any, front: Front | null = null, paths: Paths, threads = 4;
 /** Of Supertonic: more steps, clearer and slower (measured in DESIGN.md). */
 const STEPS = Number(process.env.PKM_VOICE_STEPS) || 5;
@@ -33,6 +35,7 @@ const floats = (b: Buffer) => { const out = new Float32Array(b.length >> 1); for
 async function load(p: Paths, n: number) {
   paths = p; threads = n;
   const t0 = performance.now();
+  if (p.alone) { weights = weightsOf(p.alone); return Math.round(performance.now() - t0); }
   addon = createRequire(import.meta.url)(path.join(p.runtime, "sherpa-onnx.node"));
   const model = { numThreads: threads, provider: "cpu", debug: 0 };
   const make = async () => {
@@ -164,6 +167,7 @@ async function readWith(samples: Float32Array, names: string[]): Promise<string>
   return work;
 }
 const detector = () => {
+  if (weights) { const vad = new Silero(weights); return (w: Float32Array) => vad.voice(w); }
   const vad = addon.createVoiceActivityDetector({ sileroVad: { model: path.join(paths.vad!, "model.onnx"), threshold: 0.5, minSilenceDuration: 0.06, minSpeechDuration: 0.06, windowSize: WINDOW, maxSpeechDuration: 60 },
     sampleRate: RATE, numThreads: 1, provider: "cpu", debug: 0 }, 60);
   return (w: Float32Array) => {
@@ -216,15 +220,17 @@ async function synthesize(text: string, speed: number, lang: string, who?: Speak
 }
 const listeners = new Map<string, Listener>();
 /** The plugin has somebody who reads better: it is asked, but not for ever. */
-const SECOND_MS = 5000;
+const SECOND_MS = 5000, ELSEWHERE_MS = 40_000, ELSEWHERE_LIVE_MS = 1200;
 const asked = new Map<string, (read: Read | null) => void>();
 let asks = 0;
-const second = (id: string) => (samples: Float32Array, first: Read) => new Promise<Read | null>(resolve => {
-  const n = `second-${++asks}`, pcm = Buffer.alloc(samples.length * 2), done = (read: Read | null) => { clearTimeout(timer); asked.delete(n); resolve(read); }, timer = setTimeout(() => done(null), SECOND_MS);
+const second = (id: string, live?: boolean) => (samples: Float32Array, first: Read) => new Promise<Read | null>(resolve => {
+  const n = `second-${++asks}`, pcm = Buffer.alloc(samples.length * 2), done = (read: Read | null) => { clearTimeout(timer); asked.delete(n); resolve(read); }, timer = setTimeout(() => done(null), live === undefined ? SECOND_MS : ELSEWHERE_MS);
   for (let i = 0; i < samples.length; i++) pcm.writeInt16LE(Math.max(-1, Math.min(1, samples[i])) * 32767 | 0, i * 2);
   asked.set(n, done);
-  send({ ev: "second", id, second: n, first }, pcm);
+  send({ ev: "second", id, second: n, first, ...(live === undefined ? {} : { live }) }, pcm);
 });
+/** Without a recognizer here: the plugin has it read on his other computer. */
+const elsewhere = (id: string) => async (samples: Float32Array, live = false): Promise<Read> => { const read = await second(id, live)(samples, { text: "" }); if (!read) throw new Error("nobody could read it"); return read; };
 let saying: Promise<unknown> = Promise.resolve();
 const hushed = new Set<string>();
 const says = new Map<string, number>();
@@ -238,7 +244,7 @@ async function handle(m: any, bytes: Buffer): Promise<void> {
     }
     case "open": {
       const id = m.id as string;
-      listeners.set(id, new Listener({ voice: detector(), recognize, ...(streams ? { along: (on: (text: string) => void) => new Stream(on) } : {}), ...(m.second ? { second: second(id) } : {}), on: e => send({ id, ...e }) }, m.mode, { ...TURN, ...(m.turn ?? {}) }));
+      listeners.set(id, new Listener({ voice: detector(), recognize: weights ? elsewhere(id) : recognize, ...(weights ? { liveMs: ELSEWHERE_LIVE_MS } : {}), ...(streams ? { along: (on: (text: string) => void) => new Stream(on) } : {}), ...(m.second ? { second: second(id) } : {}), on: e => send({ id, ...e }) }, m.mode, { ...TURN, ...(m.turn ?? {}) }));
       return;
     }
     case "sound": return listener?.push(floats(bytes));
@@ -275,7 +281,7 @@ async function handle(m: any, bytes: Buffer): Promise<void> {
         // Long recordings: by the pauses in them, never more than half a minute at once.
         const sound = floats(bytes), began = performance.now(), voiced = detector(), texts: Read[] = [];
         let from = 0, quiet = 0, any = false;
-        const take = async (to: number) => { if (any && to > from) texts.push(await recognize(sound.slice(from, to))); from = to; quiet = 0; any = false; };
+        const take = async (to: number) => { if (any && to > from) texts.push(await (weights ? elsewhere(m.n) : recognize)(sound.slice(from, to))); from = to; quiet = 0; any = false; };
         for (let i = 0; i + WINDOW <= sound.length; i += WINDOW) {
           if (voiced(sound.slice(i, i + WINDOW))) { any = true; quiet = 0; } else quiet += WINDOW;
           if (i + WINDOW - from >= RATE * 12 && quiet >= RATE * 0.25 || i + WINDOW - from >= RATE * 30) await take(i + WINDOW);
