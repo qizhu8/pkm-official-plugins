@@ -98,13 +98,20 @@ export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) 
       for (const [index, a] of p.actions.entries()) {
         const at = fake.page.locator(`[data-ref="${a.ref}"]`);
         // As Real Browser does it: drawn anew unchanged, and the only one of its kind before and now, it is the same.
-        for (let n = 0; a.ref && seen.known.has(a.ref) && n < 5 && !(await at.count()); n++) {
-          const now = (await calm(() => fake.page.evaluate(look, seen.limit))).elements.filter(e => sign(e) === seen.known.get(a.ref));
-          if (now.length !== 1) break;
-          await fake.page.evaluate(([is, was]) => document.querySelector(`[data-ref="${is}"]`)?.setAttribute("data-ref", was), [now[0].ref, a.ref]).catch(() => undefined);
-        }
-        if (a.ref && !(await at.count())) return { status: "failed", results: [...results, { status: "failed", sent: "no", error: "it is not in the page any more" }] };
-        const label = a.ref ? await at.innerText({ timeout: 500 }).catch(() => "") : "";
+        const there = async () => {
+          for (let n = 0; seen.known.has(a.ref) && n < 5 && !(await at.count()); n++) {
+            const now = (await calm(() => fake.page.evaluate(look, seen.limit))).elements.filter(e => sign(e) === seen.known.get(a.ref));
+            if (now.length !== 1) break;
+            await fake.page.evaluate(([is, was]) => document.querySelector(`[data-ref="${is}"]`)?.setAttribute("data-ref", was), [now[0].ref, a.ref]).catch(() => undefined);
+          }
+          return !!await at.count();
+        };
+        // It may be drawn anew between any two questions. Without a limit Playwright would wait half a minute for the old one.
+        const inPage = async fn => { for (let n = 0; n < 10 && await there(); n++) try { return { value: await at.evaluate(fn, undefined, { timeout: 200 }) }; } catch { /* once more */ } return null; };
+        const gone = () => ({ status: "failed", results: [...results, { status: "failed", sent: "no", error: "it is not in the page any more" }] });
+        const text = a.ref ? await inPage(e => e.innerText ?? "") : { value: "" };
+        if (!text) return gone();
+        const label = text.value;
         if (a.type === "click" && /^(submit|send|pay|delete)\b/i.test(label)) {
           if (!p.reviewed) return { status: "review", index, kind: "submit", label, results };
           if (used.has(p.reviewed.id)) fail("USED", p.reviewed.id);
@@ -115,7 +122,7 @@ export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) 
         }
         try {
           const o = { timeout: 1000 };
-          if (a.type === "click") { await at.evaluate(e => { e.ownerDocument.defaultView.pkmGot = false; e.addEventListener("click", () => { e.ownerDocument.defaultView.pkmGot = true; }, { capture: true, once: true }); }).catch(() => undefined); await at.click(o); } else if (a.type === "fill") await at.fill(a.text, o); else if (a.type === "choose") await at.selectOption({ label: a.option }, o); else if (a.type === "check") await at.setChecked(a.on, o); else if (a.type === "press") await fake.page.keyboard.press(a.keys[0]);
+          if (a.type === "click") { if (!await inPage(e => { e.ownerDocument.defaultView.pkmGot = false; e.addEventListener("click", () => { e.ownerDocument.defaultView.pkmGot = true; }, { capture: true, once: true }); })) return gone(); await at.click(o); } else if (a.type === "fill") await at.fill(a.text, o); else if (a.type === "choose") await at.selectOption({ label: a.option }, o); else if (a.type === "check") await at.setChecked(a.on, o); else if (a.type === "press") await fake.page.keyboard.press(a.keys[0]);
           results.push({ status: "done", sent: "yes" });
         } catch (error) {
           // A click that came too late for this side may have come all the same, or its page is gone: never "no", as Real Browser says it.
