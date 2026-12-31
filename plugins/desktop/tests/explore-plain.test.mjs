@@ -1,7 +1,7 @@
 // "Learn a program" without a paper, on Calculator and Notepad as Windows 11 has them (core/calc11.rs, core/note11.rs): what the program says is the proof.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mayPress } from "../dist/index.js";
+import { mayPress, readPlans } from "../dist/index.js";
 import { key, learn, text } from "./support/learn.mjs";
 import { skip } from "./support/session.mjs";
 
@@ -38,6 +38,10 @@ test("Notepad: writing, taking back, find, zoom and word wrap, each trial on an 
   await never(env);
 });
 
+test("“absent” said where the check would stand is read as absent, not thrown away", () => {
+  const { plans, bare, odd } = readPlans(JSON.stringify({ functions: [{ name: "Convert", steps: [{ press: "k4" }], check: { absent: "no result can be read" } }, { name: "Add", steps: [{ press: "k5" }], check: { text: "10" } }] }));
+  assert.deepEqual([plans.map(p => p.name), bare.map(b => [b.name, b.absent]), odd], [["Add"], [["Convert", "no result can be read"]], []]);
+});
 test("names that open a part of the window are pressed, those that open, save or hide it are not", () => {
   for (const n of ["Open Navigation", "Open history flyout", "Open memory flyout", "Memory store", "Memory recall", "打开导航", "Close Find", "Plus"]) assert.equal(mayPress(n), n !== "Close Find", n);
   for (const n of ["Open", "Open recent", "Open settings", "Microsoft Store", "Keep on top", "Minimize Calculator", "Close Calculator", "打开", "打开文件", "New tab"]) assert.equal(mayPress(n), false, n);
