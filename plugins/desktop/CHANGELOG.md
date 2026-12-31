@@ -14,6 +14,7 @@
 - **A question gets an answer in words**: “Which buttons does this window have?” is looked at and told; nothing is opened for it and nothing is typed. And “do not open another one” binds: PKM works in the window that is there.
 - **Drawing keeps your program as it is**: a colour of its palette was sometimes dragged to another field or onto the paper while PKM drew quickly. It no longer is. A thin line that nobody drew can still be left in a pencil sketch.
 - **Mixed colours in every drawing program**, also in one with only a very thin and a very broad pen.
+- **PKM knows how large a shape becomes**: while it learns a paint program it tries out what each tool makes of where the mouse goes down and up, and then asks for a size it has not tried: "asked for 200 × 120 px it became 200 × 120". The rule stands in the manual, with how many px it may be off.
 
 ## 0.7.0-beta.26
 
