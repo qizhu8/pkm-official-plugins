@@ -28,6 +28,8 @@ ours.work = () => Date.now() < echoes || [...running].some(p => p.works);
 
 /** After the last word of a call, a dictation or a click. While somebody talks: not after a pause, but not all day either. */
 const IDLE_MS = 15_000, TALK_MS = 10 * 60_000, WATCH_MS = 10_000, START_MS = 90_000;
+/** To load a model and try it once, on a card of today. */
+const USUAL_MS = 6000;
 const outside = new AsyncResource("pkm.voice.natural");
 /** Outside of the call that began it: that one may end long before the process does. */
 const detached = <T>(work: () => T) => outside.runInAsyncScope(work);
@@ -38,6 +40,9 @@ export class Program {
   /** The last error, for the log and the page. */
   problem: string | null = null;
   readyMs = 0;
+  private begunAt = 0;
+  /** Until it can work, in ms: how long it took the last time, less what is over. 0: it is ready. */
+  get left() { return this.state === "ready" ? 0 : Math.max(500, (this.readyMs || USUAL_MS) - (this.ready && this.begunAt ? Date.now() - this.begunAt : 0)); }
   private id: string | null = null;
   private ready: Promise<void> | null = null;
   private next = 1;
@@ -58,6 +63,7 @@ export class Program {
 
   start(): Promise<void> {
     this.used = Date.now();
+    if (!this.ready) this.begunAt = Date.now();
     return this.ready ??= detached(() => this.boot().catch(error => { this.ready = null; this.problem = (error as Error).message; if (!(error instanceof NoCard)) this.ctx.log.warn(`${this.name}: ${this.problem}`); this.kill(); throw error; }));
   }
   /** Which card it would take now. Without `program` only what can be known without it. */

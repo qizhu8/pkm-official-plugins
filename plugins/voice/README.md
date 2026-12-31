@@ -176,7 +176,8 @@ it stays away, the call fails with `server-gone`. `lines` and `text` are `{ en, 
 Before he talks: `warm {}` gets the models ready when he opens a page where he will talk. `try` (duplex, the same sound in) is the test of a microphone, with the very microphone that is
 used afterwards. Out come `{ ev: "say", text }` (what he is asked to say), `where`, `{ ev: "level", level }` (0 to 1), `partial`, and at the end `{ ev: "verdict", ok, text, heard?, trouble?, broken? }`:
 `broken` is `microphone`, `computer`, `server` or `text`, and `text` says it in one sentence. It ends with his first sentence, or after 15 s. Before a recording, `listening` answers
-`asked: true` while the test runs. Whether the microphone may be opened at all is known only to whoever opens it. During `transcribe`, `{ ev: "silent", text }` says that not one sound came
+`asked: true` while the test runs. Whether the microphone may be opened at all is known only to whoever opens it. In both, `{ ev: "preparing", ms }` comes about once a second while the models of the other computer load, then `{ ev: "prepared" }`:
+show the seconds, so that he waits. During `transcribe`, `{ ev: "silent", text }` says that not one sound came
 in the first six seconds, or that none arrives any more.
 
 Several speakers in one conversation: take ids from `voices` and give one as `voice` with each text. The list is fixed: an id is the same person in every

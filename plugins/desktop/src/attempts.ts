@@ -59,7 +59,7 @@ export function fromTask(r: TaskRecord): Session | null {
 }
 
 const TRIED = (i: Item) => !["expected", "trying"].includes(i.state);
-const ofSession = (s: Session, whole: boolean): Attempt => ({ id: whole ? `learn:${s.id}` : `task:${s.id}`, kind: s.mode === "with" ? "with" : "own", app: idOf(s.app), program: s.title, what: s.title, state: s.state === "asks" ? "asks" : OVER.includes(s.state) ? s.state as "done" : "running", ...(s.why ? { say: sayOf(s.why) } : {}), at: s.startedAt,
+const ofSession = (s: Session, whole: boolean): Attempt => ({ id: whole ? `learn:${s.id}` : `task:${s.id}`, kind: s.mode === "with" ? "with" : "own", app: idOf(s.app), program: s.title, what: s.title, state: s.state === "asks" || s.asks ? "asks" : OVER.includes(s.state) ? s.state as "done" : "running", ...(s.why ? { say: sayOf(s.why) } : {}), at: s.startedAt,
   ...(s.endedAt ? { ms: s.endedAt - s.startedAt } : {}), ...(s.unpriced ? {} : { nano: s.spent }), tried: s.items.filter(TRIED).length, proven: s.items.filter(i => i.state === "proven").length, of: s.items.length, task: s.taskId });
 const FINAL = ["done", "failed", "stopped", "denied"];
 export function attempts(all: { sessions: Session[]; recordings: Recorded[]; tasks: Array<TaskRecord & { appNames?: Record<string, string> }>; name: (app: string) => string | undefined }): Attempt[] {

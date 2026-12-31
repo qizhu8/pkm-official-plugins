@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0-beta.25
+
+- **Never into your text**: when a program came up with your text and gave no empty page, beta.24 could take the window for empty and work in it. PKM now types and presses nothing until an empty page is proven.
+- **When something is in the way, PKM asks and waits** instead of ending: a program that shows your text and gives no empty page, one that does not open, one that was closed. It first tries by itself, sees by itself when you have cleared it, and costs nothing while it waits.
+- **I'll show it with your voice, also when this computer has no voice model**: another computer of yours can listen, after your yes. The bar says where you are heard, and tries the microphone first.
+
 ## 0.7.0-beta.24
 
 - **The real icon of a program everywhere**: dock, lists, the box of a task, the bar on your screen, the permission card and every question. Its first letter only when Windows has none.

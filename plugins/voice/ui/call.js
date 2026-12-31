@@ -194,11 +194,15 @@
     $("used").hidden = !any;
     if (any) { $("usedText").textContent = [tokens(u), u.credits === null ? "" : t("ca.credits", { n: amount(u.credits) })].filter(Boolean).join(" · "); $("usedMore").textContent = details().join("\n"); }
   }
+  let waiting = null;
   /** Always beside the microphone while another computer hears him; it changes at once when that one is gone. */
   function place(w) {
     const say = x => x?.[PKM.i18n.locale] ?? x?.en ?? "";
     $("place").hidden = !w; if (!w) return;
-    $("place").textContent = w.at === "server" ? `→ ${w.name}` : t(w.at === "here" ? "ca.place.here" : "ca.place.nowhere", { name: w.name });
+    clearInterval(waiting);
+    const until = Date.now() + (w.left ?? 0), soon = () => { const s = Math.ceil((until - Date.now()) / 1000); if (s <= 0) clearInterval(waiting); $("place").textContent = `→ ${w.name}${s > 0 ? ` · ${t("ca.place.soon", { n: s })}` : ""}`; };
+    if (w.at === "server") { soon(); if (w.left) waiting = setInterval(soon, 1000); }
+    else $("place").textContent = t(w.at === "here" ? "ca.place.here" : "ca.place.nowhere", { name: w.name });
     $("place").title = [...w.lines.map(say), w.ms ? t("ca.place.ms", { n: (w.ms / 1000).toLocaleString(PKM.i18n.locale, { maximumFractionDigits: 1 }) }) : ""].filter(Boolean).join("\n");
   }
   function behind() {

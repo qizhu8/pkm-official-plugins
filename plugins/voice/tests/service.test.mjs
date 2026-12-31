@@ -359,7 +359,7 @@ test("a second model: progress and failure belong to the one being fetched, not 
   assert.deepEqual([(await step()).state, (await step()).choice], ["done", "x-asr"]);
 });
 
-test("a download that breaks off goes on where it stopped; a server that cannot do that is not trusted", async t => {
+test("a download that breaks off goes on where it stopped; a server that cannot do that sends it all again", async t => {
   const dir = fs.mkdtempSync(path.join(here, "tests/.scratch-")), all = Buffer.from("0123456789".repeat(50)), asked = [];
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const broken = (from, n) => new ReadableStream({ start(c) { c.enqueue(all.subarray(from, from + n)); }, pull(c) { c.error(new TypeError("terminated")); } });
@@ -368,8 +368,38 @@ test("a download that breaks off goes on where it stopped; a server that cannot 
   await install(ctx, parts, { signal: new AbortController().signal, report() {}, fetch: get(true) });
   assert.deepEqual([asked, fs.readFileSync(path.join(dir, "voice/tts-1/model")).equals(all)], [[0, 100, 200], true]);
   fs.rmSync(path.join(dir, "voice"), { recursive: true }); asked.length = 0;
-  await assert.rejects(install(ctx, parts, { signal: new AbortController().signal, report() {}, fetch: get(false) }), /Download failed/);
-  assert.deepEqual(fs.readdirSync(path.join(dir, "voice")), []);
+  // One that cannot go on in the middle sends it all again.
+  await install(ctx, parts, { signal: new AbortController().signal, report() {}, fetch: get(false) });
+  assert.deepEqual([asked, fs.readFileSync(path.join(dir, "voice/tts-1/model")).equals(all)], [[0, 100, 100], true]);
+});
+
+test("a virus scanner that holds the new folder: tried again, and what came is never fetched twice", async t => {
+  const dir = fs.mkdtempSync(path.join(here, "tests/.scratch-")), one = Buffer.from("0123456789".repeat(50)), dll = Buffer.alloc(300, 7), asked = [], seen = [];
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const head = Buffer.alloc(512); head.write("package/x.dll"); head.write(dll.length.toString(8).padStart(11, "0"), 124); head.write("0", 156);
+  const tgz = gzipSync(Buffer.concat([head, dll, Buffer.alloc(512 - dll.length), Buffer.alloc(1024)])), sum = b => createHash("sha256").update(b).digest("hex"), all = { m: one, r: tgz };
+  let answer = (key, from) => new Response(all[key].subarray(from), { status: from ? 206 : 200 });
+  const parts = [{ id: "runtime", version: "1", files: [{ name: "r.tgz", url: "https://a/r", bytes: tgz.length, sha256: sum(tgz), unpack: /\.dll$/ }] }, { id: "tts", version: "1", files: [{ name: "model", url: "https://a/m", bytes: one.length, sha256: sum(one) }] }], ctx = { dataDir: dir, call: async () => ({}) };
+  let held = 3;
+  const how = () => ({ signal: new AbortController().signal, report: (done, total) => seen.push([done, total]), renameMs: 1, rename: (a, b) => { if (held-- > 0) throw Object.assign(new Error("EPERM"), { code: "EPERM" }); fs.renameSync(a, b); },
+    fetch: async (url, { headers }) => { const from = Number(/bytes=(\d+)-/.exec(headers?.Range ?? "bytes=0-")[1]), key = url.at(-1); asked.push(`${key}${from}`); return answer(key, from); } });
+  await install(ctx, parts, how());
+  assert.deepEqual([asked, fs.readFileSync(path.join(dir, "voice/runtime-1/x.dll")).equals(dll), fs.readdirSync(path.join(dir, "voice/runtime-1")).sort()], [["r0", "m0"], true, ["part.json", "x.dll"]]);
+  // Held for long: an error, and the next try needs no download.
+  fs.rmSync(path.join(dir, "voice"), { recursive: true }); asked.length = 0; held = Infinity;
+  await assert.rejects(install(ctx, parts, how()), { code: "EPERM", held: true });
+  held = 0; await install(ctx, parts, how());
+  assert.deepEqual(asked, ["r0", "m0"]);
+  // PKM ended, or the network was gone, in the middle of the big file: only the rest is fetched, also after a new start.
+  fs.rmSync(path.join(dir, "voice"), { recursive: true }); asked.length = seen.length = 0;
+  answer = (key, from) => key === "r" ? new Response(tgz) : asked.filter(a => a[0] === "m").length === 1 ? new Response(new ReadableStream({ start(c) { c.enqueue(one.subarray(0, 200)); }, pull(c) { c.error(Object.assign(new Error("no"), { code: "HTTP" })); } })) : new Response(one.subarray(from), { status: 206 });
+  await assert.rejects(install(ctx, parts, how())); await install(ctx, parts, how());
+  assert.deepEqual([asked, seen.at(-1)], [["r0", "m0", "m200"], [one.length, one.length]]);
+  // What was kept is not the published file: from the beginning.
+  fs.rmSync(path.join(dir, "voice/tts-1"), { recursive: true }); fs.mkdirSync(path.join(dir, "voice/tts-1.new")); fs.writeFileSync(path.join(dir, "voice/tts-1.new/model"), Buffer.alloc(one.length)); asked.length = 0;
+  answer = (key, from) => new Response(all[key].subarray(from), { status: from ? 206 : 200 });
+  await install(ctx, parts, how());
+  assert.deepEqual([asked, fs.readFileSync(path.join(dir, "voice/tts-1/model")).equals(one)], [["m0"], true]);
 });
 
 test("a download that gets no answer, or stops in the middle, is asked for again; not for ever", async t => {

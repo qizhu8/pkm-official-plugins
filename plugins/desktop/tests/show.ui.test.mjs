@@ -105,3 +105,30 @@ test("his program is not open: PKM opens it, then asks the one question; when it
   await page.waitForFunction(() => saved.some(x => x[0] === "start"));
   assert.deepEqual(await page.evaluate(() => [saved.find(x => x[0] === "open")[1].program, saved.find(x => x[0] === "start")[1].window]), [{ id: "n!App" }, 9]);
 });
+
+for (const [lang, width, dark] of [["en", 760, false], ["zh-hans", 320, true]]) test(`he will talk: one Yes for his other computer, then the microphone is tried once, and it begins (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
+  const e = await shown(t, { lang, width, dark, tall: 700, before: `
+    window.learned = { possible: true, modes: ["own"], session: null, manuals: [] }; window.saved = []; window.rec = null; window.tests = null;
+    window.programs = m => m === "programs.find" ? { programs: [{ id: "p!App", name: "Paint", exe: "mspaint.exe", window: 7 }] } : m === "programs.mine" ? {} : { data: null };
+    window.info = { offer: { id: "m2", name: "A6000", text: { en: "Listen on A6000, your own computer?", "zh-hans": "在你自己的电脑 A6000 上听写吗？" }, lines: [{ en: "It is not kept.", "zh-hans": "不保存。" }] }, test: false };
+    window.record = (m, a) => { saved.push([m, a]); if (m === "talk") return a.use ? { on: "A6000", test: true } : info; if (m === "mic.test") tests = { state: "says", say: "I click Pencil", level: .4, words: "", device: "Headset", on: "A6000" }; if (m === "mic.tested") tests = null; return m === "state" ? { possible: true, recording: rec, asked: [], ...(tests ? { test: tests } : {}) } : m === "list" ? { recordings: [] } : m === "windows" ? { windows: [{ id: 7, app: "mspaint.exe", title: "Paint" }] } : {}; };` }), { view, page } = e, en = lang === "en";
+  const here = view.locator("#with-me-here"), b = n => here.getByRole("button", { name: n, exact: true }), saved = m => page.evaluate(m => saved.filter(x => x[0] === m).length, m), set = async x => { await page.evaluate(x => { tests = x; event("desktop.show.changed"); }, x); };
+  await e.tab("apps");
+  await view.locator("#learn-app").fill("paint"); await view.locator("#which-0.on").waitFor(); await view.locator("#learn-app").press("Enter");
+  await view.locator("#with-me").click();
+  await b(en ? "Yes" : "好").click();
+  await b(en ? "Use it" : "使用").waitFor(); await e.picture("mic-1-offer"); await e.fits();
+  assert.equal(await saved("start"), 0);
+  await b(en ? "Use it" : "使用").click();
+  await here.locator("meter").waitFor(); await e.picture("mic-2-test"); await e.fits();
+  assert.match(await here.innerText(), en ? /Say: “I click Pencil”/ : /请说：“I click Pencil”/);
+  await set({ state: "over", level: 0, words: "", say: "", device: "Headset", on: "A6000", verdict: { ok: false, broken: "microphone", text: en ? "No sound comes from the microphone." : "麦克风没有声音。" } });
+  await b(en ? "Windows settings" : "Windows 设置").click(); await page.waitForFunction(() => saved.some(x => x[0] === "mic.settings")); await b(en ? "Windows settings" : "Windows 设置").waitFor(); await e.picture("mic-3-silent"); await e.fits();
+  assert.deepEqual([await saved("mic.settings"), await saved("start")], [1, 0], "it does not begin by itself when he is not heard");
+  await b(en ? "Try again" : "再试一次").click(); await here.locator("meter").waitFor();
+  await set({ state: "over", level: 0, words: "", say: "", device: "Headset", on: "A6000", verdict: { ok: true, text: en ? "Heard you well · A6000 · 0.6 s" : "听得很清楚 · A6000 · 0.6 秒" } });
+  await here.getByText(/A6000 · 0\.6/).waitFor(); await e.picture("mic-4-heard");
+  await page.waitForFunction(() => saved.some(x => x[0] === "start"));
+  assert.deepEqual(await page.evaluate(() => saved.find(x => x[0] === "start")[1]), { window: 7, talk: true, lang });
+  assert.deepEqual(e.errors, []);
+});

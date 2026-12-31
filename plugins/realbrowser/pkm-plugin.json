@@ -15,7 +15,7 @@
     "ar": "متصفح حقيقي"
   },
   "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
-  "version": "0.10.0-beta.14",
+  "version": "0.10.0-beta.15",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -1579,7 +1579,7 @@
   },
   "files": {
     "bin/win32-x64/pkm-eye.exe": "9c2e3db2cfcb50ef9bd99f5f35331d1d3009eaf6e25074e5349d1c4ac2646c4f",
-    "dist/index.js": "c30867f4bbc8f18e389ca74eb9cba27fa9e7f4de9062d28a6cfcd57164d98add",
+    "dist/index.js": "5bd164cffd6ad7b21753314ef1332d7d73c29122a984737f07d84441c03f9752",
     "dist/launcher.js": "3ab389c2c42d4a3b6c5ac4c66a2b19a0ba77f4b61c0bc68740c2837282f28ae0",
     "dist/saver.js": "2773833092de617e87d966493bbd2faa0bc1d170f6135d74455e9f2a0c034564",
     "extension/eye16.png": "0f2e8344b8014c6b6be25e6ec95b7d5ba15022f96060576eab35e0f61f12212e",
@@ -1589,7 +1589,7 @@
     "extension/menu.js": "7fa621ca76481acd100b1888ff1bbaeea56315bc03a1132e9a1e4c8f676674fe",
     "extension/mic-worklet.js": "aee809b7efb6bc1b8adba55084c546af80643cb0d546c7d1612ceb94da8cc0e6",
     "extension/mic.html": "bc6d1fc79399477f8cf6d2d2a5b1e99613f0ae3af9fb58fcfb927d62230f09fd",
-    "extension/mic.js": "fecd7afb77478d360e254eb2e20dee85cf0bf89590437482e0c3f69893fa6e58",
+    "extension/mic.js": "4b538a78cb1a88d910ccb304255b34aff0b72ee3789b7b2d3e55ffb5efb2c851",
     "extension/worker.js": "db5a76d7987e24d2344cafe5013224d551f9da991dddd63a918e68570c7fc26c",
     "ui/app.js": "41dbe3bf5b881af0e876d3c06954bd6048223761a166a51012312dc39dacdece",
     "ui/bc-strip.css": "b6c1aab287969ba4dcb45e88a4f34c9a32c49a27807dc0dbe4e785910f19480d",
