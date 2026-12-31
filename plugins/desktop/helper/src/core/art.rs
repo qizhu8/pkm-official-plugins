@@ -135,6 +135,39 @@ pub fn palette(pic: &Pic, n: usize) -> Vec<Rgb> {
     }
     all
 }
+/// Which colours a picture needs that are not there, the most needed first, and in the place of which one each goes: every time the colour that takes
+/// away the most of what looks wrong, for the one whose loss is felt the least. Far off counts more than large: a small red flag stays red. The paper's
+/// white and the darkest one stay.
+pub fn own(pic: &Pic, have: &[Rgb], most: usize) -> Vec<(usize, Rgb)> {
+    if have.len() < 4 {
+        return Vec::new();
+    }
+    let small: Vec<[f32; 3]> = pic.scaled(pic.w.min(80), pic.h.min(80)).px.iter().map(|c| lab(*c)).collect();
+    let row = |c: Rgb| { let c = lab(c); small.iter().map(|p| (0..3).map(|k| (p[k] - c[k]).powi(2)).sum::<f32>()).collect::<Vec<f32>>() };
+    let bright = |i: &usize| have[*i].iter().map(|v| *v as u32).sum::<u32>();
+    let stays = [(0..have.len()).max_by_key(bright), (0..have.len()).min_by_key(bright)];
+    let mut now: Vec<Vec<f32>> = have.iter().map(|c| row(*c)).collect();
+    let mut want: Vec<(Rgb, Vec<f32>)> = palette(pic, have.len() + 10).into_iter().skip(1).map(|c| (c, row(c))).collect();
+    let (mut free, mut out): (Vec<usize>, Vec<(usize, Rgb)>) = ((0..have.len()).filter(|i| !stays.contains(&Some(*i))).collect(), Vec::new());
+    // What is wrong in all, for each place without the colour that is the nearest there: that is what its loss costs.
+    let wrong = |now: &[Vec<f32>], without: Option<usize>, with: Option<&[f32]>| (0..small.len()).map(|p| now.iter().enumerate().filter(|(i, _)| Some(*i) != without).map(|(_, r)| r[p]).chain(with.map(|r| r[p])).fold(f32::MAX, f32::min)).sum::<f32>();
+    let first = wrong(&now, None, None);
+    let mut so_far = first;
+    while out.len() < most && !free.is_empty() && !want.is_empty() {
+        let (k, _) = want.iter().enumerate().map(|(k, w)| (k, wrong(&now, None, Some(&w.1)))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0, 0.0));
+        let (c, r) = want.swap_remove(k);
+        let (f, then) = free.iter().enumerate().map(|(f, i)| (f, wrong(&now, Some(*i), Some(&r)))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0, f32::MAX));
+        // It is not worth a second when nobody sees it.
+        if so_far - then < first / 400.0 {
+            break;
+        }
+        let i = free.swap_remove(f);
+        now[i] = r;
+        so_far = then;
+        out.push((i, c));
+    }
+    out
+}
 pub fn nearest(palette: &[Rgb], c: Rgb) -> usize {
     // The paper's own white only for what is white: else a light place looks as if it was forgotten. Wherever it stands in this palette.
     let (white, best) = (is_paper(c), |of: &dyn Fn(Rgb) -> bool| palette.iter().enumerate().filter(|(_, p)| of(**p)).min_by_key(|(_, p)| apart(c, **p)).map(|x| x.0));
@@ -957,6 +990,24 @@ pub fn telling(all: &[Pic], seed: u64) -> (usize, super::Rect) {
 #[cfg(test)]
 mod tests {
     use super::super::easel::{Easel, Tool};
+
+    #[test]
+    fn a_picture_gets_the_colours_it_lacks_and_a_small_red_flag_keeps_its_red() {
+        // Browns and blues, and one place in fifty is red.
+        let of = |x: usize, y: usize| if x < 14 && y < 14 { [214, 30, 32] } else if y < 50 { [120 + (x / 2) as u8, 140, 190] } else { [80 + (x / 4) as u8, 60, 40] };
+        let pic = Pic::new(100, 100, (0..10_000).map(|k| of(k % 100, k / 100)).collect());
+        let have: Vec<Rgb> = vec![[255; 3], [0; 3], [128; 3], [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0], [255, 0, 255], [0, 255, 255], [128, 0, 0]];
+        let all = own(&pic, &have, 6);
+        assert!((3..=6).contains(&all.len()) && all.iter().all(|(i, _)| *i > 1), "white and black stay: {all:?}");
+        let mut then = have.clone();
+        all.iter().for_each(|(i, c)| then[*i] = *c);
+        let red = then[nearest(&then, [214, 30, 32])];
+        assert!(red[0] > 150 && red[1] < 70 && red[2] < 70, "{red:?}");
+        let off = |p: &[Rgb]| pic.px.iter().map(|c| apart(*c, p[nearest(p, *c)]) as i64).sum::<i64>();
+        assert!(off(&then) * 8 < off(&have), "{} of {}", off(&then), off(&have));
+        assert!(own(&pic, &then, 6).len() < 3, "with its colours there is little left to wish");
+        assert!(own(&pic, &have[..3], 6).is_empty() && own(&pic, &have, 0).is_empty());
+    }
     use super::super::{Point, Rect};
     use super::*;
 

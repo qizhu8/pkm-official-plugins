@@ -5,6 +5,7 @@
  */
 import type { DesktopTask } from "./desktop.js";
 import { knownOf } from "./goon.js";
+import { keepMix, type Mix, Mixer, mixOf } from "./mix.js";
 import { type Manual, setData } from "./store.js";
 import type { PluginContext } from "@pkm/sdk";
 
@@ -12,17 +13,20 @@ export const WAYS = ["dots", "outlines", "sketch", "close"] as const;
 /** Names of the program's own controls. `sizes`: buttons, or one slider. */
 export interface Tools { pen?: string; sizes?: string[]; fill?: string; /** How broad this pen draws with the slider at `to` (0 to 1), as it was measured on the paper. */ widths?: Width[] }
 export interface Width { name: string; to?: number; px: number }
-export interface Wish { /** Its tools are what the manual says, not what somebody sees now. */ manual?: true; /** A file on this computer (png, jpeg), or one that the helper of this task has already. */ picture: string | { kept: number }; way?: typeof WAYS[number]; seconds?: number; tools?: Tools; /** What is on the paper stays; only what is missing is drawn. */ goesOn?: boolean; /** A paper with something on it is not touched. */ fresh?: boolean; /** Where the paper was in the window the last time, for `goesOn` in another task. */ paper?: number[]; /** Nothing is drawn. */ only?: "compare"; /** It ends at the next stroke. */ signal?: AbortSignal; seed?: number }
-export interface Drawn { ok: boolean; why?: string; /** Somebody asked for the end. */ stopped?: true; /** There was something on the paper. */ used?: true; /** Where the paper is in the window, and the window's size. */ paper?: number[]; /** Of 100; a sketch has its brightness and its contours instead. */ like?: number; /** The most that this program's colours allow. */ most?: number; bright?: number; lines?: number; /** Places that stayed bare. */ bare?: number; /** Something nobody drew lies on the paper and could not be drawn over. */ strange?: true; /** Pixels that are not as they were drawn. */ wrong?: number; strokes?: number; seconds?: number; way?: string; colours?: number; pens?: number; /** How broad what is chosen for it draws, in px of the screen; one that draws nothing is not in it. */ widths?: Array<{ name: string; px: number }>; app?: string; /** The user took the mouse so often. */ taken?: number }
+export interface Wish { /** Its tools are what the manual says, not what somebody sees now. */ manual?: true; /** A file on this computer (png, jpeg), or one that the helper of this task has already. */ picture: string | { kept: number }; way?: typeof WAYS[number]; seconds?: number; tools?: Tools; /** With the colours that are there. */ plain?: true; /** PKM opened this window for the drawing: colours of its palette may give their places to others. In his own window none of his is taken. */ own?: true; /** What is on the paper stays; only what is missing is drawn. */ goesOn?: boolean; /** A paper with something on it is not touched. */ fresh?: boolean; /** Where the paper was in the window the last time, for `goesOn` in another task. */ paper?: number[]; /** Nothing is drawn. */ only?: "compare"; /** It ends at the next stroke. */ signal?: AbortSignal; seed?: number }
+export interface Drawn { ok: boolean; why?: string; /** Somebody asked for the end. */ stopped?: true; /** There was something on the paper. */ used?: true; /** Where the paper is in the window, and the window's size. */ paper?: number[]; /** Of 100; a sketch has its brightness and its contours instead. */ like?: number; /** Pixels that are not as they were drawn. */ wrong?: number; /** Colours of its own that stand in the palette now, how that is done there, and one of them. */ mixed?: number; mix?: Mix; proof?: string; /** The most that this program's colours allow. */ most?: number; bright?: number; lines?: number; /** Places that stayed bare. */ bare?: number; /** Something nobody drew lies on the paper and could not be drawn over. */ strange?: true; strokes?: number; seconds?: number; way?: string; colours?: number; pens?: number; /** How broad what is chosen for it draws, in px of the screen; one that draws nothing is not in it. */ widths?: Array<{ name: string; px: number }>; app?: string; /** The user took the mouse so often. */ taken?: number }
 
 export const widthsOf = (pen?: string) => (pen ?? "").trim().toLowerCase();
 /** What was measured is kept with the manual: the next drawing takes it as it is. */
 export async function keepWidths(ctx: PluginContext, app: string, m: Manual | null, tools: Tools, d: Drawn): Promise<void> {
+  await keepMix(ctx, app, m, d);
   if (!m || !d.ok || new Set(d.widths?.map(w => w.px)).size < 2) return;
   const all = (m.data.widths ?? {}) as Record<string, Width[]>, key = widthsOf(tools.pen);
   if (JSON.stringify(all[key]) !== JSON.stringify(d.widths)) await setData(ctx, app, { widths: { ...all, [key]: d.widths } });
 }
 /** Slider positions that are tried when nothing is known: close together where it is thin. */
+/** What part of the time colours of its own may take, and how long one takes. */
+const COLOURS_PART = .3, COLOUR_S = 1.1;
 export const PLACES = [.02, .04, .06, .1, .16, .27, .45, .8];
 /** What its manual says: the proven functions that draw, choose a size and fill, by their role, never by their names. */
 export function toolsOf(m: Manual | null): Tools {
@@ -64,6 +68,14 @@ export async function findTools(task: DesktopTask, tools: Tools, manual: boolean
   });
   return { placed: sizes, ...(sizes.length || pen.length ? { pens: sizes.length ? sizes.map(({ clicks, width }: { clicks: Clicks; width?: number }) => ({ ...(width ? { width } : {}), clicks: [...pen, ...clicks] })) : [{ clicks: pen }] } : {}), ...(tools.fill ? { fill: spot(tools.fill) } : {}) };
 }
+/** The colours this picture needs most, in the place of those it needs least, before the first stroke. */
+export async function ownColours(task: DesktopTask, o: { picture: number; canvas: number[]; colours: Has["colours"]; most: number; known: Mix | null; own: boolean; signal?: AbortSignal }): Promise<{ colours: Has["colours"]; own: Pick<Drawn, "mixed" | "mix" | "proof"> }> {
+  const { own: wishes } = o.most ? await task.link.request<{ own: Array<{ rgb: number[]; instead: number }> }>("paint.own", { picture: o.picture, colours: o.colours.map(c => c.rgb), most: o.most }, 20_000).catch(() => ({ own: [] })) : { own: [] };
+  if (!wishes.length) return { colours: o.colours, own: {} };
+  const mixer = new Mixer(task, o.canvas, o.signal, o.own), r = await mixer.all(o.known, wishes, o.colours, Date.now() + o.most * COLOUR_S * 1000 + 5000).catch(() => null);
+  if (mixer.broken && !(await task.myTurn())) throw new Error("the task is over");
+  return r ? { colours: r.colours, own: { mixed: r.mixed, ...(r.mix ? { mix: r.mix, proof: `#${wishes[0].rgb.map(v => v.toString(16).padStart(2, "0")).join("")}` } : {}) } } : { colours: o.colours, own: {} };
+}
 export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual | null = null): Promise<Drawn> {
   const { link } = task, seconds = Math.min(3600, Math.max(5, Math.round(wish.seconds ?? 30))), way = wish.way ?? "dots", tools = { ...toolsOf(manual), ...wish.tools };
   let app: string | undefined, taken = 0, again = 0;
@@ -79,6 +91,9 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
     if (wish.fresh && ((place.used ?? 0) > 3 || small || place.colour?.some(c => c < 235))) return { ok: false, used: true, way, app, why: "something is on this paper already: open a new one, or draw over it (goes_on)" };
     if (wish.only === "compare") { const r = await link.request<Record<string, any>>("paint.compare", { picture, canvas: place.canvas, way, tools: has }, 60_000); return { ok: true, way, app, paper, ...said(r) }; }
     if (!has.colours.length) throw new Error("no palette is seen in this window: small fields in different colours beside the paper");
+    // While something stands on the paper its colours stay as they are.
+    const mixes = way !== "sketch" && !wish.goesOn && !wish.plain ? await ownColours(task, { picture, canvas: place.canvas, colours: has.colours, most: Math.min(24, Math.floor(seconds * COLOURS_PART / COLOUR_S)), known: mixOf(manual), own: wish.own === true, signal: wish.signal }) : null, own = mixes?.own ?? {};
+    if (mixes) has.colours = mixes.colours;
     let placed: Placed[] = [];
     const others = async () => { const { placed: all, ...has } = await findTools(task, tools, wish.manual === true); placed = all; return has; };
     Object.assign(has, await others());
@@ -110,10 +125,10 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
         }
       }
       if (r.status !== "done") throw new Error(r.why ?? r.status);
-      return { ok: true, way, app, paper, colours: has.colours.length, pens: has.pens?.length ?? 1, widths: widths(r.widths), strokes: r.strokes, seconds: r.seconds, ...said(r), ...(taken ? { taken } : {}) };
+      return { ok: true, way, app, paper, ...own, colours: has.colours.length, pens: has.pens?.length ?? 1, widths: widths(r.widths), strokes: r.strokes, seconds: r.seconds, ...said(r), ...(taken ? { taken } : {}) };
     }
   } catch (error) { return { ok: false, why: (error as Error).message, way, ...(app ? { app } : {}), ...(taken ? { taken } : {}) }; }
 }
 /** Good enough to be called done: near what is possible here. */
 export const goodEnough = (d: Drawn) => !d.strange && (d.like === undefined || d.like >= (d.most ?? 100) * .8);
-export const pictureText = (d: Drawn) => d.ok ? `${goodEnough(d) ? "done, the whole picture is there" : "drawn, but parts are still off: goes_on true draws only what is missing"}: ${d.like === undefined ? `brightness ${d.bright} %, contours ${d.lines} %` : `${d.like} % like the picture${d.most === undefined ? "" : `, of ${d.most} % that are possible with the ${d.colours} colours of this program`}`}${d.strange ? ", but something lies on the paper that is not part of it" : ""}, compared on the screen by PKM; ${d.strokes} strokes, ${d.seconds} s${d.taken ? `; the user had the mouse ${d.taken}×, it went on afterwards` : ""}` : `not drawn: ${d.why}`;
+export const pictureText = (d: Drawn) => d.ok ? `${goodEnough(d) ? "done, the whole picture is there" : "drawn, but parts are still off: goes_on true draws only what is missing"}: ${d.like === undefined ? `brightness ${d.bright} %, contours ${d.lines} %` : `${d.like} % like the picture${d.most === undefined ? "" : `, of ${d.most} % that are possible with the ${d.colours} colours of this program${d.mixed ? `, ${d.mixed} of them mixed for this picture` : ""}`}`}${d.strange ? ", but something lies on the paper that is not part of it" : ""}, compared on the screen by PKM; ${d.strokes} strokes, ${d.seconds} s${d.taken ? `; the user had the mouse ${d.taken}×, it went on afterwards` : ""}` : `not drawn: ${d.why}`;

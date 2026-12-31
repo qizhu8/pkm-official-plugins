@@ -18,6 +18,7 @@ import { Enough, type Way } from "./enough.js";
 import { given, type Given, waysToGive } from "./give.js";
 import { type Beside, drawTogether, room } from "./four.js";
 import { drawPicture, type Drawn, keepWidths, PLACES, toolsOf, WAYS, type Width, widthsOf } from "./picture.js";
+import { keepMix, mixOf } from "./mix.js";
 import { fitting, runHis, type HisRun } from "./his.js";
 import { like, remap } from "./goon.js";
 import { ran } from "./made.js";
@@ -322,7 +323,7 @@ export class Loop {
           this.task.doing(null);
           this.m = this.take(got.manual);
         }
-        const tools = { ...got.tools, ...(pen && !got.tools.pen ? { pen } : {}) }, draws = (seconds: number, goesOn: boolean) => this.task.timed("act", drawPicture(this.task, { picture: this.file!, way, tools, manual: true, seconds, goesOn, ...(i && !goesOn ? { fresh: true } : {}) }, this.m));
+        const tools = { ...got.tools, ...(pen && !got.tools.pen ? { pen } : {}) }, draws = (seconds: number, goesOn: boolean) => this.task.timed("act", drawPicture(this.task, { picture: this.file!, way, tools, manual: true, own: true, seconds, goesOn, ...(i && !goesOn ? { fresh: true } : {}) }, this.m));
         r = await draws(this.task.timing.drawS ?? DRAW_S, false);
         if (r.ok && r.widths?.length) { await keepWidths(this.ctx, this.o.app, this.m, tools, r).catch(() => undefined); this.m = this.take(await manual(this.ctx, this.o.app) ?? this.m); }
         if (r.ok && r.like !== undefined && r.like < (r.most ?? 100) * .8 && !this.task.final) r = await draws(this.task.timing.drawS ?? MORE_S, true);
@@ -353,7 +354,7 @@ export class Loop {
     catch (error) { if (this.task.final || error instanceof Limit) throw error; this.note("not beside", { why: (error as Error).message }); return null; }
     finally { this.task.doing(null); }
     const tools = { ...got.tools, ...(pen && !got.tools.pen ? { pen } : {}) };
-    return this.task.timed("act", drawTogether(this.task, { windows, ways, picture: this.file!, seconds: this.task.timing.drawS ?? BESIDE_S, tools })).catch(error => { if (this.task.final) throw error; return ways.map(way => ({ ok: false, way, why: (error as Error).message })); });
+    return this.task.timed("act", drawTogether(this.task, { windows, ways, picture: this.file!, seconds: this.task.timing.drawS ?? BESIDE_S, tools, mix: mixOf(this.m) })).then(async r => { const d = r?.find(d => d.mix); if (d) { await keepMix(this.ctx, this.o.app, this.m, d); this.m = this.take(await manual(this.ctx, this.o.app) ?? this.m); } return r; }).catch(error => { if (this.task.final) throw error; return ways.map(way => ({ ok: false, way, why: (error as Error).message })); });
   }
   private aboutText(d: NonNullable<Divided["document"]>): string { const say = (b: Block) => clean(wordsOf(b).replace(/\{([a-z][a-z0-9_]*)\}/gi, (all, k: string) => this.given[k.toLowerCase()] ?? all), 60); return d.of ? fill(this.w.textOf, { app: d.of }) : fill(this.w.text, { what: say(d.blocks!.find(b => b.is === "title") ?? d.blocks!.find(b => b.is === "heading") ?? d.blocks!.reduce((a, b) => wordsOf(b).length > wordsOf(a).length ? b : a)), n: d.blocks!.length }); }
   /** A whole text on an empty page: how this program formats is learned first, on the same page; then it is written and read back. */
