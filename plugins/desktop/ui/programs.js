@@ -6,8 +6,9 @@
   const mark = (name, cls = "") => el("span", { className: `codicon codicon-${name} ${cls}`, ariaHidden: "true" }), icons = new Map(), called = p => p.names?.[0] ?? p.name;
   const icon = id => { if (!icons.has(id)) icons.set(id, call("programs.icon", { id }).then(r => r.data, () => null)); return icons.get(id); };
   /** The sign of a program, the same everywhere: its icon as Windows has it; without one its first letter. */
+  const letter = name => { const e = el("span", { className: "dc-letter" }); e.dataset.letter = [...name.trim()][0]?.toUpperCase() ?? "?"; return e; };
   const face = (p, name = p ? called(p) : "") => {
-    const at = el("span", { className: "dc-icon", ariaHidden: "true" }, el("span", { className: "dc-letter", textContent: [...name.trim()][0]?.toUpperCase() ?? "?" })), entry = p?.id || p?.path;
+    const at = el("span", { className: "dc-icon", ariaHidden: "true" }, letter(name)), entry = p?.id || p?.path;
     if (entry) void icon(entry).then(data => { if (data) at.replaceChildren(el("img", { src: `data:image/png;base64,${data}`, alt: "", draggable: false })); });
     return at;
   };
@@ -29,9 +30,9 @@
   function draw(r) {
     const twice = p => r.programs.some(x => x !== p && called(x) === called(p));
     found = r.programs;
-    list.replaceChildren(...(r.nearest ? [el("li", { className: "dc-say", textContent: found.length ? t("dc.which.nearest", { name: input.value }) : t("dc.which.none", { name: input.value }) })] : []), ...found.flatMap((p, i) => {
+    list.replaceChildren(...(r.path && !found.length ? [el("li", { className: "dc-say", textContent: t("dc.which.path", { path: r.path }), dir: "auto" })] : []), ...(r.nearest ? [el("li", { className: "dc-say", textContent: found.length ? t("dc.which.nearest", { name: input.value }) : t("dc.which.none", { name: input.value }) })] : []), ...found.flatMap((p, i) => {
       const more = [p.never ? t(`dc.which.never.${p.never}`) : "", p.manual?.of ? t("dc.which.known", p.manual) : "", p.window !== undefined ? p.title || t("dc.which.open.head") : "", p.maker ?? "", p.store ? t("dc.which.store") : "", p.path || p.exe].filter(Boolean).join("\n");
-      const li = el("li", { id: `which-${i}`, className: `${p.never ? "never" : ""}${p.window !== undefined ? " open" : ""}` }, face(p), el("span", {}, el("strong", { textContent: called(p), dir: "auto" }), twice(p) ? el("span", { className: "dc-small", textContent: p.path.split(/[\\/]/).at(-2) || p.exe, dir: "auto" }) : null), p.never ? mark("circle-slash") : p.manual?.of ? el("span", { className: "dc-small", textContent: `${p.manual.proven}/${p.manual.of}` }) : null);
+      const li = el("li", { id: `which-${i}`, className: `${p.never ? "never" : ""}${p.window !== undefined ? " open" : ""}` }, face(p), el("span", {}, el("strong", { textContent: called(p), dir: "auto" }), p.inside ? el("span", { className: "dc-small", textContent: p.inside, dir: "auto" }) : twice(p) ? el("span", { className: "dc-small", textContent: p.path.split(/[\\/]/).at(-2) || p.exe, dir: "auto" }) : null), p.never ? mark("circle-slash") : p.manual?.of ? el("span", { className: "dc-small", textContent: `${p.manual.proven}/${p.manual.of}` }) : null);
       Tip.set(li, more);
       li.setAttribute("role", "option"); li.setAttribute("aria-disabled", String(!!p.never));
       li.onpointerdown = e => { e.preventDefault(); pick(p); };
@@ -76,10 +77,18 @@
   }
   /** What he chose. A word that he only typed: taken when it is exactly one program's name, else he is asked "Do you mean this one?" here. */
   async function sure() {
+    if (chosen?.other) {
+      const p = chosen, asked = PKM.confirm({ title: t("dc.which.same", { name: called(p) }), message: `${p.other}\n${p.path || p.exe}`, ok: t("dc.which.yes"), cancel: t("dc.which.other") });
+      document.querySelector(".pkm-dialog h3")?.prepend(face(p), " ");
+      if (!await asked) { chosen = null; input.focus(); return null; }
+      await call("programs.bind", { program: { id: p.id } });
+      delete p.other;
+    }
     if (chosen) return chosen;
     const name = input.value.trim();
     if (!name) { input.focus(); return null; }
-    const { programs, nearest } = await call("programs.find", { q: name }), free = programs.filter(p => !p.never), low = s => s.trim().toLowerCase(), same = free.filter(p => [p.name, ...(p.names ?? [])].some(n => low(n) === low(name)));
+    const { programs, nearest, path } = await call("programs.find", { q: name }), free = programs.filter(p => !p.never), low = s => s.trim().toLowerCase(), same = free.filter(p => [p.name, ...(p.names ?? [])].some(n => low(n) === low(name)));
+    if (path) { if (free.length === 1) { pick(free[0]); return sure(); } if (!free.length) say(t("dc.which.path", { path })); else void ask(); return null; }
     if (!nearest && same.length && new Set(same.map(p => p.exe.toLowerCase())).size === 1) { pick(same[0]); return same[0]; }
     const best = free[0];
     if (!best) { say(t("dc.which.none", { name })); input.focus(); return null; }

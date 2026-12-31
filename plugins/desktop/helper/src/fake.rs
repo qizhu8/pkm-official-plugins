@@ -236,6 +236,7 @@ impl Desktop for SimBox {
     fn program_icon(&self, id: &str) -> Option<crate::core::frame::Bgra> { self.0.program_icon(id) }
     fn picture_file(&self) -> Box<dyn FnOnce() -> Option<String> + Send> { self.0.picture_file() }
     fn program_file(&self) -> Option<crate::core::programs::Program> { self.0.program_file() }
+    fn folder(&self, path: &str) -> Option<Vec<crate::core::portable::Exe>> { self.0.folder(path) }
     fn about(&self, pid: u32) -> Option<Value> { self.0.about(pid) }
     fn pressed(&self) -> Vec<String> { self.0.pressed() }
     fn move_to(&mut self, p: Point) {
@@ -312,6 +313,8 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         }
         "pick" => sim.picture = p["path"].as_str().map(String::from),
         "nothing" => sim.windows.clear(),
+        // Folders of portable programs: { "C:\\x": [["bin\\x.exe", size, has windows]] }.
+        "folders" => sim.folders = p["folders"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.as_array().into_iter().flatten().map(|e| crate::core::portable::Exe { at: e[0].as_str().unwrap_or("").into(), size: e[1].as_u64().unwrap_or(0), windows: e[2] == true }).collect())).collect(),
         "programs" => {
             let t = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
             sim.programs = p["programs"].as_array().into_iter().flatten().map(|v| crate::core::programs::Program { id: t(v, "id"), name: t(v, "name"), exe: t(v, "exe"), path: t(v, "path"), store: v["store"] == true }).collect();

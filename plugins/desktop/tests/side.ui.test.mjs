@@ -97,7 +97,7 @@ test("a program that is not where it was: a sign at the dock, and one question w
   await page.waitForTimeout(400);
   assert.equal(await label(), "<b>Label</b>, 2 of 4 functions proven, not at its place any more");
   assert.equal(await view.locator('#dock [data-key="p0"] img').count(), 1, "its own icon");
-  assert.equal(await view.locator('#dock [data-key="p1"] .dc-letter').innerText(), "W", "none: its first letter");
+  assert.equal(await view.locator('#dock [data-key="p1"] .dc-letter').getAttribute("data-letter"), "W", "none: its first letter");
   await first.click();
   await view.getByText("“<b>Label</b>” is not where it was. Which program is it now?").waitFor();
   assert.match(await view.locator("#app-head").innerText(), /Label/);
@@ -108,5 +108,24 @@ test("a program that is not where it was: a sign at the dock, and one question w
   await page.waitForTimeout(300);
   assert.equal(await label(), "<b>Label</b>, 2 of 4 functions proven");
   assert.ok(await view.locator("#learn-app").isHidden(), "asked once");
+  assert.deepEqual(e.errors, []);
+});
+
+test("a pasted path: the program of the folder with its icon; one that is known from another place is asked about once; nothing there is said", { timeout: 60_000 }, async t => {
+  const CAD = { id: "C:\\T\\FreeCAD\\bin\\freecad.exe", name: "freecad", exe: "freecad.exe", path: "C:\\T\\FreeCAD\\bin\\freecad.exe", inside: "bin\\freecad.exe", other: "C:\\old\\freecad.exe" };
+  const e = await shown(t, { width: 900, before: before + ` window.cad = ${JSON.stringify(CAD)}; window.programs = (m, a) => m === "programs.mine" ? real : m === "programs.icon" ? { data: null } : m === "programs.find" ? { programs: a.q.includes("FreeCAD") ? [cad] : [], more: 0, path: a.q } : {};` }), { view } = e, field = view.locator("#learn-app");
+  await e.tab("apps");
+  await view.locator("#dock .dc-plus").click();
+  await field.fill("D:\\nothing"); await view.getByText("There is no program at D:\\nothing.").first().waitFor();
+  await field.fill('"C:\\T\\FreeCAD"'); await view.locator("#which-0").getByText("bin\\freecad.exe").waitFor();
+  assert.match(await view.locator("#which-file").innerText(), /isn’t in the list/);
+  await e.picture("path"); await e.fits();
+  await view.locator("#which-0").click();
+  await view.locator("#learn-own").click();
+  await view.locator(".pkm-dialog").getByText(/is this the same program/).waitFor();
+  await e.picture("path-same");
+  await view.locator(".pkm-dialog .primary").click();
+  assert.match((await e.calls("programs\\.bind", 1))[0], /freecad\.exe/);
+  assert.match((await e.calls("learn\\.start", 1))[0], /freecad\.exe/);
   assert.deepEqual(e.errors, []);
 });

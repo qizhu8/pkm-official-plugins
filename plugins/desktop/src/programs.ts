@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { PluginContext } from "@pkm/sdk";
-import { idOf, type Manual, manuals, called, setData } from "./store.js";
+import { idOf, learn, type Manual, manuals, called, setData } from "./store.js";
 import type { HelperLink } from "./link.js";
 
 export interface Program {
@@ -18,12 +18,16 @@ export interface Program {
   /** What is known of it. */ manual?: { app: string; proven: number; of: number };
   /** His names for it, the first is what he likes to call it. */ names?: string[];
   maker?: string; version?: string;
+  /** Where it is in the folder he gave. */ inside?: string;
+  /** The manual of this file name is of a program at another place: is it the same one, moved or in a new version? */ other?: string;
 }
 /** As it is kept with the manual. */
 interface Kept { id?: string; exe: string; path?: string; maker?: string; version?: string }
 const same = (a?: string, b?: string) => !!a && !!b && a.replaceAll("/", "\\").toLowerCase() === b.replaceAll("/", "\\").toLowerCase();
 /** A manual is of one real program: the entry of Windows' list, or the file at its place. One that was written before that was kept: by the name of its file. */
-const isOf = (m: Manual, p: Program) => { const k = keptOf(m); return k?.id || k?.path ? !!k.id && k.id === p.id || same(k.path, p.path) : [...m.match, k?.exe ?? "", `${m.app}.exe`].some(x => x.toLowerCase() === p.exe.toLowerCase()); };
+const isOf = (m: Manual, p: Program) => { const k = keptOf(m); return k?.id || k?.path ? !!k.id && k.id === p.id || same(k.path, p.path) || starts(m, k, p) : [...m.match, k?.exe ?? "", `${m.app}.exe`].some(x => x.toLowerCase() === p.exe.toLowerCase()); };
+/** A portable program often has a small starter: what it opened, in its own folder, is the same program. */
+const starts = (m: Manual, k: Kept, p: Program) => !!k.path && !p.id && !!p.path && p.path.toLowerCase().startsWith(`${k.path.replace(/[\\/][^\\/]*$/, "").toLowerCase()}\\`) && m.match.some(x => x.toLowerCase() === p.exe.toLowerCase());
 const keptOf = (m: Manual) => (m.data.program as Kept | undefined) ?? null;
 export const namesOf = (m: Manual): string[] => Array.isArray(m.data.names) ? (m.data.names as string[]) : [];
 
@@ -98,6 +102,8 @@ const ICON_MS = 30 * 86_400_000, FRESH_MS = 5 * 60_000, OPEN_MS = 45_000;
 export class Programs {
   private installed: { at: number; all: Program[] } | null = null;
   private ready: { link: HelperLink; timer: NodeJS.Timeout } | null = null;
+  /** What was found by a path; an entry of the list only once it has a manual. */
+  private readonly files = new Map<string, Program>();
   private readonly icons = new Map<string, Promise<string | null>>();
   constructor(private readonly host: Host) {}
 
@@ -131,6 +137,7 @@ export class Programs {
       const more = { window: w.id, title: w.title, ...(a?.version ? { version: a.version } : {}), ...(a?.maker ? { maker: a.maker } : {}), ...(w.elevated ? { never: "admin" as const } : {}) };
       if (p) Object.assign(p, more); else all.push({ id: "", name: [a?.says, a?.product].find(n => n && !/\.exe$/i.test(n)) || w.title || w.app.replace(/\.exe$/i, ""), exe: w.app, path: a?.path ?? "", store: false, ...more, ...(neverOf(w.app, blocked, allowed, w.elevated)) });
     }
+    for (const p of all) { const m = books.find(x => x.app === idOf(p.exe)), k = m && keptOf(m); if (k?.path && (p.path || p.id) && !isOf(m!, p)) p.other = k.path; }
     for (const m of books) {
       const real = m.functions.filter(f => f.state !== "absent"), names = namesOf(m), its = all.filter(p => isOf(m, p));
       for (const p of its) Object.assign(p, { manual: { app: m.app, proven: real.filter(f => f.state === "proven").length, of: real.length }, ...(names.length ? { names } : {}) });
@@ -138,7 +145,17 @@ export class Programs {
     return all;
   }
   /** For the page: the first of what fits. With no match the nearest ones, said so. */
-  async find(q: string, most = 60): Promise<{ programs: Program[]; more: number; nearest?: true }> {
+  async find(q: string, most = 60): Promise<{ programs: Program[]; more: number; nearest?: true; /** He gave a path; nothing is there. */ path?: string }> {
+    if (/[\\/]|^\s*["“%]/.test(q)) {
+      const { blocked, allowed } = await this.host.blocked(), r = await (await this.helper()).request<{ path: string | null; programs: Array<Program & { never: Program["never"] | null }> }>("programs.at", { path: q, blocked, allowed }, 20_000);
+      const books = await manuals(this.host.ctx()), all = await this.all();
+      const programs = r.programs.map(({ never, ...p }): Program => {
+        const m = books.find(x => x.app === idOf(p.exe)), k = m && keptOf(m), had = all.find(x => same(x.path, p.path));
+        return { ...p, ...had, ...(p.inside ? { inside: p.inside } : {}), ...(never ? { never } : {}), ...(!had && k?.path && !isOf(m!, p) ? { other: k.path } : {}) };
+      });
+      for (const p of programs) this.files.set(p.id, p);
+      return { programs, more: 0, path: r.path ?? q.trim() };
+    }
     // What PKM does not work in is there only for whoever asks for it by name.
     const all = await this.all(), hits = search(all, q).filter(p => q.trim() || !p.never);
     if (hits.length || !q.trim()) return { programs: hits.slice(0, most), more: Math.max(0, hits.length - most) };
@@ -178,12 +195,16 @@ export class Programs {
   /** This manual is of this program from now on: his choice. */
   async bind(app: string, p: Program): Promise<void> {
     const ctx = this.host.ctx(), m = (await manuals(ctx)).find(x => x.app === app), now = { ...(m && isOf(m, p) ? keptOf(m) : {}), ...kept(p) };
-    if (m && JSON.stringify(keptOf(m)) !== JSON.stringify(now)) await setData(ctx, app, { program: now });
+    if (!m || JSON.stringify(keptOf(m)) === JSON.stringify(now)) return;
+    const moved = !!keptOf(m)?.path && !isOf(m, p);
+    await setData(ctx, app, { program: now });
+    // Another place may be another version: what was proven is to be checked again there.
+    if (moved && p.version && p.version !== m.version) await learn(ctx, app, { version: p.version });
   }
-  /** The manual under this file name belongs to another program that is still there. */
+  /** The manual of this file name is of a program at another place, and he has not said yet that it is the same one. */
   async taken(p: Program): Promise<string | null> {
     const m = (await manuals(this.host.ctx())).find(x => x.app === idOf(p.exe)), k = m && keptOf(m);
-    return m && (k?.id || k?.path) && !isOf(m, p) && (await this.all()).some(x => isOf(m, x)) ? k.path || k.exe : null;
+    return m && (k?.id || k?.path) && !isOf(m, p) ? k.path || k.exe : null;
   }
   /** Windows' own window to choose a file; he takes the time he needs. */
   async file(): Promise<Program | null> {
@@ -195,7 +216,7 @@ export class Programs {
   }
   /** The one of the list with this id, or with this open window. */
   async one(c: { id?: unknown; window?: unknown; exe?: string }): Promise<Program> {
-    const p = (await this.all()).find(x => c.exe ? x.exe.toLowerCase() === c.exe.toLowerCase() : c.id ? x.id === c.id : typeof c.window === "number" && x.window === c.window);
+    const p = (await this.all()).find(x => c.exe ? x.exe.toLowerCase() === c.exe.toLowerCase() : c.id ? x.id === c.id : typeof c.window === "number" && x.window === c.window) ?? (typeof c.id === "string" ? this.files.get(c.id) : undefined);
     if (!p) throw new Error("that program is not there any more; choose it again");
     if (p.never) throw new Error(`PKM does not work in ${p.name}`);
     return p;

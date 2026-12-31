@@ -1614,6 +1614,18 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 }
             }
             let (b, a) = (strings(&p["blocked"]), strings(&p["allowed"])); Ok(json!({ "programs": all.iter().map(|x| core::programs::told(x, &b, &a)).collect::<Vec<_>>() })) }
+        // What he typed or pasted is a path: the program there, or those of the folder.
+        "programs.at" => {
+            let Some(path) = core::portable::path_of(p["path"].as_str().unwrap_or(""), |n| std::env::var(n).ok()) else { return Some(Ok(json!({ "path": null, "programs": [] }))) };
+            let desktop = lock(&shared.desktop);
+            let all = match desktop.folder(&path) {
+                Some(all) => core::portable::choose(&path, all),
+                None if core::open::is_program(&path) && desktop.is_folder(&path) == Some(false) => { let exe = path.rsplit('\\').next().unwrap_or("").to_string(); vec![core::programs::Program { id: path.clone(), name: exe[..exe.len() - 4].into(), exe, path: path.clone(), store: false }] }
+                None => Vec::new(),
+            };
+            let (b, a) = (strings(&p["blocked"]), strings(&p["allowed"]));
+            Ok(json!({ "path": path, "programs": all.iter().map(|x| { let mut v = core::programs::told(x, &b, &a); v["inside"] = json!(x.path.strip_prefix(&path).unwrap_or("").trim_start_matches('\\')); v }).collect::<Vec<_>>() }))
+        }
         "programs.use" => { crate::core::open::choose(&p["programs"], true); Ok(json!({})) }
         "programs.icon" => Ok(lock(&shared.desktop).program_icon(p["entry"].as_str().unwrap_or("")).and_then(|i| png_of(&i)).map_or(Value::Null, |d| json!({ "data": d }))),
         // He takes his time: what else is asked, Stop too, does not wait for it.
