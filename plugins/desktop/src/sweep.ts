@@ -292,6 +292,12 @@ export class Text {
       if (text === this.want && (rows.lines !== look.lines || rows.high !== look.high || Math.abs(rows.right - look.right) > 12 || other(rows))) m.rows = rows.lines === look.lines && rows.high === look.high ? "the lines run in another way" : `${look.lines} lines ${look.high} px high became ${rows.lines}, ${rows.high} px high`;
       if (!m.text && !m.rows && !m.told.length && !m.opened.length) m.none = true;
       await this.back(t, was, look);
+      // The same lines in another shade: opening the menu alone may do that to what is selected.
+      if (m.rows === "the lines run in another way" && Math.abs(rows.right - look.right) <= 12 && t.via) {
+        await stage.send(this.key("CTRL", "A")); await stage.find(t.k); await stage.home(); await stage.rest(60); stage.last = null;
+        const bare = await this.rows();
+        if (Math.abs(bare.ink - rows.ink) <= look.ink * .03 || Math.abs(bare.ink - look.ink) > look.ink * .03) { delete m.rows; if (!m.text && !m.told.length && !m.opened.length) m.none = true; }
+      }
     } catch (error) {
       if (error instanceof Halt || error instanceof Interrupted) throw error;
       m.none = true; m.why = (error as Error).message;

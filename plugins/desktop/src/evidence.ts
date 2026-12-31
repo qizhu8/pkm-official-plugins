@@ -16,6 +16,8 @@ export const drifted = (role: string, was: string, is: string) => /^(list item|t
 export function signOf(check: Check, saw: string): string | null {
   if (!("changes" in check || "opens" in check || "text" in check)) return null;
   const s = saw.toLowerCase().replace(/\s+/g, " ").trim();
+  // A number that goes on by itself (a bar that fills) is seen after any press.
+  if ("changes" in check && s && !/\p{L}{3}/u.test(s)) return s.split("; ")[0];
   return s && /\p{L}{3}/u.test(s.replace(/stands in (text|edit|document|status bar)|is there|it was|new:/g, "")) ? s : null;
 }
 /** Of functions with one sign those that it does not belong to. */

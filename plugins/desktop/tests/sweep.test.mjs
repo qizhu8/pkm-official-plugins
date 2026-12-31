@@ -74,6 +74,6 @@ test("a viewer whose icons have no names: he is asked once, tips name them, and 
   const during = async e => { before = (await e.helper().request("sim.state")).solid; for (let i = 0; i < 300; i++) { const a = (await e.task(e.taskId)).trail?.asks; if (a) { asked++; await e.call("trail.answer", { taskId: e.taskId, ask: a.id, button: a.buttons[0].id }); return; } await new Promise(r => setTimeout(r, 50)); } };
   const env = await learn(t, "Solid", names(SOLID), { scene: { solid: true }, limit: 1, quick: true, ms: 80_000, during });
   assert.equal(asked, 1);
-  assert.deepEqual(Object.keys(SOLID).filter(n => env.of[n] !== "proven"), [], JSON.stringify(env.s.items.filter(i => i.state !== "proven")));
+  assert.deepEqual(Object.keys(SOLID).filter(n => env.of[n] !== "proven"), ["Properties"], "a button that does nothing is not proven: " + JSON.stringify(env.s.items.filter(i => i.state !== "proven")));
   assert.deepEqual((await env.helper().request("sim.state")).solid, before);
 });
