@@ -1,6 +1,7 @@
 PKM.i18n.register("ar", {
   "dc.answer": "أجب في «بحاجة إليك»",
   "dc.ask.placeholder": "ماذا أفعل على هذا الكمبيوتر؟",
+  "dc.ask.note": "يطلب PKM إذنك أولًا.",
   "dc.ask.start": "ابدأ",
     "dc.bad.screens": "لم تصل نقرة أو نقطة إلى مكانها بالضبط.",
   "dc.bad.across": "ضاع شيء في الطريق.",

@@ -109,7 +109,7 @@ export class Showing {
     try {
       link = await this.helper();
       const lang: Tongue = /^zh/i.test(String(p.lang ?? "")) ? "zh" : "en", asked = this.asked.find(a => a.id === p.asked), at = Date.now();
-      const rec: Recording = { schema: "pkm.desktop.record/v1", privacy: "private", id: randomUUID(), title: line(p.title, 120), clock: "epoch-ms", program: { exe: "", window: "" }, lang, startedAt: at, pauses: [], steps: [], notes: [],
+      const rec: Recording = { schema: "pkm.desktop.record/v1", privacy: "private", id: randomUUID(), plugin: this.host.version, title: line(p.title, 120), clock: "epoch-ms", program: { exe: "", window: "" }, lang, startedAt: at, pauses: [], steps: [], notes: [],
         ...(asked ? { asked: { id: asked.id, function: asked.function, ...(asked.why ? { why: asked.why } : {}) } } : {}) };
       const steps = new Steps(), live: Live = { rec, link, steps, lang, byUser: false, ended: false, off: () => undefined, skip: null, mic: false, talk: null, sound: null, notice: null, writing: null, cutting: new Set(), done: await this.holds(), shown: "", traces: [], heard: null, device: "", listened: null };
       live.off = link.onEvent(e => { if (this.live === live) this.event(live, e); });
@@ -381,7 +381,7 @@ export class Showing {
   list() {
     let ids: string[] = [];
     try { ids = fs.readdirSync(this.root); } catch { /* none yet */ }
-    return ids.flatMap(id => { try { const r = this.read(id), d = derive(r); return [{ id: r.id, title: r.title || d.parts.map(p => p.name).filter(Boolean).join(", "), program: r.program.product ?? r.program.exe, exe: r.program.exe, startedAt: r.startedAt, endedAt: r.endedAt ?? null, steps: r.steps.length, kept: d.parts.filter(p => p.kept && !p.kept.old).length, of: d.parts.length }]; } catch { return []; } }).sort((a, b) => b.startedAt - a.startedAt);
+    return ids.flatMap(id => { try { const r = this.read(id), d = derive(r); return [{ id: r.id, ...(r.plugin ? { plugin: r.plugin } : {}), title: r.title || d.parts.map(p => p.name).filter(Boolean).join(", "), program: r.program.product ?? r.program.exe, exe: r.program.exe, startedAt: r.startedAt, endedAt: r.endedAt ?? null, steps: r.steps.length, kept: d.parts.filter(p => p.kept && !p.kept.old).length, of: d.parts.length }]; } catch { return []; } }).sort((a, b) => b.startedAt - a.startedAt);
   }
   picture(id: unknown, step: unknown): Buffer | null { const s = this.read(id).steps.find(x => x.id === step); return s?.picture ? fs.readFileSync(path.join(this.folder(id), path.basename(s.picture.file))) : null; }
   rename(id: unknown, title: unknown) { return this.edit(id, r => { r.title = line(title, 120); }, false); }

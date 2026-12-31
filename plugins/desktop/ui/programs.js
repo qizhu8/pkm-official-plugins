@@ -4,11 +4,11 @@
   const t = (key, vars) => PKM.t(key, vars), call = (method, args = {}) => PKM.capability("pkm.desktop", method, args), words = error => error?.message ?? String(error);
   const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children.filter(Boolean)); return e; };
   const mark = (name, cls = "") => el("span", { className: `codicon codicon-${name} ${cls}`, ariaHidden: "true" }), icons = new Map(), called = p => p.names?.[0] ?? p.name;
+  const icon = id => { if (!icons.has(id)) icons.set(id, call("programs.icon", { id }).then(r => r.data, () => null)); return icons.get(id); };
   const picture = p => {
     const at = el("span", { className: "dc-icon", ariaHidden: "true" }, mark("window"));
     if (!p.id) return at;
-    if (!icons.has(p.id)) icons.set(p.id, call("programs.icon", { id: p.id }).then(r => r.data, () => null));
-    void icons.get(p.id).then(data => { if (data) at.replaceChildren(el("img", { src: `data:image/png;base64,${data}`, alt: "", width: 16, height: 16 })); });
+    void icon(p.id).then(data => { if (data) at.replaceChildren(el("img", { src: `data:image/png;base64,${data}`, alt: "", width: 16, height: 16 })); });
     return at;
   };
   let input = null, box = null, list = null, note = null, chosen = null, found = [], at = -1, asked = 0, soon = null, quiet = false, changed = () => undefined;
@@ -120,5 +120,7 @@
     show();
     return line;
   }
-  window.Chooser = { mount, sure, names, called, get chosen() { return chosen; }, get id() { return chosen && (chosen.id ? { id: chosen.id } : { window: chosen.window }); } };
+  /** Chosen in another place (the dock): as if he had picked it here. One whose program is not known is looked up by its name. */
+  const take = (p, name) => { chosen = p?.id ? p : null; input.value = chosen ? called(p) : name ?? ""; say(""); };
+  window.Chooser = { mount, sure, names, called, icon, take, get chosen() { return chosen; }, get id() { return chosen && (chosen.id ? { id: chosen.id } : { window: chosen.window }); } };
 })();

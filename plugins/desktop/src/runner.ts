@@ -267,7 +267,8 @@ async function seePage(task: DesktopTask): Promise<Page | null> {
 }
 
 /** Run a granted task until it ends. Never throws: failures end the task. */
-export async function runTask(ctx: PluginContext, task: DesktopTask, choice: ModelChoice, lang: "en" | "zh-hans" = "en", kept: { way: Way | null; keep: (way: Way) => void } = { way: null, keep: () => undefined }): Promise<void> {
+export async function runTask(ctx: PluginContext, task: DesktopTask, choice: ModelChoice, lang: "en" | "zh-hans" = "en", kept: { way: Way | null; keep: (way: Way) => void } = { way: null, keep: () => undefined },
+  /** Once, when a program was opened and nothing is done in it yet: true, somebody else did the task. */ taken?: (app: string) => Promise<boolean>): Promise<void> {
   /** A table: rows are repeated as the first one was done. */
   const lesson = task.record.job?.learn ? new Lesson(task, task.web ?? null, lang, kept.way, kept.keep) : null;
   const asker = task.record.asker;
@@ -453,6 +454,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   let inPage = !!task.web, words = false;
   /** The row is over, or goes on differently, after what the model did. */
   let turned: Went | null = null;
+  /** Programs whose manual was asked. */
+  const takes = new Set<string>();
   let shown = "", opened = "", acted = false, before: Line[] = [];
   const inThePage = async (args: any): Promise<string> => {
     words = args.read === true;
@@ -658,6 +661,12 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       if (want?.why === "asked" && !frame.ref) told.push("No picture: no window of the task is in front. Open or focus one.");
       if (!task.present()) { await task.idlePause(); continue; }
       wasThere = shown = frame.foreground.app;
+      if (taken && shown && !takes.has(shown) && !frame.foreground.refused && task.record.steps.some(s => s.status === "completed") && task.record.steps.every(s => s.actions.every(a => /^(open|focus)\b/.test(a)))) {
+        takes.add(shown);
+        const context = task.record.context ?? "";
+        if (await taken(shown)) return;
+        if (task.record.context && task.record.context !== context) told.push(task.record.context.slice(context.length).trim());
+      }
       [before, acted] = [[...lines], false];
       // How the tab of a page is called: opened again, in this task or a later one, it is found by that.
       const tab = opened && tree.lines.find(l => l.node.role === "tab item" && l.node.state === "selected")?.node.name;

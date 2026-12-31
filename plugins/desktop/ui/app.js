@@ -1,5 +1,5 @@
-// Tools › Desktop Control: Tasks (say what to do, what runs, what was done), Showroom (room.js: the tests) and User manuals (what PKM knows of
-// programs, and the jobs it does by itself). The list at the side belongs to the tab. The plugin does and keeps all of it; this page only shows it and passes the clicks on.
+// Tools › Desktop Control: Tasks (say what to do, what runs, one that is over), Showroom (room.js: the tests) and User manuals (what PKM knows of
+// programs, and the jobs it does by itself). The list at the side is one for all of them (known.js); only the right side changes. The plugin does and keeps all of it; this page only shows it and passes the clicks on.
 (() => {
   const $ = id => document.getElementById(id);
   const t = (key, vars) => PKM.t(key, vars);
@@ -8,15 +8,16 @@
   const icon = name => el("span", { className: `codicon codicon-${name}`, ariaHidden: "true" });
   const open = (route, surface) => parent.postMessage({ type: "pkm.open", route, ...(surface ? { surface } : {}) }, "*");
   const words = error => error?.message ?? String(error);
+  const again = x => { inApp = not = null; Known.leave(); $("goal").value = x.goal; go("tasks"); $("goal").focus(); };
   const date = at => new Date(at).toLocaleString(document.documentElement.lang || undefined, { dateStyle: "medium", timeStyle: "short" });
   const show = (id, on) => { $(id).hidden = !on; };
 
   // ---- tasks ----
   const FINAL = ["done", "failed", "stopped", "denied"];
-  const ICON = { done: "pass", failed: "error", stopped: "circle-slash", denied: "circle-slash" };
   let page = null, tasks = null, problem = "", jobs = null, banner = {}, runs = [];
-  /** What is chosen at the side, for each tab; and the tab, which stays when he comes back. */
-  const at = { tasks: "now" }, asked = new Set();
+  /** The tab stays when he comes back. `inApp`: the program of the dock this task is for; `not`: the one he took out of the box. */
+  const asked = new Set();
+  let inApp = null, not = null;
   let part = "tasks";
   try { part = localStorage.getItem("pkm.desktop.tab") || part; } catch { /* a sandboxed frame may have no storage */ }
 
@@ -50,11 +51,13 @@
     const over = (tasks ?? []).filter(x => FINAL.includes(x.state)), ids = new Set((tasks ?? []).map(x => x.id));
     return [...over.map(x => ({ id: x.id, title: nameOf(x), at: x.endedAt ?? x.createdAt, task: x })), ...runs.filter(r => !ids.has(r.task)).map(r => ({ id: r.task, title: r.title, at: r.at }))].sort((a, b) => b.at - a.at);
   }
+  const bin = id => { const b = Tip.set(el("button", { type: "button", className: "pkm-btn icon" }, icon("trash")), t("dc.jobs.delete")); b.setAttribute("aria-label", t("dc.jobs.delete")); b.onclick = () => void Known.drop([`task:${id}`]); return b; };
+  const link = id => { const b = Tip.set(el("button", { type: "button", className: "pkm-btn icon" }, icon("link")), t("dc.tree.link")); b.setAttribute("aria-label", t("dc.tree.link")); b.onclick = () => void Links.item(`task:${id}`).run(); return b; };
   function one({ id, title, at, task }) {
     const steps = (task?.steps ?? []).filter(s => s.intent), said = task?.result?.summary || (!task || ["done", "denied"].includes(task.state) ? "" : task.reason ?? ""), pictures = Saw.view(id), run = runs.find(r => r.task === id);
     const trail = Loop.steps(task), list = trail ? trail : steps.length ? el("details", { className: "pkm-details" }, el("summary", { textContent: t("dc.steps", { n: steps.length }) }), el("ol", {}, ...steps.map(s => el("li", { textContent: s.intent })))) : null;
     return [
-      el("div", { className: "dc-head" }, el("div", {}, el("h3", { textContent: title, dir: "auto" }), el("span", { className: "pkm-muted", textContent: [task && stateText(task), task && rows(task), date(at), run && Saw.count(run)].filter(Boolean).join(" · ") })), ...Saw.buttons(id)),
+      el("div", { className: "dc-head" }, el("div", {}, el("h3", { textContent: title, dir: "auto" }), el("span", { className: "pkm-muted", textContent: [task && stateText(task), task && rows(task), date(at), run && Saw.count(run)].filter(Boolean).join(" · ") })), ...(task && !task.job ? [(b => { b.onclick = () => again(task); return b; })(el("button", { type: "button", className: "pkm-btn", textContent: t("dc.tree.again") }))] : []), link(id), ...(Saw.buttons(id).length ? Saw.buttons(id) : [bin(id)])),
       // With pictures the results stand above them, check by check.
       ...(said && !pictures ? [el("p", { className: "dc-said", textContent: said, dir: "auto" })] : []), ...(pictures ? [pictures] : []), ...(list ? [list] : []),
     ];
@@ -86,42 +89,33 @@
     return [head(j.title, "", remove), el("ol", {}, ...j.steps.map(s => el("li", { textContent: s.holds ? t("dc.jobs.step", { step: s.purpose, sign: s.holds }) : s.purpose }))), el("p", { className: "pkm-muted", textContent: t("dc.jobs.text") }), ...(jobs.length > 1 ? [el("div", { className: "dc-row" }, all)] : [])];
   }
 
-  // ---- the list at the side ----
-  const chosen = PKM.multiSelect($("side"), { rows: "[data-key]:not([data-fixed])", onChange: () => bar() });
+  // ---- the list at the side: several chosen at once ----
+  const chosen = PKM.multiSelect($("known-list"), { rows: ".pkm-tree-item[data-key]:not([data-fixed])", onChange: () => bar() });
   function bar() {
     const n = chosen.keys.length;
     show("chosen", chosen.mode);
     $("chosen").firstElementChild.textContent = t("dc.saw.chosen", { n });
-    for (const id of ["saw-pictures", "saw-tasks"]) $(id).disabled = !n;
+    $("saw-pictures").disabled = !taskKeys().length;
+    $("saw-tasks").disabled = !n;
   }
-  /** `key`, `icon`, `title`, `meta`; `fixed`: not one of those that can be chosen together. */
-  function row({ key, icon: name, cls = "", label = "", title, meta, fixed }, active, pick) {
-    const mark = icon(`${name} ${cls}`), item = el("li", { className: `pkm-tree-item${active ? " active" : ""}`, tabIndex: 0 }, ...(fixed ? [] : [el("input", { type: "checkbox", className: "pkm-select-check", tabIndex: -1, ariaLabel: title })]), mark, el("span", { className: "pkm-title", textContent: title, title, dir: "auto" }), ...(meta ? [el("span", { className: "pkm-meta", textContent: meta })] : []));
-    if (label) { mark.removeAttribute("aria-hidden"); mark.setAttribute("role", "img"); mark.setAttribute("aria-label", label); }
-    if (active) item.setAttribute("aria-current", "true");
-    item.dataset.key = key;
-    if (fixed) item.dataset.fixed = "";
-    item.onclick = () => { pick(key); render(); };
-    item.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); item.onclick(); } };
-    return item;
-  }
-  const inTasks = () => {
-    const live = (tasks ?? []).filter(x => !FINAL.includes(x.state)), over = past();
-    if (at.tasks !== "now" && !over.some(p => p.id === at.tasks)) at.tasks = "now";
-    return { title: "dc.before", n: over.length, items: [{ key: "now", fixed: true, ...(live.length ? { icon: live.some(asks) ? "bell" : "loading", cls: live.some(asks) ? "" : "codicon-modifier-spin", title: t("dc.now"), meta: nameOf(live[0]) } : { icon: "add", title: t("dc.new") }) },
-      ...over.map(p => { const run = runs.find(r => r.task === p.id), look = p.task?.job?.items?.some(i => i.state === "check"); return { key: p.id, fixed: !run, icon: look ? "eye" : ICON[p.task?.state] ?? "device-camera", label: p.task ? stateText(p.task) : "", title: p.title, meta: [date(p.at), run?.asks ? t("dc.saw.wants") : ""].filter(Boolean).join(" · ") }; })] };
-  };
-  function side() {
-    for (const [id, on] of [["side-head", part !== "apps"], ["side", part !== "apps"], ["known-side", part === "apps"]]) show(id, on);
-    if (part === "apps") return;
-    const { title, n, items } = part === "room" ? Room.side() : inTasks(), now = part === "room" ? Room.at : at[part];
-    const pick = key => { if (part === "room") Room.pick(key); else at[part] = key; };
-    $("side-title").textContent = t(title);
-    $("side-n").textContent = String(n);
-    PKM.keep($("nav"), () => $("side").replaceChildren(...items.flatMap((x, i) => [...(x.group && x.group !== items[i - 1]?.group ? [el("li", { className: "pkm-tree-divider", textContent: x.group })] : []), row(x, x.key === now, pick)])));
-    show("choose", part === "tasks" && items.filter(x => !x.fixed).length > 1);
-    chosen.sync();
-    bar();
+  const taskKeys = () => chosen.keys.filter(k => k.startsWith("task:") && runs.some(r => `task:${r.task}` === k)).map(k => k.slice(5));
+  /** What only this page knows of: runs of the Showroom, and tasks of which only the pictures are left. */
+  const more = () => [...Room.items(), ...past().map(p => { const run = runs.find(r => r.task === p.id); return { id: `task:${p.id}`, kind: "task", app: "", program: "", what: p.title, state: run?.asks ? "asks" : p.task ? p.task.state === "denied" ? "stopped" : p.task.state : "done", at: p.task?.createdAt ?? p.at }; })];
+
+  // ---- the one box: in a program of the dock, or one the words speak of ----
+  const program = () => inApp ? Known.program(inApp) : (r => r && r.id !== not ? r : null)(Known.named($("goal").value));
+  function box() {
+    const r = program(), into = $("ask-in"), lang = document.documentElement.lang;
+    // What he wrote there stays while the page is drawn anew.
+    if (into.dataset.of === (r?.id ?? "") && into.dataset.lang === lang && into.childElementCount) return;
+    into.dataset.of = r?.id ?? ""; into.dataset.lang = lang;
+    if (!r) { const i = Tip.set(el("button", { type: "button", className: "pkm-btn icon" }, icon("info")), t("dc.ask.note"), t("dc.empty")); i.setAttribute("aria-label", t("dc.ask.note")); into.replaceChildren(i); return; }
+    const x = el("button", { type: "button" }, icon("close")), chip = Tip.set(el("span", { className: "pkm-chip dc-chip" }, icon("book"), el("span", { textContent: r.name, dir: "auto" }), x), t("dc.ask.manual", { name: r.name }), t("dc.loop.note"));
+    x.setAttribute("aria-label", t("dc.ask.without", { name: r.name }));
+    x.onclick = () => { not = r.id; inApp = null; render(); $("goal").focus(); };
+    const most = el("input", { id: "ask-most", className: "pkm-input", type: "number", min: 1, max: 300, step: 1, value: "20" });
+    most.setAttribute("aria-label", t("dc.learn.most"));
+    into.replaceChildren(chip, el("label", { className: "dc-row dc-credits" }, most, el("span", { className: "pkm-muted", textContent: t("dc.tree.unit") })));
   }
 
   function render() {
@@ -132,10 +126,14 @@
     for (const b of $("parts").children) { b.hidden = !has[b.dataset.value]; b.setAttribute("aria-selected", String(b.dataset.value === part)); }
     show("parts", has.room || has.apps);
     for (const s of document.querySelectorAll("[data-part]")) s.hidden = s.dataset.part !== part;
-    side();
-    const past1 = at.tasks === "now" ? null : past().find(p => p.id === at.tasks), now = !past1;
-    show("ask", now && page?.possible && !live.length);
-    Loop.render();
+    Known.ready();
+    Known.side();
+    bar();
+    const id = Known.tab === "tasks" ? Known.at.slice(5) : null, past1 = id && !live.some(x => x.id === id) ? past().find(p => p.id === id) ?? (Known.task ? { id, title: nameOf(Known.task), at: Known.task.endedAt ?? Known.task.createdAt, task: Known.task } : null) : null, now = !past1, free = now && page?.possible && !live.length;
+    show("ask", free);
+    if (free) box();
+    show("dock", part === "apps" || part === "tasks" && free && Known.any);
+    if (part === "tasks" && free) Known.row($("dock"), { chosen: program()?.id ?? null, pick: r => { [inApp, not] = program()?.id === r ? [null, r] : [r, null]; render(); $("goal").focus(); } });
     show("not-here", now && page && !page.possible);
     if (page && !page.possible) {
       $("not-here-text").textContent = page.windows.length ? t("dc.else.online", { names: page.windows.join(", ") }) : t("dc.else.none");
@@ -145,10 +143,7 @@
     show("problem", now && problem);
     show("running", now && live.length);
     $("running").replaceChildren(...live.map(running));
-    show("empty", now && page?.possible && tasks && !live.length);
-    $("saw-n").textContent = Saw.all();
-    show("saw", now && runs.length && !live.length);
-    show("saw-all", runs.some(r => !r.keep && !r.running));
+    show("ask-more", runs.some(r => !r.keep && !r.running));
     show("one", past1);
     if (past1) {
       // What he opened stays open while it is drawn again.
@@ -163,7 +158,7 @@
     const goal = $("goal");
     goal.placeholder = t("dc.ask.placeholder");
     goal.setAttribute("aria-label", goal.placeholder);
-    for (const [id, key] of [["settings", "dc.settings"], ["choose", "dc.saw.choose"], ["saw-pictures", "dc.saw.pictures"], ["saw-tasks", "dc.saw.tasks"], ["unchoose", "dc.saw.close"]]) { $(id).title = t(key); $(id).setAttribute("aria-label", t(key)); }
+    for (const [id, key] of [["settings", "dc.settings"], ["ask-more", "dc.tree.more"], ["saw-pictures", "dc.saw.pictures"], ["saw-tasks", "dc.saw.tasks"], ["unchoose", "dc.saw.close"]]) { $(id).title = t(key); $(id).setAttribute("aria-label", t(key)); }
     $("begin").disabled = !goal.value.trim();
   }
   async function forget(button, question, args) {
@@ -178,10 +173,11 @@
     } catch (error) { problem = words(error); }
     runs = await Saw.refresh();
     // Somebody asks to see them: that is why the page was opened.
-    for (const r of runs) if (r.asks && !asked.has(r.task)) { asked.add(r.task); [part, at.tasks] = ["tasks", r.task]; }
+    for (const r of runs) if (r.asks && !asked.has(r.task)) { asked.add(r.task); Known.pick(`task:${r.task}`); }
     render();
   }
-  $("goal").oninput = () => { $("begin").disabled = !$("goal").value.trim(); };
+  $("goal").oninput = () => { $("begin").disabled = !$("goal").value.trim(); if (!$("goal").value) not = null; const r = program()?.id ?? ""; if (r !== ($("ask-in").dataset.of ?? "")) render(); };
+  $("ask-more").onclick = () => PKM.menu.context($("ask-more"), [{ label: `${t("dc.saw.all")} (${Saw.all()})`, icon: "trash", danger: true, run: () => void Saw.clear($("ask-more")) }]);
   $("goal").onkeydown = event => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); $("ask").requestSubmit(); } };
   $("ask").onsubmit = async event => {
     event.preventDefault();
@@ -189,7 +185,8 @@
     if (!goal || $("begin").disabled) return;
     const restore = PKM.busy($("begin"));
     problem = "";
-    try { await Loop.start(goal) || await call("user.start", { goal }); $("goal").value = ""; at.tasks = "now"; } catch (error) { problem = words(error); } finally { restore(); await refresh(); }
+    const r = program();
+    try { await call("user.start", { goal, ...(r ? { ...(r.program?.id ? { program: { id: r.program.id } } : { app: r.program?.exe ?? r.name }), credits: Number($("ask-most").value) || 20 } : {}) }); $("goal").value = ""; inApp = not = null; Known.leave(); } catch (error) { problem = words(error); } finally { restore(); await refresh(); }
   };
   $("settings").onclick = () => open("pkm.settings/settings", "pkm.desktop");
   $("ask-chat").onclick = () => open("pkm.chat/chat");
@@ -198,18 +195,20 @@
   let soon = null;
   PKM.events(["desktop.task.changed", "desktop.task.ended"], () => { soon ??= setTimeout(() => { soon = null; void refresh(); }, 400); });
 
-  PKM.tabs($("parts"), value => { part = value; chosen.setMode(false); try { localStorage.setItem("pkm.desktop.tab", part); } catch { /* as above */ } render(); });
-  $("choose").onclick = () => chosen.setMode(!chosen.mode);
+  const go = value => { if (part !== value) { part = value; chosen.setMode(false); try { localStorage.setItem("pkm.desktop.tab", part); } catch { /* as above */ } } render(); };
+  // The tab he is on once more: away from what was opened there, to what one does there.
+  $("parts").addEventListener("click", e => { const value = e.target.closest("button")?.dataset.value; if (value === part && Known.tab === value) { if (value === "room") void Room.pick("now"); if (value !== "apps") Known.leave(); } }, true);
+  PKM.tabs($("parts"), go);
   $("unchoose").onclick = () => chosen.setMode(false);
-  const away = what => async e => { const keys = chosen.keys; chosen.setMode(false); await Saw.away(e.currentTarget, what, keys); };
-  $("saw-pictures").onclick = away("pictures");
-  $("saw-tasks").onclick = away("run");
+  $("saw-pictures").onclick = async e => { const keys = taskKeys(); chosen.setMode(false); await Saw.away(e.currentTarget, "pictures", keys); };
+  $("saw-tasks").onclick = async () => { const keys = chosen.keys; chosen.setMode(false); await Known.drop(keys); };
   Room.changed = render;
+  Room.leaves = () => { if (Known.tab === "room") Known.leave(); };
   // "I'll show it" (show.js): while he is at it, the rest of this tab waits.
+  /** A link was followed. */
+  Links.opens = id => Known.refresh().then(() => Known.pick(id));
   WithMe.mount($("with-me-here"), { button: $("with-me"), program: () => Chooser.sure(), changed: possible => show("with-me-here", possible), busy: on => { $("app").style.display = on ? "none" : ""; $("learn-own").classList.toggle("primary", !on); }, opens: id => { if (id) Known.pick(`rec:${id}`); else void Known.follow(); } });
-  Known.mount({ changed: render, jobs: () => jobs ?? [], job, page: (app, p) => inside({ app }, p), undo: Saw.undo, task: x => one({ id: x.id, title: nameOf(x), at: x.endedAt ?? x.createdAt, task: x }),
-    /** The same once more: he reads it and presses Start himself. */
-    again: x => { document.querySelector('#parts [data-value="tasks"]').click(); at.tasks = "now"; $("goal").value = x.goal; render(); $("goal").focus(); } });
+  Known.mount({ changed: render, more, chosen, jobs: () => jobs ?? [], job, page: (app, p) => inside({ app }, p), undo: Saw.undo, again, go: (tab, id) => { if (tab === "room" && id) void Room.pick(id.slice(5)); go(tab ?? part); } });
 
   addEventListener("pkm:locale", render);
   PKM.onShow(() => { page = null; void refresh(); void Room.refresh(); });

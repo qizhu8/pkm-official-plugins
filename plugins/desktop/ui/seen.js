@@ -154,7 +154,7 @@ const Saw = (() => {
   }
   const count = run => t(run.pictures === 1 ? "dc.saw.size1" : "dc.saw.size", { n: run.pictures, size: size(run.bytes) });
   const all = () => runs.length ? t(runs.length === 1 ? "dc.saw.total1" : "dc.saw.total", { n: runs.length, size: size(total) }) : "";
-  $("saw-all").onclick = e => { const some = runs.filter(r => !r.keep && !r.running).map(r => r.task); return some.length ? away(e.currentTarget, "pictures", some) : undefined; };
+  const clear = b => { const some = runs.filter(r => !r.keep && !r.running).map(r => r.task); return some.length ? away(b, "pictures", some) : undefined; };
   addEventListener("pkm:locale", () => bodies.clear());
-  return { refresh, view, buttons, away, count, all, enlarge, undo };
+  return { refresh, view, buttons, away, clear, count, all, enlarge, undo };
 })();
