@@ -34,6 +34,8 @@ pub struct Basics {
     tab: usize,
     asks: bool,
     pub paper: Vec<[u8; 3]>,
+    /// The papers of the windows of Paint that were there before the one in front.
+    pub papers: Vec<Vec<[u8; 3]>>,
     history: Vec<Vec<[u8; 3]>>,
     pub tool: String,
     pub colour: [u8; 3],
@@ -59,7 +61,7 @@ impl SimDesktop {
     /// VS Code is in front, his Notepad is open; the others are started.
     pub fn show_basics(&mut self, loses: Option<char>, nameless: bool) {
         self.windows.clear();
-        self.basics = Some(Basics { single: false, restores: false, nokeys: false, mute: false, inked: false, blank: false, real: None, calc: None, note: None, sum: Default::default(), fresh: true, display: "0".into(), tabs: vec![("mine.txt".into(), "my own words".into())], tab: 0, asks: false, paper: vec![[255; 3]; (PAPER.width * PAPER.height) as usize],
+        self.basics = Some(Basics { single: false, restores: false, nokeys: false, mute: false, inked: false, blank: false, papers: Vec::new(), real: None, calc: None, note: None, sum: Default::default(), fresh: true, display: "0".into(), tabs: vec![("mine.txt".into(), "my own words".into())], tab: 0, asks: false, paper: vec![[255; 3]; (PAPER.width * PAPER.height) as usize],
             history: Vec::new(), tool: "Brushes".into(), colour: [0; 3], last: None, menu: false, loses, nameless, future: Vec::new(), notes: Default::default(), typing: false, renamed: None, tip: None, from: None });
         self.windows.push(win("Code.exe", "work - Visual Studio Code", Rect { x: 0, y: 0, width: 1280, height: 780 }, [30, 30, 30], Vec::new()));
         self.windows.push(win(NOTE, "mine.txt - Notepad", Rect { x: 60, y: 40, width: 700, height: 480 }, [250, 250, 250], Vec::new()));
@@ -114,6 +116,11 @@ impl SimDesktop {
             }
             _ => return false,
         };
+        if let Some(b) = self.basics.as_mut().filter(|_| app == PAINT && self.windows.iter().any(|w| w.app == PAINT)) {
+            let clean = vec![[255; 3]; b.paper.len()];
+            b.papers.push(std::mem::replace(&mut b.paper, clean));
+            (b.history, b.future, b.last, b.from, b.menu) = (Vec::new(), Vec::new(), None, None, false);
+        }
         self.windows.insert(0, win(app, title, at, colour, Vec::new()));
         // A few points only: no sample of the paper falls on them.
         if let Some(b) = self.basics.as_mut().filter(|b| b.inked && app == PAINT) { for q in 0..9 { b.paper[((41 + q / 3) * PAPER.width + 37 + q % 3) as usize] = [0; 3] } }
