@@ -3,6 +3,11 @@
 ## 0.7.0-beta.27
 
 - **Names of your files are covered in every picture a model gets**: in the title, on tabs, in the status bar, in lists of files and of what was open last, and in fields with a path. A name you say in your task stays. While PKM learns a program, these names are left out of the words as well, and a question for the web has only the program, its maker and the function.
+- **"Proven" says less, and is true.** What PKM typed itself, a row that was only selected along with something else, a dialog that merely opened, and one sign seen for two different functions no longer prove anything. Entries of your manuals that rested on such a sign are marked *check again*.
+- **Exploring no longer stops half way**: when a help window comes to the front, a dialog opens a moment late, or one button is gone, PKM goes back to the program and on with the next one. After each trial the window has to be as it was before; what was left in PKM's own page is deleted.
+- **In a paint program** the colour picker, zoom and crop no longer spoil what is tried after them.
+- **Switches in a menu** are read there, so that turning them on can be proven.
+- **Viewers without a page of their own** (3D parts): PKM asks once whether it may try the buttons on what is open. The pointer rests on icons without a name, and what the tip says is their name from then on. What a button or the mouse does to the view is measured in the picture; the view is brought back.
 
 ## 0.7.0-beta.26
 
