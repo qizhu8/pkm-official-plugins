@@ -16,7 +16,7 @@ export type Spot = [number, number];
 /** Places are parts of the paper, from 0,0 at its upper left to 1,1. */
 export type Step = { press: string } | { key: string } | { drag: Spot[] } | { point: Spot } | { type: string } | { set: string; to: number } | { wait: number };
 export type Shape = "drag" | "line" | "rectangle" | "ellipse" | "point" | "area" | "shape";
-export type Check = { ink: Shape; colour?: string; filled?: boolean } | { gone: true } | { picture: string } | { selected: string } | { text: string; in?: string } | { size: true } | { opens: string } | { width: "more" | "less" } | { value: string; is: "more" | "less" } | { changes: string };
+export type Check = { ink: Shape; colour?: string; filled?: boolean; /** So many px broad the line is wished. */ broad?: number } | { gone: true } | { picture: string } | { selected: string } | { text: string; in?: string } | { size: true } | { opens: string } | { width: "more" | "less" } | { value: string; is: "more" | "less" } | { changes: string };
 export interface Plan { name: string; zh?: string; area: string; role?: string; expect: string; before?: Step[]; steps: Step[]; check: Check; undo?: Step[]; cautions?: Array<{ kind?: string; text: string }>; from?: string }
 /** `blocked`: it could not even be done, which says nothing about the function. */
 export type Verdict = "proven" | "partly" | "not-seen" | "not-tried" | "blocked" | "stopped";
@@ -326,7 +326,8 @@ export class Stage {
   }
 
   /** A new window of the program, else an empty tab of its own, or why there is none: a document of his that is open is never touched. */
-  async open(app: string, ms = 15_000): Promise<void> {
+  async open(name: string, ms = 15_000): Promise<void> {
+    const app = this.task.opens?.[name.toLowerCase()] ?? name;
     this.tab = null; this.docs = undefined; this.asked = app; this.his = null; this.proven = false;
     const all = await this.windows(), before = this.before = new Set(all.map(w => w.window)), his = all.filter(w => w.app.toLowerCase() === app.toLowerCase()), tabbed = Date.now() + 2500;
     let asked = false;
@@ -733,6 +734,44 @@ export class Stage {
     for (const t of [...first ? [first] : [], ...all]) for (const m of `${t.value ?? ""} ${t.name}`.matchAll(/-?\d+(?:[,\u00a0\u202f ]\d{3})*(?:\.\d+)?(?:e[+-]?\d+)?/gi)) if (plain(m[0]).startsWith(like)) return m[0];
     return null;
   }
+  /** How broad the last stretch of a line is, in px: the middle one of three cuts across it. */
+  private async across(p: Paper, way: Spot[]): Promise<number> {
+    const [a, b] = [this.spot(p, way.at(-2)!), this.spot(p, way.at(-1)!)], len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, n = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len], half = 90, all: number[] = [];
+    for (const t of [.35, .5, .65]) {
+      const mid = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], r = await this.paper(Array.from({ length: half * 2 + 1 }, (_, i) => [Math.round(mid[0] + n[0] * (i - half)), Math.round(mid[1] + n[1] * (i - half))])), ink = r.at.map(x => far(x, r.colour) > INK);
+      let k = half, m = half;
+      while (k > 0 && ink[k - 1]) k--;
+      while (m < half * 2 && ink[m + 1]) m++;
+      all.push(ink[half] ? Math.max(1, m - k - 1) : 0);
+    }
+    return all.sort((x, y) => x - y)[1];
+  }
+  /** The same for a line that stands there; null: no line of two ends. */
+  async broad(steps: Step[]): Promise<number | null> { const way = this.way(steps), p = await this.paper(); return p.paper && way.length > 1 ? this.across(p, way) : null; }
+  /**
+   * How broad this tool draws with the slider at these parts of its way: a short stroke for each, in a place of its own, all in one go; measured, and taken back.
+   * `frame`: the tool makes a closed shape, and what counts is its edge.
+   */
+  async scale(slider: string, tool: string | undefined, frame: boolean, places: readonly number[]): Promise<Array<{ to: number; px: number }>> {
+    if (tool) { await this.press(tool); await new Promise(r => setTimeout(r, 200)); }
+    const p = await this.needPaper(), t = await this.find(slider), [w, h] = t.size ?? [0, 0], was = await this.numberOf(slider), part = .9 / places.length, half = 70;
+    if (t.role !== "slider" || !w) return [];
+    const at = (v: number) => h > w ? [t.at[0], Math.round(t.at[1] - h * (v - .5))] : [Math.round(t.at[0] + w * (v - .5)), t.at[1]], from = (i: number): Spot => [.05 + part * (i + .15), .4], to = (i: number): Spot => [.05 + part * (i + .75), frame ? .6 : .4];
+    const strokes = places.map((v, i) => { const [x, y] = at(v), [a, b] = [this.spot(p, from(i)), this.spot(p, to(i))], n = 10; return { id: String(i), quiet: true, do: [{ type: "path", space: "screen", path: [[x, y], [x + 1, y + 1], [x, y]], gapUs: 15_000 }, { type: "path", space: "screen", path: [a, ...Array.from({ length: n + 1 }, (_, k) => [Math.round(a[0] + (b[0] - a[0]) * k / n), Math.round(a[1] + (b[1] - a[1]) * k / n)]), b], gapUs: 12_000 }] }; });
+    // A cut across the stroke, or across the left edge of the shape. A point also has ink when one beside it has: 1 px more on either side.
+    const cut = places.flatMap((_, i) => { const [a, b] = [this.spot(p, from(i)), this.spot(p, to(i))]; return Array.from({ length: half * 2 + 1 }, (_, k) => frame ? [a[0] + k - half, Math.round((a[1] + b[1]) / 2)] : [Math.round((a[0] + b[0]) / 2), a[1] + k - half]); });
+    // What stands there already is his, or an earlier part of the task: only what is new counts, and no more is taken back than was drawn.
+    const there = await this.paper(cut), news = (seen: Paper) => seen.at.map((x, i) => far(x, there.at[i]) > INK);
+    this.over = true;
+    const r = await this.task.link.request<{ status: string }>("batch", { steps: strokes }, 30_000);
+    if (r.status !== "completed") throw new Interrupted(r.status);
+    await new Promise(r => setTimeout(r, 150));
+    const ink = news(await this.paper(cut)), out = places.flatMap((v, i) => { const line = ink.slice(i * (half * 2 + 1), (i + 1) * (half * 2 + 1)); let a = half, b = half; if (!line[half]) return []; while (a > 0 && line[a - 1]) a--; while (b < half * 2 && line[b + 1]) b++; return [{ to: v, px: Math.max(1, b - a - 1) }]; });
+    for (let n = 0; n < places.length && news(await this.paper(cut)).some(Boolean); n++) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await new Promise(r => setTimeout(r, 120)); }
+    if (was !== undefined) await this.slideTo(slider, was);
+    return out;
+  }
+
   /** Whether it is so now, and in words what was read. */
   is(plan: Plan, start: { size?: number[]; /** How wide the same line is without what is new. */ width?: number; number?: number; numbers?: Map<string, number>; /** All that was there, and what one control said. */ there?: Thing[]; told?: string; texts: string[]; /** What `was(plan)` said before the steps: in a task there is other ink already, and only what changed counts. */ was?: Array<number[] | null> }): Promise<{ yes: boolean; saw: string; measured?: Record<string, unknown> }> { return this.time.during("judge", () => this.isSo(plan, start)); }
   private async isSo(plan: Plan, start: Parameters<Stage["is"]>[1]): Promise<{ yes: boolean; saw: string; measured?: Record<string, unknown> }> {
@@ -749,22 +788,16 @@ export class Stage {
       const saw = `${on} of ${w.ink.length} places on the way have ink${w.bare.length ? `, ${off} of ${w.bare.length} beside it` : ""}${mid ? `, colour ${mid.join(",")}` : ""}`, measured = { on, of: w.ink.length, beside: off, bare: w.bare.length, colour: mid };
       if ("gone" in c) return { yes: on === 0, saw, measured };
       const hue = c.colour ? HUES[c.colour.toLowerCase()] : undefined;
-      return { yes: on >= w.ink.length * .8 && off <= w.bare.length * .15 && (!c.colour || !!mid && !!hue?.(mid[0], mid[1], mid[2])), saw: `${saw}${c.colour && mid ? hue ? hue(mid[0], mid[1], mid[2]) ? ` (${c.colour})` : ` (not ${c.colour})` : ` (“${c.colour}” cannot be measured)` : ""}`, measured };
+      // How broad it became, when that was asked for.
+      const broad = c.broad && way.length > 1 && /^(line|drag)$/.test(shape) && on ? await this.across(p, way) : null, fits = broad === null || Math.abs(broad - c.broad!) <= Math.max(2, c.broad! * .35);
+      return { yes: fits && on >= w.ink.length * .8 && off <= w.bare.length * .15 && (!c.colour || !!mid && !!hue?.(mid[0], mid[1], mid[2])), saw: `${saw}${c.colour && mid ? hue ? hue(mid[0], mid[1], mid[2]) ? ` (${c.colour})` : ` (not ${c.colour})` : ` (“${c.colour}” cannot be measured)` : ""}${broad === null ? "" : `, ${broad} px broad${fits ? "" : `, not ${c.broad}`}`}`, measured };
     }
     if ("picture" in c) return { yes: false, saw: "" };
     if ("size" in c) { const p = await this.paper(), same = !p.paper || !start.size || Math.abs(p.paper[2] - start.size[2]) < 3 && Math.abs(p.paper[3] - start.size[3]) < 3; return { yes: !same, saw: `paper ${p.paper ? `${p.paper[2]} × ${p.paper[3]}` : "not found"}`, measured: { size: p.paper } }; }
     if ("width" in c) {
       const p = await this.paper(), way = this.way(plan.steps);
       if (!p.paper || way.length < 2) return { yes: false, saw: "no line to measure" };
-      const [a, b] = [this.spot(p, way.at(-2)!), this.spot(p, way.at(-1)!)], len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, n = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len], half = 90, all: number[] = [];
-      for (const t of [.35, .5, .65]) {
-        const mid = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], r = await this.paper(Array.from({ length: half * 2 + 1 }, (_, i) => [Math.round(mid[0] + n[0] * (i - half)), Math.round(mid[1] + n[1] * (i - half))])), ink = r.at.map(x => far(x, r.colour) > INK);
-        let k = half, m = half;
-        while (k > 0 && ink[k - 1]) k--;
-        while (m < half * 2 && ink[m + 1]) m++;
-        all.push(ink[half] ? Math.max(1, m - k - 1) : 0);
-      }
-      const width = all.sort((x, y) => x - y)[1], was = start.width;
+      const width = await this.across(p, way), was = start.width;
       return { yes: !!was && width > 0 && (c.width === "more" ? width >= was * 1.4 && width - was >= 2 : width <= was * .7 && was - width >= 2), saw: `the line is ${width} px wide${was === undefined ? "" : `, ${was} px without this`}`, measured: { width, ...(was === undefined ? {} : { was }) } };
     }
     if ("value" in c) {
@@ -991,7 +1024,7 @@ export class Stage {
     });
   }
   checkWords(c: Check): string {
-    if ("ink" in c) return `${{ drag: "ink along the way that was drawn", line: "a straight line between both ends", rectangle: "the four sides of a rectangle, nothing inside", shape: "a closed shape from one corner to the other", ellipse: "an oval, nothing inside", point: "ink at that place", area: "colour all around the place that was clicked" }[c.ink]}${c.filled ? ", filled" : ""}${c.colour ? `, in ${c.colour}` : ""}`;
+    if ("ink" in c) return `${{ drag: "ink along the way that was drawn", line: "a straight line between both ends", rectangle: "the four sides of a rectangle, nothing inside", shape: "a closed shape from one corner to the other", ellipse: "an oval, nothing inside", point: "ink at that place", area: "colour all around the place that was clicked" }[c.ink]}${c.filled ? ", filled" : ""}${c.colour ? `, in ${c.colour}` : ""}${c.broad ? `, about ${c.broad} px broad` : ""}`;
     if ("gone" in c) return "what was drawn last is gone";
     if ("picture" in c) return `the picture is ${c.picture}`;
     if ("selected" in c) return `“${this.thing(c.selected).name}” is chosen`;

@@ -7,7 +7,7 @@ import type { Entry, Manual as Told } from "./manual.js";
 import type { Item, Session } from "./explore.js";
 import { again, type Caution, type Fn, groups, idOf, type Manual, type Way } from "./store.js";
 
-export type StageName = "where" | "use" | "result" | "undo" | "settings" | "limits";
+export type StageName = "where" | "use" | "result" | "effect" | "undo" | "settings" | "limits";
 export interface Stage { stage: StageName; state: "open" | "said" | "proven"; text?: string; at?: number; saw?: string; version?: string }
 /** Why something did not work, as a code with a name; the words are the page's. The technical reason stands beside it, for "Copy result" only. */
 export interface Say { is: "covered" | "notSure" | "gone" | "nothing" | "before" | "mayHarm" | "notThere" | "notEmpty" | "openAlready" | "noWindow" | "limit" | "you" | "ended" | "taken" | "noPlan" | "paused" | "other"; name?: string; /** It ended the run. */ twice?: true }
@@ -52,6 +52,8 @@ export function stagesOf(f: Fn): Stage[] {
   const names = [...new Set((m.elements ?? []).map(e => e.name?.trim()).filter(n => !!n))].join(" › "), back = m.back ?? "";
   // Where it is was read from the program itself, whatever came of the steps.
   return [is("where", names || (f.steps.length ? f.steps[0] : undefined), !!names || fresh), is("use", f.steps.length ? String(f.steps.length) : undefined, fresh), is("result", f.check || undefined, fresh),
+    // That a setting can be set says nothing yet of what it changes.
+    ...(f.kind === "mode" || f.effect ? [{ ...is("effect", f.effect?.text, !!f.effect?.saw), ...(f.effect?.saw ? { saw: f.effect.saw } : {}) }] : []),
     ...(final || /^nothing to undo/.test(back) ? [] : [is("undo", /^Ctrl\+Z/.test(back) ? "Ctrl+Z" : /^by its own way/.test(back) ? back : undefined, fresh)])];
 }
 const ofEntry = (e: Entry): Stage[] => { const proof = e.proven ? { at: e.proven.at, ...(e.proven.version ? { version: e.proven.version } : {}) } : {}, on = e.state === "proven"; return [{ stage: "where", state: "open" }, { stage: "use", state: e.state === "new" ? "open" : on ? "proven" : "said", ...proof }, { stage: "result", state: on ? "proven" : "open", ...(on ? proof : {}) }, { stage: "undo", state: "open" }]; };

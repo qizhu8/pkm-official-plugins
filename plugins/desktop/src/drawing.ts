@@ -11,7 +11,7 @@ import type { DesktopTask } from "./desktop.js";
 import { fetchPicture, findPictures, tidy } from "./give.js";
 import type { HelperLink } from "./link.js";
 import { type OwnHands, Refusal } from "./own.js";
-import { drawPicture, type Drawn, goodEnough, type Tools, WAYS } from "./picture.js";
+import { drawPicture, type Drawn, goodEnough, keepWidths, type Tools, toolsOf, WAYS } from "./picture.js";
 import { clean } from "./request.js";
 import { manual, idOf } from "./store.js";
 import { fill, type Lang, words } from "./text.js";
@@ -100,8 +100,10 @@ export class Drawing {
       try {
         const app = program || (await task.inFront())?.window.app || "", step = task.begins(fill(what === "draw" ? w.draws : repair ? w.repairs : w.looks, { what: name }), what === "draw" ? "draw_picture" : "check_drawing", false);
         const paper = (await ctx.store.get<number[]>(`${PAPER}${idOf(app)}`).catch(() => null))?.value ?? undefined;
-        r = await task.timed("act", drawPicture(task, { picture, paper, way: args.way, seconds, tools: args.tools, goesOn: goesOn || what === "check", fresh: what === "draw" && !goesOn, only: what === "check" && !repair ? "compare" : undefined, signal: stop.signal }, app ? await manual(host.ctx(), idOf(app)).catch(() => null) : null));
+        const book = app ? await manual(host.ctx(), idOf(app)).catch(() => null) : null;
+        r = await task.timed("act", drawPicture(task, { picture, paper, way: args.way, seconds, tools: args.tools, goesOn: goesOn || what === "check", fresh: what === "draw" && !goesOn, only: what === "check" && !repair ? "compare" : undefined, signal: stop.signal }, book));
         task.stepEnds(step, r.ok ? undefined : r.why);
+        await keepWidths(ctx, idOf(r.app ?? app), book, { ...toolsOf(book), ...args.tools }, r).catch(error => ctx.log.warn(`the widths: ${(error as Error).message}`));
         if (r.paper) await ctx.store.commit({ changes: [{ key: `${PAPER}${idOf(r.app ?? app)}`, value: r.paper }] }).catch(() => undefined);
       } finally { told?.(); }
       const out = { like: r.like ?? r.lines ?? 0, most: r.most ?? 100, good: r.ok && goodEnough(r), bare: r.bare ?? 0, strokes: r.strokes ?? 0, seconds: Math.round(r.seconds ?? 0), way: r.way ?? "dots", program: r.app ?? program, $changed: r.strokes ? [program || r.app || name] : [] };

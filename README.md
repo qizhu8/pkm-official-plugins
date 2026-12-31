@@ -83,6 +83,7 @@ integration and UI tests install these suites from a built checkout of this repo
 
 The SDK is vendored (`vendor/pkm-sdk.tgz`, built with `npm pack` in PKM's `framework/sdk`; it carries the UI kit for
 `pkm-plugin ui-kit | check-ui | check`). After updating it: `npm install ./vendor/pkm-sdk.tgz -D`.
+1.103.1 is 1.103.0 with the `pin` of PKM's SDK 1.123: the same source gives the same bytes, and so the same digests in `pkm-plugin.json`, in every checkout, wherever its node_modules lies.
 
 Release (CI does the same on `main`):
 
