@@ -413,11 +413,7 @@ impl Painting<'_> {
     /// `way`: dots, outlines or sketch; `goes_on`: what is there stays, and only what is still off is drawn. What came of it, measured on the screen.
     pub fn draw(&mut self, studio: &mut dyn Studio, way: &str, pic: &Pic, seconds: u64, goes_on: bool) -> Is<Value> {
         let now = self.now;
-        let from = now();
-        // Until then it draws; the last of the time is for looking at it.
-        let end = from + seconds * 1000 - 500;
-        let part = |of: f64| from + ((end - from) as f64 * of) as u64;
-        let most = |rate: f64| (rate * end.saturating_sub(now()) as f64 / 1000.0 * 0.9) as usize;
+        let began = now();
         let mut meant = None;
         // A poster needs its time: in a few seconds the areas alone, by the nearest colours, are more of a picture.
         let short = way == "outlines" && seconds < 15;
@@ -427,6 +423,12 @@ impl Painting<'_> {
             studio.knows(h);
         }
         let rate = self.pace()?;
+        // Until then it draws; the last of the time is for looking at it. Finding out how broad its pens are and how fast it takes strokes counts as well, but on a
+        // busy computer a short time would be over before the first stroke: more than half of it is always for drawing.
+        let from = now();
+        let end = (began + seconds * 1000 - 500).max(from + seconds * 600);
+        let part = |of: f64| from + ((end - from) as f64 * of) as u64;
+        let most = |rate: f64| (rate * end.saturating_sub(now()) as f64 / 1000.0 * 0.9) as usize;
         let mut count = 0;
         let mut planned = None;
         let takes;
@@ -573,7 +575,7 @@ impl Painting<'_> {
             }
             _ => return Err(End::Broken(format!("no way of drawing is called {way}"))),
         }
-        let took = (now() - from) as f64 / 1000.0;
+        let took = (now() - began) as f64 / 1000.0;
         let seen = self.paper()?;
         let mut r = judged(if short { "dots" } else { way }, pic, &seen, has.as_ref(), meant);
         if r["way"].is_string() { r["way"] = json!(way); }
