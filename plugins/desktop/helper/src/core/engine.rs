@@ -133,6 +133,8 @@ struct Run<'a, 'd> {
     held_buttons: Vec<Button>,
     /// Something of this action reached another program: a button, the wheel, a key, a character, a start.
     sent: bool,
+    /// What this action goes to has a frame around it.
+    framed: std::cell::Cell<bool>,
     /// `open`: the page was open already.
     found: bool,
     /// Of a path: so many of the looked at places did not change; and how many of its points were sent.
@@ -217,6 +219,7 @@ impl Run<'_, '_> {
     /// the element named by `verify` is still there.
     fn target(&self, a: &Value) -> Result<Point, Halt> {
         let Some(p) = point_of(&self.ctx.map, a) else { return Err(Halt::Failed("x and y are required".into())) };
+        self.framed.set(false);
         let now = self.desktop.monitors();
         if now != self.ctx.screens {
             return Err(Halt::Failed("stale-target: the screens changed (plugged in or out, or their size); look again".into()));
@@ -247,7 +250,7 @@ impl Run<'_, '_> {
                 aim = first.map(|i| above[i].rect);
             }
             // He sees what it goes to press. A whole page or list is no button.
-            if let Some(r) = aim.filter(|r| r.width > 0 && r.width < 700 && r.height < 300) { (self.ctx.on_act)(Act::Aim(r), 0) }
+            if let Some(r) = aim.filter(|r| r.width > 0 && r.width < 700 && r.height < 300) { (self.ctx.on_act)(Act::Aim(r), 0); self.framed.set(true); }
         }
         Ok(p)
     }
@@ -267,15 +270,20 @@ impl Run<'_, '_> {
 
     fn click(&mut self, p: Point, b: Button, count: u32) -> Result<(), Halt> {
         self.move_to(p)?;
-        let highlight = self.desktop.element_at(p).map(|e| e.rect).filter(|r| r.width > 0 && r.width < 2000);
-        (self.ctx.on_target)(highlight);
-        self.wait(self.ctx.speed.click_dwell())?;
-        (self.ctx.on_target)(None);
+        let (brisk, dwell) = (self.ctx.speed == Speed::Brisk, self.ctx.speed.click_dwell());
+        // Shown for no time it is not seen.
+        if dwell > 0 || !brisk {
+            let highlight = self.desktop.element_at(p).map(|e| e.rect).filter(|r| r.width > 0 && r.width < 2000);
+            (self.ctx.on_target)(highlight);
+            self.wait(dwell)?;
+            (self.ctx.on_target)(None);
+        }
         for i in 0..count {
             if i == 0 {
                 self.check()?;
                 self.pointer_ok(p)?;
-                (self.ctx.on_act)(Act::Click { button: b, count }, 0);
+                // The frame stays where it is until the next one: the ring would take it away after a blink.
+                if !(brisk && self.framed.get()) { (self.ctx.on_act)(Act::Click { button: b, count }, 0) }
             }
             if i > 0 {
                 (self.ctx.sleep)(40);
@@ -572,6 +580,10 @@ impl Run<'_, '_> {
                 self.window_ok(&there)?;
                 self.desktop.reads().choose(&there);
                 self.check()?;
+                // No mouse goes there: the frame says what is pressed.
+                if let (Some(w), Some(h)) = (a["size"][0].as_i64().filter(|w| (1..700).contains(w)), a["size"][1].as_i64().filter(|h| (1..300).contains(h))) {
+                    (self.ctx.on_act)(Act::Aim(Rect { x: p.x - w as i32 / 2, y: p.y - h as i32 / 2, width: w as i32, height: h as i32 }), 0);
+                }
                 self.sent = true;
                 let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
                 self.desktop.press_element(p, &s("role"), &s("name"), &s("id")).map_err(Halt::Failed)?;
@@ -900,7 +912,7 @@ pub fn point_of(map: &Mapping, a: &Value) -> Option<Point> {
 }
 
 pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outcome {
-    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false, found: false, kin: Vec::new(), unseen: None, typed: None, at: 0 };
+    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false, framed: Default::default(), found: false, kin: Vec::new(), unseen: None, typed: None, at: 0 };
     let mut results = Vec::new();
     for (index, a) in actions.iter().enumerate() {
         let kind = a["type"].as_str().unwrap_or("?").to_string();
@@ -1317,6 +1329,31 @@ mod tests {
         assert_eq!(left.get().min(0), left.get(), "only once they let go");
         let c = Context { held: &|| true, sleep: &|_| i.raise(Stop::Stop), ..ctx(&i, &[]) };
         assert_eq!(run(&mut d, &[json!({ "type": "keypress", "keys": ["CTRL", "S"] })], &c).status, "paused", "Esc twice works also then");
+    }
+
+    #[test]
+    fn brisk_is_seen_as_a_movement_and_the_frame_stays_instead_of_a_ring() {
+        let mut d = scene();
+        d.show_basics(None, false);
+        d.basics.as_mut().unwrap().real = Some(crate::core::paint11::Real::new());
+        d.start("mspaint.exe", None).unwrap();
+        let (i, w) = (Interrupt::default(), d.windows[0].rect);
+        let (log, slept) = (std::cell::RefCell::new(Vec::new()), std::cell::Cell::new(0));
+        let c = Context { speed: Speed::Brisk, on_act: &|act, _| log.borrow_mut().push(act.name()), on_target: &|r| if r.is_some() { log.borrow_mut().push("target") }, sleep: &|ms| slept.set(slept.get() + ms), ..ctx(&i, &[]) };
+        let pencil = json!({ "x": w.x + 37, "y": w.y + 77, "space": "screen", "verify": { "name": "Pencil" } });
+        let act = |kind: &str, more: Value| { let mut a = pencil.clone(); a["type"] = json!(kind); a.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); a };
+        let out = run(&mut d, &[act("click", json!({}))], &c);
+        assert_eq!((out.status, log.borrow().join(" ")), ("completed", "aim".into()), "{:?}", out.results);
+        assert!((1..=super::super::motion::BRISK_MS).contains(&slept.get()), "{} ms on the way", slept.get());
+        log.borrow_mut().clear();
+        // Nobody knows what is there: then the ring says where it was pressed.
+        run(&mut d, &[json!({ "type": "click", "x": w.x + 37, "y": w.y + 77, "space": "screen" })], &c);
+        assert_eq!(log.borrow().join(" "), "click");
+        log.borrow_mut().clear();
+        let all = d.windows[0].elements.clone();
+        let e = all.iter().find(|e| e.name == "Pencil").unwrap();
+        let out = run(&mut d, &[act("press_element", json!({ "role": e.role, "name": "Pencil", "id": e.automation_id, "size": [e.rect.width, e.rect.height], "waitMs": 0 }))], &c);
+        assert_eq!((out.status, log.borrow().join(" ")), ("completed", "aim".into()), "without a mouse it is seen, too: {:?}", out.results);
     }
 
     #[test]

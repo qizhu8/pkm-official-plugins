@@ -82,6 +82,8 @@ export function wanted(shape: Shape, way: Spot[], filled = false): { ink: Spot[]
   return { ink: [...edge, ...(filled ? inner : [])], bare: [...(filled ? [] : inner), ...(shape === "ellipse" ? corners : [])] };
 }
 
+/** A press by the program's own interface; nobody waits after it but who looks for what it did. `size`: for the frame around it. */
+export const byInterface = (t: Thing): Record<string, unknown> => ({ type: "press_element", x: t.at[0], y: t.at[1], space: "screen", role: t.role, name: t.name, id: t.id ?? "", ...(t.size ? { size: t.size } : {}), waitMs: 0 });
 const placed = (t: Thing) => `${t.role}|${t.name}|${t.id ?? ""}|${t.state ?? ""}|${t.at.join()}`;
 interface Start { there?: Thing[]; told?: string; size?: number[]; width?: number; number?: number; numbers?: Map<string, number>; /** Pixels that were drawn before they had to go. */ ink?: number; texts: string[] }
 
@@ -107,6 +109,10 @@ export class Stage {
     const at = performance.now();
     try { return await this.task.link.request<T>(op, p, ms); } finally { this.time.count(op === "act" ? "hands" : op === "paper" ? "pictures" : "elements", performance.now() - at); }
   }
+  /** `brisk` while a program is learned: the mouse is there at once, and the frame around what is pressed shows what happens. */
+  pace: "fast" | "brisk" = "fast";
+  /** Pressed by the program's own interface in this run already, and it did what a press does: no way for the mouse. */
+  readonly easy = new Set<string>();
   async send(...actions: Array<Record<string, unknown>>) {
     if (!(await this.task.myTurn())) throw new Halt("the task is over");
     // His other texts stand in the same window: nothing is typed or pressed while one of them is in front.
@@ -116,7 +122,7 @@ export class Stage {
     if (this.guarded && !this.proven && !this.toTab && actions.some(a => !/^(move|wait|open)$/.test(String(a.type)))) throw new Lost("unsure", UNSURE);
     if (this.last) this.last.old = true;
     if (this.his !== null) for (const a of actions) if (a.type === "type") this.typed.push(String(a.text ?? ""));
-    const at = performance.now(), r = await this.task.acts<{ status: string; reason?: string; results?: Array<{ error?: string }> }>({ actions, speed: "fast" }, 60_000, this.asksConsole).finally(() => this.time.count("hands", performance.now() - at));
+    const at = performance.now(), r = await this.task.acts<{ status: string; reason?: string; results?: Array<{ error?: string }> }>({ actions, speed: this.pace }, 60_000, this.asksConsole).finally(() => this.time.count("hands", performance.now() - at));
     if (r.status === "interrupted" || r.status === "paused") throw new Interrupted("you took the mouse or the keyboard");
     if (r.status !== "completed") throw new Error(r.results?.map(x => x.error).find(Boolean) ?? r.reason ?? r.status);
   }
@@ -579,6 +585,9 @@ export class Stage {
     if (!PRESSABLE.test(t.role)) throw new Error(`“${t.name}” is no button`);
     if (!mayPress(t.name)) throw new Error(`“${t.name}” may save, open, send or delete something`);
     const hit = (x: Thing) => { const [w, h] = x.size ?? [0, 0]; return this.send({ type: "click", x: Math.round(x.at[0] + w * (at[0] - .5)), y: Math.round(x.at[1] + h * (at[1] - .5)), space: "screen", verify: { name: x.name, role: x.role, ...(x.id ? { id: x.id } : {}) } }); };
+    if (this.pace === "brisk" && this.easy.has(t.k) && at[0] === .5 && at[1] === .5) {
+      try { return await this.send(byInterface(t)); } catch (e) { if (e instanceof Halt || e instanceof Interrupted) throw e; this.easy.delete(t.k); this.say("not by its interface", { of: t.name, why: (e as Error).message }); }
+    }
     try { return await hit(t); } catch (error) { if (!stale(error)) throw error; await this.refused(t, error as Error); }
     // Something may lie over it. What stands in a menu goes with the menu.
     if (!t.via) await this.home();
@@ -588,7 +597,7 @@ export class Stage {
       if (!stale(error) || at[0] !== .5 || at[1] !== .5 || now.some(y => this.covers(y, x)) && !t.via) throw error;
       // The window says it is there, only the point does not: by the program's own interface. What is chosen already would be switched off by that.
       if (!/^(on|selected)$/.test(x.state ?? "")) {
-        try { await this.send({ type: "press_element", x: x.at[0], y: x.at[1], space: "screen", role: x.role, name: x.name, id: x.id ?? "" }); } catch (e) { if (e instanceof Halt || e instanceof Interrupted) throw e; this.say("refused by its interface too", { of: x.name, why: (e as Error).message }); throw error; }
+        try { await this.send({ ...byInterface(x), waitMs: 150 }); } catch (e) { if (e instanceof Halt || e instanceof Interrupted) throw e; this.say("refused by its interface too", { of: x.name, why: (e as Error).message }); throw error; }
       }
       this.byName.add(x.name);
       this.say("pressed by its interface", { of: x.name });
