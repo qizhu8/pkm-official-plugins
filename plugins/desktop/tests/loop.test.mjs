@@ -18,7 +18,9 @@ const TWO = m => { const k = n => key(m, n); return say([red(k, "Draw the upper 
 
 async function learned(t, script, { credits = 20, lang, usage, stubs, scene = {}, first: plans = MANUAL, goal = "two red lines", change, during } = {}) {
   let first = true;
-  const env = await setup(t, [m => first ? (first = false, plans(m)) : assert.fail(), ...script], { usage, lang, ...(stubs ? { stubs } : {}) }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
+  // The learning run asks as long as there are controls nobody used; here it learns only these.
+  const more = m => /pressed or set in at least one of them|take ANOTHER way/.test(m.map(x => x.content).join("")), rest = [m => first ? (first = false, plans(m)) : assert.fail(), ...script]; let at = 0;
+  const env = await setup(t, Array.from({ length: 80 }, () => m => more(m) ? say([]) : (rest[at++] ?? (() => assert.fail("no other question")))(m)), { usage, lang, ...(stubs ? { stubs } : {}) }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
   await call("learn.start", { app: "Paint", limit: 1 });
   await env.helper().request("sim.scene", { show: "basics", ...scene });
   await env.click("grant", "allow");

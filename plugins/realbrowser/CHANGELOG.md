@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0-beta.14
+
+- **Talk while you record, also when this computer has no voice model.** With Voice 0.4.0-beta.14, the bar asks once whether another computer of yours may listen, and says where your voice goes. While it
+  listens there, the microphone in the bar shows it (“→ name”); point at it for details. When that computer is gone, the bar says so and your steps go on.
+- When no sound comes from the microphone for six seconds, the bar says so.
+
 ## 0.10.0-beta.13
 
 - **Names you say while recording are written as they stand on the page.** "Jobs" was heard as "jokes" beside a page with *Jobs*. With Voice 0.4.0-beta.11, PKM compares what you said with the names on the page and

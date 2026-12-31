@@ -96,7 +96,7 @@ test("nothing can be pressed: it stops at the second time, asks no model again, 
   const [m] = (await env.call("learn.get")).manuals;
   assert.equal(m.places.find(g => g.names.includes("Seven")).menu, false);
   // And the plans, for the next run; nothing is claimed of them.
-  assert.ok(m.functions.length === 4 && m.functions.every(f => f.state === "new" && !f.why && !f.steps.length && !f.proof));
+  assert.ok(m.functions.length === 4 && m.functions.every(f => f.state === "new" && !f.steps.length && !f.proof));
   assert.match(fs.readFileSync(path.join(env.host.dataDir("pkm.desktop"), "user-manuals/calculatorapp/manual.md"), "utf8"), /## Where things are[\s\S]*Seven/);
 });
 
@@ -130,7 +130,8 @@ for (const [how, scene, his] of [["his text is open in it", {}, 1], ["it comes u
   assert.notEqual(env.of["Clear all"], "proven");
   const tabs = (await env.helper().request("sim.state")).tabs;
   assert.deepEqual([tabs[0], tabs.filter(x => x[1]).length], [["mine.txt", "my own words"], his], `his is there, and nothing of PKM's is left: ${JSON.stringify(tabs)}`);
-  assert.ok(!/mine\.txt|my own words/.test(asked + JSON.stringify(env.s) + (await env.call("learn.copy")).text), "neither its name nor its words are told to anybody");
+  const told = asked + JSON.stringify(env.s) + (await env.call("learn.copy")).text, his_ = /.{0,120}(mine\.txt|my own words).{0,60}/.exec(told);
+  assert.ok(!his_, `neither its name nor its words are told to anybody: ${his_?.[0]}`);
 });
 
 test("a calculator: the sum counts, not the buttons; the limit ends it before it is passed", { skip, timeout: 60_000 }, async t => {

@@ -6,6 +6,7 @@
 - **Portable programs**: paste the path of an .exe, or of its folder, into the field where you choose a program. PKM finds the one with windows and shows it before you confirm. In a new folder or
   version it asks whether it is the same program, and the manual goes with it.
 - **Notepad and your texts**: PKM works in an empty tab of its own and closes it at the end. Your tabs are never touched, and their names are told to nobody.
+- **The Agent goes through the whole program in one run**: first everything in the window, then what one opening shows, then what opens from there. It thinks and tries at the same time, and says how many of the buttons it has used. Go on continues exactly there.
 - **You are asked to show only what the Agent really could not do**, tried in two ways, each with its reason. What it has not tried yet is its own work: "10 more to try".
 - The list of programs has each one once, without paths; blocked ones only when you type their name.
 - **A picture to draw by its name**: PKM looks for it on Wikipedia (public domain only), or takes it from the clipboard or a file, and shows it to you before it draws.
@@ -40,6 +41,10 @@
   that one again. You show it once, PKM practises it once at another place and checks it: then it is learned.
 - **Programs by the names you use**: a program is looked up in Windows' own list, with its icon. If the name fits none or several, PKM asks once and keeps your name for it. No list of
   program names is built in any more.
+- **It says beforehand what it cannot do.** The card shows the parts of the task before anything is done. A painting needs a picture to go by: PKM finds it by its name (free pictures on Wikimedia,
+  only after your click), takes yours, or draws a simple sketch; after two parts of a sketch it looks once and asks if it goes wrong. How good a picture became is measured on the paper.
+- **The bar never is silent.** Opening, *Looking at the buttons · 91 buttons found*, *Thinking what to try · 6 s*, *Trying: Square root (3 of 12)*: also while it learns a program. No line is there twice; with
+  the steps open the task stands on top.
 - **Every task uses what is proven, by itself.** Name a program whose manual has proven functions, or let PKM open it: its proven steps are taken first, in the box on the page, in PKM Chat and for
   agents. What the manual cannot do goes on as before, in the same task. "A red rectangle" is put together from *red* and *rectangle* without trying.
 - A manual keeps working after its program was looked at again: each step knows its button by what it is, not by a number. PKM never takes the window's own *Close* for a message to close.

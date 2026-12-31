@@ -117,7 +117,7 @@
     if (!S.testing || !S.reading) return;
     S.reading = false;
     const seconds = Math.max(0.1, (performance.now() - asked) / 1000).toLocaleString(PKM.i18n.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-    $("result").textContent = `${t(`mt.level.${S.word}`)} ${m.reason ? t(m.reason === "no-ear" ? "mt.noEar" : "ca.earStopped.test") : m.text ? t("mt.understood", { text: m.text, seconds }) : t("mt.noWords")}`;
+    $("result").textContent = `${t(`mt.level.${S.word}`)} ${m.reason ? t(m.reason === "no-ear" ? "mt.noEar" : m.at === "nowhere" ? "ca.place.nowhere" : "ca.earStopped.test", { name: m.name }) : m.text ? t("mt.understood", { text: m.text, seconds }) : t("mt.noWords")}${m.at === "server" && !m.reason ? ` · ${m.name}` : ""}`;
   }
   /** Once, then it is gone. */
   function hearMine() {

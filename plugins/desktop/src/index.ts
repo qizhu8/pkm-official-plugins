@@ -433,17 +433,20 @@ export function createPlugin(options: Options = {}) {
           if (rest) task.record.context = [task.record.context, rest].filter(Boolean).join("\n");
           return false;
         };
-        const app = await manualMeant(ctx, task.record), loop = app ? byManual(app, false) : null;
+        const his = !who || fromChat, meansIt = async () => { const app = await manualMeant(ctx, task.record); return app ? byManual(app, false) : null; };
         // His own words: what will be done is worked out first, so that the card can say it. For anybody else nothing is spent before he allows it.
-        if (loop && (!who || fromChat)) {
-          task.chose = word => loop.chose(word);
+        let loop = his ? await meansIt() : null;
+        if (loop) {
+          const mine = loop;
+          task.chose = word => mine.chose(word);
           task.thinks(true);
           try { task.ahead = await loop.ahead(); } catch (error) { ctx.log.warn(`the parts of the task: ${(error as Error).message}`); }
           task.thinks(false);
         }
         if (!(await task.requestGrant(choice.label, choice.source, choice.direct))) return;
+        if (!his) loop = await meansIt();
         if (loop && await works(loop)) return;
-        await runTask(ctx, task, choice, lang, await wayOf(goal.job), app ? undefined : async name => await opened(ctx, task.record, name) && await works(byManual(name, true)));
+        await runTask(ctx, task, choice, lang, await wayOf(goal.job), loop ? undefined : async name => await opened(ctx, task.record, name) && await works(byManual(name, true)));
       } catch (error) {
         await task.end("failed", (error as Error).message);
       }

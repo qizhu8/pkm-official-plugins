@@ -180,7 +180,7 @@ PKM.i18n.register("zh-hans", {
   "mt.say": "说一句话",
   "mt.again": "再来一次",
   "mt.done": "说完了",
-  "mt.talk": "请说话…",
+  "mt.talk": "请说话…比如：“我点铅笔，然后画一条线。”",
   "mt.reading": "请稍等…",
   "mt.hear": "听一下",
   "mt.close": "关闭",

@@ -30,8 +30,8 @@ try {
   console.log("status", JSON.stringify(await until("the offer", async () => { const s = await pc.cap("pkm.speech", "status"); return s.offer && s; })));
   await pc.cap("pkm.voice", "far", { hostId: ids.server });
   const list = JSON.parse(fs.readFileSync(manifest, "utf8")), step = Math.max(1, Math.floor(list.length / count)), ends = [], begins = [];
-  for (let i = 0, n = 0; i < list.length && n < Number(count); i += step, n++) {
-    const c = list[i], b = fs.readFileSync(path.join(dir, c.wav)), at = b.indexOf("data") + 8, rate = b.readUInt32LE(24), raw = b.subarray(at);
+  const one = async (c, n, note = "") => {
+    const b = fs.readFileSync(path.join(dir, c.wav)), at = b.indexOf("data") + 8, rate = b.readUInt32LE(24), raw = b.subarray(at);
     const voice = Buffer.alloc(Math.floor(raw.length / 2 * 16_000 / rate) * 2); for (let j = 0; j < voice.length / 2; j++) voice.writeInt16LE(raw.readInt16LE(Math.min(raw.length / 2 - 1, Math.floor(j * rate / 16_000)) * 2), j * 2);
     const sound = Buffer.concat([Buffer.alloc(16_000), voice, Buffer.alloc(96_000)]), { id } = await pc.cap("pkm.voice", "dictate.open"), t0 = Date.now(), end = 500 + voice.length / 32;
     let first = null, last = null, text = "";
@@ -40,9 +40,13 @@ try {
       await wait(Math.max(0, t0 + (q + 1) * 200 - Date.now()));
     }
     for (const w of (await pc.cap("pkm.voice", "dictate.close", { id })).words) if (w.ev === "final") { text += w.text; last = Date.now() - t0; }
-    if (n) { ends.push(last - end); begins.push(first - 500); }
-    console.log(`${n ? "" : "(cold) "}${(voice.length / 32_000).toFixed(1)} s | first words ${first - 500} ms | text ${Math.round(last - end)} ms after the end | ${text}\n      said: ${c.text ?? c.say ?? c.ref ?? ""}`);
-  }
+    if (n > 0) { ends.push(last - end); begins.push(first - 500); }
+    console.log(`${n > 0 ? "" : `(${note || "the very first"}) `}${(voice.length / 32_000).toFixed(1)} s | first words ${first - 500} ms | text ${Math.round(last - end)} ms after the end | ${text}\n      said: ${c.text ?? c.say ?? c.ref ?? ""}`);
+  };
+  for (let i = 0, n = 0; i < list.length && n < Number(count); i += step, n++) await one(list[i], n);
+  // The models end after a while. Then: at once, and with a page that was opened five seconds before.
+  await wait(100_000); await one(list[0], 0, "after a rest");
+  await wait(100_000); await pc.cap("pkm.speech", "warm"); await wait(5000); await one(list[0], 0, "after a rest, the page opened 5 s before");
   const half = (a, q = 0.5) => Math.round(a.sort((x, y) => x - y)[Math.floor(a.length * q)]);
   console.log("first words p50/p90", half(begins), half(begins, .9), "| after the end p50/p90", half(ends), half(ends, .9), JSON.stringify((await pc.cap("pkm.voice", "dictate.state")).where));
 } catch (e) { console.log(e.stack, server.k.stderr().slice(-1500), pc.k.stderr().slice(-1500)); process.exitCode = 1; } finally { await Promise.all([server.k.stop(), pc.k.stop()]); process.exit(); }

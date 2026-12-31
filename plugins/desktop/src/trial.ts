@@ -115,6 +115,8 @@ export class Stage {
   /** PKM's own tab in a window where he has others: its place, and the names of his. */
   private tab: { at: number; his: string[]; row: number } | null = null;
   private toTab = false;
+  /** Where his documents have their tabs: known as long as this window is used, also while PKM has no tab of its own. */
+  private docs?: number;
   /** The row of documents: tabs of which the chosen one gives the window its title. Tabs of a ribbon or a dialog do not. */
   private async tabs(row?: number): Promise<Array<{ name: string; on: boolean; at: number[]; row: number }>> {
     const all = (await this.task.elements()).filter(n => n.role === "tab item" && n.at).map(n => ({ name: n.name.trim(), on: (n as { state?: string }).state === "selected", at: [n.at!.x, n.at!.y], row: Math.round(n.at!.y / 12) }));
@@ -134,11 +136,12 @@ export class Stage {
     this.tab = null;
     const his = await this.tabs();
     if (!his.length) return false;
+    this.docs = his[0].row;
     const there = new Set((await this.windows()).map(w => w.window));
     await this.send({ type: "keypress", keys: ["CTRL", "N"] });
     for (const end = Date.now() + 4000; Date.now() < end; await new Promise(r => setTimeout(r, 150))) {
       const other = (await this.windows()).find(w => !there.has(w.window) && w.app.toLowerCase() === this.app.toLowerCase());
-      if (other) { this.window = other.window!; await this.settled(); return !(await this.text()); }
+      if (other) { this.docs = undefined; this.window = other.window!; await this.settled(); return !(await this.text()); }
       const now = await this.tabs(his[0].row), at = now.findIndex(t => t.on);
       if (now.length !== his.length + 1 || at < 0) continue;
       const names = now.filter((_, i) => i !== at).map(t => t.name);
@@ -168,7 +171,8 @@ export class Stage {
     this.say("its own tab is closed", { of: all, now: (await this.tabs(this.tab.row)).length });
     this.tab = null;
   }
-  private text = async () => !!(await this.look()).find(t => t.role === "document" && t.value?.trim());
+  /** Asked of the tree itself: the look leaves out what is his. */
+  private text = async () => (await this.task.elements()).some(n => n.role === "document" && !!n.value?.trim());
   /** Back to its own tab after a trial that left it; when it is gone, another empty one. */
   private async backToTab() {
     const is = this.tab ? await this.inTab() : "yes";
@@ -182,7 +186,7 @@ export class Stage {
 
   /** A new window of the program, else an empty tab of its own, or why there is none: a document of his that is open is never touched. */
   async open(app: string, ms = 15_000): Promise<void> {
-    this.tab = null;
+    this.tab = null; this.docs = undefined;
     const all = await this.windows(), before = this.before = new Set(all.map(w => w.window)), his = all.filter(w => w.app.toLowerCase() === app.toLowerCase()), tabbed = Date.now() + 2500;
     let asked = false;
     await this.send({ type: "open", app });
@@ -281,7 +285,10 @@ export class Stage {
   private last: { at: number; things: Thing[]; /** Something was done since. */ old: boolean } | null = null;
   private async see(): Promise<Thing[]> {
     // The names of his other tabs are his: they are no part of the program.
-    const row = this.tab?.row, nodes = (await this.task.elements()).filter(n => row === undefined || n.role !== "tab item" || !n.at || Math.abs(Math.round(n.at.y / 12) - row) > 1), byId = new Map(nodes.map(n => [n.id, n]));
+    const row = this.docs, seen = await this.task.elements(), near = (n: (typeof seen)[number]) => row !== undefined && n.role === "tab item" && !!n.at && Math.abs(Math.round(n.at.y / 12) - row) <= 1;
+    // While another tab is in front, what stands there is his: that it is so is known, its words are not read.
+    const tabs = seen.filter(near).sort((a, b) => a.at!.x - b.at!.x), his = row !== undefined && tabs.length > 0 && (!this.tab || (tabs[this.tab.at] as { state?: string } | undefined)?.state !== "selected");
+    const nodes = seen.filter(n => !near(n) && !(his && n.role === "text")).map(n => his && n.value !== undefined ? { ...n, value: undefined } : n), byId = new Map(nodes.map(n => [n.id, n]));
     const groupOf = (n: (typeof nodes)[number]) => { for (let p = n.parent ? byId.get(n.parent) : undefined, i = 0; p && i < 12; p = p.parent ? byId.get(p.parent) : undefined, i++) if (/^(group|tool bar|menu bar|tab|list|tree)$/.test(p.role) && p.name.trim()) return { group: clean(p.name, 60) }; return {}; };
     return nodes.filter(n => n.at && (n.name || n.value)).map(n => ({ k: "", ...groupOf(n), role: n.role, name: clean(n.name, 80), ...((n as { automationId?: string }).automationId ? { id: (n as { automationId?: string }).automationId } : {}), ...((n as { state?: string }).state ? { state: (n as { state?: string }).state } : {}), ...((n as { opens?: boolean }).opens ? { opens: true as const } : {}), ...((n as { size?: [number, number] }).size ? { size: (n as { size?: [number, number] }).size } : {}), ...(n.value !== undefined ? { value: String(n.value).slice(0, 400) } : {}), at: [n.at!.x, n.at!.y], rect: rectOf(n) }));
   }
@@ -439,7 +446,7 @@ export class Stage {
   thing(k: string) { const t = this.things.find(x => x.k === k) ?? this.things.find(x => x.name.toLowerCase() === k.toLowerCase()); if (!t) throw new Error(`nothing here is called ${k}`); return t; }
   /** Where it is now: a list may have moved, a menu has to be opened first. */
   private async find(k: string): Promise<Thing> {
-    const t = this.thing(k), look = async () => { const all = await this.look(); return all.find(x => this.same(x, t)) ?? all.find(x => this.like(x, t)); };
+    const t = this.thing(k), look = async () => { const all = await this.look(); const said = all.filter(x => x.role === t.role && x.name === t.name); return all.find(x => this.same(x, t)) ?? all.find(x => this.like(x, t)) ?? (said.length === 1 && !(said[0].id && t.id) ? said[0] : undefined); };
     // A button of the window that stood there a moment ago stands there still; the press itself asks whether it does.
     if (!t.via && this.last && Date.now() - this.last.at < 4000 && /button/.test(t.role)) { const x = this.last.things.filter(y => this.same(y, t)); if (x.length === 1) return { ...x[0], k: t.k }; }
     let now = await look();
@@ -537,7 +544,10 @@ export class Stage {
     if ("ink" in c || "gone" in c) {
       const shape = "ink" in c ? c.ink : "drag", way = this.way(plan.steps), p = await this.paper();
       if (!p.paper || !way.length) return { yes: false, saw: "no paper to look at" };
-      const w = wanted(shape, way, "ink" in c && c.filled === true), spots = [...w.ink, ...w.bare], r = await this.paper(spots.map(s => this.spot(p, s))), inked = r.at.map((x, i) => far(x, r.colour) > INK && (!start.was || far(x, start.was[i]) > INK / 2)), on = inked.slice(0, w.ink.length).filter(Boolean).length, off = inked.slice(w.ink.length).filter(Boolean).length;
+      const w = wanted(shape, way, "ink" in c && c.filled === true), spots = [...w.ink, ...w.bare], r = await this.paper(spots.map(s => this.spot(p, s))), changed = (x: number[] | null, i: number) => !start.was || far(x, start.was[i]) > INK / 2,
+        // In the colour of the paper it is seen only over something else: then where it was put is that colour now, and some of it was not.
+        blank = "ink" in c && !!c.colour && !!r.colour && !!HUES[c.colour.toLowerCase()]?.(r.colour[0], r.colour[1], r.colour[2]), over = blank && r.at.slice(0, w.ink.length).some(changed),
+        inked = r.at.map((x, i) => blank ? i < w.ink.length ? over && far(x, r.colour) <= INK : changed(x, i) : far(x, r.colour) > INK && changed(x, i)), on = inked.slice(0, w.ink.length).filter(Boolean).length, off = inked.slice(w.ink.length).filter(Boolean).length;
       const seen = r.at.slice(0, w.ink.length).filter((_, i) => inked[i]) as number[][], mid = seen.length ? [0, 1, 2].map(i => seen.map(x => x[i]).sort((a, b) => a - b)[seen.length >> 1]) : null;
       const saw = `${on} of ${w.ink.length} places on the way have ink${w.bare.length ? `, ${off} of ${w.bare.length} beside it` : ""}${mid ? `, colour ${mid.join(",")}` : ""}`, measured = { on, of: w.ink.length, beside: off, bare: w.bare.length, colour: mid };
       if ("gone" in c) return { yes: on === 0, saw, measured };
