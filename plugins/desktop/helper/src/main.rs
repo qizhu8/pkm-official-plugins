@@ -1084,6 +1084,7 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
             let ctx = engine::Context { speed, pace: *lock(&shared.pace), pause: &Shared::exactly, blocked: &blocked, allowed: &allowed, only: &only, interrupt: &shared.interrupt, map, screens: &monitors, within,
                 point: &|pt| overlay.point(Some(pt), (speed == Speed::Brisk).then_some(core::motion::BRISK_MS)), on_drag: &|pt| overlay.drag(pt), on_act: &|act, ms| overlay.act(act, ms), on_target: &|r| overlay.target(r),
                 home, opening: &|app, before| { lock(&shared.workplace).0.opening(app, before); overlay.opening(true) },
+                kin: &|app| lock(&shared.session).only.push(app.into()),
                 bring: &|desktop, id| shared.uses(desktop, id), arrived: &|desktop| drop(shared.follow(desktop)), make_way: &|targets| overlay.make_way(targets), held: &|| overlay.held(),
                 sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)) };
             if let Some(steps) = steps {
@@ -1540,6 +1541,18 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "tries.after" => tries::after(shared, p),
         "tries.back" => tries::back(shared, p),
         "pictures.copy" => tries::copy(shared, p),
+        // How the text at this place looks: lines, their height, how far they reach.
+        "rows" => (|| {
+            let mut desktop = lock(&shared.desktop);
+            let info = desktop.foreground();
+            let s = lock(&shared.session);
+            if let Some(why) = policy::refusal(&info, &s.blocked, &s.allowed).or_else(|| policy::outside(&info, &s.only)) { return Err(why); }
+            drop(s);
+            let front = desktop.front().ok_or("no window is in front")?;
+            let n = |i: usize| p["at"][i].as_i64().unwrap_or(0) as i32;
+            let area = Rect { x: n(0), y: n(1), width: n(2), height: n(3) }.intersect(front.rect).ok_or("not in this window")?;
+            Ok(crate::core::rows::rows(&desktop.capture(area)?))
+        })(),
         // Every field and text of the program in front, whole: for PKM itself, to know whether something of his is in it, and whether it is as it was.
         "texts" => (|| {
             let desktop = lock(&shared.desktop);
@@ -1617,6 +1630,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "paint.again" => paint::again(shared),
         "paint.tools" => paint::tools(shared, p),
         "paint.compare" => paint::compare(shared, p),
+        "paint.jpeg" => paint::jpeg(shared, p),
         "paint.stop" => paint::stop(shared),
         "paint.draw" => {
             paint::draw(shared.clone(), id.clone(), p.clone());

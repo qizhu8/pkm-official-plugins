@@ -69,6 +69,8 @@ pub struct Context<'a> {
     pub home: Option<Rect>,
     /// `open` starts this program now; the windows there are before.
     pub opening: &'a dyn Fn(&str, Vec<isize>),
+    /// What that program started shows its window (see `Desktop::kin`): it belongs to the task from now on.
+    pub kin: &'a dyn Fn(&str),
     /// The task opened this window or needs it: it comes to its screen, before it comes to the front.
     pub bring: &'a dyn Fn(&mut dyn Desktop, isize),
     /// A window came to the front: work on the screen it is on.
@@ -121,6 +123,8 @@ enum Halt {
 }
 
 struct Run<'a, 'd> {
+    /// Programs that one of this task started to show itself (`Desktop::kin`).
+    kin: Vec<String>,
     desktop: &'d mut dyn Desktop,
     ctx: &'a Context<'a>,
     held_keys: Vec<Key>,
@@ -170,6 +174,7 @@ impl Run<'_, '_> {
         if let Some(reason) = policy::refusal(w, self.ctx.blocked, self.ctx.allowed) {
             return Err(if policy::prompt(w) { Halt::Handoff("elevated".into(), reason, Some(w.clone())) } else { Halt::Blocked(reason, w.clone()) });
         }
+        if self.kin.iter().any(|k| k.eq_ignore_ascii_case(&w.app)) { return Ok(()); }
         policy::outside(w, self.ctx.only).map_or(Ok(()), |reason| Err(Halt::Outside(reason)))
     }
 
@@ -833,6 +838,16 @@ impl Run<'_, '_> {
             self.wait(50)?;
             let (now, active) = (self.desktop.windows(), self.desktop.front().map(|f| f.id));
             let may = |w: &WindowInfo| self.window_ok(w).is_ok() && !policy::everywhere(w);
+            // A file the user chose himself that only unpacks and starts another program: its window belongs to the task, too.
+            if self.kin.is_empty() && !self.ctx.only.is_empty() {
+                let other = now.iter().find(|(id, w, _)| !before.iter().any(|(old, ..)| old == id) && !w.own && !w.app.is_empty() && policy::refusal(w, self.ctx.blocked, self.ctx.allowed).is_none() && policy::outside(w, self.ctx.only).is_some());
+                if let Some((_, w, _)) = other.filter(|_| open::is_program(&what.file)).filter(|(_, w, _)| self.desktop.kin(&what.file, w.pid)) {
+                    let app = w.app.to_lowercase();
+                    (self.ctx.kin)(&app);
+                    self.kin.push(app);
+                    continue;
+                }
+            }
             let new = now.iter().find(|(id, w, _)| may(w) && !before.iter().any(|(old, ..)| old == id));
             let same = |w: &WindowInfo| !what.app.is_empty() && w.app.eq_ignore_ascii_case(&what.app);
             let another_page = |id: &isize, w: &WindowInfo| before.iter().any(|(old, was, _)| old == id && was.title != w.title);
@@ -877,7 +892,7 @@ pub fn point_of(map: &Mapping, a: &Value) -> Option<Point> {
 }
 
 pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outcome {
-    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false, framed: Default::default(), found: false, unseen: None, typed: None, at: 0 };
+    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false, framed: Default::default(), found: false, kin: Vec::new(), unseen: None, typed: None, at: 0 };
     let mut results = Vec::new();
     for (index, a) in actions.iter().enumerate() {
         let kind = a["type"].as_str().unwrap_or("?").to_string();
@@ -985,7 +1000,7 @@ mod tests {
     fn ctx<'a>(interrupt: &'a Interrupt, blocked: &'a [String]) -> Context<'a> {
         static ONE: std::sync::OnceLock<Vec<Monitor>> = std::sync::OnceLock::new();
         Context { speed: Speed::Fast, pace: Pace::default(), pause: &|_| {}, blocked, allowed: &[], only: &[], interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
-            point: &|_| 0, on_drag: &|_| {}, on_act: &|_, _| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
+            point: &|_| 0, on_drag: &|_| {}, on_act: &|_, _| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, kin: &|_| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
     }
 
     #[test]

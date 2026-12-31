@@ -10,7 +10,7 @@ import { setup, skip } from "./support/session.mjs";
 
 const USER = { actor: "user:local", userAction: true }, kind = p => ({ text: JSON.stringify({ picture: p }) });
 /** By the list it is given, as a model would: `is(name)` says what a name is. */
-const tools = is => m => { const all = [...m.map(x => x.content).join("\n").matchAll(/^(k\d+) (.+?) "(.*?)"/gm)].map(([, k, role, name]) => ({ k, role, name, is: is(name, role) })), of = w => all.filter(x => x.is === w).map(x => x.k); assert.match(JSON.stringify(m), /drawing tools of a program/); return { text: JSON.stringify({ pens: of("pen"), sizes: of("size"), not: of("not") }) }; };
+const tools = is => m => { const all = [...m.map(x => x.content).join("\n").matchAll(/^(k\d+) (.+?) "(.*?)"/gm)].map(([, k, role, name]) => ({ k, role, name, is: is(name, role) })), of = w => all.filter(x => x.is === w).map(x => x.k); assert.match(JSON.stringify(m), /drawing tools of a program/); return { text: JSON.stringify({ pens: of("pen"), sizes: of("size"), fill: of("fill"), not: of("not") }) }; };
 async function go(t, script, goal, { scene, button, app, name, seed = 3, own, tool, env: had } = {}) {
   const env = had ?? await setup(t, script, { timing: { drawS: 10, showMs: 100 } }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
   const { taskId } = await call("user.start", { goal, ...(app ? { app } : {}) }), h = env.helper();
@@ -28,7 +28,7 @@ async function go(t, script, goal, { scene, button, app, name, seed = 3, own, to
 describe("just enough for this task", { concurrency: 6 }, () => {
   test("my screen, in a program with nonsense names: one look, one stroke, one question, and it is drawn", { skip, timeout: 90_000 }, async t => {
     let e; const pens = new Set(["Quill", "Reed", "Bristle", "Sponge", "Feather", "Roller"]);
-    e = await go(t, [() => kind({ subject: "my screen", from: "screen", style: "photo" }), tools(n => pens.has(n) ? "pen" : n === "Flood" ? "not" : "")], "In Daub: draw my screen", { button: "allow:screen", scene: "atelier" });
+    e = await go(t, [() => kind({ subject: "my screen", from: "screen", style: "dots" }), tools(n => pens.has(n) ? "pen" : n === "Flood" ? "not" : "")], "In Daub: draw my screen", { button: "allow:screen", scene: "atelier" });
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
     assert.match(JSON.stringify(e.card), /I draw your screen as it is now.*I don't know Daub yet/si);
     assert.deepEqual([e.model.state.calls, e.picture.pens], [2, 4]);
@@ -38,18 +38,30 @@ describe("just enough for this task", { concurrency: 6 }, () => {
   test("the tool that is chosen draws nothing: the pens it is told are tried, one after the other", { skip, timeout: 90_000 }, async t => {
     // Paint shows how thick a line is only once a pen is chosen: then it is looked for once more.
     const which = tools(n => ["Eraser", "Pencil"].includes(n) ? "pen" : n === "Size" ? "size" : "");
-    const e = await go(t, [() => kind({ subject: "my screen", from: "screen", style: "photo" }), which, which], "In Paint: draw my screen", { scene: "paint", button: "allow:screen", tool: "Fill" });
+    const e = await go(t, [() => kind({ subject: "my screen", from: "screen", style: "dots" }), which, which], "In Paint: draw my screen", { scene: "paint", button: "allow:screen", tool: "Fill" });
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
     assert.deepEqual(e.manual.functions.filter(f => f.state === "proven").map(f => f.name), ["Draw with Pencil", "How thick a line is"]);
   });
   test("Paint with an empty manual, and a picture from a file: no question to a model but one for the tools; known the next time", { skip, timeout: 90_000 }, async t => {
     const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-pic-")), "hills.png"); t.after(() => fs.rmSync(path.dirname(f), { recursive: true, force: true })); fs.writeFileSync(f, landscape(5).png);
     const o = { scene: "paint", button: "allow:own", own: f }, goal = "In Paint: draw hills";
-    const e = await go(t, [() => kind({ subject: "hills", from: "name", style: "photo" }), tools((n, role) => n === "Size" && role === "slider" ? "size" : n === "Pencil" ? "pen" : ""), m => { assert.match(JSON.stringify(m), /How thick a line is|draw-with-the-pointer/); return { text: '{"needs": "picture", "subject": "hills", "from": "name"}' }; }], goal, o);
+    const e = await go(t, [() => kind({ subject: "hills", from: "name", style: "dots" }), tools((n, role) => n === "Size" && role === "slider" ? "size" : n === "Pencil" ? "pen" : ""), m => { assert.match(JSON.stringify(m), /How thick a line is|draw-with-the-pointer/); return { text: '{"needs": "picture", "subject": "hills", "from": "name", "style": "dots"}' }; }], goal, o);
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
     assert.deepEqual([e.model.state.calls, e.manual.functions.map(f => [f.name, f.role, f.state])], [2, [["Draw with the pointer", "draw", "proven"], ["How thick a line is", "size", "proven"]]]);
     const two = await go(t, [], goal, { ...o, env: e });
     assert.deepEqual([two.r.state, two.model.state.calls, two.picture.pens, two.log.find(l => l.what === "enough").learned], ["done", 3, e.picture.pens, []], two.r.result?.summary);
     assert.ok(two.first < 6000, `known: drawing began after ${two.first} ms`);
+  });
+  test("nothing said about how: three ways, each on a paper of its own that stays, and all of them beside the picture on the page", { skip, timeout: 120_000 }, async t => {
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-pic-")), "hills.png"); t.after(() => fs.rmSync(path.dirname(f), { recursive: true, force: true })); fs.writeFileSync(f, landscape(5).png);
+    const e = await go(t, [() => kind({ subject: "hills", from: "name", style: "any" }), tools((n, role) => n === "Size" && role === "slider" ? "size" : n === "Pencil" ? "pen" : n === "Fill" ? "fill" : "")], "In Paint: draw hills", { scene: "paint", button: "allow:own", own: f });
+    const drawn = e.log.filter(l => l.what === "picture");
+    assert.deepEqual([e.r.state, drawn.map(d => d.way), e.r.trail.steps.map(s => s.state)], ["done", ["sketch", "dots", "outlines"], ["done", "done", "done"]], e.r.result?.summary ?? e.r.reason);
+    assert.equal(e.model.state.calls, 2, "what was learned for the first is used by the others");
+    assert.match(JSON.stringify(e.card), /three ways/);
+    assert.equal((await e.helper().request("sim.state")).papers, 3);
+    const { looks } = await e.call("seen.list", { taskId: e.taskId });
+    assert.deepEqual(looks.map(l => [l.step, !!l.picture]), [["Original", true], ["Pencil sketch", true], ["In colour", true], ["Outlines, filled", true]]);
+    if (process.env.OUT) for (const l of looks) fs.writeFileSync(path.join(process.env.OUT, `${l.n}.jpg`), Buffer.from((await e.call("seen.picture", { taskId: e.taskId, n: l.n })).data, "base64"));
   });
 });

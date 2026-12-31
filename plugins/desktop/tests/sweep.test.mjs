@@ -54,7 +54,16 @@ test("a paint program: every tool, shape and colour in a cell of its own on one 
   const saw = n => env.s.items.find(i => i.name === n).saw, log = JSON.parse(/\{"id":[\s\S]*\}\s*$/.exec((await env.call("learn.copy")).text)[0]).log;
   assert.deepEqual([saw("Flip horizontal"), saw("Flip vertical"), saw("Rotate 180°"), saw("Fill"), saw("Undo")], ["the picture is mirrored", "the picture is upside down", "the picture is turned half", "the inside is black 0,0,0", "0 of 108 points are left"]);
   assert.match(saw("Choose a colour"), /red 136,0,21; red 237,28,36/);
-  const time = log.find(x => x.what === "time in seconds"), round = log.find(x => x.what === "quick round");
+  const time = env.s.time, round = log.find(x => x.what === "quick round");
   assert.equal(time.papers, 1, "one paper");
   t.diagnostic(`${round.proven} functions in ${round.seconds} s`);
+});
+
+const NOTE = { File: "opens", Edit: "opens", View: "opens", Undo: "undoes", Cut: "text", Find: "opens", "Time/Date": "text", "Zoom in": "zoom", "Zoom out": "zoom", "Word wrap": "look" };
+test("a text program: on a sample in PKM's own page wrapping, size, cutting and taking back can be seen; his text and his settings are as before", { skip, timeout: 60_000 }, async t => {
+  const env = await learn(t, "Notepad", names(NOTE), { scene: { note: true }, limit: 1, quick: true });
+  assert.deepEqual(Object.keys(NOTE).filter(n => env.of[n] !== "proven"), [], JSON.stringify(env.s.items.filter(i => i.state !== "proven")));
+  const saw = n => env.s.items.find(i => i.name === n).saw, state = await env.helper().request("sim.state");
+  assert.match(`${saw("Zoom in")} ${saw("Word wrap")} ${saw("Undo")}`, /lines 13 px high became .* the lines run in another way what was typed last is gone/);
+  assert.deepEqual([state.tabs[0], state.settings], [["mine.txt", "my own words"], { zoom: 100, wrap: true }]);
 });

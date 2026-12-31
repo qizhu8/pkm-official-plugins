@@ -42,6 +42,9 @@ const COLOURS: [(&str, [u8; 3]); 20] = [("Black", [0; 3]), ("Gray", [127; 3]), (
 const fn swatch(i: usize) -> Rect { Rect { x: 700 + (i % 10) as i32 * 26, y: 56 + (i / 10) as i32 * 26, width: 20, height: 20 } }
 pub fn swatches() -> impl Iterator<Item = (Rect, [u8; 3])> { COLOURS.iter().enumerate().map(|(i, c)| (swatch(i), c.1)) }
 const SIZE: Rect = Rect { x: 30, y: 170, width: 24, height: 160 };
+/// The shapes have the slider elsewhere, and longer.
+fn size(tool: &str) -> Rect { if shape(tool) { Rect { y: 140, height: 210, ..SIZE } } else { SIZE } }
+fn shape(tool: &str) -> bool { matches!(tool, "Line" | "Oval" | "Rectangle") }
 const OPACITY: Rect = Rect { x: 30, y: 370, width: 24, height: 160 };
 
 impl Real {
@@ -56,7 +59,7 @@ pub fn elements(b: &Basics, r: &Real, at: Rect, cursor: Point) -> Vec<Element> {
     let (x, y, mut all) = (at.x, at.y, Vec::new());
     let mut put = |role: &str, name: &str, id: &str, r: Rect, state: Option<&'static str>, opens: bool| all.push(Element { automation_id: (!id.is_empty()).then(|| id.into()), state, opens, ..el(role, name, x + r.x, y + r.y, r.width, r.height) });
     let place = |x, y, width, height| Rect { x, y, width, height };
-    let draws = matches!(b.tool.as_str(), "Pencil" | "Eraser" | "Brushes");
+    let draws = matches!(b.tool.as_str(), "Pencil" | "Eraser" | "Brushes") || shape(&b.tool);
     put("button", "Signed in as sam.example@mail.example", "", place(780, 4, 60, 26), None, false);
     put("menu item", "System", "", place(4, 4, 24, 24), None, true);
     for (i, n) in ["Minimize", "Maximize", "Close"].iter().enumerate() { put("button", n, n, place(870 + i as i32 * 42, 4, 40, 26), None, false) }
@@ -82,7 +85,7 @@ pub fn elements(b: &Basics, r: &Real, at: Rect, cursor: Point) -> Vec<Element> {
     }
     if b.tool == "Eraser" { put("button", "Generative erase", "", place(600, 60, 60, 30), None, false) }
     if draws {
-        for (n, at, part) in [("Size", SIZE, (r.width(&b.tool) - 1) * 100 / 39), ("Opacity", OPACITY, r.opacity)] {
+        for (n, at, part) in [("Size", size(&b.tool), (r.width(&b.tool) - 1) * 100 / 39), ("Opacity", OPACITY, r.opacity)] {
             put("slider", n, "", at, None, false);
             put("thumb", "", "", place(at.x, at.y + (at.height - 10) * (100 - part) / 100, 24, 10), None, false);
         }
@@ -143,7 +146,7 @@ pub fn click(b: &mut Basics, r: &mut Real, name: &str, at: Point) -> bool {
         n if r.gallery && SHAPES.iter().any(|s| s.0 == n) => b.tool = n.into(),
         "File" => r.open = "File",
         "System" => r.open = "System",
-        "Size" => { let n = 1 + part(SIZE) * 39 / 100; if b.tool == "Pencil" { r.fine = n } else { r.size = n } }
+        "Size" => { let n = 1 + part(size(&b.tool)) * 39 / 100; if b.tool == "Pencil" { r.fine = n } else { r.size = n } }
         "Opacity" => r.opacity = part(OPACITY),
         "Undo" => b.undo(),
         "Zoom in" => r.zoom += 100,
