@@ -24,6 +24,7 @@ test("a granted task replies by mail; the send waits for the user's click; frame
   const started = await env.start("Reply to Anna with the invoice total");
   assert.equal(started.state, "needs-grant");
   // The grant card is on the screen; only the user's click there (or in PKM) lets it start.
+  while ((await env.helper()?.request("sim.state"))?.overlay?.card?.card !== "grant") await new Promise(r => setTimeout(r, 20));
   const shown = await env.helper().request("sim.state");
   assert.equal(shown.overlay.card.card, "grant");
   await env.click("grant", "allow");

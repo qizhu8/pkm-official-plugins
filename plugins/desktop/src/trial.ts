@@ -90,7 +90,7 @@ export class Stage {
   async send(...actions: Array<Record<string, unknown>>) {
     if (!(await this.task.myTurn())) throw new Halt("the task is over");
     // His other texts stand in the same window: nothing is typed or pressed while one of them is in front.
-    if (this.tab && !this.toTab && actions.some(a => a.type !== "move" && a.type !== "wait") && await this.inTab() !== "yes") throw new Error("another tab is in front");
+    if (this.tab && !this.toTab && actions.some(a => a.type !== "move" && a.type !== "wait") && /^(away|gone)$/.test(await this.inTab())) throw new Error("another tab is in front");
     if (this.last) this.last.old = true;
     const r = await this.ask<{ status: string; reason?: string; results?: Array<{ error?: string }> }>("act", { actions, speed: "fast" }, 60_000);
     if (r.status === "interrupted" || r.status === "paused") throw new Interrupted("you took the mouse or the keyboard");
@@ -147,6 +147,7 @@ export class Stage {
       const names = now.filter((_, i) => i !== at).map(t => t.name);
       if (names.join("\n") !== his.map(t => t.name).join("\n") || await this.text()) return false;
       this.tab = { at, his: names, row: his[0].row };
+      this.last = null;
       this.say("a tab of its own", { at, beside: his.length });
       return true;
     }
