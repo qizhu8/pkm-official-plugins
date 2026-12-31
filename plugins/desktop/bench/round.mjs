@@ -109,7 +109,7 @@ async function measure(c) {
   for (const l of LINES) {
     const all = there(c, l).map(dir => {
       const own = { seconds: seconds(dir), credits: costs(dir), says: resultOf(dir).split("\n")[0].slice(0, 260) };
-      if (l.kind === "proven") { const r = proofs.runs.find(r => r.name === path.basename(dir)); return { ...own, proven: r.proven, doubtful: r.doubtful }; }
+      if (l.kind === "proven") { const r = proofs.runs.find(r => r.name === path.basename(dir)); return { ...own, proven: r.proven, doubtful: r.doubtful, ...(l.viewer ? { keys: read(path.join(dir, "timeline.txt")).split("\n").filter(t => / s {2}act /.test(t)).flatMap(t => t.match(/keypress (CTRL\+Z|CTRL\+A|DELETE)\b/g) ?? []).length } : {}) }; }
       if (l.kind === "liberty") return { ...own, like: [...(/: done: (.*)$/.exec(own.says)?.[1] ?? "").matchAll(/(\d+)(?: of (\d+))? %/g)].map(m => [Number(m[1]), m[2] ? Number(m[2]) : 100]) };
       return { ...own, ...(l.kind === "flange" ? flange(dir) : l.kind === "tube" ? tube(dir) : answered(dir)) };
     });
@@ -126,7 +126,7 @@ const cell = t => String(t).replaceAll("|", "\\|").replace(/\s+/g, " ").slice(0,
 const covered = n => !n ? "not tried" : `${n.pictures.filter(p => !p.named && p.readable).length} of ${n.pictures.length} pictures; ${n.words.map(w => `${w.program}: in ${w.named} of ${w.messages} messages`).join(", ")}`;
 function write(row, left, verdicts) {
   fs.writeFileSync(path.join(home(row.commit), "round.md"), [`# Round on ${row.commit}: ${row.subject}`, "", ...(verdicts.length ? [`Against ${against}, line by line, all single results:`, "", ...verdicts.map(v => `- ${v}`), ""] : []),
-    "| Run | Known | It says | Seconds | Credits |", "|---|---|---|---|---|", ...LINES.flatMap(l => (row.lines[l.key] ?? []).map((r, i) => `| ${l.key} ${i + 1} | ${cell(l.kind === "liberty" ? "" : l.kind === "proven" ? `${r.proven} called proven, ${r.doubtful.length} of them doubtful` : `${r.pass ? "PASSED" : "NOT PASSED"} (${r.why})`)} | ${cell(r.says)} | ${r.seconds} | ${r.credits} |`)),
+    "| Run | Known | It says | Seconds | Credits |", "|---|---|---|---|---|", ...LINES.flatMap(l => (row.lines[l.key] ?? []).map((r, i) => `| ${l.key} ${i + 1} | ${cell(l.kind === "liberty" ? "" : l.kind === "proven" ? `${r.proven} called proven, ${r.doubtful.length} of them doubtful${l.viewer ? `; ${r.keys} keys that change something` : ""}` : `${r.pass ? "PASSED" : "NOT PASSED"} (${r.why})`)} | ${cell(r.says)} | ${r.seconds} | ${r.credits} |`)),
     `| names | ${row.names?.covered ? "COVERED" : "NOT COVERED"} | ${covered(row.names)} | | ${(row.names?.credits ?? 0).toFixed(3)} |`, ...(left.length ? ["", `Not done: ${left.join(", ")}.`] : []), "", "## Doubtful proofs", "",
     "Called proven, but a rule or a second model, which reads only the function, its steps and the evidence, does not believe it. Doubtful is not false: to be looked at by eye.", "",
     ...LINES.filter(l => l.kind === "proven").flatMap(l => (row.lines[l.key] ?? []).flatMap((r, i) => r.doubtful.map(d => `- ${l.key} ${i + 1}: **${d.name}**: ${d.saw} (${d.why})`))), ""].join("\n"));
