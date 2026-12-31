@@ -603,6 +603,8 @@ export class DesktopTask {
   ahead: Ahead | null = null;
   /** What it does, step by step, for the next time (route.ts). */
   trace: Trace | null = null;
+  /** The words it is kept under, with {names} for its values. */
+  kept?: { template: string; values: Record<string, string | number> };
   chose?: (word: string) => Promise<void>;
   waits(line: string[]) { if (this.final || String(this.record.line ?? []) === String(line)) return; if (line.length) this.record.line = line; else delete this.record.line; this.changed(); }
   /** Working out the parts, before he is asked. */
@@ -1533,8 +1535,10 @@ export class DesktopTask {
     if (this.record.state !== "running" || this.open || this.handing) return { status: "paused", results: [], reason: `the task is ${this.record.state}` };
     if (!frame) return { status: "failed", results: [], reason: "observe the screen first" };
     if (NO_OTHER.test(this.record.goal) && (actions as Array<{ type: string }>).some(a => a.type === "open")) { const why = "the user said that nothing else is to be opened: work in the window that is there (focus_app)"; this.stepEnds(this.begins(intent, "open", false), why); return { status: "failed", results: [], reason: why }; }
-    for (const a of actions as Array<{ type: string; app?: string }>) if (a.type === "open" && a.app && !/[\\/]|\.exe$/i.test(a.app) && this.program) {
+    for (const a of actions as Array<{ type: string; app?: string }>) if (a.type === "open" && a.app && !/[\\/]/.test(a.app) && this.program) {
+      // Also one named by its file: Windows starts by that only what it has in its own list of paths, and many programs are not in it.
       const p = await this.program(a.app);
+      if ("why" in p && /\.exe$/i.test(a.app)) continue;
       if ("why" in p) { this.stepEnds(this.begins(intent, `open ${a.app}`, false), p.why); return { status: "failed", results: [], reason: p.why }; }
       a.app = p.exe;
     }

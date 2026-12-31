@@ -2167,7 +2167,7 @@
             "en": "Does what you say in a Windows program, from its User manual. The same words again need no model.",
             "zh-hans": "按说明书在 Windows 程序里完成你说的事。同样的话再做一次不用模型。"
           },
-          "version": "1.0",
+          "version": "1.1",
           "when": "Use this as a step of a Recipe, or on a schedule, for one task in a Windows program that PKM has learned: Paint, Calculator, Notepad.",
           "notWhen": "The user asks for it now in a Chat or session: use desktop_task.",
           "asks": [
@@ -2189,7 +2189,7 @@
                 "titles": {
                   "zh-hans": "任务"
                 },
-                "description": "What is to be done, with the name of the program"
+                "description": "What is to be done, with the name of the program. {name} stands for one of the values"
               },
               "app": {
                 "type": "string",
@@ -2208,6 +2208,25 @@
                 "titles": {
                   "zh-hans": "最多额度"
                 }
+              },
+              "values": {
+                "type": "object",
+                "additionalProperties": true,
+                "title": "Values",
+                "titles": {
+                  "zh-hans": "数值"
+                },
+                "description": "The sizes, counts and texts of the task by name. With other values the same way goes again without a model"
+              },
+              "file": {
+                "type": "string",
+                "kind": "file",
+                "maxLength": 1000,
+                "title": "Save it as",
+                "titles": {
+                  "zh-hans": "保存为"
+                },
+                "description": "The name of the file it makes, or its whole path; it counts as done only when this file is there, new and not empty. A name alone gets a folder of its own among the documents"
               }
             }
           },
@@ -2220,6 +2239,22 @@
             "properties": {
               "summary": {
                 "type": "string"
+              },
+              "file": {
+                "type": "string",
+                "kind": "file"
+              },
+              "part": {
+                "type": "string",
+                "kind": "part"
+              },
+              "document": {
+                "type": "string",
+                "kind": "document"
+              },
+              "image": {
+                "type": "string",
+                "kind": "image"
               }
             }
           },
@@ -2274,7 +2309,7 @@
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
     "bin/win32-x64/pkm-desktop-helper.exe": "79c90ba1ba6c503aa94797ddf9520d508f15f9ab78d52cdab8b0468949ac9691",
-    "dist/index.js": "73457c68acc3b2d32bc9afd02530524d0a9604f94be81253a41911f0eba5e790",
+    "dist/index.js": "eeefdd84ec1171e40f20a54bec3159a40b456eb21ea16b08b5c95e550330c502",
     "ui/app.js": "e28189986218a866799532f8bbf9b4c443065baf02ddb836ca8e4d8a36bdcd73",
     "ui/dock.js": "b0fb806760484a8a7d48c8b8fd8129d2d20e19ad5ae8589ec2ee13452156c6cd",
     "ui/index.html": "582cc766e66666e574899855682d883380eaf01e04623090d8e208d20950beb0",

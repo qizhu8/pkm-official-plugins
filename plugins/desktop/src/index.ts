@@ -1,3 +1,5 @@
+import os from "node:os";
+import path from "node:path";
 /**
  * pkm.desktop — Desktop Control (Preview, Windows): PKM Chat uses the user's screen, mouse and keyboard to do a task
  * while the user watches, only during a session the user allows on the screen.
@@ -13,6 +15,7 @@
  *
  * One task at a time (the desktop is one). The helper runs per task, in a kernel execution.
  */
+import { mkdir, stat } from "node:fs/promises";
 import { definePlugin, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { checkParamsV2, type ActionV2 } from "@pkm/sdk/contracts/computer-v2";
 import { appNames } from "./apps.js";
@@ -43,7 +46,7 @@ import { Loop } from "./loop.js";
 import { attempts, dropRuns, fromTask, keepRun as keepLearned, putBack as putAttemptBack, sessions as learnRuns, undoable } from "./attempts.js";
 import { copyOf, Explorer, modes, type Mode, type Session } from "./explore.js";
 import { knownTree, sayOf } from "./known.js";
-import { forgetOf as forgetWays } from "./route.js";
+import { filled as filledIn, forgetOf as forgetWays, routeOf, type Values, wrongWay } from "./route.js";
 import { careIs, type Danger, forget as forgetLearned, functionText, groups, idOf, manuals as learnedManuals, restart, tidy as tidyLearned } from "./store.js";
 import { again, programName, proved, RECORD, Showing, showMethods } from "./show/index.js";
 import { handsOf } from "./show/hands.js";
@@ -54,7 +57,7 @@ import { doShown, showOne } from "./show/one.js";
 import { filled, type Tried } from "./show/steps.js";
 import { sentence, type Tongue } from "./show/words.js";
 import * as manuals from "./manual.js";
-import { routeOf, Trace } from "./route.js";
+import { Trace } from "./route.js";
 import { checksOf, emptyBin, keepRun, looks, onePage, pathOf, picture, putBack, remove, runs, shareRun, stillThere, tidySeen } from "./seen.js";
 import { checksFor, type Check } from "./checks.js";
 import { OwnHands, Refusal, tidy, type StretchArgs, type Stretched } from "./own.js";
@@ -422,7 +425,7 @@ export function createPlugin(options: Options = {}) {
     return planWeb(ctx, { url }, [], files, true).catch(() => undefined);
   }
 
-  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan; most?: TaskRecord["most"]; given?: string; checks?: Check[]; ways?: Given[]; /** He chose it from the list, for this task. */ program?: Program }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
+  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan; most?: TaskRecord["most"]; given?: string; checks?: Check[]; ways?: Given[]; /** He chose it from the list, for this task. */ program?: Program; /** A step of an automation: its words with {names}, and their values. The way it went is kept with them. */ way?: { template: string; values: Values } }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
     const minutes = refused.minutes(who);
     if (minutes) throw new Error(`REFUSED_RECENTLY: the user did not allow a task of ${who!.name} just now; they are not asked again for ${minutes} min. Do not repeat the call; ask them first if it is still needed.`);
     const s = await settings();
@@ -456,7 +459,8 @@ export function createPlugin(options: Options = {}) {
           return await mine.picks(can.slice(0, 250).map(x => ({ name: x.names?.[0] ?? x.name, exe: x.exe }))).catch(() => false) ? mine : null;
         };
         // The same task was done before: the same steps, without thinking.
-        let route = his && ordinary(task.record) ? await routeOf(ctx, goal.goal).catch(() => null) : null;
+        task.kept = goal.way;
+        let route = (his || goal.way) && ordinary(task.record) ? await routeOf(ctx, goal.way?.template ?? goal.goal, goal.way?.values).catch(() => null) : null;
         if (route) { const { steps } = route; task.chose = async word => { if (word === "anew") route = null; }; task.ahead = { parts: route.need.map(n => steps[n - 1]?.intent ?? "").filter(Boolean), doubt: null, note: fill(words(lang).loop.knownWay, { n: Math.max(1, Math.round(route.ms / 60_000)) }), other: { id: "anew", label: words(lang).loop.anew } }; }
         // His own words: what will be done is worked out first, so that the card can say it. For anybody else nothing is spent before he allows it.
         const knew = !!route;
@@ -469,7 +473,7 @@ export function createPlugin(options: Options = {}) {
           task.thinks(false);
         }
         if (!(await task.requestGrant(choice.label, choice.source, choice.direct))) return;
-        if (!his || knew && !route) loop = await meansIt();
+        if (!his && !route || knew && !route) loop = await meansIt();
         if (loop && await works(loop)) return;
         if (ordinary(task.record) && !loop?.didParts) task.trace = new Trace();
         await runTask(ctx, task, choice, lang, await wayOf(goal.job), loop ? undefined : async name => await opened(ctx, task.record, name) && await works(byManual(name, true)), route);
@@ -811,14 +815,23 @@ export function createPlugin(options: Options = {}) {
     keep: async (run, open) => { if (open) begunHere.add(run.work); await ctx.store.commit({ changes: [{ key: `${KEPT}${run.work}`, value: open ? { run: run.id, at: Date.now(), parts: [], once: false } : null }] }); },
   });
   /** A task of his that was kept in Automation, or a step of a Recipe: the same as in his box, and the run learns what came of it. */
+  async function ownPlace(name: string): Promise<string> {
+    const home = os.homedir(), docs = path.join(home, "Documents"), top = path.join(await stat(docs).then(s => s.isDirectory(), () => false) ? docs : home, "PKM"), day = new Date(), two = (n: number) => String(n).padStart(2, "0");
+    const dir = path.join(top, `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())} ${two(day.getHours())}.${two(day.getMinutes())}.${two(day.getSeconds())}`);
+    await mkdir(dir, { recursive: true });
+    return path.join(dir, name);
+  }
   async function keptRun(args: any): Promise<Record<string, unknown>> {
-    const { $run: run, task: goal, app, credits } = args as { $run?: { id: string; work: string; goesOn?: boolean }; task?: string; app?: string; credits?: number };
-    const words = clean(goal, 2000), failed = (code: string, message: string) => ({ $failed: { code, message } });
+    const { $run: run, task: goal, app, credits, values: given, file: asked } = args as { $run?: { id: string; work: string; goesOn?: boolean }; task?: string; app?: string; credits?: number; values?: Values; file?: string };
+    // A name without a folder: each run has one of its own among his documents, so that nothing of his is ever overwritten.
+    const file = asked && !/[\\/]/.test(asked) ? await ownPlace(asked) : asked;
+    const values: Values = { ...given, ...(file ? { file } : {}) }, own = Object.keys(values).length > 0, template = `${clean(goal, 2000)}${file && !/\{file\}/.test(String(goal)) ? " Save it as {file}." : ""}`, from = Date.now();
+    const words = own ? filledIn(template, values) : clean(goal, 2000), failed = (code: string, message: string) => ({ $failed: { code, message } });
     if (!words) return failed("input", "what is to be done?");
     if (run) begunHere.add(run.work);
     const flow = async (): Promise<Record<string, unknown>> => {
       if (current && !current.final) return failed("busy", "another desktop task is at work");
-      const task = await startTask({ goal: words, ...(app ? { apps: [app] } : {}), most: { credits: Math.min(300, Math.max(0.01, Number(credits) || 20)) } }, false, { name: "PKM Automation", short: "Automation", kind: "plugin" });
+      const task = await startTask({ goal: words, ...(app ? { apps: [app] } : {}), ...(own ? { way: { template, values } } : {}), most: { credits: Math.min(300, Math.max(0.01, Number(credits) || 20)) } }, false, { name: "PKM Automation", short: "Automation", kind: "plugin" });
       if (run) await ctx.store.commit({ changes: [{ key: `${KEPT}${run.work}`, value: { run: run.id, at: Date.now() } }] }).catch(() => undefined);
       while (!task.final) {
         await task.waitChange(3000);
@@ -828,7 +841,13 @@ export function createPlugin(options: Options = {}) {
       }
       if (run) await ctx.store.commit({ changes: [{ key: `${KEPT}${run.work}`, value: null }] }).catch(() => undefined);
       const summary = clean(task.record.result?.summary ?? task.record.reason, 600);
-      return task.state === "done" ? { summary, $changed: [task.record.appNames ? Object.values(task.record.appNames)[0] : "window"] } : failed(task.state === "denied" ? "needs-ok" : task.state === "stopped" ? "stopped" : "not-done", summary);
+      // A file it was to make counts when it is there, not empty, and new: whatever was said about it.
+      if (task.state === "done" && file) {
+        const s = await stat(file).catch(() => null);
+        if (!s?.isFile() || !s.size || s.mtimeMs < from - 2000) { if (own) await wrongWay(ctx, template); return failed("not-done", !s ? `it said it is done, but there is no file ${file}` : !s.size ? `the file ${file} is empty` : `the file ${file} is older than this run`); }
+      }
+      const kind = /\.(fcstd|step|stp|iges|igs|brep|stl|obj|sldprt|sldasm|ipt)$/i.test(file ?? "") ? "part" : /\.(odt|docx?|pdf|rtf|txt|md|xlsx?|ods|pptx?|odp)$/i.test(file ?? "") ? "document" : /\.(png|jpe?g|bmp|gif|webp|tiff?)$/i.test(file ?? "") ? "image" : null;
+      return task.state === "done" ? { summary, ...(file ? { file, ...(kind ? { [kind]: file } : {}) } : {}), $changed: file ? [file] : [task.record.appNames ? Object.values(task.record.appNames)[0] : "window"] } : failed(task.state === "denied" ? "needs-ok" : task.state === "stopped" ? "stopped" : "not-done", summary);
     };
     if (!run) return flow().catch(error => failed("internal", (error as Error).message));
     void flow().catch(error => failed("internal", (error as Error).message)).then(output => finished(run.id, output)).catch(error => ctx.log.warn(`do_in_program: ${(error as Error).message}`));
@@ -1307,6 +1326,8 @@ export function createPlugin(options: Options = {}) {
         },
         "picture.read": (args: any) => drawing.read(args ?? {}), "picture.draw": (args: any, _c, info) => drawing.draw(args ?? {}, args?.$run ? null : info), "picture.check": (args: any, _c, info) => drawing.check(args ?? {}, args?.$run ? null : info),
         kept: (args: any) => keptRun(args ?? {}),
+        // Who looked at what it made says that it is not right: nobody goes that way again.
+        "kept.wrong": async (args: any) => { await wrongWay(ctx, String(args?.task ?? "")); return {}; },
         /** "Keep in Automation", on the page of a task that PKM can repeat by itself. */
         "task.keep": async (args: any, _c, info) => {
           needUser(info, args);
