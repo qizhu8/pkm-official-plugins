@@ -92,7 +92,7 @@ pub fn asked(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String>
             let mut desktop = lock(&shared.desktop);
             let (log, looks, captured, asked) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get(), s.captured.clone(), s.asked.borrow().clone())).unwrap_or_default();
             let windows: Vec<Value> = desktop.windows().into_iter().map(|(_, w, r)| json!({ "app": w.app, "at": [r.x, r.y, r.width, r.height] })).collect();
-            Ok(json!({ "entered": desktop.as_sim().and_then(|s| s.deep.as_ref()).map(|d| d.entered.clone()), "tabs": desktop.as_sim().and_then(|s| s.notes()), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
+            Ok(json!({ "entered": desktop.as_sim().and_then(|s| s.deep.as_ref()).map(|d| d.entered.clone()), "tabs": desktop.as_sim().and_then(|s| s.notes()), "papers": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.papers.len() + 1), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
         }
         // How the list looks: every stroke of it, in units.
         // The colours at parts of Paint's paper: `at` as [[x, y], …] from 0 to 1.
@@ -100,6 +100,8 @@ pub fn asked(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String>
         // What is on the paper of the drawing program nobody knows, as so many fields.
         "sim.atelier" if p["size"] == true => Ok(json!({ "board": lock(&shared.desktop).as_sim().and_then(|s| s.easel.as_ref()).map(|e| [e.board.width, e.board.height]) })),
         "sim.atelier" => Ok(json!(lock(&shared.desktop).as_sim().map(|s| s.atelier(p["across"].as_u64().unwrap_or(16) as usize, p["down"].as_u64().unwrap_or(12) as usize)))),
+        // What the window in front shows now, as one number.
+        "sim.shown" => { let mut d = lock(&shared.desktop); let r = d.front().ok_or("no window")?.rect; let b = d.capture(r)?; Ok(json!(frame::tile_hashes(&b).iter().fold(7u64, |h, t| (h ^ t).wrapping_mul(0x9e3779b97f4a7c15)).to_string())) }
         "sim.ink" => Ok(shared.overlay.inks()),
         "sim.fault" => match p["kind"].as_str().unwrap_or("") {
             "exit" => {
@@ -207,13 +209,69 @@ pub fn test_on(test: &mut Tries, pretend: &Value) -> Value {
 /// The fake desktop with test scenes.
 struct SimBox(SimDesktop, Arc<Ways>);
 
+/// A program that shows late what was done: `ms` after the last input, then a fade, then (`late`) one more small change. And a caret that blinks.
+#[derive(Default)]
+struct Lag { ms: u64, fade: u64, late: u64, caret: Option<Point>, old: Option<(frame::Bgra, u64)>, n: u8 }
+static LAG: Mutex<Lag> = Mutex::new(Lag { ms: 0, fade: 0, late: 0, caret: None, old: None, n: 0 });
+impl SimBox {
+    /// What fields say is on the screen as well, as a row of squares that is another one for every other text.
+    fn raw(&mut self, area: Rect) -> Result<frame::Bgra, String> {
+        let mut is = self.0.capture(area)?;
+        let all = self.0.front().map(|f| self.0.tree_in(&[f.id], 400, 12)).unwrap_or_default();
+        for e in all.iter().map(|n| &n.element).filter(|e| e.value.is_some() || e.name.starts_with("Display is")) {
+            let mut n = e.value.as_deref().unwrap_or(&e.name).bytes().fold(7u64, |h, b| (h ^ b as u64).wrapping_mul(0x9e3779b97f4a7c15));
+            for k in 0..12 { n = n.rotate_left(7);
+                for (x, y) in (0..8).flat_map(|y| (0..8).map(move |x| (e.rect.x + 6 + k * 10 + x, e.rect.y + 6 + y))) { if area.contains(Point { x, y }) { let i = ((y - area.y) as usize * is.width + (x - area.x) as usize) * 4; is.data[i..i + 3].fill(n as u8 & 0xc0); } }
+            }
+        }
+        Ok(is)
+    }
+    fn stir(&mut self) {
+        let mut l = lock(&LAG);
+        if l.ms + l.fade + l.late == 0 { return; }
+        let now = now_ms();
+        if l.old.as_ref().is_none_or(|o| now > o.1 + l.ms + l.fade + l.late) {
+            let all = self.0.monitors()[0].bounds;
+            drop(l);
+            let Ok(shot) = self.raw(all) else { return };
+            l = lock(&LAG);
+            l.n = l.n.wrapping_add(1);
+            l.old = Some((shot, now));
+        }
+        if let Some(o) = l.old.as_mut() { o.1 = now; }
+    }
+    fn shows(&mut self, area: Rect) -> Result<frame::Bgra, String> {
+        if { let l = lock(&LAG); l.ms + l.fade + l.late == 0 } { return self.0.capture(area); }
+        let mut is = self.raw(area)?;
+        let l = lock(&LAG);
+        let now = now_ms();
+        let mut put = |x: i32, y: i32, w: i32, h: i32, c: u8| for (x, y) in (y..y + h).flat_map(|y| (x..x + w).map(move |x| (x, y))) {
+            if area.contains(Point { x, y }) { let i = ((y - area.y) as usize * is.width + (x - area.x) as usize) * 4; is.data[i..i + 3].fill(c); }
+        };
+        if let Some(c) = l.caret.filter(|_| now / 530 % 2 == 0) { put(c.x, c.y, 1, 18, 0); }
+        // A small sign at the edge that comes after all the rest.
+        if let (Some(o), true, Some(f)) = (&l.old, l.late > 0, self.0.front()) {
+            let n = if now >= o.1 + l.ms + l.late { l.n } else { l.n.wrapping_sub(1) };
+            put(f.rect.x + 4, f.rect.y + f.rect.height - 14, 40, 10, n.wrapping_mul(70));
+        }
+        let Some((old, at)) = &l.old else { return Ok(is) };
+        if now >= at + l.ms + l.fade { return Ok(is); }
+        let all = self.0.monitors()[0].bounds;
+        let Some(was) = old.crop(Rect { x: area.x - all.x, y: area.y - all.y, ..area }).filter(|w| w.data.len() == is.data.len()) else { return Ok(is) };
+        let part = now.saturating_sub(at + l.ms) as f64 / l.fade.max(1) as f64;
+        if now < at + l.ms { return Ok(was); }
+        for (a, b) in is.data.iter_mut().zip(&was.data) { *a = (*b as f64 + (*a as f64 - *b as f64) * part) as u8; }
+        Ok(is)
+    }
+}
+
 impl Desktop for SimBox {
     fn version(&self, app: &str) -> String { self.0.version(app) }
     fn real_browsers(&self) -> Vec<u32> {
         self.0.real_browsers()
     }
     fn monitors(&self) -> Vec<Monitor> { self.0.monitors() }
-    fn capture(&mut self, area: Rect) -> Result<frame::Bgra, String> { self.0.capture(area) }
+    fn capture(&mut self, area: Rect) -> Result<frame::Bgra, String> { self.shows(area) }
     fn capture_until(&mut self, area: Rect, pause: u64, enough: &mut dyn FnMut(&frame::Bgra) -> bool) -> Result<frame::Bgra, String> { self.0.capture_until(area, pause, enough) }
     fn front(&self) -> Option<crate::core::Front> { self.0.front() }
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> { self.0.windows() }
@@ -228,7 +286,9 @@ impl Desktop for SimBox {
     fn window_at(&self, p: Point) -> crate::core::WindowInfo { self.0.window_at(p) }
     fn element_at(&self, p: Point) -> Option<crate::core::Element> { self.0.element_at(p) }
     fn above(&self, p: Point) -> Vec<crate::core::Element> { self.0.above(p) }
-    fn press_element(&mut self, at: Point, role: &str, name: &str, id: &str) -> Result<(), String> { self.0.press_element(at, role, name, id) }
+    fn at_work(&self) -> bool { self.0.at_work() }
+    fn clips(&self) -> u64 { self.0.clips() }
+    fn press_element(&mut self, at: Point, role: &str, name: &str, id: &str) -> Result<(), String> { self.stir(); self.0.press_element(at, role, name, id) }
     fn focused(&self) -> Option<crate::core::Element> { self.0.focused() }
     fn field_text(&self) -> Option<String> { self.0.field_text() }
     fn reads(&self) -> &crate::core::reads::Reads { self.0.reads() }
@@ -252,11 +312,13 @@ impl Desktop for SimBox {
         if self.1.sends(Sent::Move, 1) { self.0.move_to(p) }
     }
     fn button(&mut self, b: crate::core::Button, down: bool) {
+        self.stir();
         if down && !self.1.sends(Sent::Press, 1) { return }
         held::note(Held::Button(b), down);
         self.0.button(b, down)
     }
     fn wheel(&mut self, dx: i32, dy: i32) {
+        self.stir();
         if self.1.sends(Sent::Wheel, 1) { self.0.wheel(dx, dy) }
     }
     fn by_name(&mut self, p: Point, text: Option<&str>) -> Result<Option<String>, String> {
@@ -264,11 +326,13 @@ impl Desktop for SimBox {
         self.0.by_name(p, text).inspect(|_| drop(self.1.sends(Sent::Name, 1)))
     }
     fn key(&mut self, k: crate::core::keys::Key, down: bool) -> Result<(), String> {
+        self.stir();
         if down && !self.1.sends(Sent::Key, 1) { return Err("no keys in this task".into()) }
         held::note(Held::Key(k), down);
         self.0.key(k, down)
     }
     fn text(&mut self, t: &str) {
+        self.stir();
         if self.1.sends(Sent::Character, t.chars().count()) { self.0.text(t) }
     }
     fn small_windows(&self, pid: u32) -> Vec<isize> { self.0.small_windows(pid) }
@@ -314,6 +378,10 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         "atelier" => return Ok(json!({ "names": sim.show_atelier(p["seed"].as_u64().unwrap_or(1)) })),
         "over" => sim.show_over(),
         "viewer" => sim.show_viewer(p["part"].as_str().unwrap_or("")),
+        "lag" => {
+            let n = |k: &str| p[k].as_u64().unwrap_or(0);
+            *lock(&LAG) = Lag { ms: n("ms"), fade: n("fade"), late: n("late"), caret: p["caret"][0].as_i64().zip(p["caret"][1].as_i64()).map(|(x, y)| Point { x: x as i32, y: y as i32 }), old: None, n: 0 };
+        }
         "slow" => {
             let n = |k: &str| p[k].as_u64().unwrap_or(0);
             sim.delays = (n("picture"), n("million"), n("elements"));

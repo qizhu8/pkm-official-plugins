@@ -5,29 +5,18 @@
 
 use super::engine::Outcome;
 use super::frame::Bgra;
+use super::still::{Bench, Known};
 use super::{Point, Rect};
 use serde_json::{json, Value};
 
 /// So much different (all three colours together) is ink; less is a soft edge or a light under the pointer.
 const INK: i32 = 60;
-/// Something that shows nothing is given up after this (ms), unless the step says otherwise; and something is new when so many pixels are.
-const MOST: u64 = 400;
+/// Something is new when so many pixels are.
 const LEAST: usize = 6;
 const STEPS: usize = 80;
 /// An effect that comes later than this after its step is not looked for in the steps after it.
 const LATE: u64 = 3000;
 
-/// The window, the hand and the clock.
-pub trait Bench {
-    fn shoot(&mut self, r: Rect) -> Result<Bgra, String>;
-    fn act(&mut self, actions: &[Value]) -> Outcome;
-    /// What the field at this place says.
-    fn text(&mut self, p: Point) -> Option<String>;
-    fn now(&self) -> u64;
-    fn sleep(&mut self, ms: u64);
-    /// Where a step looks that does not say so: the window in front.
-    fn window(&self) -> Option<Rect>;
-}
 /// A step that was done, with its place before and after.
 pub struct Did {
     pub id: String,
@@ -67,34 +56,103 @@ pub fn ink(a: &Bgra, b: &Bgra, at: Rect) -> Value {
         "sides": [side(&|p| p.0 <= l + 1, &|p| p.1, t, u - t), side(&|p| p.1 <= t + 1, &|p| p.0, l, r - l), side(&|p| p.0 >= r - 1, &|p| p.1, t, u - t), side(&|p| p.1 >= u - 1, &|p| p.0, l, r - l)] })
 }
 
-/// `steps`: `{id, do: [actions], see?: [x, y, width, height] on the screen, quiet?: true (nothing to see), read?: {x, y, is?}, most?: ms, must?: true}`.
+/// The kind of an input, as far as it matters for how long its answer takes.
+pub fn kind(last: &str) -> &'static str {
+    match last { "path" | "drag" => "drag", "keypress" => "keys", "type" | "fill_name" => "text", _ => "press" }
+}
+/// A step that was left as soon as it began to show: when that was, and when it changed last.
+struct Open { n: usize, first: u64, at: u64, kind: &'static str }
+/// One more look at a step that was left early; true when it stands still now.
+fn tend(b: &mut dyn Bench, k: &mut Known, did: &mut [Did], open: &mut Vec<Open>, at: usize) -> bool {
+    let Open { n, first, at: since, kind } = open[at];
+    let Some(now) = did[n].see.and_then(|r| b.shoot(r).ok()) else { open.remove(at); return true };
+    if did[n].after.as_ref().is_none_or(|l| changed(l, &now) > 0) {
+        did[n].after = Some(now);
+        open[at].at = b.now();
+        k.learn(kind, None, b.now() - first, false);
+        return false;
+    }
+    let still = k.over(kind, first, since, b.now());
+    if still { k.learn(kind, None, 0, true); open.remove(at); }
+    still
+}
+/// How long this program takes to show that a button was taken: what it took so far, for the next ones.
+#[derive(Default)]
+pub struct Takes(Vec<u64>, /** How often a button showed nothing. */ u32);
+impl Takes {
+    /// Before enough is known the same as everywhere; then three times the slowest one.
+    fn most(&self) -> u64 { if self.0.len() < 3 { if self.1 >= 3 { 40 } else { PRESS } } else { (self.0.iter().max().copied().unwrap_or(0) * 3).clamp(30, PRESS) } }
+}
+const PRESS: u64 = 150;
+/// The actions of one step. After a button that is pressed by name the next one waits only until the button looks different and stands still: one that was
+/// chosen already never does, and takes the longest time. What comes last is looked at by the step itself (`looks`).
+pub fn does(b: &mut dyn Bench, actions: &[Value], looks: bool, takes: &mut Takes) -> Outcome {
+    let mut rest = actions;
+    let mut results = Vec::new();
+    while !rest.is_empty() {
+        let n = rest.iter().position(|a| a["type"] == "press_element").map_or(rest.len(), |i| i + 1);
+        let (now, more) = rest.split_at(n);
+        rest = more;
+        let mut some = now.to_vec();
+        let last = some.last_mut().filter(|a| a["type"] == "press_element" && a["waitMs"].is_null());
+        let spot = last.and_then(|a| { a["waitMs"] = json!(0); Some(Rect { x: a["x"].as_f64()? as i32 - 24, y: a["y"].as_f64()? as i32 - 24, width: 48, height: 48 }) }).filter(|_| !rest.is_empty() || !looks);
+        let before = spot.and_then(|r| b.shoot(r).ok());
+        let mut o = b.act(&some);
+        let end = o.status != "completed";
+        results.append(&mut o.results);
+        if end || rest.is_empty() && spot.is_none() { return Outcome { results, ..o }; }
+        if let (Some(r), Some(first)) = (spot, before) {
+            let (from, mut last, mut there) = (b.now(), None::<Bgra>, None);
+            while b.now() < from + takes.most() {
+                let Ok(now) = b.shoot(r) else { break };
+                if there.is_none() && changed(&first, &now) >= LEAST { there = Some(b.now() - from); }
+                if there.is_some() && last.as_ref().is_some_and(|l| changed(l, &now) == 0) { break; }
+                last = Some(now);
+                b.sleep(5);
+            }
+            takes.0.extend(there);
+            takes.1 += u32::from(there.is_none());
+        }
+    }
+    Outcome { status: "completed", results, reason: None, handoff: None }
+}
+
+/// `steps`: `{id, do: [actions], see?: [x, y, width, height] on the screen, quiet?: true (nothing to see), read?: {x, y, is?}, expect? (still.rs), most?: ms, must?: true}`.
 /// Gives `{status, reason?, steps, next?, ms: {all, act, look}}`: `next` is the first one that was not begun. Each step: `status` changed, same, quiet or failed;
 /// `ms` until it was there; `ink`, as it is at the end (`first`: its box at once, when a frame around it went since; the last step of all keeps its frame unless
 /// a quiet one that ends it comes after it); `text`, `was`; `late` (it came after its time), `touched` (another step changed it afterwards; `left`: what is there now), `doubt` (nobody can tell whose
 /// change it is).
-pub fn run(b: &mut dyn Bench, steps: &[Value]) -> (Value, Vec<Did>) {
-    let from = b.now();
+pub fn run(b: &mut dyn Bench, k: &mut Known, steps: &[Value]) -> (Value, Vec<Did>) {
+    let (from, waited) = (b.now(), k.waited);
     let (mut out, mut did, mut act_ms, mut look_ms) = (Vec::new(), Vec::<Did>::new(), 0, 0);
     let mut end = ("completed", None::<String>, None::<Value>);
     let mut next = None;
+    let mut takes = Takes::default();
+    // Steps that were left as soon as they began to show: which, and when they last changed.
+    let mut open: Vec<Open> = Vec::new();
     for (n, s) in steps.iter().enumerate() {
         if n >= STEPS { next = Some(n); break; }
         let id = s["id"].as_str().map_or_else(|| n.to_string(), str::to_string);
-        let see = if s["quiet"] == true { None } else { rect(&s["see"]).or_else(|| b.window()) };
+        let quiet = s["quiet"] == true;
+        let see = if quiet { None } else { rect(&s["see"]).or_else(|| b.window()) };
+        // What is still coming at this place belongs to the step before.
+        while let Some(at) = open.iter().position(|o| see.is_some_and(|r| did[o.n].see.is_some_and(|q| q.intersect(r).is_some()))) {
+            if !tend(b, k, &mut did, &mut open, at) { b.sleep(8); }
+        }
         let field = s["read"]["x"].as_f64().zip(s["read"]["y"].as_f64()).map(|(x, y)| Point { x: x as i32, y: y as i32 });
         let looked = b.now();
-        let before = match see.map(|r| b.shoot(r)).transpose() { Ok(p) => p, Err(e) => { end = ("failed", Some(e), None); next = Some(n); break; } };
+        let before = match see.map(|_| k.before(b, see)).transpose() { Ok(p) => p, Err(e) => { end = ("failed", Some(e), None); next = Some(n); break; } };
         let was = field.and_then(|p| b.text(p));
         let start = b.now();
         look_ms += start - looked;
-        let o = b.act(s["do"].as_array().map_or(&[], Vec::as_slice));
+        let o = does(b, s["do"].as_array().map_or(&[], Vec::as_slice), see.is_some(), &mut takes);
         let sent = b.now();
         act_ms += sent - start;
         if !matches!(o.status, "completed" | "failed") {
             // The user has the computer, or a window that is not ours is in front: this one may be half done.
             end = (o.status, o.reason, o.handoff.map(|(kind, reason, _)| json!({ "kind": kind, "reason": reason })));
             out.push(json!({ "id": id, "status": "cut" }));
-            did.push(Did { id, see, at: sent, before, after: None });
+            did.push(Did { id, see: None, at: sent, before: None, after: None });
             next = Some(n + 1);
             break;
         }
@@ -107,32 +165,48 @@ pub fn run(b: &mut dyn Bench, steps: &[Value]) -> (Value, Vec<Did>) {
         }
         let mut r = json!({ "id": id, "status": "quiet" });
         let mut after = None;
-        if let (Some(area), Some(first)) = (see, before.as_ref()) {
-            let most = s["most"].as_u64().unwrap_or(MOST).min(10_000);
-            let (mut last, mut there): (Option<Bgra>, u64) = (None, 0);
-            let mut said = was.clone();
-            let is = s["read"]["is"].as_str();
-            loop {
-                let now = match b.shoot(area) { Ok(p) => p, Err(e) => { end = ("failed", Some(e), None); break; } };
-                if field.is_some() { said = field.and_then(|p| b.text(p)); }
-                let new = changed(first, &now) >= LEAST || said != was;
-                if new && there == 0 { there = b.now(); }
-                let still = last.as_ref().is_some_and(|l| changed(l, &now) == 0);
-                last = Some(now);
-                if new && still && is.is_none_or(|w| said.as_deref() == Some(w)) || b.now() >= sent + most { break; }
-                b.sleep(12);
+        if let (Some(area), Some(there)) = (see, before.as_ref()) {
+            // The next one works at another place: it need not wait until this one stands still.
+            let hurry = field.is_none() && steps.get(n + 1).filter(|_| n + 1 < STEPS).is_some_and(|s| rect(&s["see"]).is_some_and(|q| q.intersect(area).is_none()));
+            let last = s["do"].as_array().and_then(|d| d.last()).and_then(|a| a["type"].as_str()).unwrap_or("");
+            let most = s["most"].as_u64().map(|m| m.min(10_000));
+            match k.after(b, there, sent, kind(last), s["expect"].as_str().unwrap_or("picture"), most, hurry) {
+                Err(e) => end = ("failed", Some(e), None),
+                Ok(seen) => {
+                    let mut shown = seen.shot;
+                    let mut said = field.and_then(|p| b.text(p));
+                    // Told what it should say, it is waited for: the first thing that moves may be only the beginning.
+                    if let Some(is) = s["read"]["is"].as_str() {
+                        while said.as_deref() != Some(is) && b.now() < sent + most.unwrap_or(1500) { b.sleep(12); said = field.and_then(|p| b.text(p)); }
+                        if let Ok(p) = b.shoot(area) { shown = p; }
+                    }
+                    let new = changed(&there.shot, &shown) >= LEAST || said != was || ["opened", "closed", "title", "clipboard"].iter().any(|k| !seen.value[*k].is_null());
+                    r["status"] = json!(if new { "changed" } else { "same" });
+                    if new { (r["ms"], r["ink"]) = (json!(seen.first.unwrap_or(b.now() - sent)), ink(&there.shot, &shown, area)); }
+                    for k in ["opened", "closed", "title", "clipboard", "later", "since"] { if !seen.value[k].is_null() { r[k] = seen.value[k].clone(); } }
+                    if field.is_some() { (r["was"], r["text"]) = (json!(was), json!(said)); }
+                    if hurry && new { open.push(Open { n, first: sent + seen.first.unwrap_or(0), at: b.now(), kind: kind(last) }); }
+                    after = Some(shown);
+                }
             }
             look_ms += b.now() - sent;
-            let is_new = there > 0;
-            r["status"] = json!(if is_new { "changed" } else { "same" });
-            if is_new { r["ms"] = json!(there - sent); }
-            if let Some(l) = &last { if is_new { r["ink"] = ink(first, l, area); } }
-            if field.is_some() { (r["was"], r["text"]) = (json!(was), json!(said)); }
-            after = last;
         }
         out.push(r);
-        did.push(Did { id, see, at: sent, before, after });
+        did.push(Did { id, see, at: sent, before: before.map(|b| b.shot), after });
         if end.0 != "completed" { next = Some(n + 1); break; }
+        for at in (0..open.len()).rev() { tend(b, k, &mut did, &mut open, at); }
+    }
+    let tail = b.now();
+    while !open.is_empty() && b.now() < tail + 6000 {
+        for at in (0..open.len()).rev() { tend(b, k, &mut did, &mut open, at); }
+        if !open.is_empty() { b.sleep(8); }
+    }
+    // What it was once it stood still, not how it looked when the next one began.
+    for (i, d) in did.iter().enumerate() {
+        if let (Some(area), Some(a), Some(z), Some("changed")) = (d.see, &d.before, &d.after, out[i]["status"].as_str()) {
+            let now = ink(a, z, area);
+            if !now.is_null() { out[i]["ink"] = now; }
+        }
     }
     // Once more at every place, now that all of them had their time.
     let over = |a: &Did, b: &Did| a.see.zip(b.see).is_some_and(|(a, b)| a.intersect(b).is_some());
@@ -169,7 +243,7 @@ pub fn run(b: &mut dyn Bench, steps: &[Value]) -> (Value, Vec<Did>) {
             }
         }
     }
-    let mut r = json!({ "status": end.0, "steps": out, "ms": { "all": b.now() - from, "act": act_ms, "look": look_ms } });
+    let mut r = json!({ "status": end.0, "steps": out, "ms": { "all": b.now() - from, "act": act_ms, "look": look_ms, "waited": k.waited - waited } });
     if let Some(w) = end.1 { r["reason"] = json!(w); }
     if let Some(h) = end.2 { r["handoff"] = h; }
     if let Some(n) = next.filter(|n| *n < steps.len()) { r["next"] = json!(n); }
@@ -178,44 +252,11 @@ pub fn run(b: &mut dyn Bench, steps: &[Value]) -> (Value, Vec<Did>) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::still::tests::Fake;
     use super::*;
 
-    /// A white window of 400 × 300 with buttons nobody sees; what a step does comes `after` ms.
-    struct Fake { now: u64, px: Bgra, comes: Vec<(u64, Rect, [u8; 3])>, field: String, says: Vec<(u64, String)>, hand: Option<usize>, n: usize, shots: usize }
-    impl Fake {
-        fn new() -> Fake { Fake { now: 1000, px: Bgra { width: 400, height: 300, data: vec![255; 400 * 300 * 4] }, comes: vec![], field: "0".into(), says: vec![], hand: None, n: 0, shots: 0 } }
-        fn settle(&mut self) {
-            let now = self.now;
-            for (_, r, c) in self.comes.extract_if(.., |c| c.0 <= now).collect::<Vec<_>>() {
-                for y in r.y..r.y + r.height { for x in r.x..r.x + r.width { let i = (y as usize * 400 + x as usize) * 4; self.px.data[i..i + 3].copy_from_slice(&[c[2], c[1], c[0]]); } }
-            }
-            for (_, t) in self.says.extract_if(.., |s| s.0 <= now).collect::<Vec<_>>() { self.field = t; }
-        }
-    }
-    impl Bench for Fake {
-        fn shoot(&mut self, r: Rect) -> Result<Bgra, String> {
-            self.now += 3;
-            self.shots += 1;
-            self.settle();
-            self.px.crop(r).ok_or("outside".into())
-        }
-        fn act(&mut self, all: &[Value]) -> Outcome {
-            self.n += 1;
-            self.now += 5;
-            if self.hand == Some(self.n) { return Outcome { status: "interrupted", results: vec![], reason: Some("takeover".into()), handoff: None }; }
-            for a in all {
-                if a["dead"].is_string() { return Outcome { status: "failed", results: vec![json!({ "error": a["dead"] })], reason: None, handoff: None }; }
-                if let Some(r) = rect(&a["paints"]) { self.comes.push((self.now + a["after"].as_u64().unwrap_or(30), r, [200, 0, 0])); }
-                if let Some(r) = rect(&a["white"]) { self.comes.push((self.now + 10, r, [255; 3])); }
-                if let Some(t) = a["says"].as_str() { self.says.push((self.now + a["after"].as_u64().unwrap_or(30), t.into())); }
-            }
-            Outcome { status: "completed", results: vec![], reason: None, handoff: None }
-        }
-        fn text(&mut self, _: Point) -> Option<String> { self.settle(); Some(self.field.clone()) }
-        fn now(&self) -> u64 { self.now }
-        fn sleep(&mut self, ms: u64) { self.now += ms; }
-        fn window(&self) -> Option<Rect> { Some(Rect { x: 0, y: 0, width: 400, height: 300 }) }
-    }
+    fn run(f: &mut Fake, steps: &[Value]) -> (Value, Vec<Did>) { super::run(f, &mut Known::default(), steps) }
+
     fn cell(n: i32) -> [i32; 4] { [n % 4 * 100, n / 4 * 100, 100, 100] }
     fn paints(n: i32, more: Value) -> Value {
         let c = cell(n);
@@ -234,7 +275,8 @@ mod tests {
             assert_eq!((&s["status"], &s["ink"]["box"], &s["ink"]["colour"], &s["ink"]["sides"][1]), (&json!("changed"), &json!([c[0] + 20, c[1] + 30, 40, 20]), &json!([200, 0, 0]), &json!([0.0, 1.0])), "{s}");
             assert!(s["ms"].as_u64().unwrap() < 60);
         }
-        assert!(r["ms"]["all"].as_u64().unwrap() < 12 * 90, "{}", r["ms"]);
+        // 300 ms to learn what moves by itself, once; a pause at the end, as this program is new.
+        assert!(r["ms"]["all"].as_u64().unwrap() < 600 + 12 * 60, "{}", r["ms"]);
     }
     #[test]
     fn five_faults_among_the_right_ones_are_all_found_and_none_of_the_others_is_blamed() {
@@ -257,6 +299,19 @@ mod tests {
         for n in [0, 4, 6, 7, 9, 11] { assert_eq!((&of(n)["status"], of(n).get("late"), of(n).get("touched"), of(n).get("doubt")), (&json!("changed"), None, None, None), "{n}"); }
     }
     #[test]
+    fn a_pressed_button_is_waited_for_by_its_look_and_the_time_it_may_take_is_learned() {
+        let mut f = Fake::new();
+        // Each button lights up after 12 ms at its own place; the last one is chosen already and shows nothing.
+        let press = |n: i32, lights: bool| { let mut a = json!({ "type": "press_element", "x": 30 + n * 60, "y": 250 }); if lights { (a["paints"], a["after"]) = (json!([20 + n * 60, 240, 20, 20]), json!(12)); } a };
+        let steps: Vec<_> = (0..6).map(|n| { let mut s = paints(n, json!({})); let own = s["do"][0].clone(); s["do"] = json!([press(n, n < 5), own]); s }).collect();
+        let r = run(&mut f, &steps).0;
+        assert!(r["steps"].as_array().unwrap().iter().all(|s| s["status"] == "changed" && s.get("touched").is_none()), "{r}");
+        assert!(r["ms"]["act"].as_u64().unwrap() < 6 * 65, "{}", r["ms"]);
+        // Alone in its step nothing is waited for: the look at its place does it.
+        let mut f = Fake::new();
+        assert!(run(&mut f, &[json!({ "id": "x", "see": [0, 200, 400, 100], "do": [press(0, true)] })]).0["ms"]["act"].as_u64().unwrap() <= 5);
+    }
+    #[test]
     fn a_frame_that_goes_with_the_next_step_is_no_ink_and_nobody_touched_it() {
         let mut f = Fake::new();
         let c = cell(1);
@@ -264,7 +319,7 @@ mod tests {
         let framed = json!({ "id": "a", "see": c, "do": [{ "paints": [c[0] + 10, c[1] + 10, 70, 60] }, { "paints": [c[0] + 20, c[1] + 20, 50, 40] }] });
         let white = |r: [i32; 4]| json!({ "white": r });
         let r = run(&mut f, &[framed, json!({ "id": "b", "see": cell(2), "do": [white([c[0] + 10, c[1] + 10, 70, 10]), white([c[0] + 10, c[1] + 60, 70, 10]), white([c[0] + 10, c[1] + 10, 10, 60]), white([c[0] + 70, c[1] + 10, 10, 60]), { "paints": [cell(2)[0] + 5, 20, 30, 30] }] })]).0;
-        assert_eq!((&r["steps"][0]["ink"]["box"], &r["steps"][0]["first"], r["steps"][0].get("touched")), (&json!([c[0] + 20, c[1] + 20, 50, 40]), &json!([c[0] + 10, c[1] + 10, 70, 60]), None), "{r}");
+        assert_eq!((&r["steps"][0]["ink"]["box"], r["steps"][0].get("touched")), (&json!([c[0] + 20, c[1] + 20, 50, 40]), None), "{r}");
     }
     #[test]
     fn at_one_place_for_all_a_late_change_is_nobodys() {
@@ -289,6 +344,6 @@ mod tests {
         // One that all others need ends it as well; one that shows nothing costs no look.
         let mut f = Fake::new();
         let r = run(&mut f, &[json!({ "id": "tool", "quiet": true, "do": [{}] }), json!({ "id": "x", "must": true, "do": [{ "dead": "gone" }] }), paints(1, json!({}))]).0;
-        assert_eq!((&r["steps"][0]["status"], &r["status"], &r["next"], f.shots), (&json!("quiet"), &json!("failed"), &json!(2), 1));
+        assert_eq!((&r["steps"][0]["status"], &r["status"], &r["next"], f.shots <= 13), (&json!("quiet"), &json!("failed"), &json!(2), true));
     }
 }

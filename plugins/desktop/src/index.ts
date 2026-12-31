@@ -37,7 +37,7 @@ import { forRow, rowKey } from "./routine.js";
 import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
-import { meant as manualMeant, named, opened, ordinary } from "./auto.js";
+import { DRAWS, draws, exe, meant as manualMeant, named, opened, ordinary } from "./auto.js";
 import type { Other } from "./split.js";
 import { Loop } from "./loop.js";
 import { attempts, dropRuns, fromTask, keepRun as keepLearned, putBack as putAttemptBack, sessions as learnRuns, undoable } from "./attempts.js";
@@ -440,7 +440,15 @@ export function createPlugin(options: Options = {}) {
           if (rest) task.record.context = [task.record.context, rest].filter(Boolean).join("\n");
           return false;
         };
-        const his = !who || fromChat, meansIt = async () => { const m = await manualMeant(ctx, task.record); if (m) return byManual(m.app, false, m.others); if (!his || !ordinary(task.record)) return null; const p = program ?? named(goal.goal, await programs.all(task.link).catch(() => [])); return p ? byManual(p.exe.toLowerCase(), false, [], p.name) : null; };
+        const his = !who || fromChat, meansIt = async () => { const m = await manualMeant(ctx, task.record); if (m) return byManual(m.app, false, m.others); if (!his || !ordinary(task.record)) return null; const p = program ?? named(goal.goal, await programs.all(task.link).catch(() => [])); 
+          if (p) return byManual(p.exe.toLowerCase(), false, [], p.name);
+          // What to draw and not where: a program whose manual draws, else one that is looked for by its name.
+          if (!DRAWS.test(goal.goal)) return null;
+          const known = (await learnedManuals(ctx).catch(() => [])).find(draws);
+          if (known) return byManual(exe(known), false);
+          const mine = byManual("", false, [], ""), can = (await programs.all(task.link).catch(() => [])).filter(x => !x.never);
+          return await mine.picks(can.slice(0, 250).map(x => ({ name: x.names?.[0] ?? x.name, exe: x.exe }))).catch(() => false) ? mine : null;
+        };
         // His own words: what will be done is worked out first, so that the card can say it. For anybody else nothing is spent before he allows it.
         let loop = his ? await meansIt() : null;
         if (loop) {

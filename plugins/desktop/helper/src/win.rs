@@ -1265,6 +1265,16 @@ impl Desktop for WinDesktop {
     fn programs(&self) -> Vec<crate::core::programs::Program> { programs::list() }
     fn program_icon(&self, id: &str) -> Option<Bgra> { programs::icon(id) }
     fn picture_file(&self) -> Box<dyn FnOnce() -> Option<String> + Send> { Box::new(programs::picture) }
+    fn at_work(&self) -> bool {
+        unsafe {
+            let front = GetAncestor(GetForegroundWindow(), GA_ROOT);
+            if IsHungAppWindow(front).as_bool() { return true; }
+            let mut c = CURSORINFO { cbSize: std::mem::size_of::<CURSORINFO>() as u32, ..Default::default() };
+            if GetCursorInfo(&mut c).is_err() || process_of(GetAncestor(WindowFromPoint(c.ptScreenPos), GA_ROOT)) != process_of(front) { return false; }
+            [IDC_WAIT, IDC_APPSTARTING].into_iter().any(|i| LoadCursorW(None, i).is_ok_and(|w| w == c.hCursor))
+        }
+    }
+    fn clips(&self) -> u64 { unsafe { GetClipboardSequenceNumber() as u64 } }
     fn clipboard_picture(&self) -> Option<Vec<u8>> {
         from_clipboard()
     }

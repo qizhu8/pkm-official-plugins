@@ -26,9 +26,17 @@ export type By = "pkm" | "you" | "together";
 export interface Proof { at: number; version?: string; way: "desktop"; saw: string; digest: string; ms?: number }
 /** An Action or Recipe that does a function, with what it has done so far (made.ts). The best one is `main`. */
 export interface Way { name: string; title: string; kind: "action" | "recipe"; role?: "main" | "alternative"; runs?: number; ok?: number; ms?: number; last?: "ok" | "failed"; /** To be checked again: another version. */ again?: true }
-export interface Fn {
+/** How it is learned, and what is found out beside the steps (KINDS.md; PKM's Library: `pkm.manuals`, USER-MANUALS.md "Kinds"). */
+export type Kind = "now" | "mode" | "steps" | "later" | "yours" | "outside";
+export interface Value { name: string; type: "text" | "number" | "formula" | "choice" | "colour" | "place" | "file" | "key"; range?: string; example?: string; tried?: string[] }
+export interface Facts {
+  kind?: Kind; needs?: string[]; makes?: string[]; values?: Value[]; /** Rules of a drag, and by how much they may be off. */ drag?: Array<{ of: "start" | "end" | "size"; by: string; px?: number }>;
+  /** Of a family: how many were tried. */ tried?: { n: number; of: number; like?: string }; /** Why not by trying. */ apart?: { is: "you" | "outside" | "noway"; why: string; step?: number; said?: string };
+  /** Of a setting: what it changes; `saw`: a program saw it. */ effect?: { text: string; saw?: string };
+}
+export interface Fn extends Facts {
   id: string; name: string; labels: string[]; area: string; /** What a drawing or a task looks for, never by its name (`tool`, `undo`, …). */ role?: string;
-  sentence: string; state: State; why?: string; steps: string[]; check: string; cautions: Caution[]; unknown: string[]; sources: string[]; by: By; at: number; proof?: Proof;
+  sentence: string; state: State; why?: string; steps: string[]; /** Of each step what is so when it was right, and the seconds it may take. */ then?: Array<string | undefined>; within?: Array<number | undefined>; check: string; cautions: Caution[]; unknown: string[]; sources: string[]; by: By; at: number; proof?: Proof;
   /** What a program needs to do it again: element signs, places, checks. Never given to a model as it is, never shared. */
   machine?: unknown; tasks?: string[]; does?: Way[];
   /** How far each stage is known, as PKM's Library says it; without the Library known.ts works it out. */ stages?: Stage[];
@@ -138,9 +146,11 @@ async function changeHere(ctx: PluginContext, app: string, how: (m: Manual) => v
   await write(ctx, m);
   return m;
 }
-export interface Learned extends Partial<Omit<Fn, "id" | "at" | "proof" | "tasks" | "state">> { name: string; area: string; state?: Exclude<State, "proven">; /** The same task twice writes once. */ task?: string;
+export interface Learned extends Partial<Omit<Fn, "id" | "at" | "proof" | "tasks" | "state" | "apart">> { apart?: Facts["apart"] | false; name: string; area: string; state?: Exclude<State, "proven">; /** The same task twice writes once. */ task?: string;
   /** The digest (`digestOf`) of the steps that he saw there and wants replaced. Without it, steps he wrote himself in PKM's Library stay. */ replace?: string }
 const isIt = (id: string) => (f: Fn) => f.id === id || !!f.also?.includes(id);
+/** A checkpoint is part of its step. */
+export const marks = (f: Pick<Fn, "steps" | "then" | "within">) => f.steps.map((_, i) => `${f.then?.[i] ?? ""}|${f.within?.[i] ?? ""}`).join("\n");
 /** New knowledge in the place of old: by the function's id. It never makes a function proven, and what is proven stays so while its steps are the same. */
 export const learn = (ctx: PluginContext, app: string, more: { name?: string; match?: string[]; version?: string; about?: string; cautions?: Caution[]; functions?: Learned[] }): Promise<Manual> => change(ctx, app, m => {
   if (more.name) m.name = clean(more.name, 120);
@@ -148,13 +158,16 @@ export const learn = (ctx: PluginContext, app: string, more: { name?: string; ma
   if (more.version) m.version = more.version;
   m.match = [...new Set([...m.match, ...(more.match ?? []).filter(x => !isHis(x))])];
   for (const c of more.cautions ?? []) if (!m.cautions.some(x => x.text === c.text)) m.cautions.push(c);
-  for (const { task, replace: _r, ...f } of more.functions ?? []) {
+  for (const { task, replace: _r, apart, ...f } of more.functions ?? []) {
     const id = `${idOf(f.area) || "other"}/${idOf(f.name)}`, was = m.functions.find(isIt(id));
     if (was && task && was.tasks?.includes(task)) continue;
     const next: Fn = { labels: [], sentence: "", steps: [], check: "", cautions: [], unknown: [], sources: [], by: "pkm", ...was, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)), id: was?.id ?? id, name: f.name, area: f.area, at: Date.now(),
       state: f.state ?? (f.steps?.length ? "partly" : was?.state ?? "new"), ...(task ? { tasks: [...was?.tasks ?? [], task].slice(-20) } : {}) };
+    // Other steps bring their own checkpoints; `apart: false`: it can be tried again.
+    if (f.steps) for (const k of ["then", "within"] as const) if (!f[k]) delete next[k];
+    if (apart === false) delete next.apart; else if (apart) next.apart = apart;
     if (was?.by && f.by && was.by !== f.by) next.by = "together";
-    if (was?.proof && was.state === "proven" && next.state !== "absent" && digestOf(next.steps, next.check) === was.proof.digest) next.state = "proven"; else if (next.state !== "proven") delete next.proof;
+    if (was?.proof && was.state === "proven" && next.state !== "absent" && digestOf(next.steps, next.check) === was.proof.digest && marks(next) === marks(was)) next.state = "proven"; else if (next.state !== "proven") delete next.proof;
     if (was) m.functions[m.functions.indexOf(was)] = next; else m.functions.push(next);
   }
 }, new Map((more.functions ?? []).flatMap(f => f.replace ? [[`${idOf(f.area) || "other"}/${idOf(f.name)}`, f.replace] as const] : [])));
@@ -162,7 +175,7 @@ export const learn = (ctx: PluginContext, app: string, more: { name?: string; ma
 export const prove = (ctx: PluginContext, app: string, id: string, p: { saw: string; version?: string; ms?: number }): Promise<Manual> => change(ctx, app, m => {
   const f = m.functions.find(isIt(id));
   if (!f) throw new Error(`no function ${id}`);
-  f.state = "proven"; delete f.why;
+  f.state = "proven"; delete f.why; delete f.apart;
   f.proof = { at: Date.now(), way: "desktop", saw: clean(p.saw, 300), digest: digestOf(f.steps, f.check), ...(p.version ? { version: p.version } : {}), ...(p.ms ? { ms: p.ms } : {}) };
   // What is proven can be done again: its Action is there from now on.
   f.does = made(m.app, f).map(({ again: _, ...w }) => w);
@@ -225,7 +238,7 @@ const sorted = (m: Manual) => { const areas = [...new Set(m.functions.map(f => f
 export function functionText(m: Manual, f: Fn): string {
   return [front({ schema: "pkm.knowledge/v1", name: f.name, labels: f.labels, does: f.does?.map(w => `automation:${w.name}`) ?? [], proof: f.proof ? [`${new Date(f.proof.at).toISOString().slice(0, 10)}, ${f.proof.version || "version not known"}, desktop, pkm.desktop: ${f.proof.saw} (${f.proof.digest})`] : [], by: f.by, ...(f.role ? { role: f.role } : {}) }),
     `# ${f.name}`, f.sentence, ...(f.cautions.length ? ["## Cautions", f.cautions.map(care).join("\n")] : []),
-    ...(f.steps.length ? ["## Desktop", [...f.steps.map((s, i) => `${i + 1}. ${s}`), `\nCheck: ${f.check || "not known"}`].join("\n")] : []),
+    ...(f.steps.length ? ["## Desktop", [...f.steps.map((s, i) => `${i + 1}. ${s}${f.then?.[i] ? `\n   Then${f.within?.[i] ? ` (within ${f.within[i]} s)` : ""}: ${f.then[i]}` : ""}`), `\nCheck: ${f.check || "not known"}`].join("\n")] : []),
     ...(f.why || f.unknown.length ? ["## Not known yet", [...(f.why ? [f.why] : []), ...f.unknown].map(t => `- ${t}`).join("\n")] : []), ...(f.sources.length ? ["## Sources", f.sources.map(s => `- ${s}`).join("\n")] : [])].join("\n\n") + "\n";
 }
 export function manualText(m: Manual): string {
