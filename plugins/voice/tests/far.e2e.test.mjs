@@ -26,6 +26,10 @@ async function two(t, pcParts) {
   // Nothing is downloaded there: the engine is the real one, which finds the pauses with what comes with the plugin.
   const plain = path.join(scratch, "plain");
   fs.cpSync(copy, plain, { recursive: true }); fs.copyFileSync(path.join(here, "dist/engine.js"), path.join(plain, "dist/engine.js"));
+  // A sentence waits 25 s for a computer that is away: here two.
+  const bundle = path.join(plain, "dist/index.js"), long = /(var LONGEST_MS\d* = )25e3;/g, text = fs.readFileSync(bundle, "utf8");
+  assert.equal(text.match(long)?.length, 1);
+  fs.writeFileSync(bundle, text.replace(long, "$12e3;"));
   execFileSync(process.execPath, [path.join(here, "../../node_modules/@pkm/sdk/bin/pkm-plugin.mjs"), "pin", ".", "dist", "ui", "assets"], { cwd: plain });
   const start = async (name, parts) => {
     const root = path.join(scratch, name), k = await startKernel(root, ["--test-mode"]), voice = path.join(root, ".pkm/kernel/data/pkm.voice/voice");
@@ -33,7 +37,8 @@ async function two(t, pcParts) {
     for (const p of ["settings", "portal-network"]) await k.call("plugins.install", { path: path.join(pkmRepo, "plugins", p), bundled: true });
     await k.call("plugins.install", { path: parts.length ? copy : plain, bundled: true });
     const cap = (capability, method, params = {}, more = {}) => k.call("capabilities.call", { capability, method, params, deadlineMs: 60_000, ...more }), v = (method, params, more) => cap("pkm.voice", method, params, more);
-    await v("state");
+    // Its folder; nothing that looks around for other computers yet, or that answer would be kept for some seconds.
+    await v("dictate.state");
     for (const p of catalog()) if (parts.includes(p.id)) {
       const dir = path.join(voice, `${p.id}-${p.version}`);
       fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "part.json"), JSON.stringify({ version: p.version }));
@@ -42,7 +47,7 @@ async function two(t, pcParts) {
     await cap("pkm.portal", "rename", { alias: name });
     return { k, cap, v, voice, hears: list => fs.writeFileSync(path.join(voice, "hears.json"), JSON.stringify(list)) };
   };
-  const server = await start("server", ["runtime", "vad", "asr", "natural", "qwen3asr", "qwen3tts"]), pc = await start("pc", pcParts);
+  const [server, pc] = await Promise.all([start("server", ["runtime", "vad", "asr", "natural", "qwen3asr", "qwen3tts"]), start("pc", pcParts)]);
   if (!(await server.v("models")).models.find(m => m.id === "qwen3-asr").card.there) return void t.diagnostic("no graphics card here");
   for (const id of ["qwen3-asr", "qwen3-tts"]) { const c = await server.v("card", { id }, { userAction: true }); if (!c.ok) return void t.diagnostic(`the card cannot be used now: ${c.problem}`); }
   const { code } = await server.cap("pkm.portal", "invite", { port: 0 }), port = new URL(JSON.parse(Buffer.from(code.slice(8), "base64url").toString("utf8")).u).port;
@@ -77,7 +82,7 @@ test("his other computer listens and speaks after one click; without it this one
   await server.v("set", { lend: false });
   assert.equal(await hear(), "What was recorded.");
   assert.equal((await pc.v("dictate.state")).on, undefined);
-  await server.v("set", { lend: true }); await server.k.stop(); kernels.shift();
+  await server.v("set", { lend: true }); await server.k.stop(); kernels.splice(kernels.indexOf(server.k), 1);
   assert.equal(await hear(), "What was recorded.");
   assert.equal((await pc.cap("pkm.speech", "synthesize", { text: "The report is ready." })).rate, 16_000);
   assert.equal((await pc.v("far", { on: false })).far.chosen, null);
@@ -89,12 +94,11 @@ test("nothing is downloaded here: his other computer listens, words come while h
   const { server, pc, ids, kernels } = w, status = () => pc.cap("pkm.speech", "status");
   assert.equal((await pc.v("dictate.state")).ready, false);
   await until("what is missing", async () => (await pc.v("state")).far.unmarked?.includes("server"));
-  await pc.cap("pkm.portal", "trust.set", { hostId: ids.server, ownership: "mine" }); await server.cap("pkm.portal", "trust.set", { hostId: ids.pc, ownership: "mine" });
-  await pc.k.call("kernel.test.advance", { ms: 1 }).catch(() => undefined);
+  await server.cap("pkm.portal", "trust.set", { hostId: ids.pc, ownership: "mine" }); await pc.cap("pkm.portal", "trust.set", { hostId: ids.server, ownership: "mine" });
+  await assert.rejects(pc.cap("pkm.speech", "listenAt", { at: "server", id: "somebody" }), /not one of your own/);
   const { offer } = await until("the offer", async () => { const s = await status(); return s.offer && s; }, 90_000);
   assert.deepEqual([offer.at, offer.id, offer.name, offer.lines.map(l => l.en)], ["server", ids.server, "server", ["This computer · Voice model not found", "server · ready (Qwen3-ASR)"]]);
   assert.match(offer.text.en, /goes from this computer to server, is written down there and not kept/);
-  await assert.rejects(pc.cap("pkm.speech", "listenAt", { at: "server", id: "somebody" }), /not one of your own/);
   assert.equal((await pc.cap("pkm.speech", "listenAt", { at: "server", id: offer.id })).transcribe, true);
   assert.equal((await pc.v("state")).far.chosen.voice, false, "he agreed to listening only");
 
@@ -102,7 +106,7 @@ test("nothing is downloaded here: his other computer listens, words come while h
   const { fromAdpcm, resample } = await import("../dist/index.js"), voice = resample({ pcm: fromAdpcm(fs.readFileSync(path.join(here, "assets/sample-qwen3-tts-zh.adpcm"))), rate: 24_000 }, 16_000), sound = Buffer.concat([Buffer.alloc(16_000), voice, Buffer.alloc(48_000)]);
   const dictate = async () => {
     const { id, on } = await pc.v("dictate.open"), all = [];
-    for (let n = 0, at = 0; at < sound.length; n++, at += 6400) { all.push(...(await pc.v("dictate.push", { id, n, pcm: sound.subarray(at, at + 6400).toString("base64") })).words); await new Promise(r => setTimeout(r, 200)); }
+    for (let n = 0, at = 0; at < sound.length; n++, at += 6400) { all.push(...(await pc.v("dictate.push", { id, n, pcm: sound.subarray(at, at + 6400).toString("base64") })).words); await new Promise(r => setTimeout(r, 80)); }
     all.push(...(await pc.v("dictate.close", { id })).words);
     return { on, all, text: all.filter(x => x.ev === "final").map(x => x.text).join("") };
   };
@@ -117,7 +121,7 @@ test("nothing is downloaded here: his other computer listens, words come while h
   assert.equal((await pc.cap("pkm.speech", "transcribe", { base64: toWav({ pcm: sound, rate: 16_000 }).toString("base64") })).text, words);
   assert.deepEqual((await pc.v("dictate.state")).where.at, "server");
 
-  await server.k.stop(); kernels.shift();
+  await server.k.stop(); kernels.splice(kernels.indexOf(server.k), 1);
   await assert.rejects(pc.cap("pkm.speech", "transcribe", { base64: toWav({ pcm: sound, rate: 16_000 }).toString("base64") }, { deadlineMs: 60_000 }), /server does not answer/);
   const gone = await status();
   assert.deepEqual([gone.transcribe, gone.listensOn.lines.at(-1).en], [false, "server · cannot be reached"]);
