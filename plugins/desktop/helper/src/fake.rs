@@ -326,7 +326,9 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             }
             // His Notepad is not open.
             if p["alone"] == true { sim.windows.retain(|w| w.app != "Notepad.exe"); }
-            if let (Some(b), true) = (sim.basics.as_mut(), p["calc"] == true) { b.calc = Some(crate::core::calc11::Calc::new()) }
+            if let (Some(b), true) = (sim.basics.as_mut(), p["calc"] == true) { b.calc = Some(crate::core::calc11::Calc::new());
+                if p["sci"] == true { b.calc.iter_mut().for_each(|c| c.sci = Some(crate::core::calcsci::Sci::new())) }
+            }
             if let (Some(b), true) = (sim.basics.as_mut(), p["note"] == true) { b.note = Some(crate::core::note11::Note::new()) }
             // Open already: he works in it.
             if let Some(app) = p["starts"].as_str() { sim.basics_start(app); }

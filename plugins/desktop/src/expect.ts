@@ -10,7 +10,7 @@ import { masked } from "./mask.js";
 const MOST_LINES = 260;
 export const lines = (things: Thing[]) => masked(things).filter(t => t.name && !/^(text|image|separator|thumb|title bar)$/.test(t.role) || t.value || t.role === "text" && !t.via && t.name.length < 60 && /\d/.test(t.name)).slice(0, MOST_LINES).map(t => `${t.k} ${t.role} "${t.name}"${t.state ? ` [${t.state}]` : ""}${t.id ? ` #${t.id}` : ""}${t.value ? ` ="${clean(t.value, 40)}"` : ""}${t.via ? ` in ${t.via}` : ""}`).join("\n");
 
-export const FORM = `Answer with JSON only: {"about": "one sentence: what this program is for", "functions": [ ... ]}.
+export const FORM = `Answer with JSON only: {"about": "one sentence: what this program is for", "example": {"en": "a small everyday task for it in a few words, with values, using only what the functions below can do", "zh": the same in Chinese}, "functions": [ ... ]}.
 A function is one thing a user wants to do ("Draw a straight line"), never just a button. Each:
 {"name": short English name, "zh": the same in Chinese, "area": group, "role": one of tool|size|colour|draw|fill|erase|undo|zoom|text|calculate or omit, "expect": one sentence what it does,
  "before": [steps that make the check false first, if needed], "steps": [steps], "check": one check, "undo": [steps back; needed for what Ctrl+Z does not take back, like zoom or a view], "cautions": [{"kind": loses|final|asks|costs|sends, "text": ...}] or omit}
@@ -42,6 +42,16 @@ Proven already. Use their steps as tools, never plan them again:\n${o.tools.map(
 ${o.have.length ? `Known already, not wanted now: ${o.have.join("; ")}\n` : ""}${o.open.length ? `\nWanted under the SAME name. "said": what its help says of keys and place, may be old or wrong; "tried": take ANOTHER way than these ("saw": what a program read then). For EACH of them a plan, or its name with "absent": why this program cannot do it:\n${JSON.stringify(masked(o.open))}\n` : ""}${o.fresh ? `\n${o.open.length ? "And" : "Plan"} the ${o.fresh} most useful functions that are not named above${o.areas.length ? `, first with controls nobody used yet: ${o.areas.slice(0, 8).join(", ")}` : ""}. Fewer, when there are no more that a user would want.` : "\nNo others."}\n${FORM}` }];
 }
 
+/** The whole program, group by group: each of these controls belongs to a function in the end. */
+export function forControls(app: string, things: Thing[], paper: boolean, use: Thing[], o: { tools: Array<{ name: string; steps: Step[] }>; have: string[]; about: string }): ChatMessage[] {
+  const can = things.filter(t => !/button|menu item|list item|tab item|check box|radio/.test(t.role) || mayPress(t.name));
+  return [question(app, [], paper, 0, "")[0], { role: "user", content: `Program: ${app}\nThere is ${paper ? "a paper to draw on (places as parts of it)" : "no paper to draw on"}.\n${o.about ? `Most important: ${o.about}\n` : ""}\nIts controls (number, kind, name, [state], #id, ="value", in what is opened first):\n${lines(can)}\n
+Proven already, as tools: ${o.tools.map(t => `${t.name} ${JSON.stringify(t.steps)}`).join("; ") || "nothing yet"}
+${o.have.length ? `Names that are taken: ${o.have.join("; ")}\n` : ""}
+Now plan functions so that EACH of these controls is pressed or set in at least one of them, the most used first:\n${use.map(t => `${t.k} "${masked(t).name}"`).join(", ")}
+Controls of one kind (digits, colours, sizes) go into ONE function that uses all of them. Two or three that belong together may share one. Choose values whose exact result you are sure of (a whole or a short number), and write it in the check. When a control changes a mode, say in "undo" how it is set back. Behind a control more may appear: then the check is {"opens": the name of something that appears}. A control that cannot be proven by what the program shows: its name with "absent": why. No "example" this time.\n${FORM}` }];
+}
+
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 const spot = (v: unknown): v is Spot => Array.isArray(v) && v.length === 2 && v.every(num);
 function step(v: any): Step | null {
@@ -63,23 +73,52 @@ function check(v: any): Check | null {
   if (v?.width === "more" || v?.width === "less") return { width: v.width };
   return typeof v?.opens === "string" && v.opens.trim() ? { opens: v.opens } : null;
 }
-export interface Expected { about: string; plans: Plan[]; /** Named, but with nothing that could be carried out. */ bare: Array<{ name: string; zh?: string; area: string; expect: string; role?: string; absent?: string }>; odd: string[] }
+export interface Expected { about: string; example?: { en: string; zh?: string }; plans: Plan[]; /** Named, but with nothing that could be carried out. */ bare: Array<{ name: string; zh?: string; area: string; expect: string; role?: string; absent?: string }>; odd: string[] }
+/** One function of the answer into the lists. */
+function take(f: any, out: Expected, names: Set<string>) {
+  const name = clean(f?.name, 80), base = { name, ...(clean(f?.zh, 80) ? { zh: clean(f.zh, 80) } : {}), area: clean(f?.area, 40) || "Other", expect: clean(f?.expect, 240), ...(typeof f?.role === "string" ? { role: clean(f.role, 20) } : {}) };
+  if (!name || names.has(name.toLowerCase())) return;
+  names.add(name.toLowerCase());
+  const list = (l: unknown) => (Array.isArray(l) ? l : []).map(step), steps = list(f.steps), c = check(f.check);
+  if (typeof f.absent === "string" || !steps.length) { out.bare.push({ ...base, ...(typeof f.absent === "string" ? { absent: clean(f.absent, 200) } : {}) }); return; }
+  if (steps.includes(null) || steps.length > 24 || !c) { out.odd.push(`${name}: a step or its check cannot be read`); out.bare.push(base); return; }
+  const before = list(f.before).filter(s => s !== null), undo = list(f.undo).filter(s => s !== null);
+  out.plans.push({ ...base, steps: steps as Step[], check: c, ...(before.length ? { before } : {}), ...(undo.length ? { undo } : {}),
+    ...(Array.isArray(f.cautions) ? { cautions: f.cautions.filter((x: any) => x?.text).slice(0, 4).map((x: any) => ({ ...(/^(loses|final|asks|costs|sends)$/.test(x.kind) ? { kind: x.kind } : {}), text: clean(x.text, 200) })) } : {}) });
+}
+const none = (): Expected => ({ about: "", plans: [], bare: [], odd: [] });
+/** A small task he can try at once, as the model says it; two languages. */
+const exampleOf = (v: any): { example?: Expected["example"] } => { const en = clean(v?.example?.en ?? (typeof v?.example === "string" ? v.example : ""), 100), zh = clean(v?.example?.zh ?? "", 100); return en ? { example: { en, ...(zh ? { zh } : {}) } } : {}; };
 export function read(text: string): Expected {
-  const from = text.indexOf("{"), to = text.lastIndexOf("}"), out: Expected = { about: "", plans: [], bare: [], odd: [] };
+  const from = text.indexOf("{"), to = text.lastIndexOf("}"), out = none(), names = new Set<string>();
   let v: any;
-  try { v = JSON.parse(text.slice(from, to + 1)); } catch (error) { out.odd.push(`no JSON: ${(error as Error).message}`); return out; }
+  // An answer that was cut off still has what was finished.
+  try { v = JSON.parse(text.slice(from, to + 1)); } catch (error) { const r = new Reading(), some = r.feed(text); if (!some.plans.length && !some.bare.length) out.odd.push(`no JSON: ${(error as Error).message}`); return some.plans.length || some.bare.length ? { ...some, about: "" } : out; }
   out.about = clean(v.about, 300);
-  const names = new Set<string>();
-  for (const f of Array.isArray(v.functions) ? v.functions : []) {
-    const name = clean(f?.name, 80), base = { name, ...(clean(f?.zh, 80) ? { zh: clean(f.zh, 80) } : {}), area: clean(f?.area, 40) || "Other", expect: clean(f?.expect, 240), ...(typeof f?.role === "string" ? { role: clean(f.role, 20) } : {}) };
-    if (!name || names.has(name.toLowerCase())) continue;
-    names.add(name.toLowerCase());
-    const list = (l: unknown) => (Array.isArray(l) ? l : []).map(step), steps = list(f.steps), c = check(f.check);
-    if (typeof f.absent === "string" || !steps.length) { out.bare.push({ ...base, ...(typeof f.absent === "string" ? { absent: clean(f.absent, 200) } : {}) }); continue; }
-    if (steps.includes(null) || steps.length > 14 || !c) { out.odd.push(`${name}: a step or its check cannot be read`); out.bare.push(base); continue; }
-    const before = list(f.before).filter(s => s !== null), undo = list(f.undo).filter(s => s !== null);
-    out.plans.push({ ...base, steps: steps as Step[], check: c, ...(before.length ? { before } : {}), ...(undo.length ? { undo } : {}),
-      ...(Array.isArray(f.cautions) ? { cautions: f.cautions.filter((x: any) => x?.text).slice(0, 4).map((x: any) => ({ ...(/^(loses|final|asks|costs|sends)$/.test(x.kind) ? { kind: x.kind } : {}), text: clean(x.text, 200) })) } : {}) });
-  }
+  Object.assign(out, exampleOf(v));
+  for (const f of Array.isArray(v.functions) ? v.functions : []) take(f, out, names);
   return out;
+}
+/** The same while it is being written: each function as soon as its last bracket is there. */
+export class Reading {
+  private text = "";
+  private at = -1;
+  private readonly names = new Set<string>();
+  feed(more: string): Expected {
+    this.text += more;
+    const out = none();
+    if (this.at < 0) { const m = /"functions"\s*:\s*\[/.exec(this.text); if (!m) return out; this.at = m.index + m[0].length; }
+    for (;;) {
+      const from = this.text.indexOf("{", this.at), end = this.text.indexOf("]", this.at);
+      if (from < 0 || end >= 0 && end < from) return out;
+      let deep = 0, quoted = false, to = -1;
+      for (let i = from; i < this.text.length; i++) {
+        const c = this.text[i];
+        if (quoted) { if (c === "\\") i++; else if (c === '"') quoted = false; } else if (c === '"') quoted = true; else if (c === "{") deep++; else if (c === "}" && !--deep) { to = i + 1; break; }
+      }
+      if (to < 0) return out;
+      try { take(JSON.parse(this.text.slice(from, to)), out, this.names); } catch { out.odd.push("one function cannot be read"); }
+      this.at = to;
+    }
+  }
 }
