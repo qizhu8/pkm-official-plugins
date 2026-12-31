@@ -274,5 +274,6 @@ PKM.i18n.register("ja", {
   "dc.what.own": "画面の好きなところを撮ってください。PKM が元の絵の隣に、点、塗った輪郭、鉛筆のいずれかで描きます。残すことを選ばなければ、ウィンドウを閉じると消えます。",
   "dc.what.pops": "図形が現れる時間がだんだん短くなり、PKM が半分以上外すまで続きます。",
   "dc.what.packet": "メッセージが届きます。PKM は紅包をすぐに開き、ほかには触れません。",
+  "dc.depth.3": "3 階層", "dc.depth.5": "5 階層", "dc.depth.0": "すべて", "dc.depth.which": "深さ", "dc.depth.tip": "ボタンで開くものが 1 階層です。たいていは 3 で十分で、後からさらに深く進めます。", "dc.depth.level": "階層 {n}/{of}", "dc.depth.levelAll": "階層 {n}", "dc.depth.only": "{name} のみ", "dc.depth.end": "これより深く開くものはありません。", "dc.depth.below": "{of} 階層を学びました。この下にあと {n} か所あります。", "dc.depth.below1": "{of} 階層を学びました。この下にあと 1 か所あります。", "dc.depth.go": "さらに深く", "dc.depth.all": "ここをすべて学ぶ", "dc.depth.closed": "10 回試して新しいものがなかったため中断: {names}",
   "dc.loop.none": "説明書なし", "dc.loop.with": "説明書：{name}", "dc.loop.app": "説明書", "dc.loop.credits": "{n} クレジット"
 });

@@ -274,5 +274,6 @@ PKM.i18n.register("es", {
   "dc.what.own": "Captura cualquier cosa de tu pantalla. PKM la dibuja junto al original: con puntos, con contornos rellenos o a lápiz. Desaparece al cerrar la ventana, salvo que elijas guardarla.",
   "dc.what.pops": "Aparecen figuras, cada vez menos tiempo, hasta que PKM falla más de la mitad.",
   "dc.what.packet": "Llegan mensajes. PKM abre enseguida el sobre rojo y no toca nada más.",
+  "dc.depth.3": "3 niveles", "dc.depth.5": "5 niveles", "dc.depth.0": "Todos", "dc.depth.which": "Hasta dónde", "dc.depth.tip": "Un nivel es lo que abre un botón. Con 3 basta casi siempre; después puedes ir más a fondo.", "dc.depth.level": "Nivel {n} de {of}", "dc.depth.levelAll": "Nivel {n}", "dc.depth.only": "Solo {name}", "dc.depth.end": "No se abre nada más abajo.", "dc.depth.below": "{of} niveles aprendidos. Hay {n} cosas más debajo.", "dc.depth.below1": "{of} niveles aprendidos. Hay 1 cosa más debajo.", "dc.depth.go": "Ir más a fondo", "dc.depth.all": "Aprender todo esto", "dc.depth.closed": "Dejado tras 10 intentos sin nada nuevo: {names}",
   "dc.loop.none": "Sin manual", "dc.loop.with": "Manual: {name}", "dc.loop.app": "Manual de uso", "dc.loop.credits": "{n} créditos"
 });

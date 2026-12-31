@@ -274,5 +274,6 @@ PKM.i18n.register("de", {
   "dc.what.own": "Nehmen Sie ein Bild von irgendetwas auf Ihrem Bildschirm auf. PKM zeichnet es neben dem Original: als Punkte, als gefüllte Umrisse oder als Bleistiftskizze. Es ist weg, wenn Sie das Fenster schließen, außer Sie klicken auf „In PKM behalten“.",
   "dc.what.pops": "Figuren tauchen auf, jedes Mal kürzer, bis PKM mehr als die Hälfte verfehlt.",
   "dc.what.packet": "Nachrichten treffen ein. PKM öffnet den roten Umschlag sofort und berührt nichts anderes.",
+  "dc.depth.3": "3 Ebenen", "dc.depth.5": "5 Ebenen", "dc.depth.0": "Alle Ebenen", "dc.depth.which": "Wie tief", "dc.depth.tip": "Eine Ebene ist, was ein Knopf öffnet. 3 reichen meist; tiefer geht es danach immer noch.", "dc.depth.level": "Ebene {n} von {of}", "dc.depth.levelAll": "Ebene {n}", "dc.depth.only": "Nur {name}", "dc.depth.end": "Tiefer öffnet sich nichts.", "dc.depth.below": "{of} Ebenen sind gelernt. Darunter öffnen sich noch {n} Dinge.", "dc.depth.below1": "{of} Ebenen sind gelernt. Darunter öffnet sich noch 1 Ding.", "dc.depth.go": "Tiefer gehen", "dc.depth.all": "Das alles lernen", "dc.depth.closed": "Nach 10 Versuchen ohne Neues gelassen: {names}",
   "dc.loop.none": "Ohne Anleitung", "dc.loop.with": "Anleitung: {name}", "dc.loop.app": "Anleitung", "dc.loop.credits": "{n} Credits"
 });

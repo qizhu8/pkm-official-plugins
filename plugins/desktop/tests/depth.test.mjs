@@ -1,7 +1,7 @@
 // How deep a run goes: 3 levels unless he says more, then deeper from where it ended, or one branch down to its end; and where it does not go on.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { Depth, families, levels, rootsOf, seenBefore } from "../dist/index.js";
+import { Depth, doingLine, families, rootsOf, seenBefore, textOf } from "../dist/index.js";
 import { JUMPS, key, learn } from "./support/learn.mjs";
 import { skip } from "./support/session.mjs";
 
@@ -66,4 +66,8 @@ test("a window that was seen is known again, also with a few other things in it;
   assert.equal(seenBefore(["y", "x"], had), had[1]);
   assert.equal(seenBefore(["x", "z"], had), null);
   assert.equal(seenBefore(a.slice(0, 9), had), null);
+});
+test("the bar says the level first, in his language; with all levels only which one", () => {
+  const said = (lang, more) => doingLine({ kind: "quick", n: 14, of: 60, at: Date.now(), ...more }, textOf(lang).trail);
+  assert.deepEqual([said("en", { level: 2, levels: 3 }), said("en", { level: 6 }), said("zh-hans", { level: 2, levels: 3 }), said("en", {})], ["Level 2 of 3 · Quick round · 14 of 60", "Level 6 · Quick round · 14 of 60", "第 2 / 3 层 · 快速一轮 · 14 / 60", "Quick round · 14 of 60"]);
 });
