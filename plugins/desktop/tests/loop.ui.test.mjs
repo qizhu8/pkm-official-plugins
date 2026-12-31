@@ -1,7 +1,7 @@
 // A task from a User manual on the page: he starts it, sees how each step is done and what was written into the manual, and answers its question there.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Trail, withHow } from "../dist/index.js";
+import { known, Trail, withHow } from "../dist/index.js";
 import { shown } from "./support/page.mjs";
 
 const FN = { id: "draw/line", name: "Draw a <b>line</b>", labels: ["画线"], area: "Draw", sentence: "A line.", state: "proven", steps: [], check: "", cautions: [], unknown: [], sources: [], by: "pkm", at: 1, text: "# Line" };
@@ -14,19 +14,16 @@ function task(state, asks) {
   const r = { id: "t1", goal: "Two lines", state, createdAt: 1798600000000, endedAt: state === "done" ? 1798600040000 : undefined, steps: [], trail: t.data(), how: "2 steps: 1 Action, 1 worked out · 0:16" };
   return { ...r, shown: { en: withHow(r, "en"), "zh-hans": withHow(r, "zh-hans") } };
 }
-const before = (list, manuals = [{ app: "mspaint", name: "Paint", at: 1, about: "", cautions: [], functions: [FN] }]) => `window.learned = ${JSON.stringify({ possible: true, modes: ["own"], session: null, manuals })}; window.tasks = ${JSON.stringify(list)};`;
+const before = (list, manuals = [{ app: "mspaint", name: "Paint", at: 1, about: "", cautions: [], functions: [FN] }]) => `window.learned = ${JSON.stringify({ possible: true, modes: ["own"], session: null, manuals })}; window.tasks = ${JSON.stringify(list)}; window.trees = ${JSON.stringify(manuals.map(m => ({ ...known.knownTree(m.app, m.name, { ...m, data: {}, match: [] }, null), tried: 0, learned: 0, at: 1, app: m.app, names: [], program: { id: "p", exe: "mspaint.exe", name: m.name }, mine: true, told: false })))};`;
 
 for (const [lang, width, dark] of [["en", 760, false], ["zh-hans", 320, true]]) test(`a task with a User manual: started, followed, answered (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
   const zh = lang !== "en", e = await shown(t, { lang, width, dark, before: before([]) }), { view, page } = e, said = m => page.evaluate(m => calls.filter(c => JSON.stringify(c).includes(`"${m}"`)).length, m);
-  await view.locator("#with").waitFor();
   assert.equal(await view.locator("#begin").isDisabled(), true);
-  await view.locator("#with").selectOption("mspaint");
+  await view.locator('#dock [data-key="mspaint"]').click();
   await view.locator("#goal").fill(zh ? "画两条线" : "Two lines");
   await e.picture("loop-1"); await e.fits();
   await view.locator("#begin").click();
-  await page.waitForFunction(() => calls.some(c => JSON.stringify(c).includes('"loop.start"')));
-  assert.match(await page.evaluate(() => JSON.stringify(calls.find(c => JSON.stringify(c).includes('"loop.start"')))), /"app":"mspaint"/);
-  assert.equal(await said("user.start"), 0, "one of them, not both");
+  assert.match((await e.calls("user\\.start", 1))[0], /"program":\{"id":"p"\},"credits":20/);
   await page.evaluate(list => { window.tasks = list; event("desktop.task.changed"); }, [task("running", true)]);
   await view.locator(".dc-trail").waitFor();
   // One line for each step; the rest when it is opened.
@@ -48,5 +45,5 @@ for (const [lang, width, dark] of [["en", 760, false], ["zh-hans", 320, true]]) 
 test("without a manual there is nothing to start", { timeout: 60_000 }, async t => {
   const { view } = await shown(t, { before: before([], []) });
   await view.locator("#ask").waitFor();
-  assert.equal(await view.locator("#with").isVisible(), false);
+  assert.equal(await view.locator("#dock").isVisible() || await view.locator(".dc-chip").count() > 0, false);
 });

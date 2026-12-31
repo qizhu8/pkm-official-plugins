@@ -185,7 +185,7 @@
     const restore = PKM.busy($("begin"));
     problem = "";
     const r = program();
-    try { await call("user.start", { goal, ...(r ? { app: r.program?.exe ?? r.name, credits: Number($("ask-most").value) || 20 } : {}) }); $("goal").value = ""; inApp = not = null; Known.leave(); } catch (error) { problem = words(error); } finally { restore(); await refresh(); }
+    try { await call("user.start", { goal, ...(r ? { ...(r.program?.id ? { program: { id: r.program.id } } : { app: r.program?.exe ?? r.name }), credits: Number($("ask-most").value) || 20 } : {}) }); $("goal").value = ""; inApp = not = null; Known.leave(); } catch (error) { problem = words(error); } finally { restore(); await refresh(); }
   };
   $("settings").onclick = () => open("pkm.settings/settings", "pkm.desktop");
   $("ask-chat").onclick = () => open("pkm.chat/chat");
