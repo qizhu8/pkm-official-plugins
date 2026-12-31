@@ -33,6 +33,7 @@ import { forRow, rowKey } from "./routine.js";
 import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
+import { meant as manualMeant, opened } from "./auto.js";
 import { Loop } from "./loop.js";
 import { attempts, dropRuns, fromTask, keepRun as keepLearned, putBack as putAttemptBack, sessions as learnRuns, undoable } from "./attempts.js";
 import { copyOf, Explorer, modes, type Mode, type Session } from "./explore.js";
@@ -396,7 +397,7 @@ export function createPlugin(options: Options = {}) {
     return planWeb(ctx, { url }, [], files, true).catch(() => undefined);
   }
 
-  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan; most?: TaskRecord["most"]; given?: string; checks?: Check[]; ways?: Given[] }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
+  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan; most?: TaskRecord["most"]; given?: string; checks?: Check[]; ways?: Given[]; /** He chose it from the list, for this task. */ program?: Program }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
     const minutes = refused.minutes(who);
     if (minutes) throw new Error(`REFUSED_RECENTLY: the user did not allow a task of ${who!.name} just now; they are not asked again for ${minutes} min. Do not repeat the call; ask them first if it is still needed.`);
     const s = await settings();
@@ -409,10 +410,28 @@ export function createPlugin(options: Options = {}) {
       return task;
     }
     const choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model);
-    const task = await open(goal, s, choice.label, who, fromChat, again);
+    const { program, ...asked } = goal, task = await open(program ? { ...asked, apps: [program.exe.toLowerCase()] } : asked, s, choice.label, who, fromChat, again, undefined, program);
     void (async () => {
       try {
-        if (await task.requestGrant(choice.label, choice.source, choice.direct)) await runTask(ctx, task, choice, lang, await wayOf(goal.job));
+        // A program whose manual has proven functions: they are taken first, from wherever the task comes. The rest goes on as in any task.
+        const byManual = (app: string, here: boolean) => new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal: goal.goal, limits: { nano: Math.min(s.maxCredits, goal.most?.credits ?? Infinity) * 1e9, minutes: s.workMinutes }, auto: { here } }, lang);
+        const works = async (loop: Loop): Promise<boolean> => {
+          const rest = await (working = loop).run();
+          if (rest === null || task.final) return true;
+          if (rest) task.record.context = [task.record.context, rest].filter(Boolean).join("\n");
+          return false;
+        };
+        const app = await manualMeant(ctx, task.record), loop = app ? byManual(app, false) : null;
+        // His own words: what will be done is worked out first, so that the card can say it. For anybody else nothing is spent before he allows it.
+        if (loop && (!who || fromChat)) {
+          task.chose = word => loop.chose(word);
+          task.thinks(true);
+          try { task.ahead = await loop.ahead(); } catch (error) { ctx.log.warn(`the parts of the task: ${(error as Error).message}`); }
+          task.thinks(false);
+        }
+        if (!(await task.requestGrant(choice.label, choice.source, choice.direct))) return;
+        if (loop && await works(loop)) return;
+        await runTask(ctx, task, choice, lang, await wayOf(goal.job), app ? undefined : async name => await opened(ctx, task.record, name) && await works(byManual(name, true)));
       } catch (error) {
         await task.end("failed", (error as Error).message);
       }
@@ -500,8 +519,12 @@ export function createPlugin(options: Options = {}) {
     // One that was tried and of which nothing is known yet stands there too.
     for (const a of tried) if (a.app && a.kind !== "task" && !keys.has(a.app)) keys.set(a.app, a.program);
     if (run && !keys.has(idOf(run.app))) keys.set(idOf(run.app), run.title);
-    const trees = [...keys].map(([app, name]) => { const m = books.find(b => b.app === app) ?? null, t = told.find(x => idOf(x.app) === app) ?? null, its = tried.filter(a => a.app === app); return { ...knownTree(app, name, m, t, run && idOf(run.app) === app ? run : null), tried: its.length, learned: its.filter(a => a.kind !== "task").length, at: Math.max(m?.at ?? 0, t?.at ?? 0, its[0]?.at ?? 0), app: t?.app ?? app, version: m?.version ?? t?.version, names: m ? names(m) : [], mine: !!m, told: !!t }; }).sort((a, b) => b.at - a.at);
-    return { trees, attempts: tried };
+    const trees = [...keys].map(([app, name]) => { const m = books.find(b => b.app === app) ?? null, t = told.find(x => idOf(x.app) === app) ?? null, its = tried.filter(a => a.app === app); return { ...knownTree(app, name, m, t, run && idOf(run.app) === app ? run : null), tried: its.length, learned: its.filter(a => a.kind !== "task").length, at: Math.max(m?.at ?? 0, t?.at ?? 0, its[0]?.at ?? 0), app: t?.app ?? app, version: m?.version ?? t?.version, names: m ? names(m) : [], ...(m?.data.program ? { program: m.data.program } : {}), mine: !!m, told: !!t }; }).sort((a, b) => b.at - a.at);
+    const dock = (await ctx.store.get<{ order: string[]; gone: string[] }>("dock").catch(() => null))?.value ?? { order: [], gone: [] };
+    // A new one comes at the end and stays where it is, whatever is learned in the others.
+    const fresh = trees.filter(r => r.mine && !dock.order.includes(r.id)).sort((a, b) => a.at - b.at).map(r => r.id);
+    if (fresh.length) { dock.order = [...dock.order, ...fresh]; void ctx.store.commit({ changes: [{ key: "dock", value: dock }] }).catch(() => undefined); }
+    return { trees, attempts: tried, dock };
   }
   async function runOf(id: string): Promise<{ session: Session; id: string }> {
     const [, kind, key] = /^(learn|task):(.+)$/.exec(id) ?? [], session = kind === "learn" ? (await learnRuns(ctx, learning?.session)).find(s => s.id === key) : kind === "task" ? await recordOf(key).then(r => r && fromTask(r)) : null;
@@ -1109,6 +1132,8 @@ export function createPlugin(options: Options = {}) {
           needUser(info, args);
           const goal = clean(args?.goal, 2000);
           if (!goal) throw new Error("goal is required");
+          // The program whose User manual he sees beside his words.
+          if (args?.app || args?.program) { const credits = Math.min(300, Math.max(1, Number(args.credits) || 20)); return { taskId: (await startTask({ goal, program: await chosenBy(args), most: { credits } }, false)).id }; }
           const web = await pageFor({}, goal);
           return { taskId: (await startTask({ goal, ...(web ? { web } : {}) }, false)).id };
         },
@@ -1153,6 +1178,8 @@ export function createPlugin(options: Options = {}) {
         /** One of them: the tree with what this run tried and changed. */
         "tried.get": async (args: any, _c, info) => {
           pageOnly(info);
+          const task = String(args?.id).startsWith("task:") ? await recordOf(String(args.id).slice(5)) : null;
+          if (task && !fromTask(task)) return { id: String(args.id), task: withUsed(tasks.get(task.id)?.view() ?? task) };
           const { session, id } = await runOf(String(args?.id)), { trees } = await known(session), live = learning?.session.id === session.id && !session.endedAt;
           return { id, live, session: { ...session, log: undefined, limit: session.limit / 1e9, spent: session.spent / 1e9, ...(session.why ? { say: sayOf(session.why) } : {}) }, tree: trees.find(t => t.id === idOf(session.app)) ?? null };
         },
@@ -1169,6 +1196,8 @@ export function createPlugin(options: Options = {}) {
           return undoable(async () => { if (tasksGone) await tasksBack(tasksGone.undo); await runsBack(); for (const s of shown) s.back(); }, () => { for (const s of shown) s.forget(); });
         },
         "tried.undo": async (args: any, _c, info) => { needUser(info, args); await putAttemptBack(String(args?.undo)); return {}; },
+        /** The row of programs on the page: his order, and which he took away from it. */
+        "known.dock": async (args: any, _c, info) => { needUser(info, args); const ids = (v: unknown) => (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string").slice(0, 300); await ctx.store.commit({ changes: [{ key: "dock", value: { order: ids(args?.order), gone: ids(args?.gone) } }] }); return {}; },
         /** A caution of the user's own, or one that he changes or takes away. */
         "known.care": async (args: any, _c, info) => {
           needUser(info, args);

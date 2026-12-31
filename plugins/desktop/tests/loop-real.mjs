@@ -27,14 +27,14 @@ const allow = () => link().request("sim.physical", { kind: "card", card: "grant"
 
 // MANUALS=<folder>: what was learned once is used again.
 const store = path.join(host.dataDir("pkm.desktop"), "user-manuals"), keep = process.env.MANUALS;
-if (keep && fs.existsSync(keep)) { fs.mkdirSync(path.dirname(store), { recursive: true }); fs.cpSync(keep, store, { recursive: true }); } else for (const app of ["Paint", "Notepad"]) {
+if (process.env.BOX) { /* his */ } else if (keep && fs.existsSync(keep)) { fs.mkdirSync(path.dirname(store), { recursive: true }); fs.cpSync(keep, store, { recursive: true }); } else for (const app of ["Paint", "Notepad"]) {
   const from = Date.now(), n = nano;
   await call("learn.start", { app, limit: 100 }); await begin({ alone: true }); await allow();
   let s; do { await wait(200); s = (await call("learn.get")).session; } while (!["done", "failed", "stopped"].includes(s.state));
   console.log(`learned ${app}: ${s.state}${s.why ? ` (${s.why})` : ""}, ${s.items.filter(i => i.state === "proven").length} of ${s.items.length} proven · ${((nano - n) / 1e9).toFixed(3)} credits · ${((Date.now() - from) / 1000).toFixed(0)} s`);
   if (process.env.COPY) fs.writeFileSync(`${process.env.COPY}-${app}.txt`, (await call("learn.copy")).text);
 }
-if (keep && !fs.existsSync(keep)) fs.cpSync(store, keep, { recursive: true });
+if (!process.env.BOX && keep && !fs.existsSync(keep)) fs.cpSync(store, keep, { recursive: true });
 const COLOURS = { black: [0, 0, 0], red: [237, 28, 36], indigo: [63, 72, 204] }, WORDS = ["Buy milk and bread", "Call Anna on Friday", "The train leaves at 8:42", "Room 214, second floor", "Thank you for the pictures"], NAMES = { Pencil: "Pen", Red: "Crimson", Indigo: "Dark blue", Black: "Ink", Shapes: "Figures" };
 /** Numbers from a seed. */
 const dice = seed => { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
@@ -92,14 +92,16 @@ async function run(way, t, seed) {
 const rows = [];
 // SAY=<a sentence|another>: his own words, what came out as a map of colours; the numbers of the controls are moved first, as after another look at the program.
 if (process.env.SAY) {
+  // BOX=<a stored manual>: as he types it in the one box, with his own functions.
+  if (process.env.BOX) { fs.mkdirSync(path.join(store, "mspaint/_data"), { recursive: true }); fs.copyFileSync(process.env.BOX, path.join(store, "mspaint/_data/desktop.json")); }
   const file = path.join(store, "mspaint/_data/desktop.json"), m = JSON.parse(fs.readFileSync(file, "utf8")), n = m.data.elements.length, next = k => `k${Number(k.slice(1)) % n + 1}`;
-  m.data.elements = m.data.elements.map(x => ({ ...x, k: next(x.k), ...(x.via ? { via: next(x.via) } : {}) })); fs.writeFileSync(file, JSON.stringify(m));
+  if (!process.env.BOX) m.data.elements = m.data.elements.map(x => ({ ...x, k: next(x.k), ...(x.via ? { via: next(x.via) } : {}) })); fs.writeFileSync(file, JSON.stringify(m));
   for (const goal of process.env.SAY.split("|")) {
-    const from = Date.now(), n = nano, id = (await call("loop.start", { app: "Paint", goal, credits: 5, minutes: 5 })).taskId;
+    const from = Date.now(), n = nano, id = process.env.BOX ? (await call("user.start", { goal })).taskId : (await call("loop.start", { app: "Paint", goal, credits: 5, minutes: 5 })).taskId;
     await begin({ alone: true }); await allow();
     let x; do { await wait(150); x = (await call("tasks.get", { taskId: id })).task; if (x.trail?.asks) await call("trail.answer", { taskId: id, ask: x.trail.asks.id, button: "stop" }); } while (!["done", "failed", "stopped", "denied"].includes(x.state));
     const w = 56, h = 18, got = await link().request("sim.paper", { near: 5, at: Array.from({ length: w * h }, (_, i) => [(i % w + .5) / w, (Math.floor(i / w) + .5) / h]) });
-    console.log(`“${goal}”: ${x.state}, ${x.result?.summary ?? x.reason} · ${((nano - n) / 1e9).toFixed(3)} credits · ${((Date.now() - from) / 1000).toFixed(0)} s\n${x.shown.en.map(s => `  ${s.state} ${s.text} [${s.how?.text}] ${(s.under ?? []).map(u => u.text).join(" / ")}`).join("\n")}`);
+    console.log(`“${goal}”: ${x.state}, ${x.result?.summary ?? x.reason} · ${((nano - n) / 1e9).toFixed(3)} credits · ${((Date.now() - from) / 1000).toFixed(0)} s\n${(x.shown?.en ?? []).map(s => `  ${s.state} ${s.text} [${s.how?.text}] ${(s.under ?? []).map(u => u.text).join(" / ")}`).join("\n")}`);
     for (let y = 0; y < h; y++) console.log(`  ${got.slice(y * w, y * w + w).map(([r, g, b]) => Math.min(r, g, b) > 200 ? "." : r > 150 && b < 100 ? "r" : b > 150 ? "b" : "#").join("")}`);
     if (process.env.COPY) fs.writeFileSync(`${process.env.COPY}-say-${goal.length}.json`, (await call("loop.copy")).text);
   }

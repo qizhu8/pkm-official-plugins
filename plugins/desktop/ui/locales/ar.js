@@ -1,6 +1,7 @@
 PKM.i18n.register("ar", {
   "dc.answer": "أجب في «بحاجة إليك»",
   "dc.ask.placeholder": "ماذا أفعل على هذا الكمبيوتر؟",
+  "dc.ask.note": "يطلب PKM إذنك أولًا.",
   "dc.ask.start": "ابدأ",
     "dc.bad.screens": "لم تصل نقرة أو نقطة إلى مكانها بالضبط.",
   "dc.bad.across": "ضاع شيء في الطريق.",
@@ -229,6 +230,7 @@ PKM.i18n.register("ar", {
   "dc.saw.wants": "يطلب رؤيتها",
   "dc.settings": "الإعدادات: السرعة، البرامج المحظورة، النموذج، الحدود",
   "dc.state.needs-grant": "ينتظر إذنك",
+  "dc.state.thinks": "يفكر في طريقة التنفيذ",
   "dc.state.running": "يعمل",
   "dc.state.waits": "ينتظر بينما تستخدم الكمبيوتر",
   "dc.state.paused": "متوقف مؤقتًا",

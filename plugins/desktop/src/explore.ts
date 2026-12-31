@@ -52,7 +52,10 @@ export class Explorer {
   private reading: Promise<Page[]> | null = null;
   private product: { product?: string; maker?: string } = {};
   private note(what: string, more: Record<string, unknown> = {}) { this.session.log.push({ t: Date.now() - this.session.startedAt, what, ...masked(more) }); }
-  private is(state: Session["state"], why?: string) { this.session.state = state; if (why) this.session.why = why; this.changed(); }
+  private is(state: Session["state"], why?: string) {
+    // The bar at the program says it from the first moment.
+    this.task.doing(state === "opens" ? { kind: "open", what: this.session.title } : state === "looks" ? { kind: "look" } : state === "thinks" ? { kind: "think" } : null);
+    this.session.state = state; if (why) this.session.why = why; this.changed(); }
 
   /** He may change his mind while it runs; below what is spent already, it stops before the next function. */
   setLimit(nano: number) { this.session.limit = nano; this.note("limit", { credits: nano / NANO }); this.changed(); }
@@ -205,8 +208,10 @@ export class Explorer {
     return all;
   }
   private stuck = "";
+  private now = { n: 1, of: 1 };
   private async tries(plans: Plan[], failed: Failed[]) {
-    for (const plan of plans) {
+    for (const [i, plan] of plans.entries()) {
+      this.now = { n: i + 1, of: plans.length };
       if (this.session.spent > this.session.limit) throw new Limit();
       if (!(await this.stage.ready(plan)) && !(await this.fresh())) throw new Halt("the paper could not be made empty again");
       const tried = await this.one(plan);
@@ -244,6 +249,7 @@ export class Explorer {
   private async one(plan: Plan): Promise<Tried> {
     const s = this.session, i = this.item(plan);
     i.state = "trying"; i.tries++;
+    this.task.doing({ kind: "try", what: this.task.lang !== "en" && i.zh || i.name, ...this.now });
     this.changed();
     const step = this.task.begins(`${s.title}: ${plan.name}`, "explore", false);
     let tried: Tried;

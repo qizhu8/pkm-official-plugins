@@ -1,6 +1,7 @@
 PKM.i18n.register("fr", {
   "dc.answer": "Répondre dans « Besoin de vous »",
   "dc.ask.placeholder": "Que dois-je faire sur cet ordinateur ?",
+  "dc.ask.note": "PKM vous demande d’abord l’autorisation.",
   "dc.ask.start": "Démarrer",
     "dc.bad.screens": "Un clic ou un point n’est pas arrivé exactement où il fallait.",
   "dc.bad.across": "Quelque chose s’est perdu en chemin.",
@@ -229,6 +230,7 @@ PKM.i18n.register("fr", {
   "dc.saw.wants": "demande à les voir",
   "dc.settings": "Réglages : vitesse, programmes bloqués, modèle, limites",
   "dc.state.needs-grant": "Attend votre autorisation",
+  "dc.state.thinks": "Réfléchit à la façon de faire",
   "dc.state.running": "Au travail",
   "dc.state.waits": "Attend pendant que vous utilisez l’ordinateur",
   "dc.state.paused": "En pause",

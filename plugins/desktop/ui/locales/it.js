@@ -1,6 +1,7 @@
 PKM.i18n.register("it", {
   "dc.answer": "Rispondi in «Serve a te»",
   "dc.ask.placeholder": "Che cosa devo fare su questo computer?",
+  "dc.ask.note": "PKM ti chiede prima il permesso.",
   "dc.ask.start": "Avvia",
     "dc.bad.screens": "Un clic o un punto non è arrivato esattamente dove doveva.",
   "dc.bad.across": "Qualcosa si è perso per strada.",
@@ -229,6 +230,7 @@ PKM.i18n.register("it", {
   "dc.saw.wants": "chiede di vederle",
   "dc.settings": "Impostazioni: velocità, programmi bloccati, modello, limiti",
   "dc.state.needs-grant": "Aspetta il tuo permesso",
+  "dc.state.thinks": "Pensa a come farlo",
   "dc.state.running": "Al lavoro",
   "dc.state.waits": "Aspetta mentre usi il computer",
   "dc.state.paused": "In pausa",

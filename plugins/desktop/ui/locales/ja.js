@@ -1,6 +1,7 @@
 PKM.i18n.register("ja", {
   "dc.answer": "「あなたの確認待ち」で答える",
   "dc.ask.placeholder": "このパソコンで何をしましょうか？",
+  "dc.ask.note": "PKM は先に許可を求めます。",
   "dc.ask.start": "開始",
     "dc.bad.screens": "クリックか点が正確な位置に届きませんでした。",
   "dc.bad.across": "途中で何かが失われました。",
@@ -229,6 +230,7 @@ PKM.i18n.register("ja", {
   "dc.saw.wants": "見たいそうです",
   "dc.settings": "設定：速さ、禁止するプログラム、モデル、上限",
   "dc.state.needs-grant": "許可を待っています",
+  "dc.state.thinks": "やり方を考えています",
   "dc.state.running": "作業中",
   "dc.state.waits": "あなたが使っている間は待っています",
   "dc.state.paused": "一時停止中",

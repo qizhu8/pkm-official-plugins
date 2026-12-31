@@ -1215,6 +1215,7 @@ impl Desktop for WinDesktop {
     }
     fn programs(&self) -> Vec<crate::core::programs::Program> { programs::list() }
     fn program_icon(&self, id: &str) -> Option<Bgra> { programs::icon(id) }
+    fn picture_file(&self) -> Box<dyn FnOnce() -> Option<String> + Send> { Box::new(programs::picture) }
     fn program_file(&self) -> Option<crate::core::programs::Program> { programs::file() }
 
     fn root_at(&self, p: Point) -> isize {

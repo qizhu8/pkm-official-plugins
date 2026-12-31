@@ -62,9 +62,9 @@ for (const [lang, width] of LOOK.slice(0, 3)) test(`Showroom while it runs, and 
   await set(e, () => { hands.running = null; event("desktop.hands.changed"); });
   await view.locator("#top .primary").waitFor();
   // The runs before stand at the side: a single one by its name.
-  const side = view.locator("#side .pkm-tree-item");
-  assert.deepEqual([await side.count(), (await side.nth(1).textContent()).includes("10 / 13"), (await side.nth(2).textContent()).startsWith(en ? "Cup and apple" : "苹果和杯子")], [6, true, true]);
+  const side = view.locator('#known-list [data-key^="room:"]');
   await e.beside("r5");
+  assert.deepEqual([await side.count(), (await side.nth(1).textContent()).startsWith(en ? "Cup and apple" : "苹果和杯子")], [5, true]);
   await view.locator("#top h3").waitFor();
   assert.deepEqual([await view.locator("#tests li").count(), await view.locator("#top .primary").count(), await view.locator("#tests button.dc-list-end").count()], [13, 0, 3], "read only, but what failed can be tried again");
   await e.picture("showroom-past");
@@ -76,10 +76,10 @@ for (const [lang, width] of LOOK.slice(0, 3)) test(`Showroom while it runs, and 
   await page.waitForFunction(() => copied.length);
   assert.match(await page.evaluate(() => copied[0]), en ? /✓ Move and click: 78 \/ 80[\s\S]*"seed":311/ : /✓ 移动和点击/);
   await view.locator("#top").getByRole("button", { name: en ? "Delete" : "删除" }).click();
-  await view.locator('#side [data-key="r3"]').waitFor({ state: "detached" });
+  await view.locator('#known-list [data-key="room:r3"]').waitFor({ state: "detached" });
   await view.locator("#undo button").click();
   await e.calls("hands\\.back", 1);
-  await view.locator('#side [data-key="r3"]').waitFor({ state: "attached" });
+  await view.locator('#known-list [data-key="room:r3"]').waitFor({ state: "attached" });
   // One that came to nothing: what he can do is on the page, what is known goes with Copy; the results before it stay.
   await set(e, () => { hands.failed = "PKM could not test. Try again."; hands.runs = [{ id: "r9", at: 1798660900000, asked: ["text"], done: false, code: "window", why: "window: it ended", items: {} }, ...hands.runs]; event("desktop.hands.changed"); });
   await e.beside("now");

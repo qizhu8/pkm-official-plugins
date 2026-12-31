@@ -1,6 +1,7 @@
 PKM.i18n.register("de", {
   "dc.answer": "In „Braucht Sie“ antworten",
   "dc.ask.placeholder": "Was soll ich auf diesem Computer tun?",
+  "dc.ask.note": "PKM fragt Sie vorher um Erlaubnis.",
   "dc.ask.start": "Starten",
     "dc.bad.screens": "Ein Klick oder ein Punkt kam nicht genau dort an, wo er sollte.",
   "dc.bad.across": "Unterwegs ging etwas verloren.",
@@ -229,6 +230,7 @@ PKM.i18n.register("de", {
   "dc.saw.wants": "möchte sie sehen",
   "dc.settings": "Einstellungen: Tempo, gesperrte Programme, Modell, Grenzen",
   "dc.state.needs-grant": "Wartet auf Ihre Erlaubnis",
+  "dc.state.thinks": "Überlegt, wie es geht",
   "dc.state.running": "Arbeitet",
   "dc.state.waits": "Wartet, während Sie den Computer benutzen",
   "dc.state.paused": "Pausiert",

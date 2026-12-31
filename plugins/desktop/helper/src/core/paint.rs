@@ -479,6 +479,11 @@ impl Painting<'_> {
         let took = (now() - from) as f64 / 1000.0;
         let seen = self.paper()?;
         let mut r = compare(way, pic, &seen);
+        if let (Some(h), true) = (&has, r["like"].is_number()) {
+            // The best that these colours allow, were every point painted in the nearest one.
+            let all: Vec<Rgb> = h.colours.iter().map(|c| c.0).collect();
+            r["most"] = json!(art::likeness(pic, &Pic::new(pic.w, pic.h, pic.px.iter().map(|c| all[art::nearest(&all, *c)]).collect())).round());
+        }
         for (k, v) in [("strokes", json!(count)), ("seconds", json!((took * 10.0).round() / 10.0)), ("wanted", json!(seconds)), ("perSecond", json!(rate.round())), ("gapUs", json!(takes.gaps()))] {
             r[k] = v;
         }

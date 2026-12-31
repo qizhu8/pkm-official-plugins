@@ -387,6 +387,7 @@ impl SimDesktop {
             }
         }
         if let Some(r) = &b.real {
+            for (s, c) in super::paint11::swatches() { paint(Rect { x: home.x + s.x, y: home.y + s.y, ..s }, c) }
             // Zoomed, less of it is grey around: the paper is larger on the screen.
             if r.zoom > 100 { paint(Rect { x: home.x + PAPER.x + PAPER.width, y: home.y + PAPER.y, width: 80, height: PAPER.height }, [255; 3]) }
             // White, and it touches the paper: as in his third run.

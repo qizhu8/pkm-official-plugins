@@ -1,6 +1,7 @@
 PKM.i18n.register("ko", {
   "dc.answer": "‘확인 필요’에서 답하기",
   "dc.ask.placeholder": "이 컴퓨터에서 무엇을 할까요?",
+  "dc.ask.note": "PKM이 먼저 허락을 구합니다.",
   "dc.ask.start": "시작",
     "dc.bad.screens": "클릭이나 점이 정확한 위치에 닿지 않았습니다.",
   "dc.bad.across": "가는 길에 무언가 빠졌습니다.",
@@ -229,6 +230,7 @@ PKM.i18n.register("ko", {
   "dc.saw.wants": "보고 싶어 함",
   "dc.settings": "설정: 속도, 차단한 프로그램, 모델, 한도",
   "dc.state.needs-grant": "허락을 기다림",
+  "dc.state.thinks": "방법을 생각하는 중",
   "dc.state.running": "작업 중",
   "dc.state.waits": "당신이 컴퓨터를 쓰는 동안 기다림",
   "dc.state.paused": "일시 정지됨",

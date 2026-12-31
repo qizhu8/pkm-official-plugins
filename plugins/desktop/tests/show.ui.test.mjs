@@ -95,7 +95,7 @@ test("his program is not open: PKM opens it, then asks the one question; when it
     window.programs = m => m === "programs.find" ? { programs: [{ id: "n!App", name: "Notepad", exe: "Notepad.exe", store: true }] } : { data: null };
     window.learned = { possible: true, modes: ["own"], session: null, manuals: [] }; window.saved = []; window.opens = false; window.record = (m, a) => { saved.push([m, a]); if (m === "open" && !opens) throw new Error("no window"); return m === "state" ? { possible: true, recording: null, asked: [] } : m === "list" ? { recordings: [] } : m === "windows" ? { windows: [{ id: 7, app: "mspaint.exe", title: "Paint" }] } : m === "open" ? { windows: [{ id: 9, app: "Notepad.exe", title: "Untitled - Notepad" }] } : {}; };` });
   await tab("apps");
-  await view.locator("#learn-app").fill("notepad"); await view.locator("#which-0.on").waitFor(); await view.locator("#learn-app").press("Enter");
+  await view.locator("#dock .dc-plus").click(); await view.locator("#learn-app").fill("notepad"); await view.locator("#which-0.on").waitFor(); await view.locator("#learn-app").press("Enter");
   assert.deepEqual(await view.locator("#learn-own, #with-me").evaluateAll(all => all.map(b => b.dataset.tip)), ["PKM tries it by itself; you watch.", "You do it once; PKM learns."]);
   await view.locator("#with-me").click();
   await page.waitForFunction(() => saved.some(x => x[0] === "open")); await view.getByText(/“Notepad” did not open/).first().waitFor();

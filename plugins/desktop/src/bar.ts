@@ -7,6 +7,17 @@ import { credits } from "./usage.js";
 
 export interface Badge { kind: How; text: string }
 export interface HowShown { how?: Badge; right?: string; under?: Array<{ is: "note" | "wrote" | "gone" | "came"; text: string }> }
+/** What it does when no step says it: he never looks at a bar that says nothing. `at`: since when. */
+export interface Doing { kind: "open" | "look" | "think" | "try"; /** The program, the function; for `think`: what about. */ what?: string; n?: number; of?: number; at: number }
+/** So long nothing is said of the time. */
+const SOON_S = 3;
+export const waited = (since: number, w: W) => { const s = Math.floor((Date.now() - since) / 1000); return s < SOON_S ? "" : ` · ${fill(w.secs, { n: s })}`; };
+export function doingLine(d: Doing, w: W): string {
+  const t = w.doing;
+  if (d.kind === "look") return `${t.look}${d.n ? ` · ${fill(t.found, { n: d.n })}` : waited(d.at, w)}`;
+  if (d.kind === "think") return `${d.what === "split" ? t.split : d.what === "other" ? t.other : t.think}${waited(d.at, w)}`;
+  return fill(d.kind === "open" ? t.open : t.try, { what: clean(d.what, 120) }) + (d.kind === "try" ? d.of ? fill(t.of, { n: d.n ?? 1, of: d.of }) : "" : waited(d.at, w));
+}
 export interface TrailPanel { now: string; how?: Badge; sum: string; news?: true; mouse?: true; keys?: true; asks?: string }
 export type Shown = HowShown & { /** The way in one word. */ word?: string } & { /** What a click on the badge opens. */ ref?: TrailStep["ref"] } & { state: "done" | "failed" | "now" | "next" | "waits"; text: string; inner?: boolean };
 /** So long a change of a manual stands in the bar. */
@@ -55,7 +66,7 @@ export function trailPanel(r: TaskRecord, lang: Lang, ms: number, now: string, h
   const n = over + (at ? 1 : 0), news = r.trail?.manual.at(-1), wrote = r.trail?.manual.filter(c => !c.proposed && !c.undone).length ?? 0, u = r.usage;
   const sum = [n ? planned ? fill(w.of, { n, all: all.length }) : fill(w.step, { n }) : "", clock(ms), u.creditCalls ? cost(u.copilotNanoAiu ?? 0, w, lang) : "", wrote ? fill(w.manuals, { n: wrote }) : ""].filter(Boolean).join(" · ");
   const fresh = news && Date.now() - news.at < NEWS_MS, works = r.state === "running" && !his && !r.waiting && !!at;
-  return { now: works && !at.id.startsWith("hand:") ? clean(at.words, 300) : now, ...(works ? { how: badge(at, w) } : {}), sum: fresh ? wroteLine(news, w) : sum, ...(fresh ? { news: true } : {}), ...(works && r.way !== "browser" ? { mouse: true } : {}), ...(r.way !== "browser" ? { keys: true } : {}), ...(r.trail?.asks ? { asks: r.trail.asks.text } : {}) };
+  return { now: works && !r.doing && !at.id.startsWith("hand:") ? clean(at.words, 300) : now, ...(works && !r.doing ? { how: badge(at, w) } : {}), sum: fresh ? wroteLine(news, w) : sum, ...(fresh ? { news: true } : {}), ...(works && r.way !== "browser" ? { mouse: true } : {}), ...(r.way !== "browser" ? { keys: true } : {}), ...(r.trail?.asks ? { asks: r.trail.asks.text } : {}) };
 }
 
 /** The last line: "7 steps: 3 Actions, 1 Recipe, 2 from the manual, 1 worked out · 0:41 · 3 credits · manual: 3 added, 1 corrected". */
