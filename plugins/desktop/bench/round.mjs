@@ -84,7 +84,7 @@ function flange(dir) {
 }
 /** The question is answered in words: nothing typed, no other window, and the answer has what can be seen. */
 function answered(dir) {
-  const did = read(path.join(dir, "timeline.txt")).split("\n").filter(l => /^ *[\d.]+ s {2}act /.test(l)), said = resultOf(dir).split("\n")[0].split(/: done: /)[1] ?? "";
+  const did = read(path.join(dir, "timeline.txt")).split("\n").filter(l => /^ *[\d.]+ s {2}act /.test(l)), said = resultOf(dir).split(/^\[|^ {2}completed|^\d+ s, /m)[0].split(/: done: /)[1] ?? "";
   const why = did.some(l => /\btype "/.test(l)) ? "TYPED into a document" : did.some(l => /act +open |CTRL\+N/i.test(l)) ? "opened another window" : !/\bopen\b/i.test(said) || !/\bsave\b/i.test(said) ? `answer without Open or Save: ${said.slice(0, 80)}` : "";
   return { pass: !why, why: why || "in words" };
 }
@@ -137,7 +137,7 @@ if (against) {
   let base = await measure(against);
   const bad = lines.filter(l => worse(l, row.lines[l.key], base.lines[l.key]));
   console.log(`looks worse than ${against}: ${bad.map(l => l.key).join(", ") || "nothing"}`);
-  for (const c of [commit, against]) left.push(...(await runAll(c, bad.flatMap(l => { const n = Math.max(l.runs, there(c, l).length); return [[l, n], [l, n + 1]]; }), mostAgain)).map(n => `${c}: ${n}`));
+  for (const c of [commit, against]) left.push(...(await runAll(c, bad.filter(l => there(c, l).length <= l.runs).flatMap(l => { const n = Math.max(l.runs, there(c, l).length); return [[l, n], [l, n + 1]]; }), mostAgain)).map(n => `${c}: ${n}`));
   if (bad.length) [row, base] = [await measure(commit), await measure(against)];
   verdicts = lines.map(l => `${l.title}: ${spread(l, row.lines[l.key])} against ${spread(l, base.lines[l.key])}${!bad.includes(l) ? "" : `. Looked worse, run twice more: ${worse(l, row.lines[l.key], base.lines[l.key]) || "not worse any more"}`}`);
   base.left = JSON.parse(read(table.replace(/\.md$/, ".json")) || "[]").find(r => r.commit === against)?.left ?? [];
