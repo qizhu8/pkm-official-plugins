@@ -179,6 +179,8 @@ PKM.i18n.register("en", {
   "dc.room.deleted": "Deleted: {date}",
   "dc.room.broke": "This run broke off. Copy result says what Windows reported.",
   "dc.room.one-screen": "needs a second screen",
+  "dc.room.recipe": "As a Recipe",
+  "dc.room.recipe.tip": "Get a picture (its name, a file, the clipboard), draw it in a program you choose, compare and mend. It is yours to change.",
   "dc.room.own": "needs your picture",
   "dc.room.you": "needs you at the end: move the mouse, press Esc twice",
   "dc.room.text": "All in a white window of PKM's own. It uses no AI model and costs no credits, and nothing leaves this computer.",

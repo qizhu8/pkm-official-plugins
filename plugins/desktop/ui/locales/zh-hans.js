@@ -179,6 +179,8 @@ PKM.i18n.register("zh-hans", {
   "dc.room.deleted": "已删除：{date}",
   "dc.room.broke": "这次测试中途断了。“复制结果”里有 Windows 报告的原因。",
   "dc.room.one-screen": "需要第二块屏幕",
+  "dc.room.recipe": "做成 Recipe",
+  "dc.room.recipe.tip": "取一张图片（按名字、文件或剪贴板），在你选的程序里画出来，再对比和补画。之后可以随意修改。",
   "dc.room.own": "需要你来截图",
   "dc.room.you": "最后需要你：动一下鼠标，再按两次 Esc",
   "dc.room.text": "都在 PKM 自己的白色窗口里进行，不用 AI 模型，不花 credits，也没有内容离开这台电脑。",
