@@ -34,14 +34,14 @@ test("only what led back to the same screen is left out; a field without a name 
 describe("in a task", { concurrency: 3 }, () => {
   const GOAL = "In CAD make a disc and a hole and save it", done = () => ({ name: "done", arguments: { status: "done", summary: "Made." } });
   const press = (intent, name) => m => act(intent, [{ type: "click", element: elementId(m, name) }]);
-  async function twice(t, script, change = {}) {
+  async function twice(t, script, change = {}, answers = ["allow", "allow"]) {
     const env = await setup(t, script), out = [];
     for (const more of [{}, change]) {
       const { taskId } = await env.host.call("pkm.desktop", "user.start", { goal: GOAL }, undefined, { actor: "user:local", userAction: true });
       await env.helper().request("sim.scene", { show: "cad", ...more });
       for (const end = Date.now() + 5000; Date.now() < end && (await env.helper().request("sim.state")).overlay?.card?.card !== "grant";) await new Promise(r => setTimeout(r, 20));
       const { card } = (await env.helper().request("sim.state")).overlay, calls = env.model.state.calls;
-      await env.click("grant", "allow");
+      await env.click("grant", answers[out.length]);
       const r = await env.until(taskId, x => x.endedAt, 40_000);
       out.push({ r, card, calls: env.model.state.calls - calls, made: (await env.helper().request("sim.state")).cad });
     }
@@ -52,6 +52,10 @@ describe("in a task", { concurrency: 3 }, () => {
     const [a, b] = await twice(t, [...FIRST, m => { assert.match(said(m), /repeated by itself all 3 steps.*Make a hole/s); return done(); }]);
     assert.deepEqual([a.r.state, a.made, b.r.state, b.made, b.calls], ["done", ["Disc", "Hole"], "done", ["Disc", "Hole"], 1], b.r.result?.summary ?? b.r.reason);
     assert.match(JSON.stringify(b.card), /I did this before/);
+  });
+  test("“Find another way” on the card: nothing is repeated, and the new way takes the place of the old one", { skip, timeout: 90_000 }, async t => {
+    const again = FIRST.filter((_, i) => i !== 2 && i !== 3), [, b] = await twice(t, [...FIRST, ...again], {}, ["allow", "allow:anew"]);
+    assert.deepEqual([b.card.buttons.map(x => x.label), b.r.state, b.made, b.calls], [["Allow", "Find another way", "Don't allow"], "done", ["Disc", "Hole"], again.length], b.r.result?.summary ?? b.r.reason);
   });
   test("a model does the one step that is different, then the known way goes on by itself", { skip, timeout: 90_000 }, async t => {
     const [, b] = await twice(t, [...FIRST, m => { assert.match(said(m), /“Disc” is not there.*Do step 2/s); return press("Make a disc", "Plate")(m); }, m => { assert.match(said(m), /by itself the rest of the steps/); return done(); }], { renamed: ["Disc", "Plate"] });

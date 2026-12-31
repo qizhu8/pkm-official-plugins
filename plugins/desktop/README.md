@@ -442,6 +442,20 @@ a control that is gone is looked for again, and the manual is corrected; else on
 - `src/trail.ts` and `src/bar.ts`: the list of steps in the bar and on the page. It is written by the code that runs a step: an Action needs the id of its run, a step from a manual the function; else it is *Worked out*.
 - `tests/loop-real.mjs`: random tasks with faults put in, on the fake Paint and Notepad with a real model, beside `desktop_task`; judged from the program, stopped by its credits.
 
+### The same task again
+
+A task you started yourself that was done in at least three steps is kept with the manual of its program (`user-manuals/<program>/_data/desktop.json`,
+never sent anywhere): what was pressed, what was typed, and what the program showed after each step. When you write the same sentence again, the card
+lists these steps and PKM repeats them without a model (`src/route.ts`).
+
+- Each step waits for what came after it the first time: a new row in the tree, a dialog, another name. Everything that was made must be there again.
+- Where something is different, a model does that one step, then PKM goes on by itself. The way put right takes the place of the old one.
+- At the end a model looks at the result once. If it is not what you asked for, the way is forgotten.
+- *Find another way* on the card repeats nothing; the new way takes the place of the old one.
+- Left out is only what led back to the very same screen. Steps you did yourself, tables, web pages and other callers' tasks are not kept.
+
+In the real FreeCAD a flange with six bolt holes took 149 and 184 s the first time (2.0 and 3.4 credits) and 52 s (0.07 credits) the second.
+
 ## Showroom: the tests of mouse and keyboard
 
 *Tools › Desktop Control › Showroom*, only by your click: *Test all*, a group, or one line with ▶. Each line has its state, its name and the one number that

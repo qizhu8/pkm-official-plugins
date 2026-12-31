@@ -27,7 +27,7 @@ import { type MoreSpec, ABOUT, canSay, clean, DO_KINDS, readHandoff, readQuestio
 import { kindOf } from "./safety.js";
 import { Talk } from "./talk.js";
 import { answerWithout } from "./seen.js";
-import { again as repeats, goesOnAt, change as changeRoute, keepRoute, type Route, type Went as Replayed } from "./route.js";
+import { again as repeats, goesOnAt, change as changeRoute, keepRoute, forget as forgetRoute, type Route, type Went as Replayed } from "./route.js";
 import { inWords as checksInWords, open as openChecks } from "./checks.js";
 import { canvases } from "./canvas.js";
 import { drawPicture, keepWidths, pictureText, toolsOf, WAYS } from "./picture.js";
@@ -147,9 +147,9 @@ Call exactly one tool each turn:
 - done: the goal is reached or cannot be reached; say in the user's language what you did. A size or number only as the program showed it; not measured: say so.
 - ask_user: only the user knows or decides it. seen: the one value on the screen it is about.
 - handoff: only the user can do it: sign-in, password, code, captcha, admin prompt, a permission, or a step in a blocked app the task really needs. steps: exactly what to do.
-Start programs, files (whole path) and https addresses with the action open, whatever window is active; go to an open window with focus_app. Both bring the window to your screen by themselves: never drag it there. A blocked window in front (often PKM itself in VS Code) does not matter: do nothing in it.
+Start programs, files (whole path) and https addresses with the action open, whatever window is active; go to an open window with focus_app. Both bring the window to your screen: never drag it there. A blocked window in front does not matter: do nothing in it.
 Use the program's buttons, menus and fields. Sizes are typed into fields; no console or macro unless nothing else does it, and never ask for one.
-Ask before you guess an account, a user name or a recipient. Never ask for, write or type a password or code. Never get around a block, an admin prompt or a refusal. Say in the intent when a step sends, posts, pays, deletes or installs: the user reviews those. Do not repeat a failed step unchanged. "Nothing was sent": it did not happen, do it when the screen is right. "May have been sent": never again; look whether it happened, and if you cannot tell, done check. The user may use the computer in between; that is no reason to end. Stop as soon as the goal is reached.`;
+Ask before you guess an account, a user name or a recipient; a file's name and folder you choose, and say. Never ask for, write or type a password or code. Never get around a block, an admin prompt or a refusal. Say in the intent when a step sends, posts, pays, deletes or installs: the user reviews those. Do not repeat a failed step unchanged. "Nothing was sent": it did not happen, do it when the screen is right. "May have been sent": never again; look whether it happened, and if you cannot tell, done check. The user may use the computer in between: no reason to end. Stop as soon as the goal is reached.`;
 
 const N = { type: "number" }, S = { type: "string" };
 const ACTION_SCHEMA = {
@@ -549,6 +549,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             return "next";
           }
           if (args.status === "done") await writeDown(found).catch(error => ctx.log.warn(`the manual: ${(error as Error).message}`));
+          // All of it was done as before, and it is not what he wanted.
+          if (route && !unfinished && args.status === "failed") await forgetRoute(ctx, route).catch(() => undefined);
           if (args.status === "check") { await task.end("failed", "not sure whether it worked; please check", String(args.summary ?? "")); return "ended"; }
           if (args.status === "done" && task.trace && !inPage) await routed().catch(error => ctx.log.warn(`the way it went: ${(error as Error).message}`));
           await task.end(args.status === "failed" ? "failed" : "done", args.status === "failed" ? "the agent could not reach the goal" : "done", String(args.summary ?? ""));

@@ -455,9 +455,10 @@ export function createPlugin(options: Options = {}) {
           return await mine.picks(can.slice(0, 250).map(x => ({ name: x.names?.[0] ?? x.name, exe: x.exe }))).catch(() => false) ? mine : null;
         };
         // The same task was done before: the same steps, without thinking.
-        const route = his && ordinary(task.record) ? await routeOf(ctx, goal.goal).catch(() => null) : null;
-        if (route) task.ahead = { parts: route.need.map(n => route.steps[n - 1]?.intent ?? "").filter(Boolean), doubt: null, note: fill(words(lang).loop.knownWay, { n: Math.max(1, Math.round(route.ms / 60_000)) }) };
+        let route = his && ordinary(task.record) ? await routeOf(ctx, goal.goal).catch(() => null) : null;
+        if (route) { const { steps } = route; task.chose = async word => { if (word === "anew") route = null; }; task.ahead = { parts: route.need.map(n => steps[n - 1]?.intent ?? "").filter(Boolean), doubt: null, note: fill(words(lang).loop.knownWay, { n: Math.max(1, Math.round(route.ms / 60_000)) }), other: { id: "anew", label: words(lang).loop.anew } }; }
         // His own words: what will be done is worked out first, so that the card can say it. For anybody else nothing is spent before he allows it.
+        const knew = !!route;
         let loop = his && !route ? await meansIt() : null;
         if (loop) {
           const mine = loop;
@@ -467,7 +468,7 @@ export function createPlugin(options: Options = {}) {
           task.thinks(false);
         }
         if (!(await task.requestGrant(choice.label, choice.source, choice.direct))) return;
-        if (!his) loop = await meansIt();
+        if (!his || knew && !route) loop = await meansIt();
         if (loop && await works(loop)) return;
         if (ordinary(task.record) && !loop?.didParts) task.trace = new Trace();
         await runTask(ctx, task, choice, lang, await wayOf(goal.job), loop ? undefined : async name => await opened(ctx, task.record, name) && await works(byManual(name, true)), route);

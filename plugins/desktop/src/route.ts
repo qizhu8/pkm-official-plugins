@@ -84,6 +84,11 @@ export async function routeOf(ctx: PluginContext, goal: string): Promise<Route |
   for (const m of await manuals(ctx).catch(() => [])) { const w = ((m.data.routes ?? []) as Route[]).find(w => w.key === key); if (w) return w; }
   return null;
 }
+/** It went as before and was not right this time: nobody goes that way again. */
+export async function forget(ctx: PluginContext, w: Route) {
+  const m = (await manuals(ctx)).find(m => m.app === idOf(w.app)), all = (m?.data.routes ?? []) as Route[];
+  if (m) await setData(ctx, w.app, { routes: all.filter(x => x.id !== w.id) });
+}
 export async function change(ctx: PluginContext, w: Route) {
   const m = (await manuals(ctx)).find(m => m.app === idOf(w.app)), all = (m?.data.routes ?? []) as Route[];
   if (m) await setData(ctx, w.app, { routes: all.map(x => x.id === w.id ? w : x) });
@@ -150,6 +155,7 @@ export async function again(w: Route, h: Hands, from = 0): Promise<Went> {
       if (isDone(now, s)) { out.done++; h.note("way step", { n: i + 1, left: "not there this time" }); continue; }
       return stop(`“${first.name || first.id}” is not there`);
     }
+    const before = now;
     // One after the other where the next one stands on something that comes only then.
     for (let k = 0; k < s.do.length;) {
       const part: Raw[] = [];
@@ -178,7 +184,8 @@ export async function again(w: Route, h: Hands, from = 0): Promise<Went> {
     const is = (v: { nodes: readonly Node[] }) => came.length ? came.filter(c => here(v, c)).length >= Math.ceil(came.length * .5) && (things.length > 6 || things.every(c => here(v, c))) : s.went.filter(c => !here(v, c)).length >= Math.ceil(s.went.length * .5);
     let v = await seen();
     // One of the next ones may be done with it: a list that closed at once instead of staying open.
-    const later = () => { for (let j = Math.min(all.length, i + 3) - 1; j > i; j--) if (all[j].came.length && isDone(v, all[j])) return j; return 0; };
+    // Only by something that was not there before this step: a dialog opens more than once.
+    const later = () => { for (let j = Math.min(all.length, i + 3) - 1; j > i; j--) if (all[j].came.some(c => !here(before, c)) && isDone(v, all[j])) return j; return 0; };
     let jump = 0;
     for (const end = Date.now() + Math.min(20_000, Math.max(3000, s.ms * 2)); !is(v) && !(jump = later()) && Date.now() < end; v = await seen()) await pause(200);
     if (!is(v) && jump) { h.note("way step", { n: i + 1, with: jump + 1 }); out.done = i = jump; out.done++; continue; }

@@ -368,7 +368,7 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
   const noticing = ask.apps?.filter(a => WEB_APPS.test(a)) ?? [];
   const reads = noticing.length ? [note(fill(w.grantReader, { apps: noticing.join(", ") }) + (noticing.some(a => /^code/i.test(a)) ? w.grantReaderCode : ""))] : [];
   const doubt = ask.ahead?.doubt, parts = ask.ahead?.parts ?? [];
-  const base = { card: "grant", kind: "grant", copy: w.copy, copied: w.copied, buttons: doubt ? doubt.buttons.map(({ id, label, main }) => ({ id: id === "stop" ? "deny" : `allow:${id}`, label, ...(main ? { primary: true } : {}) })) : [{ id: "allow", label: w.allow, primary: true }, { id: "deny", label: w.deny }] };
+  const base = { card: "grant", kind: "grant", copy: w.copy, copied: w.copied, buttons: doubt ? doubt.buttons.map(({ id, label, main }) => ({ id: id === "stop" ? "deny" : `allow:${id}`, label, ...(main ? { primary: true } : {}) })) : [{ id: "allow", label: w.allow, primary: true }, ...(ask.ahead?.other ? [{ id: `allow:${ask.ahead.other.id}`, label: ask.ahead.other.label }] : []), { id: "deny", label: w.deny }] };
   if (ask.kind === "session") {
     const who = ask.who ?? "PKM";
     return { ...base, caption: words(lang).ask.feature, title: fill(w.sessionTitle, { who, time: clock(now + settings.grantMinutes * minute, lang) }), rows: [

@@ -30,7 +30,7 @@ import { callUsage, estimateInput } from "./usage.js";
 /** What he is asked before anything is done: that it cannot become what he means, or that most of it is not known. */
 export interface Doubt { text: string; buttons: Array<{ id: string; label: string; main?: boolean }> }
 /** For the card: the parts in words, and what is doubtful. */
-export interface Ahead { parts: string[]; doubt: Doubt | null; /** One line more. */ note?: string }
+export interface Ahead { parts: string[]; doubt: Doubt | null; /** One line more. */ note?: string; /** A third button of the card, between yes and no. */ other?: { id: string; label: string } }
 type Divided = ReturnType<typeof readParts> & { missed: string[] };
 export interface LoopLimits { nano: number; minutes: number }
 /** So often another way is tried after the first; what came in between, or his hand, is no try. */
