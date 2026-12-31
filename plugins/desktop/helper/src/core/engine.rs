@@ -825,6 +825,23 @@ impl Run<'_, '_> {
         Ok(())
     }
 
+    /// A field of one line in which something was chosen to be replaced: "2.00 50 mm" is not 50 mm. Once more with Ctrl+A; a number that is still another
+    /// one ends the list there, before a button takes it.
+    fn whole(&mut self, text: &str) -> Result<(), Halt> {
+        let one = |s: &str| !s.contains(['\n', '\r']) && s.chars().count() <= 80;
+        let Some(is) = self.desktop.field_text().filter(|s| one(s) && one(text)) else { return Ok(()) };
+        if replaced(text, &is) { return Ok(()); }
+        self.one(&json!({ "type": "keypress", "keys": ["CTRL", "A"] }))?;
+        self.one(&json!({ "type": "type", "text": text }))?;
+        let Some(is) = self.desktop.field_text() else { return Ok(()) };
+        if replaced(text, &is) {
+            self.typed = Some(json!({ "same": true, "all": is, "again": true }));
+        } else if number(text).is_some() {
+            return Err(Halt::Failed(format!("the field shows “{}”, not “{text}”; nothing after it was done", is.trim())));
+        }
+        Ok(())
+    }
+
     /// Starts a program, a document or an address, and brings its window to the front on the agent's screen.
     fn open(&mut self, a: &Value) -> Result<(), Halt> {
         let mut what = open::decide(a, &*self.desktop, self.ctx.blocked, self.ctx.allowed, self.ctx.only);
@@ -923,7 +940,10 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
     for (index, a) in actions.iter().enumerate() {
         let kind = a["type"].as_str().unwrap_or("?").to_string();
         (run.sent, run.found, run.unseen, run.typed, run.at) = (false, false, None, None, 0);
-        match run.one(a) {
+        // What was chosen before it is typed is to be replaced: then the whole field is what was typed, or the next button must not be pressed.
+        let instead = kind == "type" && actions[..index].iter().rfind(|b| b["type"] != "wait").is_some_and(chooses_all);
+        let did = run.one(a).and_then(|_| if instead { run.whole(a["text"].as_str().unwrap_or("")) } else { Ok(()) });
+        match did {
             Ok(()) => {
                 let mut r = json!({ "index": index, "type": kind, "status": "done" });
                 if run.found {
@@ -997,6 +1017,31 @@ fn compared(was: &str, text: &str, is: &str) -> Value {
     json!({ "same": false, "at": right + 1, "wanted": part(text.clone()), "there": part(new[at..].iter().collect()) })
 }
 
+/// Everything in the field, or what a triple click takes, is chosen by it.
+fn chooses_all(a: &Value) -> bool {
+    a["type"] == "triple_click" || a["type"] == "keypress" && a["keys"].as_array().is_some_and(|k| k.len() == 2 && k[0].as_str().is_some_and(|k| k.eq_ignore_ascii_case("ctrl")) && k[1].as_str().is_some_and(|k| k.eq_ignore_ascii_case("a")))
+}
+
+/// "20", "-5 mm", "30,31°": the number, and what stands behind it.
+fn number(s: &str) -> Option<(f64, &str)> {
+    let s = s.trim();
+    let end = s.char_indices().find(|(i, c)| !(c.is_ascii_digit() || matches!(c, '.' | ',') || *i == 0 && matches!(c, '-' | '+' | '−'))).map_or(s.len(), |(i, _)| i);
+    let plain: String = s[..end].replace('−', "-");
+    // One comma alone is a decimal point, else commas part thousands.
+    let plain = if plain.matches(',').count() == 1 && !plain.contains('.') { plain.replace(',', ".") } else { plain.replace(',', "") };
+    let unit = s[end..].trim();
+    (unit.chars().count() <= 5 && !unit.contains(|c: char| c.is_ascii_digit() || c.is_whitespace())).then(|| plain.parse().ok()).flatten().map(|n| (n, unit))
+}
+
+/// Whether a field holds just what was typed: the same number, or the same text and at most what the program adds behind it.
+fn replaced(text: &str, is: &str) -> bool {
+    match (number(text), number(is)) {
+        (Some((a, _)), Some((b, _))) => (a - b).abs() < 1e-9 + a.abs() * 1e-6,
+        (Some(_), None) => false,
+        _ => is.trim_start().starts_with(text.trim()),
+    }
+}
+
 /// Up to 40 places of a path, as they were before it.
 struct Looks(Vec<(Point, [u8; 3])>);
 
@@ -1064,6 +1109,27 @@ mod tests {
         let out = run(&mut d, &[json!({ "type": "open", "app": "notepad.exe" }), json!({ "type": "type", "text": "Hello" }), json!({ "type": "type", "text": " 你好 🙂" })], &ctx(&i, &[]));
         assert_eq!((&out.results[1]["typed"]["at"], &out.results[2]["typed"]["same"]), (&json!(4), &json!(true)), "{out:?}");
         assert_eq!(d.basics.as_ref().unwrap().tabs[0].1, "my own words");
+    }
+
+    #[test]
+    fn what_is_typed_over_a_chosen_text_is_the_whole_field() {
+        for (text, is, yes) in [("50 mm", "2.00 50 mm", false), ("-1", "0.00 -1", false), ("35", "35 mm", true), ("20", "20.00 mm", true), ("12,5", "12.50", true), ("10", "510", false), ("-5", "−5 mm", true), ("30.31", "30.311 mm", false), ("Flange", "UnnamedFlange", false), ("Flange", "Flange.FCStd", true), ("Flange", "Flange", true), ("20", "20 of 30", false)] {
+            assert_eq!(replaced(text, is), yes, "{text} | {is}");
+        }
+        // A triple click chooses nothing in this field, as in a slow program; a button follows.
+        let go = |held: bool| {
+            let mut d = scene();
+            let (i, at) = (Interrupt::default(), { let e = d.windows[0].elements.iter_mut().find(|e| e.role == "edit").unwrap(); e.value = Some("2.00 ".into()); e.rect.center() });
+            d.stubborn = held;
+            let click = |k: &str| json!({ "type": k, "x": at.x, "y": at.y, "space": "screen" });
+            let out = run(&mut d, &[click("triple_click"), json!({ "type": "type", "text": "50 mm" }), json!({ "type": "keypress", "keys": ["TAB"] })], &ctx(&i, &[]));
+            (out, d.windows[0].elements.iter().find(|e| e.role == "edit").unwrap().value.clone().unwrap())
+        };
+        let (out, is) = go(false);
+        assert_eq!((out.status, is.as_str(), &out.results[1]["typed"]["again"]), ("completed", "50 mm", &json!(true)), "{out:?}");
+        let (out, _) = go(true);
+        assert_eq!((out.status, &out.results[2]["status"]), ("failed", &json!("skipped")), "{out:?}");
+        assert!(out.reason.unwrap().starts_with("the field shows “2.00"), "said with what stands there");
     }
 
     #[test]

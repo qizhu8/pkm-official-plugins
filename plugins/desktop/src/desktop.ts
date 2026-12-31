@@ -1536,6 +1536,8 @@ export class DesktopTask {
       if ("why" in p) { this.stepEnds(this.begins(intent, `open ${a.app}`, false), p.why); return { status: "failed", results: [], reason: p.why }; }
       a.app = p.exe;
     }
+    // What each action is about, as it is now: after his yes the window is read anew, with other ids.
+    const planned = this.tree?.nodes ?? [];
     let resolved = this.resolve(actions);
     if (resolved.error) return { status: "failed", results: [], reason: resolved.error };
     const pointed = resolved.actions.some(a => (typeof a.x === "number" || Array.isArray(a.path)) && a.space !== "screen");
@@ -1647,7 +1649,7 @@ export class DesktopTask {
       if (this.record.state === "running") await this.waitChange(300);
     }
     if (Array.isArray(r.results) && this.trace) {
-      const nodes = this.tree?.nodes ?? [];
+      const nodes = planned;
       this.trace.did(of.step?.intent ?? intent, resolved.actions as never, actions.map(a => nodes.find(n => n.id === (a as { element?: string }).element)), r, { nodes, title: frame.foreground.title });
     }
     if (approved && r.status === "failed" && (r.results === null || (r.results as Array<{ status: string; sent?: boolean }>).some(x => x.status === "failed" && x.sent !== false)))
