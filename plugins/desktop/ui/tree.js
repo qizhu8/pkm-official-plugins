@@ -31,7 +31,7 @@ const Tree = (() => {
     return [...about, n.run?.say ? say(n.run.say) : "", n.autos ? t("dc.tree.autos", { n: n.autos }) : ""].filter(Boolean).join("\n");
   }
   const RUN = { trying: ["loading codicon-modifier-spin", ""], added: ["add", "dc-ok"], changed: ["edit", "dc-ok"], tried: ["question", "dc-warn"], next: ["circle-outline", "pkm-muted"] };
-  const lead = n => n.again ? icon("history", "dc-warn") : n.kind === "app" ? icon("window") : n.run?.state === "trying" ? icon(...RUN.trying) : n.run ? icon(...RUN[n.run.is]) : n.kind === "part" ? icon("circle-small-filled") : null;
+  const lead = n => n.again ? icon("history", "dc-warn") : n.kind === "app" ? Chooser.face(Known.real(n.id), n.name) : n.run?.state === "trying" ? icon(...RUN.trying) : n.run ? icon(...RUN[n.run.is]) : n.kind === "part" ? icon("circle-small-filled") : null;
   const warns = n => { if (!n.warns) return null; const m = el("span", { className: "dc-mark dc-warn" }, icon("warning"), String(n.warns)); m.setAttribute("aria-label", t("dc.tree.warns", { n: n.warns })); return m; };
 
   // ---- what stands under a function when it is open (large only) ----

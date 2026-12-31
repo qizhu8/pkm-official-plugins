@@ -50,6 +50,18 @@ impl SimDesktop {
         self.easel = Some(e);
         names
     }
+    /// Its bars were dragged to another side: paper, colours and tools are somewhere else in the window.
+    pub fn atelier_moves(&mut self, dx: i32, dy: i32) {
+        let go = |r: &mut Rect| { r.x += dx; r.y += dy };
+        if let Some(e) = self.easel.as_mut() {
+            go(&mut e.board);
+            e.tools.iter_mut().for_each(|t| go(&mut t.0));
+        }
+        if let Some(w) = self.windows.iter_mut().find(|w| w.app == APP) {
+            w.elements.iter_mut().for_each(|e| go(&mut e.rect));
+            w.rect.x += dx.min(0); w.rect.y += dy.min(0); w.rect.width += dx.abs(); w.rect.height += dy.abs();
+        }
+    }
     /// What is on its paper, `across` × `down` fields of it: for the judge of a test.
     pub fn atelier(&self, across: usize, down: usize) -> Vec<Rgb> {
         self.easel.as_ref().map(|e| super::art::Pic::new(e.board.width as usize, e.board.height as usize, e.paper.clone()).scaled(across, down).px).unwrap_or_default()
@@ -75,6 +87,20 @@ mod tests {
             let missing: Vec<_> = e.tools.iter().map(|(r, t)| (*r, *t)).filter_map(|(r, t)| if let Tool::Colour(c) = t { Some((r, e.palette[c])) } else { None }).filter(|(r, c)| !seen.iter().any(|s| s.0 == *c && r.contains(super::super::Point { x: w.x + s.1.center().x, y: w.y + s.1.center().y }))).collect();
             assert!(missing.is_empty() && seen.len() == e.palette.len(), "{seed}: {missing:?}, {} seen", seen.len());
         }
+    }
+    #[test]
+    fn a_drawing_is_found_again_where_it_went_and_another_one_is_not() {
+        let mut dice = Dice::new(3);
+        let mut pic = |w: usize, h: usize| { let c: Vec<_> = (0..40).map(|_| (dice.next(w as i32), dice.next(h as i32), 5 + dice.next(40), [0; 3].map(|_| dice.next(250) as u8))).collect(); super::super::art::Pic::new(w, h, (0..w * h).map(|k| { let (x, y) = ((k % w) as i32, (k / w) as i32); c.iter().rev().find(|b| (x - b.0).pow(2) + (y - b.1).pow(2) < b.2 * b.2).map_or([90; 3], |b| b.3) }).collect()) };
+        let (was, other) = (pic(300, 200), pic(300, 200));
+        let mut window = pic(700, 500);
+        let mut put = |at: (usize, usize), p: &super::super::art::Pic| for y in 0..200 { for x in 0..300 { window.px[(at.1 + y) * 700 + at.0 + x] = p.px[y * 300 + x]; } };
+        put((160, 90), &was);
+        // A menu lies over a part of it.
+        put((400, 250), &other);
+        let moved = super::super::paint::moved(&was, &window, (120, 200), 240);
+        assert_eq!(moved, Some((40, -110)));
+        assert_eq!(super::super::paint::moved(&pic(300, 200), &window, (120, 200), 240), None);
     }
     #[test]
     fn a_window_without_colours_has_no_palette() {

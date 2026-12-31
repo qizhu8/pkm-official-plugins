@@ -31,6 +31,7 @@ fn chosen(exe: &str) -> Option<String> {
     let all = CHOSEN.read().unwrap_or_else(|e| e.into_inner());
     all.iter().rev().find(|(e, _)| *e == exe).map(|(_, id)| starts(id))
 }
+pub fn is_local(path: &str) -> bool { local(path) }
 /// The whole path of a program on a local drive.
 pub fn is_program(id: &str) -> bool { local(id) && extension(id) == "exe" }
 /// What Windows is told to start for this entry of its list, or this file.

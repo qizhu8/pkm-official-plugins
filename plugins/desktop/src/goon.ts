@@ -7,7 +7,7 @@ import { mayPress, type Plan, type Step, type Thing } from "./trial.js";
 
 /** One try that said something about the function. Faults of ours are not written down as one. */
 export interface Try { at: number; version?: string; steps: string; saw: string; why?: string }
-export interface Known { plan?: Plan; elements?: Array<Partial<Thing>>; measured?: unknown; tries?: Try[]; /** How it was brought back in the trial: how to undo it is proven. */ back?: string; /** Its plan would press what is never pressed. */ refused?: true }
+export interface Known { plan?: Plan; elements?: Array<Partial<Thing>>; measured?: unknown; tries?: Try[]; /** How it was brought back in the trial: how to undo it is proven. */ back?: string; /** Its plan would press what is never pressed. */ refused?: true; /** What a page says of it: to try, no proof. */ claim?: { said: string; url: string } }
 export const knownOf = (f: Fn): Known => (f.machine ?? {}) as Known;
 export const stepsOf = (p: Plan) => JSON.stringify([p.before ?? [], p.steps, p.check]);
 

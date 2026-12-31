@@ -29,6 +29,8 @@
     if (state.learning) return [el("div", { className: "dc-row" }, button("dc.show.now", () => rec("left.now")))];
     if (!l) return [];
     const more = l.practise ? [el("div", { className: "dc-row" }, button("dc.show.practise", () => rec("left.show", { app: l.app, ids: [] }), "", { n: l.practise }))] : [];
+    // What it has not tried is its own work: nothing to ask him for. The page of the run has the button already.
+    if (l.untried) return [el("div", { className: "dc-row" }, el("span", { className: "pkm-muted", textContent: t("dc.show.untried", { n: l.untried }) }), Known.at?.startsWith("learn:") ? null : button("dc.tree.on", () => PKM.capability("pkm.desktop", "learn.start", { app: l.title, limit: Number(document.getElementById("learn-limit").value) || 100, mode: "own" }).then(r => Known.follow(r?.attempt)))), ...more];
     if (!l.items.length) return more;
     for (const id of [...ticked]) if (!l.items.some(i => i.id === id)) ticked.delete(id);
     const zh = /^zh/i.test(document.documentElement.lang), go = button("dc.show.left.go", async () => { const ids = [...ticked]; ticked.clear(); await rec("left.show", { app: l.app, ids }); }, " primary");
@@ -36,8 +38,8 @@
     return [el("section", { className: "dc-asks" }, el("strong", { textContent: t("dc.show.left", { n: l.items.length }) }), el("div", { className: "dc-ticks" }, ...l.items.map(i => {
       const c = el("input", { type: "checkbox", checked: ticked.has(i.id), disabled: !ticked.has(i.id) && ticked.size >= 5 });
       c.onchange = () => { if (c.checked) ticked.add(i.id); else ticked.delete(i.id); render(); };
-      const why = i.why && i.why.is !== "other" ? t(i.why.name ? `dc.tree.say.${i.why.is}.name` : `dc.tree.say.${i.why.is}`, { name: i.why.name ?? "" }) : "";
-      return Tip.set(el("label", {}, c, el("span", { textContent: zh && i.zh ? i.zh : i.name, dir: "auto" })), i.expect, why);
+      const why = i.why ? t(i.why.name ? `dc.tree.say.${i.why.is}.name` : `dc.tree.say.${i.why.is}`, { name: i.why.name ?? "" }) : "";
+      return Tip.set(el("label", {}, c, el("span", { textContent: zh && i.zh ? i.zh : i.name, dir: "auto" }), why ? el("span", { className: "pkm-muted dc-small", textContent: why, dir: "auto" }) : null), i.expect);
     })), el("div", { className: "dc-row" }, go, button("dc.show.left.later", () => rec("left.later", { app: l.app, ids: l.items.map(i => i.id) })))), ...more];
   }
 

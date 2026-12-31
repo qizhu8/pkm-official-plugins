@@ -11,6 +11,8 @@ pub mod basics;
 #[cfg(any(test, feature = "fake"))]
 pub mod calc11;
 #[cfg(any(test, feature = "fake"))]
+pub mod calcsci;
+#[cfg(any(test, feature = "fake"))]
 pub mod note11;
 #[cfg(any(test, feature = "fake"))]
 pub mod paint11;
@@ -26,6 +28,7 @@ pub mod guard;
 pub mod hands;
 pub mod held;
 #[cfg_attr(not(windows), allow(dead_code))]
+pub mod icons;
 pub mod ink;
 pub mod keys;
 #[cfg(any(test, feature = "fake"))]
@@ -47,6 +50,7 @@ pub mod picture;
 pub mod pieces;
 pub mod placement;
 pub mod policy;
+pub mod portable;
 pub mod programs;
 pub mod pops;
 pub mod reads;
@@ -292,6 +296,8 @@ pub trait Desktop: Send + open::Shell {
     fn clipboard_picture(&self) -> Option<Vec<u8>> { None }
     /// He picks one as a file, in a window of Windows.
     fn program_file(&self) -> Option<programs::Program> { None }
+    /// The programs in this folder; None: there is none.
+    fn folder(&self, path: &str) -> Option<Vec<portable::Exe>> { let p = std::path::Path::new(path); p.is_dir().then(|| portable::list(p)) }
     /// The outermost window at a point: only its number, which is quick.
     fn root_at(&self, p: Point) -> isize;
     /// A way that may leave the user's pointer and the window in front alone: `pen`, `touch` and `messages` along `points`, `element`

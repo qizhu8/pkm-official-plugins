@@ -7,7 +7,8 @@ import { shown } from "./support/page.mjs";
 const AT = 1798654800000, NAMES = ["Paint", "Word", "<b>Label</b>", "Photos"];
 const tree = (name, i) => ({ ...known.knownTree(`p${i}`, name, null, null), done: { proven: i, of: 4 }, tried: 0, learned: 0, at: AT + i, app: `p${i}.exe`, names: i === 1 ? ["Texte"] : [], program: { id: `i${i}`, exe: `p${i}.exe`, name }, mine: true, told: false });
 const TASK = { id: "t1", goal: "Crop the picture to 640 × 480", state: "done", createdAt: AT, endedAt: AT + 5000, steps: [], result: { summary: "It is 640 × 480." } };
-const before = `jobs = []; window.trees = ${JSON.stringify(NAMES.map(tree))}; window.dock = { order: ["p2", "p0", "p1", "p3"], gone: ["p3"] }; window.found = [{ window: 3, exe: "P1.exe" }];
+const before = `jobs = []; window.trees = ${JSON.stringify(NAMES.map(tree))}; window.dock = { order: ["p2", "p0", "p1", "p3"], gone: ["p3"] }; window.real = { p0: { open: false }, p1: { open: true }, p2: { open: false } };
+  window.programs = (m, a) => m === "programs.mine" ? real : m === "programs.icon" ? { data: a.id === "i0" ? "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" : null } : m === "programs.find" ? { programs: [{ id: "new", name: "Label Maker", exe: "p2.exe", path: "D:\\\\new\\\\p2.exe" }], more: 0 } : m === "programs.bind" ? (real.p2 = { open: false, program: { id: "new", exe: "p2.exe" } }, {}) : {};
   window.tries = [{ id: "learn:s", kind: "own", app: "p0", program: "Paint", what: "Paint", state: "failed", at: ${AT} + 9e5, proven: 0, of: 3 }, { id: "task:t1", kind: "task", app: "", program: "", what: ${JSON.stringify(TASK.goal)}, state: "done", at: ${AT} }];
   window.tasks = [${JSON.stringify(TASK)}]; window.learn = { possible: true, modes: ["own"], session: null, manuals: [] };
   window.runsOf = { "task:t1": { task: ${JSON.stringify(TASK)} }, "learn:s": { live: false, session: { id: "s", app: "p0", title: "Paint", state: "failed", startedAt: 1, endedAt: 2, spent: 0, limit: 100, items: [] }, tree: null } };`;
@@ -87,5 +88,44 @@ test("the dock: his order, names for a closer look, by keyboard, moved, taken ou
   await view.locator("#ask-in .dc-chip button").click();
   await view.locator("#begin").click();
   assert.doesNotMatch((await e.calls("user\\.start", 2))[1], /"program"|"app"/, "he took the manual out");
+  assert.deepEqual(e.errors, []);
+});
+
+test("a program that is not where it was: a sign at the dock, and one question which it is now; its manual stays", { timeout: 60_000 }, async t => {
+  const e = await shown(t, { width: 900, before: `${before} real.p2.gone = true;` }), { view, page } = e, first = view.locator("#dock .dc-app").first(), label = () => first.getAttribute("aria-label");
+  await e.tab("apps");
+  await page.waitForTimeout(400);
+  assert.equal(await label(), "<b>Label</b>, 2 of 4 functions proven, not at its place any more");
+  assert.equal(await view.locator('#dock [data-key="p0"] img').count(), 1, "its own icon");
+  assert.equal(await view.locator('#dock [data-key="p1"] .dc-letter').getAttribute("data-letter"), "W", "none: its first letter");
+  await first.click();
+  await view.getByText("“<b>Label</b>” is not where it was. Which program is it now?").waitFor();
+  assert.match(await view.locator("#app-head").innerText(), /Label/);
+  assert.ok(await view.locator("#learn-own").isHidden(), "nothing to begin before that is said");
+  await e.picture("dock-gone");
+  await view.locator("#learn-app").click(); await view.locator("#which-0").click();
+  assert.match((await e.calls("programs\\.bind", 1))[0], /"app":"p2".*"id":"new"/);
+  await page.waitForTimeout(300);
+  assert.equal(await label(), "<b>Label</b>, 2 of 4 functions proven");
+  assert.ok(await view.locator("#learn-app").isHidden(), "asked once");
+  assert.deepEqual(e.errors, []);
+});
+
+test("a pasted path: the program of the folder with its icon; one that is known from another place is asked about once; nothing there is said", { timeout: 60_000 }, async t => {
+  const CAD = { id: "C:\\T\\FreeCAD\\bin\\freecad.exe", name: "freecad", exe: "freecad.exe", path: "C:\\T\\FreeCAD\\bin\\freecad.exe", inside: "bin\\freecad.exe", other: "C:\\old\\freecad.exe" };
+  const e = await shown(t, { width: 900, before: before + ` window.cad = ${JSON.stringify(CAD)}; window.programs = (m, a) => m === "programs.mine" ? real : m === "programs.icon" ? { data: null } : m === "programs.find" ? { programs: a.q.includes("FreeCAD") ? [cad] : [], more: 0, path: a.q } : {};` }), { view } = e, field = view.locator("#learn-app");
+  await e.tab("apps");
+  await view.locator("#dock .dc-plus").click();
+  await field.fill("D:\\nothing"); await view.getByText("There is no program at D:\\nothing.").first().waitFor();
+  await field.fill('"C:\\T\\FreeCAD"'); await view.locator("#which-0").getByText("bin\\freecad.exe").waitFor();
+  assert.match(await view.locator("#which-file").innerText(), /isn’t in the list/);
+  await e.picture("path"); await e.fits();
+  await view.locator("#which-0").click();
+  await view.locator("#learn-own").click();
+  await view.locator(".pkm-dialog").getByText(/is this the same program/).waitFor();
+  await e.picture("path-same");
+  await view.locator(".pkm-dialog .primary").click();
+  assert.match((await e.calls("programs\\.bind", 1))[0], /freecad\.exe/);
+  assert.match((await e.calls("learn\\.start", 1))[0], /freecad\.exe/);
   assert.deepEqual(e.errors, []);
 });

@@ -60,6 +60,8 @@ pub enum Icon {
 pub enum Ink {
     Round { rect: Rect, radius: i32, color: Color, alpha: f32 },
     Icon { icon: Icon, rect: Rect, color: Color },
+    /// The icon of a program.
+    Logo { icon: std::sync::Arc<super::frame::Bgra>, rect: Rect },
     /// PKM's own pointer, its tip at `x`, `y`; `alpha`: how much is left of it while it fades.
     Arrow { x: i32, y: i32, color: Color, alpha: f32 },
     /// Around a click.
@@ -452,6 +454,13 @@ fn draw(canvas: &mut Canvas, scale: f64, steps: &[Ink], letters: &mut dyn Type) 
             Ink::Round { rect, radius, color, alpha } => canvas.round(to_px(*rect), px(*radius) as f32, *color, *alpha),
             Ink::Picture { picture, rect, from } => canvas.picture(picture, to_px(*rect), px(*from)),
             Ink::Path { points, color, alpha, head } => canvas.path(&points.iter().map(|p| ((p.0 as f64 * scale) as f32, (p.1 as f64 * scale) as f32)).collect::<Vec<_>>(), *color, *alpha, scale as f32, *head),
+            Ink::Logo { icon, rect } => {
+                let r = to_px(*rect);
+                for (i, p) in super::icons::sized(icon, r.width).into_iter().enumerate() {
+                    let (i, w, a) = (i as i32, r.width.max(1), p[3] / 255.0);
+                    if a > 0.0 { canvas.put(r.x + i % w, r.y + i / w, [p[0] / a, p[1] / a, p[2] / a], a); }
+                }
+            }
             Ink::Icon { icon, rect, color } => canvas.icon(*icon, to_px(*rect), *color, scale as f32),
             Ink::Arrow { x, y, color, alpha } => canvas.arrow(px(*x), px(*y), *color, *alpha, scale as f32),
             Ink::Ring { x, y, radius, color, alpha } => canvas.ring(px(*x), px(*y), (*radius as f64 * scale) as f32, *color, *alpha, scale as f32),

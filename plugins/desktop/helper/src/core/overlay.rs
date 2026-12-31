@@ -2,6 +2,7 @@
 //! Windows backend carries them out after it let go of this state. Win32 calls such as `SetWindowPos` and `BeginPaint`
 //! send messages to our own window procedure before they return, so nothing here may hold a handle or call Windows.
 
+use super::icons;
 use super::ink::{self, Icon, Ink};
 use super::mark::{self, Act, FADE_MS, REST_MS};
 use super::panel::{self, near, overlap, Content, Dock, Kind, Look, Mark, Place, Under, Screen, BUTTONS, GAP, GRIP, HANDLE, HEAD, NEAR, ROW, VEILS};
@@ -219,6 +220,8 @@ pub enum Style {
 pub enum Draw {
     Fill(Rect, Color),
     Ellipse(Rect, Color),
+    /// The icon of a program (icons.rs), on the card's own colour.
+    Logo(Rect, std::sync::Arc<super::frame::Bgra>),
     Text { text: String, rect: Rect, color: Color, bold: bool, style: Style },
 }
 
@@ -1160,10 +1163,13 @@ impl View {
                         let mut x = start;
                         for item in row["items"].as_array().into_iter().flatten().take(8) {
                             let label = plain(&item["label"]);
+                            let icon = item["icon"].as_str().and_then(icons::get);
+                            let left = if icon.is_some() { 26 } else { 0 };
                             let width = 20 + roomy(&label);
-                            if x > start && x + width > full - 20 {
+                            if x > start && x + left + width > full - 20 {
                                 (x, y) = (start, y + 30);
                             }
+                            if let Some(icon) = icon { out.push(Draw::Logo(rect(x, y + 3, 20, 20), icon)); x += left; }
                             buttons.push(ButtonBox { id: format!("option:{id}:{}", item["id"].as_str().unwrap_or("")), label, primary: item["id"] == row["value"], rect: rect(x, y, width, 26) });
                             x += width + 6;
                         }
@@ -1174,7 +1180,14 @@ impl View {
                         lines!(&mut y, &t, 48, LIGHT, false);
                     }
                     "warn" => lines!(&mut y, &t, 20, AMBER_TEXT, false),
-                    "text" => lines!(&mut y, &t, 20, LIGHT, false),
+                    "text" => {
+                        let mut x = 20;
+                        for icon in row["icons"].as_array().into_iter().flatten().filter_map(|i| icons::get(i.as_str()?)).take(6) {
+                            out.push(Draw::Logo(rect(x, y + 1, 20, 20), icon));
+                            x += 26;
+                        }
+                        lines!(&mut y, &t, x, LIGHT, false);
+                    }
                     _ => lines!(&mut y, &t, 20, NOTE, false),
                 }
                 y += (gap - 2).max(0);
@@ -1620,6 +1633,9 @@ impl View {
         }
         let buttons = self.list_buttons();
         let first = width - 12;
+        let logo = self.panel.as_ref().and_then(|p| icons::get(&p.icon));
+        let from = if logo.is_some() { 52 } else { 26 };
+        out.extend(logo.map(|icon| Ink::Logo { icon, rect: rect(26, (if floats { HANDLE } else { HEAD } - 20) / 2, 20, 20) }));
         let stop = self.stop_text();
         if floats {
             // Only its handle: the rest is in the part that lets clicks through.
@@ -1633,16 +1649,16 @@ impl View {
             let how = t.how.as_ref().filter(|_| goal.is_none());
             // The words first; the way in what is left, at least half.
             let words = goal.clone().unwrap_or_else(|| self.now_text());
-            let room = (roomy(&words) * 17 / 15).min(if how.is_some() { (end - 26) * 55 / 100 } else { end - 26 });
-            out.push(line(words, rect(26, 2, room, HEAD - 4), if goal.is_some() { 14 } else { 16 }, goal.is_none(), if goal.is_some() { DIM } else if self.waits() { text } else { WHITE }, false));
+            let room = (roomy(&words) * 17 / 15).min(if how.is_some() { (end - from) * 55 / 100 } else { end - from });
+            out.push(line(words, rect(from, 2, room, HEAD - 4), if goal.is_some() { 14 } else { 16 }, goal.is_none(), if goal.is_some() { DIM } else if self.waits() { text } else { WHITE }, false));
             if let Some(b) = how {
-                badge_ink(&mut out, b, 26 + room + 6, 12, end - 32 - room);
+                badge_ink(&mut out, b, from + room + 6, 12, end - from - 6 - room);
             }
             if look == Look::Line {
                 out.extend(self.now_lines(look).into_iter().enumerate().map(|(i, t2)| line(t2, rect(26, HEAD - 4 + ROW * i as i32, width - 38, ROW), 14, t.news, if t.news { GREEN_TEXT } else { DIM }, false)));
             }
         } else {
-            out.push(line(stop, rect(26, 2, first - 36, HEAD - 4), 16, true, WHITE, true));
+            out.push(line(stop, rect(from, 2, first - from - 10, HEAD - 4), 16, true, WHITE, true));
         }
         if look == Look::Line && self.trail().is_none() {
             out.extend(self.now_lines(look).into_iter().enumerate().map(|(i, t)| line(t, rect(16, HEAD + ROW * i as i32, width - 28, ROW), 15, false, text, false)));
@@ -1790,7 +1806,7 @@ impl View {
             match step {
                 // One px more: rounding must not leave an undrawn edge.
                 Draw::Fill(r, _) if *r == all => *r = grow(scaled(*r, &screen)),
-                Draw::Fill(r, _) | Draw::Ellipse(r, _) | Draw::Text { rect: r, .. } => *r = scaled(*r, &screen),
+                Draw::Fill(r, _) | Draw::Ellipse(r, _) | Draw::Logo(r, _) | Draw::Text { rect: r, .. } => *r = scaled(*r, &screen),
             }
         }
         out

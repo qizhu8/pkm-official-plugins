@@ -18,7 +18,7 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 300]]) t
   assert.deepEqual((await rows.allInnerTexts()).slice(0, 4).map(x => x.trim().split("\n")), [["Paint"], ["Terminal"], ["Photos", "9/34"], ["<b>Mail</b>"]]);
   await rows.nth(1).hover(); await view.locator("#dc-tip").getByText(en ? "on your list of blocked programs" : "禁止列表").waitFor();
   assert.equal(await rows.nth(1).getAttribute("aria-disabled"), "true");
-  assert.equal(await view.locator("#which-list b").count(), 0); assert.match(await rows.nth(5).innerText(), /D:\\old/, "the same name twice: he sees which");
+  assert.equal(await view.locator("#which-list b").count(), 0); assert.match(await rows.nth(5).innerText(), /Label Maker\s+old$/, "the same name twice: he sees which");
   await rows.first().locator("img").waitFor(); await e.fits();
   await e.picture("programs-list");
   await rows.nth(1).click({ force: true });

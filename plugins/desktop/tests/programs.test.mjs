@@ -80,3 +80,65 @@ test("what he wants to show is not open: PKM starts it by its entry in Windows' 
   await assert.rejects(e.rec("open", { program: { id: "Microsoft.Windows.RegistryEditor" } }), /does not work in/);
   await assert.rejects(e.host.call("pkm.desktop.record", "open", { program: { id: entry } }, undefined, { actor: "mcp:external/copilot:1" }), /only/);
 });
+
+test("a manual is of one real program: by its place, not by a file name alone; gone from there it is said, never another one taken", { skip, timeout: 60_000 }, async t => {
+  const list = (e, programs) => e.helper().request("sim.scene", { show: "programs", programs }), old = { id: "D:\\old\\labels.exe", name: "Label Maker", exe: "labels.exe", path: "D:\\old\\labels.exe" }, other = { id: "C:\\Labels\\labels.exe", name: "Labels", exe: "labels.exe", path: "C:\\Labels\\labels.exe" }, USER = { actor: "user:local", userAction: true };
+  const e = await show(t), dir = path.join(e.host.dataDir("pkm.desktop"), "user-manuals/labels/_data"), call = (m, a = {}) => e.host.call("pkm.desktop", m, a, undefined, USER);
+  fs.mkdirSync(dir, { recursive: true });
+  const write = data => fs.writeFileSync(path.join(dir, "desktop.json"), JSON.stringify({ app: "labels", name: "Label Maker", match: ["labels.exe"], at: 1, about: "", cautions: [], functions: [], data })), saved = () => JSON.parse(fs.readFileSync(path.join(dir, "desktop.json"), "utf8")).data.program;
+  await call("programs.find", { q: "" });
+  await list(e, [old]); await call("programs.fresh"); write({});
+  // One program has that file name: it is that one. After that its place counts.
+  assert.equal((await call("programs.mine")).labels.gone, undefined);
+  assert.deepEqual([saved().id, saved().path], [old.id, old.path]);
+  await list(e, [other]); await call("programs.fresh"); write({ program: { id: "D:\\missing\\labels.exe", exe: "labels.exe", path: "D:\\missing\\labels.exe" } });
+  const { labels } = await call("programs.mine");
+  assert.equal(labels.gone, true);
+  assert.equal((await call("programs.find", { q: "Labels" })).programs.find(p => p.id === other.id).manual, undefined, "another program of the same file name has no manual");
+  await assert.rejects(e.host.call("pkm.desktop", "programs.bind", { app: "labels", program: { id: other.id } }, undefined, { actor: "mcp:external/copilot:1" }), /only/);
+  await call("programs.bind", { app: "labels", program: { id: other.id } });
+  assert.deepEqual([saved().id, (await call("programs.mine")).labels.gone], [other.id, undefined]);
+  // One that he picked as a file has no entry in Windows' list: it counts as long as the file is there.
+  await list(e, []); await call("programs.fresh"); write({ program: { id: old.id, exe: "labels.exe", path: old.path } });
+  assert.equal((await call("programs.mine")).labels.gone, undefined);
+  // Its icon stays on this computer: asked for once.
+  const data = (await call("programs.icon", { id: old.id })).data;
+  assert.ok(data.startsWith("iVBOR") && fs.readdirSync(path.join(e.host.dataDir("pkm.desktop"), "icons")).length === 1);
+});
+
+test("no program was named: the bar has the icon of the one it works in, on one screen too", { skip, timeout: 60_000 }, async t => {
+  let go; const holds = new Promise(r => { go = r; }), e = await setup(t, [async () => { await holds; return "done"; }]), list = async () => { await e.host.call("pkm.desktop", "programs.find", { q: "" }, undefined, USER); };
+  await list(); await e.helper().request("sim.scene", { show: "programs", programs: [{ id: "Mail!App", name: "Mail", exe: "OUTLOOK.EXE" }] }); await e.host.call("pkm.desktop", "programs.fresh", {}, undefined, USER); await list();
+  const { taskId } = await e.start("Write a line");
+  await e.click("grant", "allow");
+  const shows = async () => { const s = await e.helper().request("sim.state"), i = await e.helper().request("sim.ink"); return { icon: s.overlay.panel?.icon, logo: i.panel?.ink.find(x => x?.is === "logo"), look: s.overlay.where?.look }; };
+  let last; for (const end = Date.now() + 8000; Date.now() < end && !(last = await shows()).logo;) await new Promise(r => setTimeout(r, 100));
+  go();
+  assert.deepEqual([last.icon, last.look, last.logo?.at], ["Mail!App", "Float", [26, 10, 20, 20]]);
+  await e.until(taskId, x => ["done", "failed", "stopped"].includes(x.state));
+});
+
+test("a portable program by its path or its folder: the one with windows and the folder's name; another place of a known one is asked, and its manual goes with it", { skip, timeout: 60_000 }, async t => {
+  const e = await show(t), USER = { actor: "user:local", userAction: true }, call = (m, a = {}) => e.host.call("pkm.desktop", m, a, undefined, USER), find = async q => { const r = await call("programs.find", { q }); return { ...r, programs: r.programs.map(p => [p.name, p.inside ?? "", p.other ?? ""]) }; };
+  await call("programs.find", { q: "" });
+  const bin = [...Array.from({ length: 60 }, (_, i) => [`bin\\tool${i}.exe`, 90_000, false]), ["bin\\freecadcmd.exe", 80_000, false], ["bin\\freecad.exe", 200_000, true], ["bin\\pythonw.exe", 100_000, true], ["bin\\QtWebEngineProcess.exe", 700_000, true]];
+  await e.helper().request("sim.scene", { show: "folders", folders: { "C:\\T\\FreeCAD_26.3-Windows-x86_64": bin, "C:\\T\\FreeCAD_1.0.2": bin, "D:\\tools": [["a.exe", 5, true], ["b.exe", 9, true]], "D:\\empty": [] } });
+  assert.deepEqual((await find('"C:\\T\\FreeCAD_26.3-Windows-x86_64"')).programs, [["freecad", "bin\\freecad.exe", ""]]);
+  assert.deepEqual((await find("C:/T/FreeCAD_26.3-Windows-x86_64/bin/freecad.exe")).programs.map(p => p[0]), ["freecad"]);
+  assert.deepEqual((await find("D:\\tools\\")).programs.map(p => p[1]), ["b.exe", "a.exe"]);
+  assert.deepEqual(await find("D:\\empty"), { programs: [], more: 0, path: "D:\\empty" });
+  assert.deepEqual((await find("C:\\missing\\x.exe")).programs, []);
+  // One he learned in the older folder: the new one is asked about, never taken by itself.
+  const old = "C:\\T\\FreeCAD_1.0.2\\bin\\freecad.exe", now = "C:\\T\\FreeCAD_26.3-Windows-x86_64\\bin\\freecad.exe", dir = path.join(e.host.dataDir("pkm.desktop"), "user-manuals/freecad/_data"), kept = () => JSON.parse(fs.readFileSync(path.join(dir, "desktop.json"), "utf8")).data;
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "desktop.json"), JSON.stringify({ app: "freecad", name: "FreeCAD", match: ["freecad.exe"], at: 1, about: "", cautions: [], functions: [], data: { program: { id: old, exe: "freecad.exe", path: old }, names: ["CAD"] } }));
+  assert.deepEqual((await find(now)).programs, [["freecad", "", old]]);
+  await assert.rejects(call("learn.start", { program: { id: now }, limit: 10 }), /belongs to/);
+  await call("programs.bind", { program: { id: now } });
+  assert.deepEqual([kept().program.path, kept().names], [now, ["CAD"]]);
+  assert.deepEqual((await find(now)).programs, [["freecad", "", ""]]);
+  // It is in the list from now on, by his name; and nobody else may say so.
+  await call("programs.fresh");
+  assert.equal((await call("programs.find", { q: "CAD" })).programs[0].path, now);
+  await assert.rejects(e.host.call("pkm.desktop", "programs.find", { q: "C:\\T" }, undefined, { actor: "mcp:external/copilot:1" }), /only/);
+});

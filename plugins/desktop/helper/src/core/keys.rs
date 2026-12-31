@@ -146,6 +146,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_names_of_plus_and_minus_are_keys_not_text() {
+        assert_eq!((parse("Plus"), parse("MINUS"), parse("+")), (Some(Key::Vk(VK_ADD)), Some(Key::Vk(VK_SUBTRACT)), Some(Key::Char('+'))));
+    }
+
+    #[test]
     fn parses_common_names() {
         assert_eq!(parse("ctrl"), Some(Key::Vk(VK_CONTROL)));
         assert_eq!(parse("Cmd"), Some(Key::Vk(VK_LWIN)));

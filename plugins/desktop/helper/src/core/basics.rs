@@ -12,6 +12,9 @@ pub(super) const PAPER: Rect = Rect { x: 96, y: 170, width: 640, height: 340 };
 const TOOLS: [&str; 7] = ["Select", "Pencil", "Fill", "Text", "Eraser", "Color picker", "Magnifier"];
 
 pub struct Basics {
+    /// Notepad as before Windows 11: one text in a window and no tabs. Or it comes up with the text of the last time.
+    pub single: bool,
+    pub restores: bool,
     /// Paint with the control tree of the real one (core/paint11.rs).
     pub real: Option<super::paint11::Real>,
     /// Calculator as Windows 11 has it (core/calc11.rs).
@@ -50,7 +53,7 @@ impl SimDesktop {
     /// VS Code is in front, his Notepad is open; the others are started.
     pub fn show_basics(&mut self, loses: Option<char>, nameless: bool) {
         self.windows.clear();
-        self.basics = Some(Basics { real: None, calc: None, note: None, sum: Default::default(), fresh: true, display: "0".into(), tabs: vec![("mine.txt".into(), "my own words".into())], tab: 0, asks: false, paper: vec![[255; 3]; (PAPER.width * PAPER.height) as usize],
+        self.basics = Some(Basics { single: false, restores: false, real: None, calc: None, note: None, sum: Default::default(), fresh: true, display: "0".into(), tabs: vec![("mine.txt".into(), "my own words".into())], tab: 0, asks: false, paper: vec![[255; 3]; (PAPER.width * PAPER.height) as usize],
             history: Vec::new(), tool: "Brushes".into(), colour: [0; 3], last: None, menu: false, loses, nameless, future: Vec::new(), notes: Default::default(), typing: false, renamed: None, tip: None, from: None });
         self.windows.push(win("Code.exe", "work - Visual Studio Code", Rect { x: 0, y: 0, width: 1280, height: 780 }, [30, 30, 30], Vec::new()));
         self.windows.push(win(NOTE, "mine.txt - Notepad", Rect { x: 60, y: 40, width: 700, height: 480 }, [250, 250, 250], Vec::new()));
@@ -90,8 +93,9 @@ impl SimDesktop {
                     self.windows.insert(0, win(NOTE, "Untitled - Notepad", Rect { x: 60, y: 40, width: 700, height: 480 }, [250, 250, 250], Vec::new()));
                 }
                 // It opens another tab in the window that is there.
-                if let Some(b) = self.basics.as_mut() {
-                    b.tabs.push(("Untitled".into(), String::new()));
+                if let Some(b) = self.basics.as_mut().filter(|b| !b.single || b.tabs.is_empty()) {
+                    let back = b.restores && b.tabs.is_empty();
+                    b.tabs.push(if back { ("mine.txt".into(), "my own words".into()) } else { ("Untitled".into(), String::new()) });
                     b.tab = b.tabs.len() - 1;
                 }
                 if let Some(i) = self.windows.iter().position(|w| w.app == NOTE) {
@@ -142,8 +146,8 @@ impl SimDesktop {
                 NOTE => {
                     let (title, text) = b.tabs.get(b.tab).cloned().unwrap_or_default();
                     w.title = format!("{title} - Notepad");
-                    w.elements = b.tabs.iter().enumerate().map(|(i, t)| { let mut e = el("tab item", &t.0, x + 10 + i as i32 * 110, y + 4, 100, 26); e.state = (i == b.tab).then_some("selected"); e }).collect();
-                    w.elements.push(el("button", "Add New Tab", x + 640, y + 4, 30, 26));
+                    w.elements = b.tabs.iter().enumerate().filter(|_| !b.single).map(|(i, t)| { let mut e = el("tab item", &t.0, x + 10 + i as i32 * 110, y + 4, 100, 26); e.state = (i == b.tab).then_some("selected"); e }).collect();
+                    if !b.single { w.elements.push(el("button", "Add New Tab", x + 640, y + 4, 30, 26)); }
                     let mut e = el("document", "Text editor", x + 4, y + 70, 690, 400);
                     e.value = Some(text);
                     w.elements.push(e);
@@ -274,8 +278,13 @@ impl SimDesktop {
         }
         match (front.as_str(), chord) {
             (NOTE, "CTRL+N" | "CTRL+T" | "CTRL+VK78" | "CTRL+VK84") => {
+                // It would ask about his text.
+                if b.single { b.asks = true; self.basics_draw(); return }
                 b.tabs.push(("Untitled".into(), String::new()));
                 b.tab = b.tabs.len() - 1;
+            }
+            (NOTE, k) if !b.single && k.strip_prefix("CTRL+").and_then(|n| n.strip_prefix("VK").and_then(|n| n.parse::<u8>().ok()).map(|n| n as char).or_else(|| n.chars().next().filter(|_| n.len() == 1))).is_some_and(|c| c.is_ascii_digit() && c != '0' && (c as usize - 49) < b.tabs.len()) => {
+                b.tab = k.chars().last().filter(|_| !k.contains("VK")).map_or_else(|| k[7..].parse::<usize>().unwrap_or(49) - 49, |c| c as usize - 49);
             }
             // Of the programs started here only; his Notepad would ask.
             (CALC | PAINT, "ALT+F4" | "ALT+VK115") => { self.windows.remove(0); }

@@ -2147,6 +2147,14 @@ fn draw(hdc: HDC, steps: &[Draw], scale: f64) {
                     FillRect(hdc, &to_rect(*r), brush);
                     drop(Gdi(brush.into()));
                 }
+                Draw::Logo(r, icon) => {
+                    let side = r.width.max(1);
+                    let c = crate::core::overlay::DARK;
+                    // COLORREF is red first, a bitmap blue first.
+                    let data = crate::core::icons::on(icon, side, [(c >> 16) as u8, (c >> 8) as u8, c as u8]);
+                    let info = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: side, biHeight: -side, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+                    SetDIBitsToDevice(hdc, r.x, r.y, side as u32, side as u32, 0, 0, 0, side as u32, data.as_ptr() as _, &info, DIB_RGB_COLORS);
+                }
                 Draw::Ellipse(r, c) => {
                     let brush = Gdi(CreateSolidBrush(COLORREF(*c)).into());
                     let old = SelectObject(hdc, brush.0);
@@ -2470,7 +2478,7 @@ fn about_program(pid: u32) -> Option<Value> {
         }
         // In the first language the file has.
         let lang = read("\\VarFileInfo\\Translation").filter(|(_, n)| *n >= 4).map(|(at, _)| { let l = std::slice::from_raw_parts(at as *const u16, 2); format!("{:04x}{:04x}", l[0], l[1]) }).unwrap_or("040904b0".into());
-        for (key, what) in [("product", "ProductName"), ("maker", "CompanyName")] {
+        for (key, what) in [("product", "ProductName"), ("says", "FileDescription"), ("maker", "CompanyName")] {
             if let Some((at, n)) = read(&format!("\\StringFileInfo\\{lang}\\{what}")) {
                 let t = String::from_utf16_lossy(std::slice::from_raw_parts(at as *const u16, n as usize));
                 let t = t.trim_end_matches('\0').trim();

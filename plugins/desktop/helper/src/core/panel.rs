@@ -142,6 +142,8 @@ pub struct Trail {
 pub struct Content {
     pub stop: String,
     pub title: String,
+    /// The program it works in, by what Windows starts it by (icons.rs).
+    pub icon: String,
     /// For the bar: "12 of 45 · the row".
     pub short: String,
     /// What it cost so far, of how much, by which model: never scrolled away.
@@ -175,7 +177,7 @@ impl Content {
         let tools = v["tools"].as_array().into_iter().flatten().filter_map(|t| Some((if t["id"] == "copy" { "copy".into() } else { format!("tool:{}", one_line(&t["id"], 20)) }, one_line(&t["label"], 24)))).filter(|(id, label)| !matches!(id.as_str(), "" | "tool:") && !label.is_empty()).take(3).collect();
         let t = &v["trail"];
         let trail = t.is_object().then(|| Trail { now: one_line(&t["now"], 300), goal: one_line(&t["goal"], 300), how: Badge::read(&t["how"]), sum: one_line(&t["sum"], 200), news: t["news"] == true, mouse: t["mouse"] == true, keys: t["keys"] == true, asks: one_line(&t["asks"], 500) });
-        Content { trail, tools, part: v["part"].as_f64().filter(|p| (0.0..=1.0).contains(p)), copy: v["copy"].as_str().unwrap_or("").chars().take(200_000).collect(), short: one_line(&v["short"], 200), stop: one_line(&v["stop"], 80), title: one_line(&v["title"], 2000), usage: one_line(&v["usage"], 200), sees: one_line(&v["sees"], 120), steps }
+        Content { icon: v["icon"].as_str().unwrap_or("").into(), trail, tools, part: v["part"].as_f64().filter(|p| (0.0..=1.0).contains(p)), copy: v["copy"].as_str().unwrap_or("").chars().take(200_000).collect(), short: one_line(&v["short"], 200), stop: one_line(&v["stop"], 80), title: one_line(&v["title"], 2000), usage: one_line(&v["usage"], 200), sees: one_line(&v["sees"], 120), steps }
     }
     pub fn now(&self) -> Option<&str> {
         self.steps.iter().rev().find(|e| matches!(e.mark, Mark::Now | Mark::Waits)).map(|e| e.text.as_str())

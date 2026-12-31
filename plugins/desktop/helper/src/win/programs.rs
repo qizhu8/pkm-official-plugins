@@ -72,19 +72,20 @@ fn of_store(id: &str) -> Option<String> {
     }
 }
 
-/// Its icon, 32 points wide.
+const SIDE: i32 = 80;
+/// Its icon, as large as a dock needs on a sharp screen.
 pub fn icon(id: &str) -> Option<Bgra> {
     let name = if id.get(1..3) == Some(":\\") { id.to_string() } else { format!("{FOLDER}{id}") };
     on_shell(move || unsafe {
         let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(name), None).ok()?;
-        let picture = item.GetImage(SIZE { cx: 32, cy: 32 }, SIIGBF_ICONONLY).ok()?;
-        let mut info = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: 32, biHeight: -32, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
-        let mut data = vec![0u8; 32 * 32 * 4];
+        let picture = item.GetImage(SIZE { cx: SIDE, cy: SIDE }, SIIGBF_ICONONLY).ok()?;
+        let mut info = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: SIDE, biHeight: -SIDE, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
+        let mut data = vec![0u8; (SIDE * SIDE * 4) as usize];
         let dc = GetDC(None);
-        let lines = GetDIBits(dc, picture, 0, 32, Some(data.as_mut_ptr() as _), &mut info, DIB_RGB_COLORS);
+        let lines = GetDIBits(dc, picture, 0, SIDE as u32, Some(data.as_mut_ptr() as _), &mut info, DIB_RGB_COLORS);
         ReleaseDC(None, dc);
         let _ = DeleteObject(picture.into());
-        (lines > 0).then_some(Bgra { width: 32, height: 32, data })
+        (lines > 0).then_some(Bgra { width: SIDE as usize, height: SIDE as usize, data })
     }).flatten()
 }
 

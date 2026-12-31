@@ -17,6 +17,8 @@ pub struct Calc {
     pub swaps: bool,
     /// Its picture is there at once, what it says of its keys a moment later.
     pub since: Option<std::time::Instant>,
+    /// With all the keys of his scientific mode (core/calcsci.rs).
+    pub sci: Option<super::calcsci::Sci>,
 }
 const KEYS: [[(&str, &str, &str); 4]; 6] = [
     [("Percent", "percentButton", "%"), ("Clear entry", "clearEntryButton", "e"), ("Clear", "clearButton", "c"), ("Backspace", "backSpaceButton", "b")],
@@ -29,7 +31,7 @@ const KEYS: [[(&str, &str, &str); 4]; 6] = [
 const MEMORY: [(&str, &str); 5] = [("Clear all memory", "ClearMemoryButton"), ("Memory recall", "MemRecall"), ("Memory add", "MemPlus"), ("Memory subtract", "MemMinus"), ("Memory store", "memButton")];
 const MODES: [&str; 5] = ["Standard Calculator", "Scientific Calculator", "Graphing Calculator", "Programmer Calculator", "Date calculation Calculator"];
 
-fn said(v: f64) -> String {
+pub fn said(v: f64) -> String {
     let s = format!("{}", (v * 1e10).round() / 1e10);
     let (whole, rest) = s.split_once('.').map_or((s.as_str(), None), |(a, b)| (a, Some(b)));
     let digits: Vec<char> = whole.trim_start_matches('-').chars().rev().collect();
@@ -48,6 +50,7 @@ impl Calc {
         self.fresh = true;
     }
     pub fn key(&mut self, c: char) {
+        if let Some(s) = &mut self.sci { return s.key(c) }
         match c {
             '0'..='9' | '.' => {
                 if std::mem::take(&mut self.fresh) { self.shows = String::new() }
@@ -69,6 +72,7 @@ impl Calc {
     }
     /// True: what no test may do.
     pub fn click(&mut self, name: &str) -> bool {
+        if let (Some(s), false) = (&mut self.sci, self.nav || name == "Open Navigation" || name.ends_with("Calculator") || name == "Keep on top") { s.click(name); return false }
         if let Some((.., c)) = KEYS.iter().flatten().find(|k| k.0 == name) { self.key(c.chars().next().unwrap_or(' ')); return false }
         match name {
             "Open Navigation" => self.nav = true,
@@ -86,9 +90,10 @@ impl Calc {
         }
         false
     }
-    pub fn escape(&mut self) { if self.nav { self.nav = false } else { self.key('c') } }
+    pub fn escape(&mut self) { if let (Some(s), false) = (&mut self.sci, self.nav) { return s.escape() } if self.nav { self.nav = false } else { self.key('c') } }
 
     fn boxes(&self, w: Rect) -> Vec<(Element, [u8; 3])> {
+        if let Some(s) = &self.sci { return self.scientific(s, w) }
         let (x, y) = (w.x, w.y);
         let mut all: Vec<(Element, [u8; 3])> = Vec::new();
         let mut put = |role: &str, name: &str, id: &str, r: (i32, i32, i32, i32), paint: [u8; 3]| all.push((Element { automation_id: (!id.is_empty()).then(|| id.into()), ..el(role, name, x + r.0, y + r.1, r.2, r.3) }, paint));
@@ -105,14 +110,38 @@ impl Calc {
         if self.nav { for (i, n) in MODES.iter().enumerate() { put("list item", n, n.split(' ').next().unwrap_or(""), (0, 76 + i as i32 * 42, 256, 40), [238; 3]) } }
         all
     }
+    fn scientific(&self, s: &super::calcsci::Sci, w: Rect) -> Vec<(Element, [u8; 3])> {
+        use super::calcsci::{FUNC, KEYS, TRIG};
+        const FLAT: [u8; 3] = [243; 3];
+        let mut all: Vec<(Element, [u8; 3])> = Vec::new();
+        let mut put = |role: &str, name: &str, id: &str, r: (i32, i32, i32, i32), paint: [u8; 3]| all.push((Element { automation_id: (!id.is_empty()).then(|| id.into()), ..el(role, name, w.x + r.0, w.y + r.1, r.2, r.3) }, paint));
+        for (i, n) in ["Minimize Calculator", "Maximize Calculator", "Close Calculator"].iter().enumerate() { put("button", n, ["Minimize", "Maximize", "Close"][i], (200 + i as i32 * 46, 2, 44, 28), FLAT) }
+        put("button", if self.nav { "Close Navigation" } else { "Open Navigation" }, "TogglePaneButton", (6, 34, 36, 30), FLAT);
+        put("text", "Scientific Calculator mode", "Header", (48, 38, 150, 22), FLAT);
+        put("text", &format!("Display is {}", s.shows), "CalculatorResults", (10, 68, 320, 40), FLAT);
+        // Each group has rows of its own.
+        let (mut row, mut k) = (0, 0);
+        while k < KEYS.len() {
+            let n = KEYS[k..].iter().take_while(|x| x.2 == KEYS[k].2).count();
+            let rows = n.div_ceil(8) as i32;
+            if !KEYS[k].2.is_empty() { put("group", KEYS[k].2, "", (2, 110 + row * 27, 334, rows * 27), FLAT) }
+            for i in 0..n { put("button", s.name(KEYS[k + i].0), KEYS[k + i].1, (4 + i as i32 % 8 * 41, 112 + (row + i as i32 / 8) * 27, 38, 23), [252; 3]) }
+            (row, k) = (row + rows, k + n);
+        }
+        let panel: &[&str] = match s.panel { "Trigonometry" => &TRIG, "Functions" => &FUNC, _ => &[] };
+        for (i, n) in panel.iter().enumerate() { put("button", n, "", (10 + i as i32 % 3 * 90, 200 + i as i32 / 3 * 40, 86, 36), [230; 3]) }
+        if self.nav { for (i, n) in MODES.iter().enumerate() { put("list item", n, n.split(' ').next().unwrap_or(""), (0, 76 + i as i32 * 42, 256, 40), [238; 3]) } }
+        all
+    }
     pub fn elements(&self, w: Rect) -> Vec<Element> { self.boxes(w).into_iter().map(|b| b.0).collect() }
     pub fn paint(&self, w: Rect, paint: &mut dyn FnMut(Rect, [u8; 3])) {
         for (e, c) in self.boxes(w) {
+            if e.role == "group" { continue }
             if e.role != "text" { paint(e.rect, c) }
             // What is written on it.
             let m = e.rect.center();
             if e.automation_id.as_deref() == Some("CalculatorResults") {
-                for i in 0..self.shows.len() as i32 { paint(Rect { x: e.rect.x + e.rect.width - 24 - i * 22, y: e.rect.y + 12, width: 14, height: 36 }, [26; 3]) }
+                for i in 0..self.sci.as_ref().map_or(self.shows.len(), |s| s.shows.len()).min(13) as i32 { paint(Rect { x: e.rect.x + e.rect.width - 24 - i * 22, y: e.rect.y + 12, width: 14, height: 36 }, [26; 3]) }
             } else { paint(Rect { x: m.x - 6, y: m.y - 6, width: 12, height: 12 }, [26; 3]) }
         }
     }
