@@ -392,6 +392,12 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         }
         "pick" => sim.picture = p["path"].as_str().map(String::from),
         "nothing" => sim.windows.clear(),
+        // One window of these: [role, name, x, y, width, height]; `ink`: how long the dark line in it is, which stands for its words.
+        "things" => {
+            let n = |v: &Value, i: usize| v[i].as_i64().unwrap_or(0) as i32;
+            let things = p["things"].as_array().into_iter().flatten().map(|v| crate::core::Element { role: v[0].as_str().unwrap_or("").into(), name: v[1].as_str().unwrap_or("").into(), rect: Rect { x: n(v, 2), y: n(v, 3), width: n(v, 4), height: n(v, 5) }, enabled: true, value: v[6].as_i64().map(|k| "x".repeat(k as usize)), ..Default::default() }).collect();
+            sim.windows.insert(0, crate::core::sim::window(p["app"].as_str().unwrap_or("writer.exe"), p["title"].as_str().unwrap_or(""), Rect { x: 100, y: 50, width: 800, height: 600 }, things));
+        }
         // Folders of portable programs: { "C:\\x": [["bin\\x.exe", size, has windows]] }.
         "folders" => sim.folders = p["folders"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.as_array().into_iter().flatten().map(|e| crate::core::portable::Exe { at: e[0].as_str().unwrap_or("").into(), size: e[1].as_u64().unwrap_or(0), windows: e[2] == true }).collect())).collect(),
         "packs" => sim.packs = Some((p["file"].as_str().unwrap_or("").into(), p["app"].as_str().unwrap_or("").into(), p["says"].as_str().unwrap_or("").into())),

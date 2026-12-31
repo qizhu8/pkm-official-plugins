@@ -137,6 +137,7 @@ pub(super) fn el(role: &str, name: &str, x: i32, y: i32, w: i32, h: i32) -> Elem
     Element { role: role.into(), name: name.into(), rect: Rect { x, y, width: w, height: h }, enabled: true, ..Default::default() }
 }
 
+pub fn window(app: &str, title: &str, rect: Rect, elements: Vec<Element>) -> SimWindow { win(app, title, rect, [250, 250, 250], elements) }
 pub(super) fn win(app: &str, title: &str, rect: Rect, color: [u8; 3], elements: Vec<Element>) -> SimWindow {
     SimWindow { id: NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst), app: app.into(), title: title.into(), rect, elevated: false, elements, color,
         class: if ["code.exe", "browser.exe", "msedge.exe", "chrome.exe"].contains(&app.to_lowercase().as_str()) { "Chrome_WidgetWin_1".into() } else { String::new() }, owner: None, shown: None, normal: None, resizable: true, least: (0, 0) }
@@ -373,7 +374,7 @@ impl SimDesktop {
                 e.value = None;
             }
             // A named group holds what lies in it.
-            let parent = nodes.iter().rposition(|n| n.element.role == "group" && n.element.rect.height < 200 && n.element.rect.contains(e.rect.center()) && e.role == "button").or(Some(0));
+            let parent = nodes.iter().rposition(|n| n.element.role == "group" && n.element.rect.height < 200 && n.element.rect.contains(e.rect.center()) && e.role == "button" || matches!(n.element.role.as_str(), "list" | "tab") && e.role.ends_with(" item") && n.element.rect.contains(e.rect.center())).or(Some(0));
             nodes.push(Node { element: e, parent });
         }
         nodes.extend(self.littles_late(w).map(|element| Node { element, parent: Some(0) }));

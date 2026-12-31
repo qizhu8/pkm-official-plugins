@@ -156,7 +156,7 @@ test("whether a file is called like the program it is", () => {
 const PACK = "D:\\Drawings\\Blue Heron 7.exe", SECRET = /blue[\s_.-]*heron/i;
 test("a packed viewer is shown as the viewer, uses the manual that is there, and its file name goes to no model, no search and into no manual", { skip, timeout: 60_000 }, async t => {
   const told = [], script = [m => text([{ name: "Turn", area: "View", role: "draw", expect: "Draws where the pointer goes.", steps: [{ press: key(m, "Pencil") }, DRAG], check: { ink: "line" } }])()].map(f => m => { told.push(JSON.stringify(m)); return f(m); });
-  const e = await setup(t, patient(script)), call = (m, a = {}) => e.host.call("pkm.desktop", m, a, undefined, USER), packs = { show: "packs", file: "Blue Heron 7.exe", app: "mspaint.exe", says: "eDrawings Viewer" };
+  const begun = [], e = await setup(t, patient(script), { wrap: l => new Proxy(l, { get: (o, k) => k === "request" ? (op, p, ms) => { if (op === "session.begin") begun.push(p); return o.request(op, p, ms); } : typeof o[k] === "function" ? o[k].bind(o) : o[k] }) }), call = (m, a = {}) => e.host.call("pkm.desktop", m, a, undefined, USER), packs = { show: "packs", file: "Blue Heron 7.exe", app: "mspaint.exe", says: "eDrawings Viewer" };
   await call("programs.find", { q: "" });
   await e.helper().request("sim.scene", packs);
   await e.helper().request("sim.scene", { show: "folders", folders: { "D:\\Drawings": [["Blue Heron 7.exe", 9_000_000, true]] } });
@@ -176,6 +176,7 @@ test("a packed viewer is shown as the viewer, uses the manual that is there, and
   assert.equal(s.items[0]?.state, "proven", "its window is worked in, though another file shows it");
   assert.ok(told.length && !told.some(m => SECRET.test(m)), "no model hears the name");
   assert.ok(told[0].includes("eDrawings Viewer"));
+  assert.ok(begun.some(b => b.hidden?.includes("blue heron 7")), "the helper covers it in pictures");
   assert.ok(!SECRET.test((await call("learn.copy")).text), "nor who gets the copy");
   const files = fs.readdirSync(books, { recursive: true }).map(String);
   assert.deepEqual(fs.readdirSync(books), ["edrawings"]);

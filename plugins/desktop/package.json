@@ -1,6 +1,6 @@
 {
   "name": "@pkm/plugin-desktop",
-  "version": "0.7.0-beta.26",
+  "version": "0.7.0-beta.27",
   "description": "PKM Desktop Control: PKM Chat uses your Windows screen, mouse and keyboard while you allow it (pkm.computer v2, environment local-desktop).",
   "type": "module",
   "private": true,
