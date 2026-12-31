@@ -717,6 +717,11 @@ a home of its own, as many side by side as wanted; a program there can read the 
 display, which is gone afterwards. That file also says what it takes (no root); without it `tests/x11.e2e.test.mjs` is skipped. What it cannot show: UI
 Automation itself, Windows' own dialogs, PKM's overlay, and the user's hand.
 
+With a real model, in a minute: `node bench/real.mjs <program> explore` or `node bench/real.mjs <program> task "<sentence>"` (`--lanes n` for several at the
+same time; the top of that file has the rest). It works from this checkout's `dist/`, plays the user who allows and answers, and writes `result.txt`,
+`timeline.txt`, pictures of the screen and the saved files to `.scratch-real/`. The model is GitHub Copilot with its own sign-in on this computer
+(`bench/model.mjs`); no PKM has to run.
+
 **Run under Wine 9.22** (0.6.0, the shipped `win32-x64` program, white page, 100 %, by hand): the permission card, the task list as
 line and list, dragged to the left edge and scrolled, *Your turn*, Copy, PKM's pointer, the frame, the line on
 a second screen, in English and Chinese; `open` with Notepad and a text file. Wine reports the place of a second monitor wrongly,

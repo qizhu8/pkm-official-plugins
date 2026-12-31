@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 import { stdioLink } from "./sim.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url)), crate = path.resolve(here, "../../helper");
-export const toolsDir = process.env.PKM_X11_TOOLS ?? path.join(os.homedir(), ".cache/pkm-x11");
+const chosen = process.env.PKM_X11_TOOLS ?? path.join(os.homedir(), ".cache/pkm-x11"), real = f => { try { return fs.realpathSync(f); } catch { return f; } };
+export const toolsDir = real(chosen);
 const root = path.join(toolsDir, "root"), libs = [path.join(root, "usr/lib/x86_64-linux-gnu"), path.join(root, "usr/lib")].join(":");
 const first = files => files.find(f => fs.existsSync(f));
 const tools = {
@@ -25,10 +26,15 @@ const tools = {
   elements: first(["/usr/libexec/at-spi-bus-launcher", "/usr/lib/at-spi2-core/at-spi-bus-launcher"]),
 };
 
-/** What runs there. `exe`: as the plugin would know it on Windows; `at`: the file that must be there. */
+// Of the same distribution: `apt-cache depends --recurse … kolourpaint`, unpacked into kde/. FreeCAD: its official AppImage, unpacked.
+const kde = path.join(toolsDir, "kde/usr"), freecad = real(path.join(toolsDir, "freecad"));
+/** What runs there. `exe`: as the plugin would know it on Windows; `at`: the file that must be there; `env`: only for it. */
 export const PROGRAMS = {
   calculator: { exe: "gnome-calculator.exe", name: "Calculator", at: "/usr/bin/gnome-calculator", run: ["/usr/bin/gnome-calculator"] },
   gedit: { exe: "gedit.exe", name: "Text Editor", at: "/usr/bin/gedit", run: ["/usr/bin/gedit"], opens: ["txt", "md"] },
+  kolourpaint: { exe: "kolourpaint.exe", name: "KolourPaint", at: path.join(kde, "bin/kolourpaint"), run: [path.join(kde, "bin/kolourpaint")], opens: ["png", "jpg", "bmp"], version: "19.12.3",
+    env: { LD_LIBRARY_PATH: path.join(kde, "lib/x86_64-linux-gnu"), QT_PLUGIN_PATH: path.join(kde, "lib/x86_64-linux-gnu/qt5/plugins"), XDG_DATA_DIRS: `${kde}/share:/usr/share`, XDG_CONFIG_DIRS: path.join(toolsDir, "kde/etc/xdg") } },
+  freecad: { exe: "freecad.exe", name: "FreeCAD", at: path.join(freecad, "AppRun"), run: [path.join(freecad, "AppRun")], opens: ["fcstd", "step", "stl"], version: "26.3.0", env: { FREECAD_QT_QPA_PLATFORM: "xcb" } },
 };
 
 /** Why programs cannot run here; false when they can. */
@@ -91,7 +97,7 @@ export async function openDisplay({ programs = Object.keys(PROGRAMS), width = 16
     fs.writeFileSync(at("rc.xml"), fs.readFileSync(rules, "utf8").replace(/<keyboard>[\s\S]*<\/keyboard>/, "").replace(/(<desktops>[\s\S]*?<number>)\d+/, "$11"));
     begin(tools.windows, ["--sm-disable", "--config-file", at("rc.xml")], { LD_LIBRARY_PATH: libs, XDG_DATA_DIRS: `${root}/usr/share:/usr/share` });
     const sockets = "/tmp/.X11-unix", walls = [tools.walls, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--ro-bind", sockets, sockets, "--tmpfs", os.homedir(), "--bind", dir, dir, "--chdir", home, "--"];
-    const listed = programs.map(p => PROGRAMS[p]).filter(p => fs.existsSync(p.at)).map(({ at: _, ...p }) => ({ ...p, run: [...walls, ...p.run] }));
+    const listed = programs.map(p => PROGRAMS[p]).filter(p => fs.existsSync(p.at)).map(({ at: _, env: own = {}, ...p }) => ({ ...p, run: [...walls.slice(0, -1), ...Object.entries(own).flatMap(([k, v]) => ["--setenv", k, v]), "--", ...p.run] }));
     return {
       dir, home, env, close, log: () => fs.readFileSync(at("log"), "utf8"),
       /** The helper on this display, as the plugin's link. */

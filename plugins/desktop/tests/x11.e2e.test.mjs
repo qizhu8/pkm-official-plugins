@@ -48,8 +48,9 @@ describe("real programs", { concurrency: true }, () => {
     await does({ type: "keypress", keys: ["ctrl", "s"] });
     await until(async () => (await look()).some(e => e.role === "edit" && e.name === "Name:" && e.focused), "its dialog to save, with the name of the field from its label");
     await does({ type: "type", text: path.join(d.home, "a.txt") }, { type: "keypress", keys: ["enter"] });
-    await until(() => fs.existsSync(path.join(d.home, "a.txt")), "the file");
-    assert.equal(fs.readFileSync(path.join(d.home, "a.txt"), "utf8").trimEnd(), words);
+    const saved = () => { try { return fs.readFileSync(path.join(d.home, "a.txt"), "utf8").trimEnd(); } catch { return null; } };
+    // It is there, empty, before the words are in it.
+    await until(() => saved() === words, "the file with the words");
     const pid = (await l.request("observe", { image: { what: "none" } })).foreground.pid;
     assert.deepEqual(fs.readdirSync(`/proc/${pid}/root${os.homedir()}`), [], "the user's home is empty for it");
   });
