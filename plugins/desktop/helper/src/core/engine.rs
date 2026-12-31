@@ -929,6 +929,12 @@ pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outco
                 if run.found {
                     r["found"] = json!(true);
                 }
+                // Where on the screen, and in which window: a picture and its pixels are gone later.
+                if a["x"].is_number() {
+                    if let Some(p) = point_of(&ctx.map, a) { r["place"] = json!([p.x, p.y]); }
+                } else if let Some(all) = a["path"].as_array() {
+                    r["places"] = all.iter().filter_map(|p| point_of(&ctx.map, p)).map(|p| json!([p.x, p.y])).collect();
+                }
                 if let Some(n) = run.unseen {
                     r["unseen"] = json!(n);
                 }

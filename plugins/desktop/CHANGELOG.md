@@ -8,12 +8,15 @@
 - **Exploring no longer stops half way**: when a help window comes to the front, a dialog opens a moment late, or one button is gone, PKM goes back to the program and on with the next one. After each trial the window has to be as it was before; what was left in PKM's own page is deleted.
 - **In a paint program** the colour picker, zoom and crop no longer spoil what is tried after them.
 - **Switches in a menu** are read there, so that turning them on can be proven.
-- **Viewers without a page of their own** (3D parts): PKM asks once whether it may try the buttons on what is open. The pointer rests on icons without a name, and what the tip says is their name from then on. What a button or the mouse does to the view is measured in the picture; the view is brought back.
+- **Viewers without a page of their own** (3D parts): PKM asks once whether it may try the buttons on what is open. The pointer rests on icons without a name, and what the tip says is their name from then on. What a button or the mouse does to the view is measured in the picture; the view is brought back. No key that takes back, deletes, chooses everything or saves is ever sent there: what is open may be yours.
 - **A whole text, formatted**: “Write a manual of Notepad in Notepad, in sections, with formatting”, or a letter, a list, a report. PKM learns once, on the empty page, what makes a title, a heading, a list, bold and italic in that program,
   writes with the program's own functions, and reads the page back: each paragraph is there once and looks as it should. An editor that cannot format gets plain sections. The manual of a program holds only what PKM has proven.
 - **A question gets an answer in words**: “Which buttons does this window have?” is looked at and told; nothing is opened for it and nothing is typed. And “do not open another one” binds: PKM works in the window that is there.
 - **Drawing keeps your program as it is**: a colour of its palette was sometimes dragged to another field or onto the paper while PKM drew quickly. It no longer is. A thin line that nobody drew can still be left in a pencil sketch.
 - **Mixed colours in every drawing program**, also in one with only a very thin and a very broad pen.
+- **The same task a second time goes by itself**: PKM keeps the steps that worked and repeats them without a model, each waiting for what came the first time. Where something is different a model does that one step. A flange in FreeCAD: 184 s and 3.4 credits at first, then 52 s and 0.07. *Find another way* on the card starts afresh.
+- **It no longer gives up near a limit**: a model that heard “80 % of the tokens are used” stopped, though you would only have been asked whether to go on. Where credits are reported, they are the limit, not tokens.
+- It chooses the name and folder of a new file itself and tells you, instead of asking.
 
 ## 0.7.0-beta.26
 

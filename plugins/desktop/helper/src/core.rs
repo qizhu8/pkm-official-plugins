@@ -23,11 +23,14 @@ pub mod note11;
 #[cfg(any(test, feature = "fake"))]
 pub mod paint11;
 #[cfg(any(test, feature = "fake"))]
+pub mod cad;
+#[cfg(any(test, feature = "fake"))]
 pub mod canvas;
 pub mod console;
 pub mod cover;
 pub mod drawings;
 pub mod easel;
+pub mod fingers;
 pub mod engine;
 pub mod figures;
 pub mod frame;
@@ -354,6 +357,11 @@ pub trait Desktop: Send + open::Shell {
     /// (the one at `at` is invoked) or `field` (the one at `at` gets the text `hands::QUIET`).
     fn quietly(&mut self, way: &str, _window: isize, _points: &[Point], _at: Rect) -> Result<(), String> {
         Err(format!("{way} is not possible here"))
+    }
+    /// Several fingers of Windows' own making at the same moment, a step for all of them every `each` ms. One whose place is no longer in its window is lifted, and all of
+    /// them are when `stop` says so or anything goes wrong: none stays down.
+    fn fingers(&mut self, _all: &[fingers::Finger], _each: u64, _stop: &dyn Fn() -> bool) -> Result<fingers::Sent, String> {
+        Err("several fingers are not possible here".into())
     }
     /// A menu is open in the window in front: the next click would only close it.
     fn in_menu(&self) -> bool {

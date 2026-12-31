@@ -92,7 +92,7 @@ pub fn asked(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String>
             let mut desktop = lock(&shared.desktop);
             let (log, looks, captured, asked) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get(), s.captured.clone(), s.asked.borrow().clone())).unwrap_or_default();
             let windows: Vec<Value> = desktop.windows().into_iter().map(|(_, w, r)| json!({ "app": w.app, "at": [r.x, r.y, r.width, r.height] })).collect();
-            Ok(json!({ "entered": desktop.as_sim().and_then(|s| s.deep.as_ref()).map(|d| d.entered.clone()), "solid": desktop.as_sim().and_then(|s| s.solid.as_ref()).map(|d| json!({ "angle": d.angle, "zoom": d.zoom, "at": [d.at.0, d.at.1], "wire": d.wire, "cut": d.cut })), "settings": desktop.as_sim().and_then(|s| s.basics.as_ref()).and_then(|b| b.note.as_ref()).map(|n| json!({ "zoom": n.zoom, "wrap": n.wrap })), "tabs": desktop.as_sim().and_then(|s| s.notes()), "runs": desktop.as_sim().and_then(|s| s.written()), "page": desktop.as_sim().and_then(|s| s.page()), "papers": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.papers.len() + 1), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
+            Ok(json!({ "entered": desktop.as_sim().and_then(|s| s.deep.as_ref()).map(|d| d.entered.clone()), "cad": desktop.as_sim().and_then(|s| s.cad.as_ref()).map(|c| c.made.clone()), "solid": desktop.as_sim().and_then(|s| s.solid.as_ref()).map(|d| json!({ "angle": d.angle, "zoom": d.zoom, "at": [d.at.0, d.at.1], "wire": d.wire, "cut": d.cut })), "settings": desktop.as_sim().and_then(|s| s.basics.as_ref()).and_then(|b| b.note.as_ref()).map(|n| json!({ "zoom": n.zoom, "wrap": n.wrap })), "tabs": desktop.as_sim().and_then(|s| s.notes()), "runs": desktop.as_sim().and_then(|s| s.written()), "page": desktop.as_sim().and_then(|s| s.page()), "papers": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.papers.len() + 1), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
         }
         // How the list looks: every stroke of it, in units.
         // The colours at parts of Paint's paper: `at` as [[x, y], …] from 0 to 1.
@@ -288,6 +288,7 @@ impl Desktop for SimBox {
     fn above(&self, p: Point) -> Vec<crate::core::Element> { self.0.above(p) }
     fn at_work(&self) -> bool { self.0.at_work() }
     fn clips(&self) -> u64 { self.0.clips() }
+    fn fingers(&mut self, all: &[crate::core::fingers::Finger], each: u64, stop: &dyn Fn() -> bool) -> Result<crate::core::fingers::Sent, String> { self.0.fingers(all, each, stop) }
     fn press_element(&mut self, at: Point, role: &str, name: &str, id: &str) -> Result<(), String> { self.stir(); self.0.press_element(at, role, name, id) }
     fn focused(&self) -> Option<crate::core::Element> { self.0.focused() }
     fn field_text(&self) -> Option<String> { self.0.field_text() }
@@ -468,6 +469,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         "vscode" => sim.show_vscode(),
         "console" => sim.show_console(),
         "splash" => sim.splash = true,
+        "cad" => sim.show_cad(p["renamed"][0].as_str().zip(p["renamed"][1].as_str())),
         "secure" => sim.secure = true,
         // Screens as `[{name, x, y, width, height, scale}]`; a window or the pointer somewhere; a screen unplugged.
         "screens" => {

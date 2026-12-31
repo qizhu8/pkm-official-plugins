@@ -8,6 +8,7 @@ pub const SOLID: &str = "Solid.exe";
 const VIEW: Rect = Rect { x: 10, y: 80, width: 700, height: 440 };
 const ICONS: [&str; 9] = ["Front view (F)", "Turn right", "Zoom in", "Fit to window", "Wireframe", "Cross section", "Properties", "Measure", "Parts list"];
 pub struct Solid {
+    pub log: usize,
     pub angle: f64,
     pub zoom: f64,
     pub at: (i32, i32),
@@ -22,7 +23,7 @@ pub struct Solid {
     pub over: Option<(usize, std::time::Instant)>,
 }
 impl Default for Solid {
-    fn default() -> Self { Solid { angle: 0.0, zoom: 1.0, at: (0, 0), wire: false, cut: false, list: false, measure: false, marks: Vec::new(), held: None, named: false, over: None } }
+    fn default() -> Self { Solid { angle: 0.0, zoom: 1.0, at: (0, 0), wire: false, cut: false, list: false, measure: false, marks: Vec::new(), held: None, named: false, over: None, log: 0 } }
 }
 const fn icon(i: usize) -> Rect { Rect { x: 10 + i as i32 * 38, y: 36, width: 32, height: 32 } }
 impl Solid {
@@ -31,6 +32,8 @@ impl Solid {
         let mut all: Vec<Element> = ICONS.iter().enumerate().map(|(i, n)| { let r = on(icon(i)); Element { state: match i { 4 => Some(if self.wire { "on" } else { "off" }), 5 => Some(if self.cut { "on" } else { "off" }), 7 => Some(if self.measure { "on" } else { "off" }), _ => None }, ..el("button", if self.named { n } else { "" }, r.x, r.y, r.width, r.height) } }).collect();
         let v = on(VIEW);
         all.push(el("pane", "", v.x, v.y, v.width, v.height));
+        // What it does it writes down, in a field nobody can write in.
+        all.push(Element { value: Some("drawn anew\n".repeat(self.log)), ..el("document", "Solid log", w.x + 720, w.y + 330, 130, 140) });
         if self.list { for (i, n) in ["Parts: 3", "Body", "Lid", "Screw"].iter().enumerate() { all.push(el(if i > 0 { "tree item" } else { "text" }, n, w.x + 720, w.y + 90 + i as i32 * 26, 120, 24)) } }
         if self.marks.len() > 1 { all.push(el("text", &format!("Distance: {} mm", (self.marks[1].x - self.marks[0].x).abs() / 4), w.x + 20, w.y + 526, 200, 20)) }
         // The tip comes when the pointer has rested on it for a moment.
@@ -50,6 +53,7 @@ impl Solid {
     pub fn up(&mut self) { self.held = None }
     pub fn wheel(&mut self, p: Point, dy: i32) { if VIEW.contains(p) { self.zoom = (self.zoom * if dy > 0 { 1.15 } else { 1.0 / 1.15 }).clamp(0.2, 4.0) } }
     pub fn click(&mut self, p: Point) {
+        self.log += 1;
         match (0..ICONS.len()).find(|i| icon(*i).contains(p)) {
             Some(0) => (self.angle, self.zoom, self.at) = (0.0, 1.0, (0, 0)),
             Some(1) => self.angle += 0.5,

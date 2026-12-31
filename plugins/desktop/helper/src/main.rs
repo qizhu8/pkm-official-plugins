@@ -734,7 +734,10 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
     let truncated = nodes.len() >= max;
     let mut out = json!({ "snapshot": format!("s{snapshot}"), "window": desktop.foreground().title, "nodes": nodes, "truncated": truncated });
     if readable {
-        let names = crate::cover::found(shared, desktop, &asked).names;
+        let mut names = crate::cover::found(shared, desktop, &asked).names;
+        names.extend(crate::cover::elsewhere(shared, desktop));
+        names.sort();
+        names.dedup();
         if !names.is_empty() { out["private"] = json!(names); }
     }
     if unread {
@@ -1126,6 +1129,8 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 *lock(&shared.batch) = did;
                 return r;
             }
+            // The window it began in: places in it are kept as parts of it.
+            let front = lock(&shared.desktop).front().map(|f| json!([f.rect.x, f.rect.y, f.rect.width, f.rect.height]));
             let mut seen = Value::Null;
             let outcome = if p["until"] == "changed+still" {
                 let mut desktop = lock(&shared.desktop);
@@ -1157,7 +1162,7 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 o
             };
             shared.ways.opened(&actions, &outcome.results);
-            json!({ "seen": seen, "status": outcome.status, "results": outcome.results, "reason": outcome.reason,
+            json!({ "seen": seen, "window": front, "status": outcome.status, "results": outcome.results, "reason": outcome.reason,
                 "handoff": outcome.handoff.map(|(kind, reason, w)| json!({ "kind": kind, "reason": reason, "window": w.map(|w| json!({ "app": w.app, "title": w.title })) })) })
         });
         if reply.is_err() {
@@ -1223,6 +1228,8 @@ fn hands(shared: Arc<Shared>, id: Value, p: Value) {
         shared.emit(json!({ "id": id, "ok": false, "error": "busy, or no session" }));
         return;
     }
+    // Here and not later: a Stop that comes while it still waits for his hand counts.
+    shared.interrupt.clear();
     std::thread::spawn(move || {
         let stays: Mutex<Option<Stays>> = Mutex::new(None);
         let reply = report::guard(|| -> Result<Value, String> {
@@ -1246,11 +1253,12 @@ fn hands(shared: Arc<Shared>, id: Value, p: Value) {
             };
             // He just clicked "Test now": it begins when his hand is still.
             for _ in 0..100 {
-                if now_ms().saturating_sub(shared.last_touch.load(Ordering::SeqCst)) > 1000 {
+                if shared.interrupt.get() == Stop::Stop || now_ms().saturating_sub(shared.last_touch.load(Ordering::SeqCst)) > 1000 {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
+            if shared.interrupt.get() == Stop::Stop { return Ok(json!({ "at": now_ms(), "done": false, "why": "stopped", "list": [] })); }
             again();
             // He takes his own picture and looks at it in peace: PKM's list would lie over it. Moving the mouse stops the drawing.
             if p["picture"] == true {
@@ -1606,6 +1614,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             Ok(crate::core::rows::rows(&desktop.capture(area)?))
         })(),
         // Every field and text of the program in front, whole: for PKM itself, to know whether something of his is in it, and whether it is as it was.
+        "front" => Ok(lock(&shared.desktop).front().map_or(Value::Null, |f| json!({ "window": [f.rect.x, f.rect.y, f.rect.width, f.rect.height] }))),
         "texts" => (|| {
             let desktop = lock(&shared.desktop);
             let info = desktop.foreground();
