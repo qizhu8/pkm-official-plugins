@@ -2,6 +2,9 @@
 
 ## 0.7.0-beta.28
 
+- **A kept task goes again with other values**, without a model: PKM keeps the way it went, and the numbers in it are fields. An Action opens its program itself, and a number it worked out comes back as a value for the next step.
+- **Three new Actions for Automation**: make a part, a document or a picture in a program on your screen. What was made lies in a folder of its own among your documents.
+- **A drawing is handed on as a picture file**, never over one that is there, and a sketch of a part shows its holes.
 - **Colours of its own**: before PKM paints a picture it mixes up to 16 colours the picture needs, where the program has a dialog for that. How this is done there PKM finds out once and keeps as “Mix any colour” in the program's manual. In a program without room for more colours they take the place of those the picture does not need, only in a window PKM opened for the drawing; the palette in your own window stays as it is.
 
 ## 0.7.0-beta.27
