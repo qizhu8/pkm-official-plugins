@@ -1812,7 +1812,7 @@
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
     "bin/win32-x64/pkm-desktop-helper.exe": "9f9f25ebeb6d136245582cdcee980204193e7460360b163b305643e3345bb892",
-    "dist/index.js": "fde2a8a872e6dee520f4fdaab6092e6b87eec414b1d3a4a57cf8c20becddc6d3",
+    "dist/index.js": "4046727a6e2d2065505391b2ea445c47efc9592da29fc3dcf3c9fa9c96bff4c4",
     "ui/app.js": "e28189986218a866799532f8bbf9b4c443065baf02ddb836ca8e4d8a36bdcd73",
     "ui/dock.js": "b0fb806760484a8a7d48c8b8fd8129d2d20e19ad5ae8589ec2ee13452156c6cd",
     "ui/index.html": "2ef80ce88f57ecc909849a863bd0a808c6eb17eedcf5cba9879ee4d11b7adb0a",

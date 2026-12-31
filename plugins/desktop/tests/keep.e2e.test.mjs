@@ -67,5 +67,5 @@ test("a task that was done is kept, and runs again from Automation without a mod
   await au("allow", { name: "do_in_program", fingerprint: (await au("read", { name: "do_in_program" })).fingerprint, always: true }).catch(() => undefined);
   const { run } = await au("call", { name, inputs: {}, wait: 0 });
   const id = await allow(first.id).catch(async e => { throw new Error(`${e.message} ${JSON.stringify(await au("get", { run })).slice(0, 1200)}`); }), again = await over(id), r = await au("wait", { run, seconds: 20 });
-  assert.deepEqual([again.state, r.status, r.output?.summary, again.usage.calls], ["done", "done", "All 1 parts are done.", 0], JSON.stringify(r).slice(0, 900));
+  assert.deepEqual([again.state, r.status, r.output?.summary, again.usage.calls], ["done", "done", "Done.", 0], JSON.stringify(r).slice(0, 900));
 });

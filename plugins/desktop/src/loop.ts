@@ -102,7 +102,7 @@ export class Loop {
     this.stage.things = (this.m.data.elements as Thing[] ?? []).map(t => ({ ...t, at: [0, 0], rect: [] }));
     this.paper = this.m.functions.some(f => { const p = planOf(f); return !!p && "ink" in p.check; });
     const d = this.divided = await this.divide();
-    return { parts: d.needs ? [] : [...d.parts.map(p => this.by.has(p) ? `${p.plan.name} · ${this.by.get(p)!.title}` : p.plan.name), ...d.cannot], doubt: this.doubt(d) };
+    return { parts: d.needs ? [] : [...d.parts.map(p => this.by.has(p) || p.other ? `${p.plan.name} · ${p.other?.title ?? this.by.get(p)!.title}` : p.plan.name), ...d.cannot], doubt: this.doubt(d) };
   }
   /** What he clicked on the card. */
   async chose(word: string) { this.word = word; }
@@ -132,7 +132,7 @@ export class Loop {
       this.from = Date.now();
       await this.load();
       const first = this.divided?.parts[0];
-      if (!first || !this.by.has(first)) await this.turn(this);
+      if (!first || !this.by.has(first) && !first.other) await this.turn(this);
       const parts = await this.parts(), cannot = this.divided!.cannot;
       if (this.file) return await this.byPicture();
       all = (this.queue = parts).length;
@@ -150,7 +150,7 @@ export class Loop {
       }
       // He had the mouse in between: whether what was done before is still there.
       if (this.touched) for (const [i, part] of parts.entries()) {
-        if (!this.did.includes(part) || this.by.has(part) || await this.still(filled(part, this.given))) continue;
+        if (!this.did.includes(part) || part.other || this.by.has(part) || await this.still(filled(part, this.given))) continue;
         this.note("gone", { part: part.plan.name });
         if (await this.part(part, ids[i]) !== "done") { done--; left.push(part.plan.name); }
       }
@@ -160,7 +160,7 @@ export class Loop {
       if (this.o.auto && !this.sketch && !this.task.final && (open.length || this.missed.length || this.task.record.checks?.some(c => !c.proof))) return this.rest(parts.filter(p => this.did.includes(p) && !left.includes(p.plan.name)).map(p => p.plan.name), open);
       // With one of his own in it the same words may mean something new the next time.
       if (!left.length && !this.missed.length && !this.sketch && !this.byHim && !parts.some(p => p.his || this.by.get(p)?.byHim)) { await this.keepParts(); if (!this.o.auto?.inner) this.task.record.keeps = true; }
-      const says = `${left.length ? fill(this.w.left, { done, all, left: left.join(", ") }) : fill(this.w.done, { all })}${this.missed.length ? ` ${fill(this.w.look, { what: this.missed.join(", ") })}` : ""}${this.sketch ? `${left.length ? "." : ""} ${this.w.bySketch}` : ""}`;
+      const says = `${left.length ? fill(this.w.left, { done, all, left: left.join(", ") }) : all === 1 ? this.w.doneOne : fill(this.w.done, { all })}${this.missed.length ? ` ${fill(this.w.look, { what: this.missed.join(", ") })}` : ""}${this.sketch ? `${left.length ? "." : ""} ${this.w.bySketch}` : ""}`;
       if (!this.task.final) await this.task.end(left.length || this.missed.length ? "failed" : "done", says, says);
       return null;
     } catch (error) {
@@ -195,6 +195,7 @@ export class Loop {
   }
   /** The next part, in its program; what an earlier one gave is put in. */
   private async does(part: Part, id: string): Promise<"done" | "left" | "stop"> {
+    if (part.other && !this.by.has(part)) return this.later(part, id);
     const l = this.by.get(part) ?? this, open = needs(part.plan), missing = open.filter(k => this.given[k] === undefined);
     if (missing.length) { this.task.trail.begin({ words: part.plan.name, how: "hand" }, id); this.task.trail.end(id, { state: "failed", why: fill(this.w.noValue, { what: missing.join(", ") }) }); return "left"; }
     await this.turn(l);
@@ -210,6 +211,13 @@ export class Loop {
     }
     return "done";
   }
+  /** A part for another program that needed the number of an earlier one. */
+  private async later(part: Part, id: string): Promise<"done" | "left" | "stop"> {
+    const missing = needs(part.other!.task).filter(k => this.given[k] === undefined), d = missing.length ? null : await this.join({ parts: [part], cannot: [], look: [], odd: [], missed: [] }), its = d?.cannot.length ? [] : d?.parts ?? [];
+    if (!its.length) { this.task.trail.begin({ words: part.plan.name, how: "hand" }, id); this.task.trail.end(id, { state: "failed", why: missing.length ? fill(this.w.noValue, { what: missing.join(", ") }) : fill(this.w.cannot, { what: part.plan.name }) }); return "left"; }
+    for (const p of its) { p.plan.name = part.plan.name; const came = await this.does(p, id); if (came !== "done") return came; }
+    return "done";
+  }
   private readonly facts: string[] = [];
   private async turn(l: Loop) {
     if (this.front === l) return;
@@ -218,19 +226,23 @@ export class Loop {
   }
   private async keepParts() {
     const keep = (parts: Part[]) => parts.map(p => ({ ...p, signs: this.signs(p.plan) }));
-    await setData(this.ctx, this.o.app, { tasks: { ...(this.m.data.tasks as object ?? {}), [this.key()]: keep(this.raw ?? this.did) } });
+    // Another part in the same program has kept its own meanwhile.
+    const had = (await manual(this.ctx, this.o.app))?.data.tasks as object | undefined;
+    await setData(this.ctx, this.o.app, { tasks: { ...had, [this.key()]: keep(this.raw ?? this.did) } });
     for (const l of new Set(this.by.values())) await l.keepParts();
   }
   /** Parts for other programs are divided by the manuals of those, before anything is done. */
   private async join(d: Divided): Promise<Divided> {
     if (!d.parts.some(p => p.other)) return d;
-    this.raw = d.parts;
+    this.raw ??= d.parts;
     const parts: Part[] = [], cannot = [...d.cannot];
     let before = d.before;
     for (const [i, p] of d.parts.entries()) {
       if (i === d.before) before = parts.length;
       if (!p.other) { parts.push(p); continue; }
-      const l = new Loop(this.ctx, this.task, this.model, { app: p.other.app, goal: p.other.task, limits: { ...this.o.limits, nano: this.o.limits.nano - this.spent }, auto: { here: false, inner: true, his: this.o.auto?.his } }, this.lang);
+      // It needs a number that is not there yet: divided when its turn comes.
+      if (needs(p.other.task).some(k => this.given[k] === undefined)) { parts.push(p); continue; }
+      const l = new Loop(this.ctx, this.task, this.model, { app: p.other.app, goal: filled(p.other.task, this.given), limits: { ...this.o.limits, nano: this.o.limits.nano - this.spent }, auto: { here: false, inner: true, his: this.o.auto?.his } }, this.lang);
       l.log = this.log;
       let its: Part[] = [];
       try { const a = await l.ahead(), x = l.divided!; if (!a.doubt && !x.cannot.length && !x.odd.length && !x.missed.length) its = x.parts; else this.note("not there", { app: p.other.app, cannot: x.cannot, odd: x.odd, missed: x.missed }); } catch (error) { if (error instanceof Limit) throw error; this.note("not there", { app: p.other.app, why: (error as Error).message }); }
@@ -531,7 +543,7 @@ export class Loop {
 
   /** A net over the paper, and close together along the way of this part: a thin line lies between the knots. */
   private places(plan: Plan): Spot[] {
-    const net = Array.from({ length: NET }, (_, i): Spot => [((i % 30) + .5) / 30, (Math.floor(i / 30) + .5) / 20]), way = plan.steps.flatMap(s => "drag" in s ? s.drag.slice(1).flatMap((b, i) => [[s.drag[i], b], [s.drag[i], [b[0], s.drag[i][1]] as Spot], [s.drag[i], [s.drag[i][0], b[1]] as Spot]]) : []);
+    const net = NET_ALL, way = plan.steps.flatMap(s => "drag" in s ? s.drag.slice(1).flatMap((b, i) => [[s.drag[i], b], [s.drag[i], [b[0], s.drag[i][1]] as Spot], [s.drag[i], [s.drag[i][0], b[1]] as Spot]]) : []);
     return [...net, ...way.flatMap(([a, b]) => Array.from({ length: 25 }, (_, i): Spot => [a[0] + (b[0] - a[0]) * i / 24, a[1] + (b[1] - a[1]) * i / 24])), ...plan.steps.flatMap(s => "point" in s ? [s.point] : [])];
   }
   private async remember(places: Spot[]): Promise<Look> {
@@ -587,11 +599,14 @@ export class Loop {
     for (const b of names) {
       const t = this.stage.things.find(x => same(x, b));
       this.opened.add(b.k);
-      if (!t || this.stage.things.some(x => x.via === t.k) || !mayPress(t.name)) continue;
-      const before = await this.stage.look();
+      // What a proven function presses is known: nothing is hidden behind it.
+      if (!t || this.stage.things.some(x => x.via === t.k) || !mayPress(t.name) || this.m.functions.some(f => f.state === "proven" && planOf(f) && signs(planOf(f)!.steps).includes(`press ${b.k}`) && !("opens" in planOf(f)!.check))) continue;
+      const before = await this.stage.look(), had = await this.remember(NET_ALL);
       try { await this.stage.step({ press: t.k }); await new Promise(r => setTimeout(r, 300)); } catch (error) { if (error instanceof Halt || error instanceof Interrupted) throw error; continue; }
       for (const x of await this.stage.look()) if (x.name && !before.some(y => same(x, y)) && !this.stage.things.some(y => same(x, y))) this.stage.things.push({ ...x, k: `new${this.stage.things.length}`, via: t.k });
       await this.stage.home();
+      // It did something instead of opening something: that is no part of the task.
+      await this.takeBack(had, { name: "", area: "", expect: "", steps: [], check: { opens: "" } }, []);
     }
     const now = this.stage.things, number = new Map<string, string>(), free = () => { for (let i = was.length + number.size + 1; ; i++) if (!was.some(t => t.k === `k${i}`) && ![...number.values()].includes(`k${i}`)) return `k${i}`; };
     for (const t of now) number.set(t.k, (was.find(b => same(b, t)) ?? was.find(b => like(b, t) && !now.some(x => same(x, b))))?.k ?? "");
@@ -663,5 +678,6 @@ function placed(steps: Step[], aim: Step[]): Step[] {
 }
 /** Knots of the net over the paper. */
 const NET = 600;
+const NET_ALL = Array.from({ length: NET }, (_, i): Spot => [((i % 30) + .5) / 30, (Math.floor(i / 30) + .5) / 20]);
 const CLOSES = /^(ok|okay|close|got it|no,? thanks|not now|skip|later|maybe later|dismiss|关闭|知道了|确定|好的?|以后再说|暂不|跳过)$/i;
 const same = (a: Thing, b: Thing) => a.role === b.role && a.name === b.name && (a.id ?? "") === (b.id ?? "");

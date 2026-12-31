@@ -35,11 +35,29 @@ describe("across programs", { concurrency: 6 }, () => {
     const two = await e.run(GOAL);
     assert.deepEqual([two.r.state, two.text, two.calls], ["done", `18 % of 2,450 = 441\n${DATE}`, 2], two.r.result?.summary);
   });
+  test("a second sum with the number of the first: it is divided when that number is there", { skip, timeout: 60_000 }, async t => {
+    const one = say([{ name: "15 % of 80", steps: [{ enter: "80" }, { press: k("Multiply by") }, { enter: "15" }, { press: k("Divide by") }, { enter: "100" }, { press: k("Equals") }], check: { text: "=80*15/100" } }]);
+    const two = m => { assert.match(JSON.stringify(m), /The task: 80 \+ 12\b/); return say([{ name: "80 + 12", steps: [{ press: k("Clear") }, { enter: "80" }, { press: k("Plus") }, { enter: "12" }, { press: k("Equals") }], check: { text: "=80+12" } }]); };
+    const e = await box(t, [() => say([{ name: "The tip", in: "Calculator", task: "80 * 15 / 100", gives: "tip" }, { name: "The total", in: "Calculator", task: "80 + {tip}", gives: "total" }, { name: "Write both", do: "typing/type-text", text: ["{tip}\n{total}"] }]), () => one, two]), x = await e.run("Work out 15 % tip on 80 and the total, and write both in Notepad");
+    assert.deepEqual([x.r.state, x.text, x.calls], ["done", "12\n92", 3], x.r.result?.summary);
+    assert.match(JSON.stringify(x.card.rows), /2\. The total · Calculator/);
+    const y = await e.run("Work out 15 % tip on 80 and the total, and write both in Notepad");
+    assert.deepEqual([y.r.state, y.text, y.calls], ["done", "12\n92", 3], `again: ${y.r.result?.summary}`);
+  });
   test("a wrong sum is not believed, and nothing is written with a number that is not there", { skip, timeout: 60_000 }, async t => {
     const wrong = () => say([{ name: "2450 × 18", steps: [{ enter: "2450" }, { press: k("Multiply by") }, { enter: "18" }, { press: k("Equals") }], check: { text: "=2450*18/100" } }]);
     const e = await box(t, [FIRST, wrong, () => ({ text: "{}" }), m => { assert.match(JSON.stringify(m), /Still to do: 2450 × 18; Write it with the date/); return { name: "done", arguments: { status: "failed", summary: "no" } }; }]), x = await e.run(GOAL);
     assert.deepEqual([x.r.state, x.r.trail.steps.map(s => s.state)], ["failed", ["failed", "failed"]]);
     assert.ok(!/18 %/.test(x.text ?? ""), x.text);
+  });
+  test("a button that writes is pressed once: what counts the characters is found under its new number, and looking for another way leaves nothing behind", { skip, timeout: 60_000 }, async t => {
+    const TIME = { name: "The time and date", do: "edit/put-the-clock-time-in-the-text" }, once = /^Meeting\d+:\d+ [AP]M \d+\/\d+\/\d{4}$/;
+    const e = await box(t, [() => say([{ name: "Write Meeting", do: "typing/type-text", text: ["Meeting"] }, TIME])]), x = await e.run("In Notepad: write “Meeting” and the time");
+    assert.deepEqual([x.r.state, x.calls], ["done", 1], x.r.result?.summary); assert.match(x.text, once);
+    // The check is one that cannot come true: tried, looked for another way, and taken back each time.
+    const n = name => BOOK.notepad.data.elements.find(e => e.name === name).k, bad = { steps: [{ press: n("Text editor") }, { press: n("Time/Date") }], check: { opens: "Nothing of the kind" } };
+    const f = await box(t, [() => say([{ name: "Write Meeting", do: "typing/type-text", text: ["Meeting"] }, { name: "The time", ...bad }]), () => ({ text: JSON.stringify({ about: "", functions: [{ name: "x", area: "Text", expect: "x", ...bad }] }) }), () => ({ text: "{}" }), () => ({ name: "done", arguments: { status: "failed", summary: "no" } })]), y = await f.run("In Notepad: write “Meeting” and the time");
+    assert.deepEqual([y.r.state, y.text], ["failed", "Meeting"]);
   });
 });
 test("a sum is worked out by program", () => {

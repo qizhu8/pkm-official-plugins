@@ -703,7 +703,11 @@ export class Stage {
   private renamed(b: Thing, x: Thing) { let i = 0; while (i < b.name.length && b.name[i] === x.name[i]) i++; return b.role === x.role && i > 3 && b.rect.length > 0 && Math.abs(b.at[0] - x.at[0]) + Math.abs(b.at[1] - x.at[1]) < 6; }
   private readonly used = new Set<string>();
   private appeared(by: string, now: Thing[]) { for (const x of now) if (PRESSABLE.test(x.role) && x.name && !this.covers(x, x) && !this.things.some(b => this.same(b, x) || !b.via && (this.like(b, x) || this.renamed(b, x)))) this.things.push({ ...x, k: this.number(), via: by }); }
-  private nowOf(now: Thing[], t: Thing): Thing | undefined { return now.find(y => this.same(y, t)) ?? now.find(y => this.like(y, t)) ?? now.find(y => y.role === t.role && t.rect.length > 0 && Math.abs(y.at[0] - t.at[0]) + Math.abs(y.at[1] - t.at[1]) < 8); }
+  private nowOf(now: Thing[], t: Thing): Thing | undefined {
+    // "0 characters" is "7 characters" by now: a line that counts is the same line.
+    const bare = (s: string) => s.replace(/\d+(?:[.,:]\d+)*/g, "#"), counts = /\d/.test(t.name) ? now.filter(y => y.role === t.role && bare(y.name) === bare(t.name)) : [];
+    return now.find(y => this.same(y, t)) ?? now.find(y => this.like(y, t)) ?? now.find(y => y.role === t.role && t.rect.length > 0 && Math.abs(y.at[0] - t.at[0]) + Math.abs(y.at[1] - t.at[1]) < 8) ?? (counts.length === 1 ? counts[0] : undefined);
+  }
 
   /** What is different now; what was not there before gets a number, and stands behind what was pressed last. */
   private learnt(plan: Plan, now: Thing[]) {
