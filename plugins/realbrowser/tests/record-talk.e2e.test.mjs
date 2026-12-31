@@ -112,4 +112,32 @@ test("the microphone goes on a page for signing in and comes back after it; it e
   await rb("record.stop");
   await until(async () => await pages(p) === 0, "over with the recording");
 });
+
+test("no model here: he is asked once whether his other computer may listen, is told where his voice goes, and sees it all the time", options, async t => {
+  const dir = fs.mkdtempSync(path.join(process.env.PKM_TEST_SCRATCH ?? process.env.TMPDIR ?? ".", "pkm-rb-sound-")), wav = path.join(dir, "mic.wav");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  sound(wav, [], 60_000);
+  const p = await setup(t, { args: `--use-fake-device-for-media-stream --use-file-for-fake-audio-capture=${wav}` });
+  if (!p) return;
+  const { k, rb, w, site } = p, state = async () => (await rb("record.state")).recording, shots = process.env.PKM_SCREENSHOTS, shot = async name => { if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, `${name}.png`), Buffer.from((await p.eyes.send("Page.captureScreenshot", { format: "png" }, await p.eyes.session(p.me.tab))).data, "base64")); } };
+  await fixture(k, p.scratch, "talker");
+  await k.call("capabilities.call", { capability: "pkm.speech", method: "mode", params: { mode: "offer" } });
+  await p.open(site.home);
+  await rb("record.start", { window: w.windowId, title: "x", lang: "en" });
+  await until(async () => /Mic off/.test((await p.bar())?.text), "off by itself");
+  await (await p.bar()).press("Mic off");
+  await until(async () => /goes from this computer to A6000-CG2, is written down there and not kept/.test((await p.bar()).text), "the question");
+  await shot("talk-ask");
+  assert.deepEqual([(await state()).mic, await pages(p)], ["off", 0], "nothing listens before his yes");
+  await assert.rejects(k.call("capabilities.call", { capability: "pkm.realbrowser", method: "record.there", params: { yes: true }, actor: "mcp:external/copilot:1a2b" }), /for the user only/);
+  await (await p.bar()).press("No");
+  await until(async () => /Mic off/.test((await p.bar()).text), "as before");
+  await (await p.bar()).press("Mic off");
+  await until(async () => /Use it/.test((await p.bar()).text), "the question again");
+  await (await p.bar()).press("Use it");
+  await until(async () => /Mic on → A6000-CG2/.test((await p.bar()).text), "the sign", 20_000);
+  await shot("talk-there");
+  assert.deepEqual([(await state()).mic, (await state()).place.name], ["on", "A6000-CG2"]);
+  await rb("record.stop");
+});
 });

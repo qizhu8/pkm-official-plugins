@@ -76,6 +76,8 @@ export class Far {
     if (Date.now() - this.at > this.times.fresh) await Promise.race([this.look(), new Promise(r => setTimeout(r, ms).unref?.())]);
     return this.up;
   }
+  /** He will talk in a moment, but does not yet. That computer keeps its models for a minute. */
+  async soonHeard() { if (!this.up) await this.look(); if (this.up) await this.wake(); }
   /** Gets its models ready. */
   wake(): Promise<void> {
     if (this.changed) return this.look();

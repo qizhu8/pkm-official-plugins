@@ -105,6 +105,20 @@ test("sound for other plugins: WAV, the sentences in order; the voice fits the l
   await assert.rejects(poor.host.call("pkm.speech", "synthesize", { text: "你好" }), /no voice for Chinese/);
 });
 
+test("the test of a microphone says which link is broken, with the way that is used afterwards", async t => {
+  let answer = "I click Pencil.";
+  const ears = { start: async () => {}, stop() {}, listen: on => ({ push: pcm => { if (answer && pcm.some(b => b)) { const text = answer; setTimeout(() => { on({ ev: "partial", text: "I click" }); on({ ev: "final", text, audioMs: 900, pauseMs: 300, asrMs: 420 }); }, 5); } }, flush: () => setTimeout(() => on({ ev: "flushed" }), 40), close() {} }) };
+  const w = await world(t, { options: { engines: { "x-asr": ears } } }), none = await world(t), loud = level => { const b = Buffer.alloc(32_000); for (let i = 0; i < 16_000; i++) b.writeInt16LE(Math.round(level * Math.sin(i / 5)), i * 2); return b; };
+  const say = async (sound, host = w.host) => { const d = host.callDuplex("pkm.speech", "try", {}), lines = []; if (sound) await d.write(new Uint8Array(sound)); await d.end(); for await (const b of d.output) lines.push(...Buffer.from(b).toString().trim().split("\n").map(l => JSON.parse(l))); return { lines, last: lines.at(-1) }; };
+  useOptions({ joinMs: 30, machines: async () => [], engines: { "x-asr": ears } });
+  const good = await say(loud(8000));
+  assert.deepEqual([good.lines[0].text["zh-hans"], good.last.ok, good.last.text.en, good.last.heard, good.lines.some(l => l.ev === "level" && l.level > .5), good.lines.some(l => l.ev === "partial")], ["我点铅笔，然后画一条线", true, "Heard you well · this computer · 0.4 s", "I click Pencil.", true, true]);
+  answer = "";
+  for (const [sound, trouble, broken] of [[null, "no-sound", "microphone"], [Buffer.alloc(32_000), "silent", "microphone"], [loud(300), "quiet", "microphone"], [loud(8000), "no-words", "text"]]) assert.deepEqual((({ ok, trouble, broken }) => [ok, trouble, broken])((await say(sound)).last), [false, trouble, broken]);
+  useOptions({ joinMs: 30, machines: async () => [], host: null });
+  assert.equal((await say(loud(8000), none.host)).last.trouble, "no-model");
+});
+
 test("text from sound for other plugins, once or while it comes; nothing without the download", async t => {
   const heard = [], ears = { start: async () => {}, stop() {}, memory: async () => 1, read: async pcm => { heard.push(pcm.length); return { text: "Hello.", ms: 5 }; },
     listen: on => ({ push: pcm => { heard.push(pcm.length); if (pcm.length === 64_000) { on({ ev: "partial", text: "He" }); on({ ev: "final", text: "Hello there.", audioMs: 1, pauseMs: 1, asrMs: 1 }); } }, close() { heard.push("closed"); } }) };
