@@ -7,7 +7,6 @@
 - **A drawing is handed on as a picture file**, never over one that is there, and a sketch of a part shows its holes.
 - **A drawing that lacks a part, or has a line nobody drew, is no longer called good**; it says what is wrong: “Not right: 6 small outlines are missing, 3 lines too many.”
 - **Colours of its own**: before PKM paints a picture it mixes up to 16 colours the picture needs, where the program has a dialog for that. How this is done there PKM finds out once and keeps as “Mix any colour” in the program's manual. In a program without room for more colours they take the place of those the picture does not need, only in a window PKM opened for the drawing; the palette in your own window stays as it is.
-- **A drawing is judged by what you would point at**: a missing hole or a line too many is said, and it is not called done.
 
 ## 0.7.0-beta.27
 
