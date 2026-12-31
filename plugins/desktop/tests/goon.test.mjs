@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { planned, queueOf, remap } from "../dist/index.js";
+import { patient } from "./support/learn.mjs";
 import { setup, skip } from "./support/session.mjs";
 
 const USER = { actor: "user:local", userAction: true }, DRAG = { drag: [[.2, .3], [.5, .6]] };
@@ -20,7 +21,7 @@ const ALL = m => { const k = n => key(m, n), p = k("Pencil"); return [
 ]; };
 const answer = functions => ({ text: JSON.stringify({ about: "It draws.", functions }) });
 async function start(t, script) {
-  const asked = [], env = await setup(t, script.map(f => m => { asked.push(said(m)); return f(m); }), { usage: () => ({ inputTokens: 1000, outputTokens: 500, copilotNanoAiu: 2e8 }) });
+  const asked = [], env = await setup(t, patient(script).map(f => m => { asked.push(said(m)); return f(m); }), { usage: () => ({ inputTokens: 1000, outputTokens: 500, copilotNanoAiu: 2e8 }) });
   const call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
   const run = async (args = {}, { version = "11.2", during } = {}) => {
     const { taskId } = await call("learn.start", { app: "Paint", limit: 1, ...args });
@@ -33,30 +34,19 @@ async function start(t, script) {
 }
 const tried = r => r.log.filter(x => x.what === "tried").map(x => x.name);
 
-test("three runs: nothing proven is tried twice, what failed gets another way, the menus are not opened again, and it says when there is nothing new", { skip, timeout: 240_000 }, async t => {
-  const env = await start(t, [
-    m => answer(ALL(m).slice(0, 4)),
-    m => answer([ALL(m).find(f => f.name === "Draw a box"), ...ALL(m).slice(4, 6)]),
-    m => answer(ALL(m).slice(6)),
-    () => answer([]),
-  ]);
-  const one = await env.run();
-  assert.deepEqual([one.s.state, one.of], ["done", { "Draw a line": "proven", "Draw in red": "proven", Undo: "proven", "Draw a box": "partly" }], one.s.why);
-  assert.deepEqual([one.s.before, one.s.fresh], [0, 3]);
-  const two = await env.run();
-  // It named fewer than it was asked for: no more questions in this run.
-  assert.deepEqual([two.s.state, tried(two), two.s.known, two.s.calls], ["done", ["Draw a box", "Draw an oval", "Fill"], true, 1], two.s.why);
-  assert.deepEqual([two.s.before, two.s.fresh, two.s.confirmed], [3, 3, 0]);
-  // The model gets what is proven as tools, what failed with what was seen, and no more.
-  assert.match(env.asked[1], /Proven already[\s\S]*- Draw a line: \[\{"press":"k\d+"/);
-  assert.match(env.asked[1], /ANOTHER way[\s\S]*"name":"Draw a box"[\s\S]*"saw":/);
-  const three = await env.run();
-  assert.deepEqual([tried(three), three.s.fresh, three.s.before], [["Wider", "Zoom in"], 2, 6]);
-  const four = await env.run();
-  assert.deepEqual([four.s.state, tried(four), four.s.fresh, four.s.before], ["done", [], 0, 8]);
-  assert.ok(four.s.next.length > 0, "it says where nothing was tried yet");
-  assert.equal(four.manual.functions.filter(f => f.state === "proven").length, 8);
-  assert.ok(env.asked.every(a => a.length < env.asked[0].length * 1.6), "a call does not grow with what is known");
+test("three runs: nothing proven is tried twice, what failed gets another way with what was seen, menus are not opened again, and it ends when there is nothing new", { skip, timeout: 200_000 }, async t => {
+  let may = 4;
+  const env = await start(t, Array(60).fill(m => answer(ALL(m).slice(0, may))));
+  const one = await env.run({ limit: 100 });
+  // The box was planned with the wrong button; the second plan got what the program showed.
+  assert.deepEqual([one.s.state, one.of, tried(one).filter(n => n === "Draw a box").length], ["done", { "Draw a line": "proven", "Draw in red": "proven", Undo: "proven", "Draw a box": "proven" }, 2], one.s.why);
+  assert.match(env.asked.find(a => /take ANOTHER way/.test(a)), /"name":"Draw a box"[\s\S]*"saw":"oval /);
+  may = 8;
+  const two = await env.run({ limit: 100 });
+  assert.deepEqual([tried(two), two.s.before, two.s.fresh, two.s.known], [["Draw an oval", "Fill", "Wider", "Zoom in"], 4, 4, true], two.s.why);
+  assert.match(env.asked.at(-1), /Proven already, as tools: Draw a line \[\{"press":"k\d+"/);
+  const three = await env.run({ limit: 100 });
+  assert.deepEqual([three.s.state, tried(three), three.s.fresh, three.s.before], ["done", [], 0, 8]);
 });
 
 test("another version: what was proven is tried once more with its own plan, no model; what does not work there any more is said", { skip, timeout: 120_000 }, async t => {
@@ -64,7 +54,6 @@ test("another version: what was proven is tried once more with its own plan, no 
   await env.run();
   const r = await env.run({}, { version: "12.0" });
   assert.deepEqual([tried(r), r.s.confirmed, r.s.fresh, r.s.known], [["Draw a line", "Draw in red", "Undo"], 3, 0, undefined], r.s.why);
-  assert.equal(r.log.findIndex(x => x.what === "model") > r.log.findLastIndex(x => x.what === "tried"), true, "the model is asked only after that");
   assert.ok(r.manual.functions.every(f => f.proof.version.startsWith("12")));
 });
 

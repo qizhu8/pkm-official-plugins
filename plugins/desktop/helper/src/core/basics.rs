@@ -269,6 +269,10 @@ impl SimDesktop {
         true
     }
     pub(super) fn basics_keys(&mut self, chord: &str) {
+        if chord == "ESC" && self.windows.first().is_some_and(|w| w.app == super::deep::DEEP) {
+            self.deep.iter_mut().for_each(|d| d.escape());
+            return self.deep_draw();
+        }
         self.basics_keep();
         let front = self.windows.first().map(|w| w.app.clone()).unwrap_or_default();
         let Some(b) = self.basics.as_mut() else { return };
