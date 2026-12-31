@@ -1124,7 +1124,7 @@ export function createPlugin(options: Options = {}) {
           const goal = clean(args?.goal, 2000);
           if (!goal) throw new Error("goal is required");
           // The program whose User manual he sees beside his words.
-          if (args?.app) return workFromManual({ app: args.app, goal, credits: args.credits });
+          if (args?.app || args?.program) return workFromManual({ app: args.app, program: args.program, goal, credits: args.credits });
           const web = await pageFor({}, goal);
           return { taskId: (await startTask({ goal, ...(web ? { web } : {}) }, false)).id };
         },

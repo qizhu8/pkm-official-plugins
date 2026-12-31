@@ -82,10 +82,10 @@ test("the dock: his order, names for a closer look, by keyboard, moved, taken ou
   assert.match(await view.locator("#ask-in").innerText(), /Paint/);
   await view.locator("#ask-most").fill("12");
   await view.locator("#begin").click();
-  assert.match((await e.calls("user\\.start", 1))[0], /"goal":"Look at the context of this","app":"p0\.exe","credits":12/);
+  assert.match((await e.calls("user\\.start", 1))[0], /"goal":"Look at the context of this","program":\{"id":"i0"\},"credits":12/);
   await view.locator("#goal").fill("Open Word");
   await view.locator("#ask-in .dc-chip button").click();
   await view.locator("#begin").click();
-  assert.doesNotMatch((await e.calls("user\\.start", 2))[1], /"app"/, "he took the manual out");
+  assert.doesNotMatch((await e.calls("user\\.start", 2))[1], /"program"|"app"/, "he took the manual out");
   assert.deepEqual(e.errors, []);
 });

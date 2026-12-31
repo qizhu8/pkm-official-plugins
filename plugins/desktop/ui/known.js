@@ -171,8 +171,8 @@ const Known = (() => {
     if (host) { ready(); await load(); }
   }
   function show(which) { page = which; try { localStorage.setItem("pkm.desktop.known", page); } catch { /* as above */ } host.changed(); }
-  /** Something began: it is what he sees now. */
-  async function follow(id) { adding = false; at = null; here = id ?? null; one = null; await refresh(); if (isRun(here)) { at = here; show("attempts"); } }
+  /** Something began: it is what he sees now, also when it is over a moment later; then it says why. */
+  async function follow(id) { adding = false; at = here = id ?? null; one = null; await refresh(); if (isRun(here)) { at = here; show("attempts"); } }
   /** By right click, Shift+F10 or a long touch on an entry. A link only where this PKM can make one. */
   function entryMenu(row) {
     const id = row.dataset.key, a = tries.find(x => x.id === id), w = !a && !id.startsWith("job:") && where(id), link_ = PKM.copyLink ? [{ label: t("dc.tree.link"), icon: "link", run: () => PKM.copyLink({ page: "pkm.desktop", id }) }] : [], open = { label: t("dc.tree.openIt"), icon: "go-to-file", run: () => pick(id) };
