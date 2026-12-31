@@ -3,13 +3,13 @@
 ## 0.7.0-beta.27
 
 **You can trust what it says and does**
+- **What cannot be undone stops before it happens**, however a task was started. A document or window that was open before the task is yours: PKM types into it or changes it only when your task names it, or after you said yes. A file that was there before is not replaced without your yes, unless you named it. PKM looks which window is in front before every key. Not yet for dragging and drawing with the mouse. Not yet tried on Windows.
+- **“Done” is more than the model's word**: when PKM saw nothing happen, or a dialog is still open, the card says “Not checked” and what was missing.
 - **It tells you only values it has read.** What is typed is read back from the field; another number there is put right. A value nobody could read is marked “Not checked”.
 - **Names of your files are covered in every picture a model gets**: in the title, on tabs, in the status bar, in lists of files and in paths. A name you say in your task stays. While PKM learns a program these names are left out of the words, too, and a question for the web has only the program, its maker and the function. Windows that do not belong to your task are never named.
 - **What is open may be yours**: in a viewer PKM sends no key that takes back, deletes, chooses everything or saves. Commands deep in its menus are written down, not pressed. With *Use this one*, when PKM learns in a window with your text, it keeps a copy first, takes back only what it typed, and never puts sample text over your words. If your text is not as it was, it says so, and *Copy my text* gives it to you.
 - **“Proven” says less, and is true.** Something typed by PKM itself, a dialog that merely opened, or one sign for two functions proves nothing any more. Entries that rested on such a sign are marked *check again*.
 - **PKM examines itself**: each page of a program gets one small task (“18 % of 2,450”), done with the manual only. The program works out what is right; the tree shows passed or not, with both numbers in the hover. *Test it* in the “…” asks again.
-- **What cannot be undone stops before it happens**, however a task was started. A document or window that was open before the task is yours: PKM types into it or changes it only when your task names it, or after you said yes. A file that was there before is not replaced without your yes, unless you named it. PKM looks which window is in front before every key. Not yet for dragging and drawing with the mouse. Not yet tried on Windows.
-- **“Done” is more than the model's word**: when PKM saw nothing happen, or a dialog is still open, the card says “Not checked” and what was missing.
 
 **It learns a program better**
 - **How deep**: three levels, five or all. Afterwards one line says whether more opens below, with *Go deeper*. *Learn all of this* on an area or a function goes down to its end. The bar says “Level 2 of 3” and about how long it still takes.
