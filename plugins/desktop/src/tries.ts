@@ -36,9 +36,10 @@ export class Tries {
   private asked = new Set<string>();
   constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask) {}
 
+  /** What the user has open is tried only after they said yes, once. */
   private async send(...actions: Array<Record<string, unknown>>) {
     if (!(await this.task.myTurn())) throw new Interrupted("the task is not PKM's to go on with now");
-    const r = await this.task.link.request<{ status: string; reason?: string }>("act", { actions: actions.map(a => "x" in a ? { ...a, space: "screen" } : a), speed: "fast" }, 60_000);
+    const r = await this.task.acts<{ status: string; reason?: string }>({ actions: actions.map(a => "x" in a ? { ...a, space: "screen" } : a), speed: "fast", in: -1 }, 60_000, true, true);
     if (r.status === "interrupted" || r.status === "paused") throw new Interrupted("the user took the mouse or the keyboard");
     if (r.status !== "completed") throw new Interrupted(r.reason ?? r.status);
   }

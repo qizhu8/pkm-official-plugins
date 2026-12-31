@@ -2062,14 +2062,14 @@ export class DesktopTask {
    * Actions for the helper. It types into no console (core/console.rs), for what is typed there runs and can do all he can; then he is asked, once for each
    * program and task, and No is what counts when he says nothing. After his Yes it goes on with the action that was refused; nothing before it is done again.
    */
-  async acts<T extends { status: string; reason?: string; results?: Array<Record<string, unknown>> | null }>(p: { actions: Array<Record<string, unknown>> } & Record<string, unknown>, ms: number, asks = true): Promise<T> {
+  async acts<T extends { status: string; reason?: string; results?: Array<Record<string, unknown>> | null }>(p: { actions: Array<Record<string, unknown>> } & Record<string, unknown>, ms: number, asks = true, atOnce = false): Promise<T> {
     // The keys are meant for the window that was in front when it last looked.
     const front = this.frame?.frontId;
     let r = await this.link.request<T>("act", { ...(front === undefined || p.in !== undefined ? {} : { in: front }), ...p }, ms);
     for (let n = 0; n < 6 && r.status === "denied"; n++) {
       const his = kept(r.reason), console = his ? null : /^CONSOLE: (.*?): (.*)$/s.exec(r.reason ?? "");
       if (!his && !console) break;
-      const at = Math.max(0, (r.results ?? []).findIndex(x => x.status !== "done")), yes = his ? await this.itsHis(his, asks) : await this.consoleToo(console![1], console![2], asks);
+      const at = Math.max(0, (r.results ?? []).findIndex(x => x.status !== "done")), yes = his ? await this.itsHis(his, asks, atOnce) : await this.consoleToo(console![1], console![2], asks);
       if (yes !== true) return { ...r, ...(yes.status ? { status: yes.status } : {}), reason: yes.why };
       if (this.final || !(await this.myTurn())) return { ...r, status: "paused", reason: "the task ended" };
       const rest = await this.link.request<T>("act", { ...p, actions: p.actions.slice(at) }, ms);
@@ -2097,15 +2097,16 @@ export class DesktopTask {
    * The next input would change a document that was there before the task, write over a file, or write something for a mere question. True: the task's own words
    * mean just that, or he said yes. The model is never the one who says so.
    */
-  private async itsHis(k: Kept, asks: boolean): Promise<true | { why: string; status?: string }> {
+  private async itsHis(k: Kept, asks: boolean, atOnce = false): Promise<true | { why: string; status?: string }> {
     const goal = this.record.goal, w = words(this.lang).his, name = k.is === "file" ? k.file : k.name, drop = k.is === "page" && !!k.drop, key = k.is === "file" ? `file ${name}` : `${drop ? "drop " : ""}${k.window} ${name}`, n = this.stopped.get(key) ?? 0;
     const allow = () => this.link.request("keep.allow", k.is === "file" ? { file: k.file || "*" } : { window: k.window, name: k.name, ...(drop ? { drop } : {}) }, 5000).then(() => true as const);
     if (k.is === "file" ? over(goal, k.file) : drop ? drops(goal) : !k.asks && means(goal, k.name)) return allow();
     this.stopped.set(key, n + 1);
     const shown = clean(name.split(/[\\/]/).at(-1) ?? "", 80) || (k.is === "page" ? k.app.replace(/\.exe$/i, "") : "");
     // A page of his: there is another way, and the model is told of it once.
-    if (drop && !n) return { why: `NOT DONE: this would throw away text in “${shown}” that was never saved, and it was there before this task. Press Cancel and leave it open. Only if the task cannot be done otherwise, say the same step again: then the user is asked` };
-    if (k.is === "page" && !n) return { why: k.asks ? "NOT DONE: the user only asked something, so nothing is written, typed or changed in any document. Answer in words with done"
+    if (drop && !n && !atOnce) return { why: `NOT DONE: this would throw away text in “${shown}” that was never saved, and it was there before this task. Press Cancel and leave it open. Only if the task cannot be done otherwise, say the same step again: then the user is asked` };
+    if (k.is === "page" && !n && !atOnce) return { why: k.asks ? "NOT DONE: the user only asked something, so nothing is written, typed or changed in any document. Answer in words with done"
+      : k.drag ? `NOT DONE: “${shown}” was there before this task, the task does not say that it is to be changed, and a click or a drag on it can draw in it or move something. Tools, colours and menus are free. To draw, work in a new, empty document (open with newWindow, or the program's New). To turn or move a view, use a button or a menu. Only if the task cannot be done otherwise, say the same step again: then the user is asked`
       : `NOT DONE: “${shown}” was there before this task and the task does not say that it is to be changed, so nothing in it is changed. Work in a new, empty document (open with newWindow, or the program's New). Only if the task cannot be done without changing this one, say the same step again: then the user is asked` };
     if (!asks || this.final) return { why: `NOT DONE: ${k.is === "file" ? `a file “${shown}” is there already, and only the user may let it be replaced` : `“${shown}” is the user's`}` };
     const said = await this.confirm({ level: "approve", kind: "unknown", label: fill(k.is === "file" ? w.file : drop ? w.drop : k.asks ? w.asks : w.page, { name: shown }), why: k.is === "file" ? w.fileWhy : drop ? w.dropWhy : w.pageWhy, his: true }, [], []);

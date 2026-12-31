@@ -55,10 +55,13 @@ pub fn content(d: &dyn Desktop) -> (Content, Option<u64>) {
 
 /// These keys only go somewhere, open or close something, copy or choose: nothing is another thing after them.
 pub fn quiet(chord: &[Key], in_page: bool) -> bool {
+    // Larger, smaller, as it was: only the view. In a text the same keys can be a hyphen or a small letter.
+    const VIEW: [Key; 7] = [Key::Vk(keys::VK_ADD), Key::Vk(keys::VK_OEM_PLUS), Key::Vk(0x6D), Key::Vk(0xBD), Key::Vk(0x30), Key::Char('+'), Key::Char('-')];
     let has = |v: u16| chord.contains(&Key::Vk(v));
     let (ctrl, alt) = (has(keys::VK_CONTROL), has(keys::VK_MENU));
     let rest: Vec<_> = chord.iter().filter(|k| !keys::is_modifier(**k)).collect();
     if rest.is_empty() || alt && !ctrl { return true }
+    if ctrl && !in_page && rest.iter().all(|k| VIEW.contains(k)) { return true }
     rest.iter().all(|k| match k {
         Key::Vk(0x1B | 0x21..=0x28 | 0x70..=0x7B | 0x2C) => true,
         Key::Vk(keys::VK_TAB | keys::VK_RETURN) => !in_page || ctrl,
@@ -90,6 +93,19 @@ fn saves(text: &str) -> bool { let t = low(text); t.len() < 600 && ["save", "保
 const CHANGES: [&str; 26] = ["cut", "paste", "delete", "clear", "erase", "undo", "redo", "bold", "italic", "underline", "save", "replace all", "remove", "insert", "format", "剪切", "粘贴", "删除", "清除", "撤销", "重做", "加粗", "保存", "全部替换", "插入", "移除"];
 pub fn changes(e: &Element) -> bool { let n = low(&e.name.replace(['&', '_'], "")); matches!(e.role.as_str(), "button" | "menu item" | "check box" | "split button") && CHANGES.iter().any(|c| n == *c || n.starts_with(&format!("{c} ")) || !c.is_ascii() && n.starts_with(c)) }
 
+/// What is dragged without changing the page.
+const HANDLES: [&str; 12] = ["slider", "scroll bar", "title bar", "button", "tab item", "thumb", "split button", "spinner", "header item", "menu item", "check box", "combo box"];
+/// What a paper is for Windows, when it is anything.
+const PAPERS: [&str; 7] = ["", "pane", "custom", "image", "group", "window", "unknown"];
+/// Nothing is on this paper; its edge may have a line of its own.
+fn blank(b: &super::frame::Bgra, r: super::Rect, c: [u8; 3]) -> bool {
+    let (w, h) = (b.width as i32, b.height as i32);
+    (r.y.max(0) + 4..(r.y + r.height).min(h) - 4).all(|y| (r.x.max(0) + 4..(r.x + r.width).min(w) - 4).all(|x| {
+        let i = ((y * w + x) * 4) as usize;
+        (0..3).all(|k| b.data[i + 2 - k].abs_diff(c[k]) < 12)
+    }))
+}
+
 /// For what has rules of its own: a drawing in PKM's window, a try of the mouse.
 pub static OFF: std::sync::Mutex<Keep> = std::sync::Mutex::new(Keep { on: false, asks: false, before: Vec::new(), mine: Vec::new(), shared: Vec::new(), drops: Vec::new(), files: Vec::new(), last: Vec::new(), front: None });
 
@@ -118,6 +134,39 @@ impl Keep {
         // Saved under a name, it is still the same: its text is as PKM left it.
         if let Some(at) = self.mine.iter().position(|(p, t)| p.window == page.window && t.is_some() && *t == text) { self.mine[at].0 = page; return None }
         say("full")
+    }
+    /// The page a drag, a line or a dot that begins at `p` would change, and why it may not be. On a slider, a bar or a title it changes none.
+    /// `click`: a click does so only on the bare paper of a picture, where a pen makes a dot and a bucket fills; in a text it puts the cursor there.
+    pub fn marks(&mut self, d: &mut dyn Desktop, p: super::Point, click: bool) -> Option<String> {
+        if !self.on { return None }
+        let f = d.front()?;
+        let (root, under) = (d.root_at(p), d.window_at(p));
+        if under.own || d.element_at(p).is_some_and(|e| HANDLES.contains(&e.role.as_str()) || click && !PAPERS.contains(&e.role.as_str())) { return None }
+        if root == f.id && f.id != f.main { return None }
+        // Its window may lie behind: the button brings it to the front and marks it at once.
+        let front = root == f.id || root == f.main;
+        let Some((main, w, rect)) = d.windows().into_iter().find(|(id, ..)| *id == if front { f.main } else { root }) else { return None };
+        let page = Page { window: main, name: document(&w.title, &w.app) };
+        let known = self.mine.iter().any(|(m, _)| *m == page);
+        if known || !self.before.contains(&page) { return None }
+        let (is, text) = if front { content(d) } else { (Content::Unknown, None) };
+        if click && matches!(is, Content::Full | Content::Empty) { return None }
+        let named = super::cover::file_like(&page.name);
+        let empty = match is {
+            Content::Full => false,
+            Content::Empty => true,
+            // A window that calls no document: a list, settings, a calculator.
+            _ if page.name.is_empty() && !super::cover::untitled(&w.title, &w.app) => return None,
+            Content::None | Content::Unknown => match d.capture(rect).ok().and_then(|b| super::paper::find(&b).map(|(r, c)| (blank(&b, r, c), r))) {
+                // A white picture that is a file is his as well.
+                Some((blank, r)) if r.contains(super::Point { x: p.x - rect.x, y: p.y - rect.y }) => blank && !named,
+                // No paper there: a view, a map, a list. Only a title that names a file says that something of his is open.
+                _ if named && !click => false,
+                _ => return None,
+            },
+        };
+        if empty && !self.asks { self.mine.push((page, text)); return None }
+        Some(format!("HIS: {main}\t{}\t{}\t{}", w.app, page.name, if self.asks { "asks" } else { "drag" }))
     }
     /// After an input: what stands in PKM's page now.
     pub fn after(&mut self, d: &dyn Desktop) {
@@ -194,6 +243,7 @@ mod tests {
         for k in [vec!["CTRL", "C"], vec!["CTRL", "A"], vec!["CTRL", "HOME"], vec!["ALT", "F4"], vec!["PAGEDOWN"], vec!["ESCAPE"]] { assert!(quiet(&key(&k), true), "{k:?}") }
         for k in [vec!["DELETE"], vec!["BACKSPACE"], vec!["CTRL", "V"], vec!["CTRL", "S"], vec!["CTRL", "Z"], vec!["ENTER"]] { assert!(!quiet(&key(&k), true), "{k:?}") }
         assert!(quiet(&key(&["ENTER"]), false));
+        assert!(quiet(&key(&["CTRL", "PLUS"]), false) && quiet(&key(&["CTRL", "0"]), false) && !quiet(&key(&["CTRL", "PLUS"]), true));
     }
     #[test]
     fn a_question_whether_to_replace_tells_the_file() {
@@ -233,5 +283,28 @@ mod tests {
         assert_eq!(k.refuses(&d), None);
         asks(&mut d, "Do you want to save changes?", &["Don't save", "Cancel"]);
         assert!(k.loses(&d, Some("Don't save")).is_some(), "his own unsaved words may be in it");
+    }    #[test]
+    fn the_mouse_marks_no_picture_of_his() {
+        let mut d = notepad("his.png - Paint", "");
+        d.windows[0].app = "mspaint.exe".into();
+        let r = d.windows[0].rect;
+        let at = super::super::Point { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        for e in d.windows[0].elements.iter_mut().filter(|e| e.role == "edit") { e.role = "pane".into() }
+        let mut k = Keep::default();
+        k.begin(true, false, &d);
+        assert!(k.marks(&mut d, at, false).is_some_and(|w| w.ends_with("his.png\tdrag")));
+        for e in d.windows[0].elements.iter_mut().filter(|e| e.role == "pane") { e.role = "slider".into() }
+        assert_eq!(k.marks(&mut d, at, false), None, "a slider is only moved");
+        for role in ["list item", "document", "edit"] {
+            for e in d.windows[0].elements.iter_mut().filter(|e| e.rect.contains(at)) { e.role = role.into() }
+            assert_eq!(k.marks(&mut d, at, true), None, "a click there marks nothing: {role}");
+        }
+        for e in d.windows[0].elements.iter_mut().filter(|e| e.rect.contains(at)) { e.role = "slider".into() }
+        for e in d.windows[0].elements.iter_mut().filter(|e| e.role == "slider") { e.role = "pane".into() }
+        k.allow_front(&d);
+        assert_eq!(k.marks(&mut d, at, false), None, "he said yes");
+        k.begin(true, false, &d);
+        d.windows[0].title = "new.png - Paint".into();
+        assert_eq!(k.marks(&mut d, at, false), None, "it was not there before");
     }
 }

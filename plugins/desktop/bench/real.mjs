@@ -7,6 +7,7 @@
 //   --minutes m     at most (10)                                              --model id    (claude-haiku-5.5)
 //   --manuals dir   what was learned is taken from there and kept there       --out dir     (.scratch-real/<program>-<time>)
 //   --ask main|stop what "he" answers when PKM asks: its main button, or Stop (main)
+//   --all 1        the timeline has every call to the helper, not only what presses and types
 //   --exam yes      with explore: only the exams of what the manual (--manuals) knows already
 //   --console yes  what is typed into a console of the program is allowed (no)
 //   --file path     put into his home first, as C:\<name>                     --lang en|zh-hans
@@ -81,7 +82,7 @@ async function lane(n, ai) {
       const began = Date.now(), quiet = !["act", "stretch.run", "pictures.draw", "programs.open", "session.begin", "session.end"].includes(op);
       try {
         const r = await link.request(op, p, ms);
-        if (!quiet) say(op, `${cut((p?.actions ?? []).map(brief).join("; ") || JSON.stringify(p), 300)} → ${r?.status ?? "ok"}${r?.reason ? ` (${cut(r.reason, 200)})` : ""}, ${Date.now() - began} ms`);
+        if (!quiet || flags.all && !/^(observe|panel|sim\.|texts|under)/.test(op)) say(op, `${cut((p?.actions ?? []).map(brief).join("; ") || JSON.stringify(p), 300)} → ${r?.status ?? "ok"}${r?.reason ? ` (${cut(r.reason, 200)})` : ""}, ${Date.now() - began} ms`);
         return r;
       } catch (error) { if (link.alive) say(op, `${cut(JSON.stringify(p), 200)} → ${cut(error.message, 200)}`); throw error; }
     } });
