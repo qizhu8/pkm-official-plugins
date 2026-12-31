@@ -2538,7 +2538,7 @@ mod tests {
         assert!(v.timer(Win::Pointer, 2400 + REST_MS + FADE_MS).contains(&Op::Hide(Win::Pointer)) && v.ink(Win::Pointer).is_none());
         // Animations off: it is there at once, and gone at once.
         assert_eq!(v.point(a, None, true, at(), 19_000).1, 0);
-        assert_eq!(v.point(b, Some(40), true, at(), 19_600).1, mark::LEAST_MS, "in a quick row it glides quickly, but it does");
+        assert_eq!(v.point(b, Some(mark::quick_row(40)), true, at(), 19_600).1, mark::LEAST_MS, "in a quick row it glides quickly, but it does");
         v.point(a, None, false, at(), 20_000);
         assert_eq!(v.point(b, None, false, at(), 20_100).1, 0);
         assert!(v.arrow.now(20_100) == b && v.timer(Win::Pointer, 20_100 + REST_MS).contains(&Op::Hide(Win::Pointer)));

@@ -38,8 +38,10 @@ const LETTERS: usize = 48;
 
 pub fn glide(distance: f64, most: Option<u64>) -> u64 {
     let ms = (GLIDE_MS.0 + (distance / 6.0) as u64).min(GLIDE_MS.1);
-    most.map_or(ms, |most| ms.min(most.max(LEAST_MS)))
+    most.map_or(ms, |most| ms.min(most))
 }
+/// In a quick row for somebody who looks on it glides quickly, but it does.
+pub fn quick_row(ms: u64) -> u64 { ms.max(LEAST_MS) }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Act {
