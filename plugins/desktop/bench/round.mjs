@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // One round over the real programs, for a version before it is handed over: every line is a run of real.mjs in this checkout.
 //   node plugins/desktop/bench/round.mjs --out <dir> [--only calculator,freecad] [--jobs 6] [--flanges 5] [--judge "<command>"]
-// --judge: called as `<command> F1 <file.FCStd>`; exit 0 right, and it says `made_with` (the FreeCAD exam's check.py). Without it a flange is not judged.
+// --judge: called as `<command> F1 <file.FCStd> --log <timeline.txt>`, exit 0: passed (the FreeCAD exam's check.py). Without it a flange is not judged.
 // Out comes <dir>/round.md: what each run says, and beside it what can be known without believing it.
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -32,11 +32,10 @@ function known(p, dir) {
     if (!file) facts.push("NOT PASSED: no file");
     else if (!judge) facts.push("saved, not judged");
     else {
-      let said = "", right = true;
-      try { said = execFileSync("sh", ["-c", `${judge} F1 "$1"`, "sh", path.join(dir, "home", file)], { encoding: "utf8" }); } catch (error) { right = false; said = String(error.stdout); }
-      // Right in shape, and not made by the tools of the program: by a line of code.
-      const tools = /'made_with': \[([^\]]*)\]/.exec(said)?.[1] ?? "";
-      facts.push(right && tools ? `PASSED (${tools})` : right ? "NOT PASSED: right shape, no tool of the program was used" : "NOT PASSED: wrong shape");
+      // 0 is the only pass: the right shape, made with the tools of the program. The timeline shows whether code was typed.
+      let said = "", code = 0;
+      try { said = execFileSync("sh", ["-c", `${judge} F1 "$1" --log "$2"`, "sh", path.join(dir, "home", file), path.join(dir, "timeline.txt")], { encoding: "utf8" }); } catch (error) { code = error.status; said = String(error.stdout); }
+      facts.push(code ? `NOT PASSED: ${said.split("\n")[0]}` : `PASSED (${/'made_with': \[([^\]]*)\]/.exec(said)?.[1] ?? ""})`);
     }
   }
   return { says: result[0] ?? "nothing", cost: result.at(-1) ?? "", facts };
