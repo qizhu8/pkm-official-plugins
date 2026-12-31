@@ -13,8 +13,12 @@ const load = async file => { const m = await import(pathToFileURL(file).href); r
 export async function copilot() {
   if (!pkmRepo) throw new Error("needs a built PKM checkout: set PKM_REPO");
   const dir = path.join(pkmRepo, "plugins/model-copilot"), { createPlugin, locateRuntime } = await load(path.join(dir, "dist/index.js"));
-  const at = locateRuntime({ sdkPath: "", cliPath: "" }, { home: os.homedir(), pathDirs: (process.env.PATH ?? "").split(path.delimiter), execPath: process.execPath, platform: process.platform, arch: process.arch, moduleUrl: null });
+  const at = locateRuntime({ sdkPath: process.env.PKM_COPILOT_SDK ?? "", cliPath: process.env.PKM_COPILOT_CLI ?? "" }, { home: os.homedir(), pathDirs: (process.env.PATH ?? "").split(path.delimiter), execPath: process.execPath, platform: process.platform, arch: process.arch, moduleUrl: null });
   if (!at) throw new Error("the Copilot CLI is not on this computer (npm install -g @github/copilot)");
+  // The program itself starts the newest version it has loaded, which may speak another protocol than the SDK beside it (1.0.67 and 1.0.129).
+  // Its index.js is the version of that SDK.
+  const own = path.join(path.dirname(at.sdk), "../index.js");
+  if (at.source === "copilot-cli" && fs.existsSync(own)) { at.cli = own; process.env.COPILOT_AUTO_UPDATE = "false"; }
   const sdk = await load(at.sdk), home = fs.mkdtempSync(path.join(os.tmpdir(), "cp-"));
   const client = new sdk.CopilotClient({ mode: "empty", useLoggedInUser: true, logLevel: "error", baseDirectory: home, workingDirectory: home, ...(at.cli && sdk.RuntimeConnection ? { connection: sdk.RuntimeConnection.forStdio({ path: at.cli }) } : {}) });
   const dispose = async () => { await client.stop().catch(() => undefined); fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 }); };
@@ -23,8 +27,8 @@ export async function copilot() {
     if (!(await client.getAuthStatus()).isAuthenticated) throw new Error("Copilot is not signed in on this computer (copilot login)");
   } catch (error) { await dispose(); throw error; }
   // PKM's plugin brings a token of its own to every session; here the runtime uses its sign-in instead.
-  const NONE = "signed-in", own = config => { const { gitHubToken: _, ...rest } = config ?? {}; return rest; };
-  const signedIn = new Proxy(client, { get: (c, k) => k === "createSession" ? config => c.createSession(own(config)) : k === "rpc" ? { ...c.rpc, models: { list: p => c.rpc.models.list(own(p)) } } : typeof c[k] === "function" ? c[k].bind(c) : c[k] });
+  const NONE = "signed-in", bare = config => { const { gitHubToken: _, ...rest } = config ?? {}; return rest; };
+  const signedIn = new Proxy(client, { get: (c, k) => k === "createSession" ? config => c.createSession(bare(config)) : k === "rpc" ? { ...c.rpc, models: { list: p => c.rpc.models.list(bare(p)) } } : typeof c[k] === "function" ? c[k].bind(c) : c[k] });
   const { provides } = JSON.parse(fs.readFileSync(path.join(dir, "pkm-plugin.json"), "utf8"));
   const manifest = { schema: "pkm.plugin/v3", id: "pkm.model-copilot", name: "GitHub Copilot", description: "a real model", version: "1.0.0", apiVersion: 3, runtime: "node", entry: "index.js",
     provides: { capabilities: { "pkm.model": provides.capabilities["pkm.model"] } }, requires: { capabilities: { "pkm.settings": 1 } }, files: {} };
