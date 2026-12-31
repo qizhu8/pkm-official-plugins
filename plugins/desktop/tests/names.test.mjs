@@ -44,3 +44,13 @@ test("while a program is learned no word of what is open there goes to a model; 
 test("only the program, its maker and what a function is called is asked on the web", () => {
   for (const [q, is] of [["Microsoft Paint keyboard shortcuts", "Microsoft Paint keyboard shortcuts"], ["Microsoft Paint how to: Save as .png", "Microsoft Paint how to: Save as .png"], ["Writer how to: Open “My diary”", "Writer how to: Open"], ["Writer how to: Print C:\\Users\\anna\\tax.pdf", "Writer how to: Print"], ["Writer how to: Mail it to anna@example.org", "Writer how to: Mail it to"], ["Writer how to: Export tax-2026.pdf again", "Writer how to: Export again"], ["this program help: all tools", null]]) assert.equal(askable(q), is, q);
 });
+test("a window that does not belong to the task: the model hears neither its title nor what is in it", { skip, timeout: 40_000 }, async t => {
+  const wait = () => act("Wait", [{ type: "wait", ms: 1 }]);
+  const env = await setup(t, [wait, async () => { await env.helper().request("sim.scene", { show: "things", app: "writer.exe", title: "Private diary - Writer", things: THINGS }); return wait(); }, wait, () => ({ name: "done", arguments: { status: "done", summary: "Done." } })]);
+  const { taskId } = await env.start("Read my mail", { apps: ["OUTLOOK.EXE"] });
+  await env.click("grant", "allow");
+  await env.until(taskId, x => ["done", "failed", "stopped"].includes(x.state) || x.steps.length >= 3, 20_000);
+  const told = JSON.stringify(env.model.state.sent);
+  assert.match(told, /writer\.exe is not one of the apps/, "it was in front");
+  assert.ok(!/Private diary|Blue Heron|Letter to Anna/.test(told), told.slice(Math.max(0, told.search(/Private diary|Blue Heron|Letter to Anna/) - 300)).slice(0, 700));
+});

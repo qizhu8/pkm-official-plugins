@@ -324,7 +324,8 @@ Slack, browsers) notice that. VS Code may then show *Screen Reader Optimized* an
   its elements tell where they stand; of other windows only the title is known. A dialog in front of a name is not covered with it, and is
   itself called by what it is for, unless its title has the name of a file. **Not covered**: what a program draws itself without telling it, and
   names inside a document's own text. While a program is learned these names are left out of the words for the model, too. In a task of yours the
-  list of elements still has them: PKM could not open or choose a file otherwise.
+  list of elements still has them: PKM could not open or choose a file otherwise. Never told: the file name of a viewer that is packed with your model,
+  and the title of a window that does not belong to the task.
 - **A question for the web** has the program, its maker and what a function is called: no names of files, people or documents, no paths, nothing in quotes.
 - Of a window PKM may not touch it gets neither contents nor a picture of its own.
 - The task record and audit keep words and numbers only: goal, intent of each step, action kinds and targets, review
