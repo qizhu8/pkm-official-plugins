@@ -19,6 +19,7 @@ import { quick, Sweep } from "./sweep.js";
 import { type By, change1, type Fn, idOf, learn, manual, prove, setData } from "./store.js";
 import { Halt, Lost, type Need, needOf, reasonOf, Interrupted, type Plan, type Say, Stage, type Thing, type Tried } from "./trial.js";
 import { fill, words } from "./text.js";
+import { timeLine, type Timeline } from "./timeline.js";
 import { callUsage, estimateInput } from "./usage.js";
 
 export type Mode = "own" | "with";
@@ -30,7 +31,7 @@ export interface Session {
   /** The one question that is open: he has to clear something. */ asks?: { id: string; text: string; buttons: Array<{ id: string; label: string; main?: boolean }> } | null;
   /** In a document of his that it was allowed to use something is left that was not there. */ changed?: true;
   things: number; /** Proven when it began, and what this run added; `known`: the look of the last time was good. */ before: number; fresh: number; confirmed: number; known?: true; look?: true; /** Credits for each function proven for the first time. */ each?: number; /** Of all harmless controls, how many a proven function uses, how many were tried at all, and which nobody used. */ cover?: Cover & { tried: number }; /** A small task to try it with. */ example?: { en: string; zh?: string }; /** Where nothing was tried yet, for him to choose. */ next?: string[]; /** Two ways did not work: only when he says so. */ given?: number;
-  items: Item[]; /** What is needed to repair it: names, never pictures. */ log: Array<Record<string, unknown>>;
+  items: Item[]; /** What is needed to repair it: names, never pictures. */ log: Array<Record<string, unknown>>; /** Where the time went, in seconds. */ time?: ReturnType<Timeline["told"]> & Record<string, unknown>;
 }
 /** The other way: gets the same session and stage, and gives control back when he says "Go on by yourself". */
 export interface With { begin(s: Session, stage: Stage, frame: Frame): Promise<void> }
@@ -187,8 +188,8 @@ export class Explorer {
   private async sum() {
     const s = this.session;
     this.note("looks", { ...this.stage.looks });
-    const secs = (n: number) => Math.round(n / 100) / 10, all = (s.endedAt ?? Date.now()) - s.startedAt, c = this.stage.clock;
-    this.note("time in seconds", { all: secs(all), "only the model": secs(this.alone), ...Object.fromEntries(Object.entries(c).map(([k, v]) => [k, secs(v)])), rest: secs(all - this.alone - c.hands - c.elements - c.pictures - c.waits), tries: s.items.reduce((n, i) => n + i.tries, 0), "functions a minute": Math.round(s.fresh / all * 600_000) / 10, papers: this.stage.papers, cleanings: this.stage.cleanings });
+    const all = (s.endedAt ?? Date.now()) - s.startedAt;
+    s.time = { ...this.stage.time.told(all, this.alone), tries: s.items.reduce((n, i) => n + i.tries, 0), perMinute: Math.round(s.fresh / all * 600_000) / 10, papers: this.stage.papers, cleanings: this.stage.cleanings };
     if (s.fresh) s.each = s.spent / s.fresh / NANO;
     if (!this.stage.things.length) return;
     // What came into sight while it was tried belongs to the program, too.
@@ -523,6 +524,6 @@ class Limit extends Error { constructor() { super("limit"); } }
 export function copyOf(session: Session, plugin: string): string {
   const s = masked(session);
   const n = (state: Item["state"]) => s.items.filter(i => i.state === state).length;
-  return [`PKM Desktop Control ${session.plugin ?? plugin}: learn ${s.title} (${s.app})`, `${s.state}${s.why ? ` (${s.why})` : ""}. ${n("proven")} of ${s.items.length} proven, ${n("partly")} not seen, ${n("absent")} not there, ${n("not-tried")} not tried, ${n("blocked")} could not be done. New ${s.fresh}, confirmed ${s.confirmed}, before ${s.before}${s.cover ? `. ${s.cover.used} of ${s.cover.of} buttons used, ${s.cover.tried} tried; by level ${s.cover.levels.map(l => `${l.used}/${l.of}`).join(", ")}` : ""}${s.each !== undefined ? `, ${s.each.toFixed(3)} credits for each new one` : ""}. ${(s.spent / NANO).toFixed(3)} of ${s.limit / NANO} credits${s.unpriced ? " (the source does not tell all)" : ""}, ${s.calls} calls, ${Math.round(((s.endedAt ?? Date.now()) - s.startedAt) / 1000)} s, ${s.things} controls, ${s.model}`,
+  return [`PKM Desktop Control ${session.plugin ?? plugin}: learn ${s.title} (${s.app})`, `${s.state}${s.why ? ` (${s.why})` : ""}. ${n("proven")} of ${s.items.length} proven, ${n("partly")} not seen, ${n("absent")} not there, ${n("not-tried")} not tried, ${n("blocked")} could not be done. New ${s.fresh}, confirmed ${s.confirmed}, before ${s.before}${s.cover ? `. ${s.cover.used} of ${s.cover.of} buttons used, ${s.cover.tried} tried; by level ${s.cover.levels.map(l => `${l.used}/${l.of}`).join(", ")}` : ""}${s.each !== undefined ? `, ${s.each.toFixed(3)} credits for each new one` : ""}. ${(s.spent / NANO).toFixed(3)} of ${s.limit / NANO} credits${s.unpriced ? " (the source does not tell all)" : ""}, ${s.calls} calls, ${Math.round(((s.endedAt ?? Date.now()) - s.startedAt) / 1000)} s, ${s.things} controls, ${s.model}`, ...(s.time ? [timeLine(s.time)] : []),
     ...s.items.map(i => `- [${i.state}] ${i.area} › ${i.name}: ${i.saw ?? ""}${i.why && i.why !== i.saw ? ` | ${i.why}` : ""}${i.ms ? ` (${i.ms} ms, ${i.tries}×)` : ""}`), "", JSON.stringify(s)].join("\n");
 }
