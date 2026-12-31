@@ -424,11 +424,10 @@ impl Painting<'_> {
         }
         let rate = self.pace()?;
         // Until then it draws; the last of the time is for looking at it. Finding out how broad its pens are and how fast it takes strokes counts as well, but on a
-        // busy computer a short time would be over before the first stroke: more than half of it is always for drawing.
-        let from = now();
-        let end = (began + seconds * 1000 - 500).max(from + seconds * 600);
-        let part = |of: f64| from + ((end - from) as f64 * of) as u64;
-        let most = |rate: f64| (rate * end.saturating_sub(now()) as f64 / 1000.0 * 0.9) as usize;
+        // busy computer a short time would be over before the first stroke: from where it begins to draw, more than half of it is always left.
+        let end = began + seconds * 1000 - 500;
+        let enough = |end: u64| end.max(now() + seconds * 600);
+        let most = |rate: f64, end: u64| (rate * end.saturating_sub(now()) as f64 / 1000.0 * 0.9) as usize;
         let mut count = 0;
         let mut planned = None;
         let takes;
@@ -452,12 +451,13 @@ impl Painting<'_> {
                     b.known = b.takes;
                     self.covers(&mut b, &p, &under)?;
                 }
+                let mixes = sheet.is_none() && styles::mixing(pic, &lit, &plain, &self.paper()?, most(b.rate, enough(end)));
                 // The shares are of the time in which it draws, not of what measuring and computing took.
-                let drawing = now().min(end);
+                let (end, drawing) = (enough(end), now());
                 let part = |of: f64| drawing + ((end - drawing) as f64 * of) as u64;
                 if let Some(s) = &sheet {
                     if !goes_on && h.fill.is_some() {
-                        let a = art::outlines(&under, &p, most(b.rate));
+                        let a = art::outlines(&under, &p, most(b.rate, end));
                         count += self.strokes(&mut b, &a.strokes, part(0.4))?;
                         for until in [0.5, 0.55] {
                             let fills = a.fills(&p, &self.paper()?);
@@ -472,11 +472,11 @@ impl Painting<'_> {
                     meant = Some(whole);
                     let lines = b.takes.fits(&own);
                     count += self.strokes(&mut b, &lines, end)?;
-                } else if !styles::mixing(pic, &lit, &plain, &self.paper()?, most(b.rate)) {
+                } else if !mixes {
                     count += self.paints(&mut b, &plain, pic, end)?;
                 } else {
                     if !goes_on { count += self.paints(&mut b, &p, &under, part(0.18))?; }
-                    for d in styles::dots(&lit, &p, most(b.rate)) {
+                    for d in styles::dots(&lit, &p, most(b.rate, end)) {
                         // What did not arrive is looked for and set once more.
                         for _ in 0..3 {
                             let all = d.strokes(pic, &palette, &self.paper()?);
@@ -511,8 +511,10 @@ impl Painting<'_> {
                     b.known = b.takes;
                     self.covers(&mut b, &p, pic)?;
                 }
+                let (end, drawing) = (enough(end), now());
+                let part = |of: f64| drawing + ((end - drawing) as f64 * of) as u64;
                 if lines {
-                    let a = art::outlines(pic, &p, most(b.rate));
+                    let a = art::outlines(pic, &p, most(b.rate, end));
                     count += self.strokes(&mut b, &a.strokes, part(0.55))?;
                     // From here on by what is really on the paper. The second time what the lines cut off.
                     for until in [0.7, 0.75] {
@@ -524,7 +526,7 @@ impl Painting<'_> {
                 takes = b.takes;
             }
             "sketch" => {
-                let own = art::sketch(pic, most(rate));
+                let own = art::sketch(pic, most(rate, end));
                 let fit = Fit::new(&own, has.as_ref());
                 let p = fit.plan(&own);
                 let tools = studio.tools(self.desktop, &p.palette, &p.pens, p.ink).map_err(End::Broken)?;
@@ -541,6 +543,8 @@ impl Painting<'_> {
                         self.strokes(&mut b, &white.whole(pic, None), u64::MAX)?;
                     }
                 }
+                let (end, drawing) = (enough(end), now());
+                let part = |of: f64| drawing + ((end - drawing) as f64 * of) as u64;
                 // The contours first, those of the main things before all others. They are long, and what gets lost in one shows: it is looked for and drawn again.
                 let lines = b.takes.fits(&p.strokes);
                 let n = self.strokes(&mut b, &lines, part(0.5))?;
@@ -559,10 +563,10 @@ impl Painting<'_> {
                 let right = art::as_planned(&p, &lines[..n], &self.paper()?);
                 let mut sent = lines[..n].to_vec();
                 // Hatching is planned once for the time that is left: a second plan over the first would be too dark.
-                let mut layers = art::hatching(pic, &own, most(b.rate), self.seed, fit.thin(), None);
+                let mut layers = art::hatching(pic, &own, most(b.rate, end), self.seed, fit.thin(), None);
                 while !layers.is_empty() && now() < end {
                     // Slower than when it was planned: the light layers alone would be a pale picture. What is still missing is planned again for the time there is.
-                    if (most(b.rate) as f64) < art::cost(&layers) as f64 * 0.8 { layers = art::hatching(pic, &own, most(b.rate), self.seed, fit.thin(), Some(&self.paper()?)); }
+                    if (most(b.rate, end) as f64) < art::cost(&layers) as f64 * 0.8 { layers = art::hatching(pic, &own, most(b.rate, end), self.seed, fit.thin(), Some(&self.paper()?)); }
                     let all = b.takes.fits(&fit.strokes(layers.clone()));
                     let more = self.strokes(&mut b, &all, (now() + 2000).min(end))?;
                     if more == 0 { break; }
