@@ -114,7 +114,7 @@ export async function openDisplay({ programs = Object.keys(PROGRAMS), width = 16
     const sockets = "/tmp/.X11-unix", walls = [tools.walls, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", at("tmp"), "/tmp", "--ro-bind", sockets, sockets, "--tmpfs", os.homedir(), "--bind", dir, dir, "--chdir", home, "--"];
     const listed = programs.map(p => PROGRAMS[p]).filter(p => fs.existsSync(p.at)).map(({ at: _, home: __, large: ___, env: own = {}, ...p }) => ({ ...p, run: [...walls.slice(0, -1), ...Object.entries(own).flatMap(([k, v]) => ["--setenv", k, v]), "--", ...p.run] }));
     return {
-      dir, home, env, close, log: () => fs.readFileSync(at("log"), "utf8"),
+      dir, home, env, close, log: () => fs.readFileSync(at("log"), "utf8"), listed: () => listed,
       /** The helper on this display, as the plugin's link. `more`: only for this one. */
       link: async (bin, more = {}) => { const l = stdioLink(bin, [], { backend: "x11", env: { ...env, ...more, PKM_DESKTOP_X11_PROGRAMS: JSON.stringify(listed), ...(nameless ? { PKM_DESKTOP_X11_NAMELESS: "1" } : {}) } }); await l.ready; return l; },
     };

@@ -9,7 +9,7 @@ use super::motion::{self, Speed};
 use super::open::{self, Verdict};
 use super::screens::{self, Monitor};
 use super::mark::Act;
-use super::{policy, Button, Desktop, Point, Rect, WindowInfo};
+use super::{policy, Button, Desktop, Element, Point, Rect, WindowInfo};
 use serde_json::{json, Value};
 
 /// The picture the model saw: which part of the desktop, and how many pixels it has. Both directions have their own
@@ -56,6 +56,10 @@ pub struct Context<'a> {
     pub only: &'a [String],
     /// Programs in whose consoles the user lets this task type.
     pub consoles: &'a [String],
+    /// What is the user's and what is PKM's among documents and files (his.rs).
+    pub keep: &'a std::sync::Mutex<super::his::Keep>,
+    /// The window in front when the agent last looked: the first keys are meant for it.
+    pub front: Option<isize>,
     pub interrupt: &'a Interrupt,
     pub map: Mapping,
     /// The screens when the agent last looked. Once they changed, no point it knows is right any more.
@@ -145,6 +149,9 @@ struct Run<'a, 'd> {
     /// What came of typing (`compared`).
     typed: Option<Value>,
     at: usize,
+    /// The window the next keys are meant for, and the windows there were when PKM last did something: one that came since is of its doing.
+    meant: std::cell::Cell<Option<isize>>,
+    opened: std::cell::RefCell<Option<Vec<isize>>>,
 }
 
 impl Run<'_, '_> {
@@ -293,6 +300,7 @@ impl Run<'_, '_> {
             }
             self.check()?;
             self.pointer_ok(p)?;
+            if i == 0 && b == Button::Left && self.desktop.front().is_some_and(|f| f.area.contains(p)) { self.press_ok(self.desktop.element_at(p).as_ref())?; }
             self.sent = true;
             self.desktop.button(b, true);
             self.held_buttons.push(b);
@@ -338,6 +346,33 @@ impl Run<'_, '_> {
             return Err(Halt::Handoff("password".into(), "this is a password field: please type it yourself".into(), Some(window)));
         }
         Ok(window)
+    }
+
+    /// Before anything that changes what is in the window in front: it is PKM's page, or the user allows it.
+    fn keep_ok(&self) -> Result<(), Halt> {
+        // A console has its own question (console_ok), and is no page.
+        if self.desktop.focused().and_then(|e| super::console::is(&e, None)).is_some() { return Ok(()) }
+        let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).refuses(&*self.desktop);
+        why.map_or(Ok(()), |w| Err(Halt::Outside(w)))
+    }
+
+    /// Before a button is pressed: it writes over no file of the user, and changes no page of theirs.
+    fn press_ok(&self, e: Option<&Element>) -> Result<(), Halt> {
+        let Some(e) = e else { return Ok(()) };
+        let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).overwrites(&*self.desktop, Some(&e.name));
+        if let Some(w) = why { return Err(Halt::Outside(w)) }
+        if super::his::changes(e) { self.keep_ok() } else { Ok(()) }
+    }
+
+    /// Before keys: the window in front is the one they are meant for. One that came meanwhile, by itself or by the user's hand, gets none.
+    fn front_ok(&self) -> Result<(), Halt> {
+        if !self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).on { return Ok(()) }
+        let (Some(f), Some(meant)) = (self.desktop.front(), self.meant.get()) else { return Ok(()) };
+        if f.id == meant || f.main == meant || self.opened.borrow().as_ref().is_some_and(|was| !was.contains(&f.id)) { return Ok(()) }
+        // Asked for in the step before, it came after that one was over. A dialog nobody has seen yet is not meant.
+        { let k = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()); if k.front == Some(f.id) || f.id == f.main && !k.last.is_empty() && !k.last.contains(&f.id) { return Ok(()) } }
+        let title = self.desktop.foreground().title;
+        Err(Halt::Failed(format!("FRONT: “{title}” came to the front meanwhile, so this did not go there: nothing was sent. Look, and bring the window that is meant to the front")))
     }
 
     /// What is typed into a console runs: only where the user has allowed it for this task.
@@ -589,6 +624,7 @@ impl Run<'_, '_> {
                 if let (Some(w), Some(h)) = (a["size"][0].as_i64().filter(|w| (1..700).contains(w)), a["size"][1].as_i64().filter(|h| (1..300).contains(h))) {
                     (self.ctx.on_act)(Act::Aim(Rect { x: p.x - w as i32 / 2, y: p.y - h as i32 / 2, width: w as i32, height: h as i32 }), 0);
                 }
+                self.press_ok(Some(&Element { role: a["role"].as_str().unwrap_or("").into(), name: a["name"].as_str().unwrap_or("").into(), ..Default::default() }))?;
                 self.sent = true;
                 let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
                 self.desktop.press_element(p, &s("role"), &s("name"), &s("id")).map_err(Halt::Failed)?;
@@ -607,6 +643,7 @@ impl Run<'_, '_> {
                 if let Some(name) = there.as_ref().filter(|_| text.is_some() && !self.ctx.consoles.iter().any(|a| a.eq_ignore_ascii_case(&app))).and_then(|e| super::console::is(e, None)) {
                     return Err(Halt::Outside(format!("CONSOLE: {app}: {name}")));
                 }
+                if text.is_some() { self.keep_ok()?; } else { self.press_ok(there.as_ref())?; }
                 self.sent = true;
                 let is = self.desktop.by_name(p, text);
                 (self.ctx.on_target)(None);
@@ -654,8 +691,10 @@ impl Run<'_, '_> {
                 Ok(())
             }
             "type" => {
+                self.front_ok()?;
                 let mut seen = self.keyboard_ok(true)?;
                 self.console_ok()?;
+                self.keep_ok()?;
                 let text = a["text"].as_str().unwrap_or("");
                 let was = self.desktop.field_text();
                 let exact = a["exact"] == true;
@@ -696,8 +735,20 @@ impl Run<'_, '_> {
                 // Start opens over any window; PKM does nothing in the one below it.
                 let start = keys::opens_start(&chord) && self.held_keys.is_empty();
                 let mut seen = if start { self.desktop.foreground() } else { self.keyboard_ok(typing)? };
+                if !start { self.front_ok()?; }
                 if !super::console::harmless(&chord) {
                     self.console_ok()?;
+                }
+                if !start && self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).on {
+                    let in_page = self.desktop.focused().is_some_and(|e| e.role == "document" || e.role == "edit" && e.rect.height > 60);
+                    let all: Vec<Key> = self.held_keys.iter().chain(&chord).copied().collect();
+                    if !super::his::quiet(&all, in_page) { self.keep_ok()?; }
+                    // Enter, the space bar and a letter with Alt press a button as well.
+                    let presses = chord.iter().any(|k| matches!(k, Key::Vk(keys::VK_RETURN | keys::VK_SPACE))) || all.contains(&Key::Vk(keys::VK_MENU));
+                    if presses && !in_page {
+                        let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).overwrites(&*self.desktop, None);
+                        if let Some(w) = why { return Err(Halt::Outside(w)) }
+                    }
                 }
                 (self.ctx.on_act)(Act::Keys(keys::caps(&names)), 0);
                 // A letter alone is a shortcut of the program, not the beginning of a word.
@@ -817,6 +868,9 @@ impl Run<'_, '_> {
             let Some(is) = self.desktop.field_text() else { return Ok(()) };
             let v = compared(&was, text, &is);
             let same = v["same"] == true;
+            let mut v = v;
+            // Into a page, not into a field of a dialog: it has to stand there at the end, too.
+            if self.desktop.focused().is_some_and(|e| e.role == "document" || e.role == "edit" && e.rect.height > 60) { v["page"] = json!(true); }
             self.typed = Some(v);
             if same {
                 break;
@@ -935,16 +989,24 @@ pub fn point_of(map: &Mapping, a: &Value) -> Option<Point> {
 }
 
 pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outcome {
-    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false, framed: Default::default(), found: false, kin: Vec::new(), unseen: None, typed: None, at: 0 };
+    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false, framed: Default::default(), found: false, kin: Vec::new(), unseen: None, typed: None, at: 0, meant: std::cell::Cell::new(ctx.front), opened: Default::default() };
     let mut results = Vec::new();
     for (index, a) in actions.iter().enumerate() {
         let kind = a["type"].as_str().unwrap_or("?").to_string();
         (run.sent, run.found, run.unseen, run.typed, run.at) = (false, false, None, None, 0);
         // What was chosen before it is typed is to be replaced: then the whole field is what was typed, or the next button must not be pressed.
         let instead = kind == "type" && actions[..index].iter().rfind(|b| b["type"] != "wait").is_some_and(chooses_all);
+        let hands = !matches!(kind.as_str(), "wait" | "annotate" | "annotate_clear" | "move");
+        let there = (hands && ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).on).then(|| run.desktop.windows().into_iter().map(|(id, ..)| id).collect::<Vec<_>>());
         let did = run.one(a).and_then(|_| if instead { run.whole(a["text"].as_str().unwrap_or("")) } else { Ok(()) });
         match did {
             Ok(()) => {
+                if there.is_some() {
+                    run.meant.set(run.desktop.front().map(|f| f.id));
+                    { let mut k = ctx.keep.lock().unwrap_or_else(|e| e.into_inner()); k.last = there.clone().unwrap_or_default(); k.front = run.meant.get(); }
+                    *run.opened.borrow_mut() = there;
+                    if matches!(kind.as_str(), "type" | "keypress" | "fill_name" | "key_up" | "click") { ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).after(&*run.desktop) }
+                }
                 let mut r = json!({ "index": index, "type": kind, "status": "done" });
                 if run.found {
                     r["found"] = json!(true);
@@ -1078,7 +1140,7 @@ mod tests {
 
     fn ctx<'a>(interrupt: &'a Interrupt, blocked: &'a [String]) -> Context<'a> {
         static ONE: std::sync::OnceLock<Vec<Monitor>> = std::sync::OnceLock::new();
-        Context { speed: Speed::Fast, pace: Pace::default(), pause: &|_| {}, blocked, allowed: &[], only: &[], consoles: &[], interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
+        Context { speed: Speed::Fast, pace: Pace::default(), pause: &|_| {}, blocked, allowed: &[], only: &[], consoles: &[], keep: &super::super::his::OFF, front: None, interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
             point: &|_| 0, on_drag: &|_| {}, on_act: &|_, _| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, kin: &|_| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
     }
 

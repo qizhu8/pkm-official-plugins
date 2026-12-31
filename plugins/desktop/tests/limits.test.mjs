@@ -8,8 +8,8 @@ const { chromium } = await import(process.env.PKM_PLAYWRIGHT ?? createRequire(im
 
 const call = (name, args) => () => ({ name, arguments: args }), finish = call("done", { status: "done", summary: "Finished." });
 const look = call("look", { what: "window" });
-async function begin(t, script, { start = {}, ...options } = {}) {
-  const env = await setup(t, script, options), { taskId } = await env.start("Look at it", start);
+async function begin(t, script, { start = {}, goal = "Look at it", ...options } = {}) {
+  const env = await setup(t, script, options), { taskId } = await env.start(goal, start);
   await env.click("grant", "allow");
   return { ...env, taskId, over: () => env.until(taskId, x => ["done", "failed", "stopped"].includes(x.state)) };
 }
@@ -80,7 +80,7 @@ test("the same step from the same screen is not done a second time, and three ti
   assert.deepEqual([end.state, end.steps.length], ["failed", 1], JSON.stringify(end.steps.map(s => s.intent)));
   assert.match(env.model.state.seen.join(" "), /you did this before, and it led to nothing new/);
   // Typing goes on, although a letter is hardly seen.
-  const typed = await begin(t, [() => act("Write", [{ type: "focus_app", app: "notepad" }, { type: "type", text: "a" }]), () => act("Write more", [{ type: "type", text: "b" }]), () => act("Write more", [{ type: "type", text: "b" }]), finish]);
+  const typed = await begin(t, [() => act("Write", [{ type: "focus_app", app: "notepad" }, { type: "type", text: "a" }]), () => act("Write more", [{ type: "type", text: "b" }]), () => act("Write more", [{ type: "type", text: "b" }]), finish], { goal: "Write in the note that is open" });
   const wrote = await typed.over();
   assert.deepEqual(wrote.steps.map(s => s.status), ["completed", "completed", "completed"]);
 });

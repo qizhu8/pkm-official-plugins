@@ -90,7 +90,8 @@ export class Explorer {
   private note(what: string, more: Record<string, unknown> = {}) { this.session.log.push({ t: Date.now() - this.session.startedAt, what, ...masked(more) }); }
   private is(state: Session["state"], why?: string) {
     // The bar at the program says it from the first moment.
-    this.task.doing(state === "opens" ? { kind: "open", what: this.session.title } : state === "looks" ? { kind: "look" } : state === "thinks" ? { kind: "think" } : null);
+    // Each try says itself what it does; until the first one nothing else is said in between.
+    if (state !== "tries") this.task.doing(state === "opens" ? { kind: "open", what: this.session.title } : state === "looks" ? { kind: "look" } : state === "thinks" ? { kind: "think" } : null);
     this.session.state = state; if (why) this.session.why = why; this.changed(); }
 
   /** He may change his mind while it runs; below what is spent already, it stops before the next function. */

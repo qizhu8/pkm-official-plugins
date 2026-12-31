@@ -1384,7 +1384,7 @@ mod tests {
     }
 
     fn plain<'a>(interrupt: &'a Interrupt, screens: &'a [super::super::screens::Monitor]) -> Context<'a> {
-        Context { speed: super::super::motion::Speed::Fast, pace: Default::default(), pause: &|_| {}, blocked: &[], allowed: &[], only: &[], consoles: &[], interrupt, map: Default::default(), screens, within: None, point: &|_| 0, on_drag: &|_| {}, on_act: &|_, _| {},
+        Context { speed: super::super::motion::Speed::Fast, pace: Default::default(), pause: &|_| {}, blocked: &[], allowed: &[], only: &[], consoles: &[], keep: &super::super::his::OFF, front: None, interrupt, map: Default::default(), screens, within: None, point: &|_| 0, on_drag: &|_| {}, on_act: &|_, _| {},
             on_target: &|_| {}, home: None, opening: &|_, _| {}, kin: &|_| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
     }
 

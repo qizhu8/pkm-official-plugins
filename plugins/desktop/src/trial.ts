@@ -443,6 +443,7 @@ export class Stage {
     [this.his, this.hisLook] = [one.text, one.look]; this.left = 0; this.lastText = one.text;
     this.title = ((await this.windows()).find(w => w.window === this.window)?.title ?? "").split(/ [-–—] /)[0].replace(/^[*●•\s]+/, "").trim();
     this.last = null; this.docs = undefined; this.tab = null; this.proven = true;
+    await this.ask("keep.allow", { front: true });
     this.say("empty", { by: "you", use: true });
     await this.isPaper();
     return true;

@@ -1,8 +1,19 @@
 # Changelog
 
+## 0.7.0-beta.28
+
+- **A kept task goes again with other values**, without a model: PKM keeps the way it went, and the numbers in it are fields. An Action opens its program itself, and a number it worked out comes back as a value for the next step.
+- **Three new Actions for Automation**: make a part, a document or a picture in a program on your screen. What was made lies in a folder of its own among your documents.
+- **A drawing is handed on as a picture file**, never over one that is there, and a sketch of a part shows its holes.
+- **Colours of its own**: before PKM paints a picture it mixes up to 16 colours the picture needs, where the program has a dialog for that. How this is done there PKM finds out once and keeps as “Mix any colour” in the program's manual. In a program without room for more colours they take the place of those the picture does not need, only in a window PKM opened for the drawing; the palette in your own window stays as it is.
+- **A drawing is judged by what you would point at**: a missing hole or a line too many is said, and it is not called done.
+
 ## 0.7.0-beta.27
 
 **You can trust what it says and does**
+- **What cannot be undone stops before it happens**, in most cases. A document or window that was open before the task is yours: PKM types into it only when your task names it, or after you said yes. A file that was there before is not replaced without your yes, unless you named it. PKM looks which window is in front before every key.
+- **Two gaps are known, please save your work before a task**: a file that a task names only to read from can still be written over in its own window, and a window with text you have not saved can still be closed without saving. Dragging and drawing with the mouse are not guarded yet either. None of this has been tried on Windows.
+- **“Done” is more than the model's word**: when PKM saw nothing happen, or a dialog is still open, the card says “Not checked” and what was missing.
 - **It tells you only values it has read.** What is typed is read back from the field; another number there is put right. A value nobody could read is marked “Not checked”.
 - **Names of your files are covered in every picture a model gets**: in the title, on tabs, in the status bar, in lists of files and in paths. A name you say in your task stays. While PKM learns a program these names are left out of the words, too, and a question for the web has only the program, its maker and the function. Windows that do not belong to your task are never named.
 - **What is open may be yours**: in a viewer PKM sends no key that takes back, deletes, chooses everything or saves. Commands deep in its menus are written down, not pressed. With *Use this one*, when PKM learns in a window with your text, it keeps a copy first, takes back only what it typed, and never puts sample text over your words. If your text is not as it was, it says so, and *Copy my text* gives it to you.
@@ -25,9 +36,7 @@
 **Drawing**
 - **Mixed colours in every drawing program**, also with only a very thin and a very broad pen. A colour of the palette is no longer dragged away.
 - **Several ways at the same time**: a task that draws a picture in several ways opens four windows side by side, if your screen has room. In the Showroom, *One picture in four ways* lets you choose, and one click draws the whole picture that way. Not yet tried on Windows.
-- **Known fault**: a thin line that nobody drew can be left across a picture, and it is still called done.
-- **Colours of its own**: before PKM paints a picture it mixes up to 16 colours the picture needs, where the program has a dialog for that. How this is done there PKM finds out once and keeps as “Mix any colour” in the program's manual. In a program without room for more colours they take the place of those the picture does not need, only in a window PKM opened for the drawing; the palette in your own window stays as it is.
-- **A drawing is handed on as a picture file**, and a sketch of a part shows its holes. What a person would point at, such as a missing hole or a line too many, is said.
+- **Known faults**: when a drawing program lags, a thin line that nobody drew can lie across a picture, and a pencil sketch may miss small details. It is still called done.
 
 ## 0.7.0-beta.26
 

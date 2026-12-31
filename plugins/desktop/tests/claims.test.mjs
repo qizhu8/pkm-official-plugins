@@ -43,7 +43,7 @@ describe("in a task", { concurrency: 4 }, () => {
     assert.match(seen()[1], /types nothing; send/);
     assert.match(seen()[2], /20: nobody has read this since it was set/);
     assert.ok(!JSON.stringify((await env.helper().request("sim.state")).log).includes("click"), "nothing was pressed");
-    assert.match(end.result.summary, /It is 20 mm\.\s*Not checked: 20\./);
+    assert.match(end.result.summary, /It is 20 mm\.\s*Not checked: 20[,.]/);
   });
   test("typed and read back: said as it is, without another look", { skip, timeout: 60_000 }, async t => {
     const { env, end } = await run(t, [m => act("Set the message to 20", [{ type: "triple_click", element: elementId(m, "Message body") }, { type: "type", text: "20 mm" }]), done("It is 20 mm.")]);
