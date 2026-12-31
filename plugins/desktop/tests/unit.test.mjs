@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { helperSource } from "../scripts/helper-source.mjs";
 import { test } from "node:test";
-import { add, answeredBy, bestModel, callUsage, chooseModel, doubtful, drifted, exitWords, head, Lines, review, startWords, tidyActions, TreeView, used, Wire, wroteIt } from "../dist/index.js";
+import { add, answeredBy, bestModel, callUsage, chooseModel, doubtful, drifted, exitWords, firstOf, head, Lines, purposeFrom, purposeSaid, review, startWords, tidyActions, TreeView, used, Wire, wroteIt } from "../dist/index.js";
 
 const click = name => ({ action: { type: "click", x: 10, y: 10 }, probe: { window: { app: "OUTLOOK.EXE" }, element: { role: "button", name } } });
 const run = (items, intent, focused = null, foreground = { app: "OUTLOOK.EXE", title: "Inbox" }) =>
@@ -204,7 +204,7 @@ test("what a task used, in the user's unit: credits as Copilot reports them, tok
   const paid = { ...usage, copilotNanoAiu: 1_240_000_000, creditCalls: 6 };
   assert.equal(line({ usage: paid }).line, "1.24 credits · GitHub Copilot, Auto");
   assert.deepEqual(line({ usage: paid }).details, ["Auto: Copilot chooses the model. It does not say which one it was.", "The credits are what GitHub Copilot reported for all 6 model calls.",
-    "Steps: 4. Model calls: 6, 4 of them with a picture.", "Tokens: 14,960 in (9,820 of them cached), 299 out.", "That is 8 % of what a task may use (200,000 tokens)."]);
+    "Steps: 4. Model calls: 6, 4 of them with a picture.", "Tokens: 14,960 in (9,820 of them cached), 299 out."]);
   assert.equal(line({ usage: { ...paid, copilotNanoAiu: 12_345_678 }, answered: ["GPT-6.1 Terra"] }).line, "0.0123 credits · GitHub Copilot, GPT-6.1 Terra (chosen by Auto)");
   assert.equal(line({ usage: { ...paid, creditCalls: 4 } }).line, "At least 1.24 credits · GitHub Copilot, Auto");
   assert.match(line({ usage: { ...paid, creditCalls: 4 } }).details[1], /credits for 4 of 6 model calls/);
@@ -278,4 +278,15 @@ test("a number that goes on by itself is one sign for everything that was presse
   const fn = (id, name) => ({ id, name, labels: [], state: "proven", by: "pkm", proof: { saw: "20 → 100; 20 → 100" }, machine: { plan: { steps: [{ press: id }], check: { changes: "k9" } } } });
   assert.deepEqual(doubtful([fn("k1", "Select vertices"), fn("k2", "Get info")]).map(f => f.id), ["k1", "k2"]);
   assert.deepEqual(doubtful([fn("k1", "Select vertices")]), [], "alone it may be true");
+});
+
+test("what a program is for: one line, his words count, what stands first is tried first", () => {
+  const p = purposeFrom("Looks at 3D models · turn, measure、cut open");
+  assert.deepEqual([p.what.en, p.goals.map(g => g.en), p.by], ["Looks at 3D models", ["turn", "measure", "cut open"], "you"]);
+  assert.equal(purposeSaid(p, "en"), "Looks at 3D models · turn, measure, cut open");
+  assert.equal(purposeFrom("  "), null);
+  assert.equal(firstOf(["Front view", "Measuring Tool", "Turn right"], p.goals), 2);
+  assert.equal(firstOf(["Front view", "Measuring Tool"], p.goals), 1, "measure: also as a part of a longer word");
+  assert.equal(firstOf(["Save"], p.goals), -1);
+  assert.equal(firstOf(["A", "B"], [{ en: "x", with: ["B"] }]), 1, "the names that the model gave for it");
 });

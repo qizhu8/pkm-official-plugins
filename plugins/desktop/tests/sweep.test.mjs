@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { agrees, formula, numberShown, readNames } from "../dist/index.js";
-import { learn, names } from "./support/learn.mjs";
+import { key, learn, names } from "./support/learn.mjs";
 import { skip } from "./support/session.mjs";
 
 test("a formula is worked out by the program; an input that an operation leaves as it is says nothing", () => {
@@ -53,7 +53,12 @@ test("a paint program: every tool, shape and colour in a cell of its own on one 
   assert.notEqual(env.of.Hexagon, "proven", "it leaves the shape that was chosen before");
   const saw = n => env.s.items.find(i => i.name === n).saw, log = JSON.parse(/\{"id":[\s\S]*\}\s*$/.exec((await env.call("learn.copy")).text)[0]).log;
   assert.deepEqual([saw("Flip horizontal"), saw("Flip vertical"), saw("Rotate 180°"), saw("Fill"), saw("Undo")], ["the picture is mirrored", "the picture is upside down", "the picture is turned half", "the inside is black 0,0,0", "0 of 108 points are left"]);
+  // From where the button goes down and up to how large it becomes: a size that was never tried, of every shape.
+  for (const n of ["Rectangle", "Oval", "Diamond", "Heart", "Triangle"]) { const [w, h, mw, mh] = /asked for (\d+) × (\d+) px it became (\d+) × (\d+)$/.exec(saw(n))?.slice(1).map(Number) ?? assert.fail(`${n}: ${saw(n)}`); assert.ok(w > 120 && h > 70 && Math.abs(w - mw) < 2 && Math.abs(h - mh) < 2, saw(n)); }
+  assert.match(saw("Line"), /both ends within [12] px/);
   assert.match(saw("Choose a colour"), /red 136,0,21; red 237,28,36/);
+  const diamond = (await env.call("programs.manual", { app: "Paint" }).catch(() => null))?.functions?.find(f => f.name === "Diamond");
+  if (diamond) assert.deepEqual(diamond.drag.map(d => d.of), ["start", "end"]);
   const time = env.s.time, round = log.find(x => x.what === "quick round");
   assert.equal(time.papers, 1, "one paper");
   t.diagnostic(`${round.proven} functions in ${round.seconds} s`);
@@ -72,7 +77,13 @@ const SOLID = { "Front view": "fits", "Turn right": "view", "Zoom in": "view", "
 test("a viewer whose icons have no names: he is asked once, tips name them, and what each does to the view is measured and taken back", { skip, timeout: 90_000 }, async t => {
   let asked = 0, before;
   const during = async e => { before = (await e.helper().request("sim.state")).solid; for (let i = 0; i < 300; i++) { const a = (await e.task(e.taskId)).trail?.asks; if (a) { asked++; await e.call("trail.answer", { taskId: e.taskId, ask: a.id, button: a.buttons[0].id }); return; } await new Promise(r => setTimeout(r, 50)); } };
-  const env = await learn(t, "Solid", names(SOLID), { scene: { solid: true }, limit: 1, quick: true, ms: 80_000, during });
+  const keys = [], wrap = l => { const ask = l.request.bind(l); return Object.assign(l, { request: (op, p, ms) => { if (op === "act") for (const a of p.actions) if (a.type === "keypress") keys.push(a.keys.join("+")); return ask(op, p, ms); } }); };
+  // And a closer look at one: after each trial there is no taking back and no deleting in what is open.
+  const script = names(SOLID), at = m => key(m, "Measure"), plan = m => ({ text: JSON.stringify({ about: "x", functions: [{ name: "Start measuring", area: "View", expect: "It is on.", steps: [{ press: at(m) }], check: { selected: at(m) }, undo: [{ press: at(m) }] }] }) });
+  let once = false;
+  const env = await learn(t, "Solid", script.map(f => m => { const r = f(m); if (once || !/"functions":\[\]/.test(r.text)) return r; try { const p = plan(m); once = true; return p; } catch { return r; } }), { scene: { solid: true }, limit: 1, quick: true, ms: 80_000, during, more: { wrap } });
+  assert.equal(env.of["Start measuring"], "proven");
+  assert.deepEqual(keys.filter(k => k !== "ESC"), [], "his model may be open in it");
   assert.equal(asked, 1);
   assert.deepEqual(Object.keys(SOLID).filter(n => env.of[n] !== "proven"), ["Properties"], "a button that does nothing is not proven: " + JSON.stringify(env.s.items.filter(i => i.state !== "proven")));
   assert.deepEqual((await env.helper().request("sim.state")).solid, before);

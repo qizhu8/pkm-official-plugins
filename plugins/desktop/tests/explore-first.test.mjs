@@ -38,3 +38,41 @@ test("“Use this one” with a long text: what PKM typed far behind its beginni
   assert.equal((await env.helper().request("sim.state")).tabs[0][1], words);
   assert.doesNotMatch(heard + JSON.stringify(env.s) + (await env.call("learn.copy")).text, /my own words|line after line/);
 });
+
+const HELLO = [{ name: "Write", area: "Text", expect: "It stands there.", steps: [{ type: "Good" }], check: { text: "Good" } }], ZS = a => a.type === "keypress" && a.keys.join("+") === "CTRL+Z", mine = async env => (await env.helper().request("sim.state")).tabs[0][1];
+/** `undo`: what one Ctrl+Z does in this program; `typed`: right after PKM typed. */
+const inHis = async (t, { undo, typed } = {}) => {
+  let n = 0;
+  const wrap = l => { const ask = l.request.bind(l); return Object.assign(l, { request: async (op, p, ms) => {
+    if (op !== "act") return ask(op, p, ms);
+    if (p.actions.some(ZS)) { n++; if (undo) return undo(ask, p, ms); }
+    const r = await ask(op, p, ms);
+    if (typed && p.actions.some(a => a.type === "type" && a.text === "Good")) setTimeout(async () => { /* His keys go through the same door here, which is shut while PKM presses something. */ for (let i = 0; i < 200; i++) try { return void await typed(ask); } catch (e) { if (!/busy/.test(e.message)) throw e; await new Promise(r => setTimeout(r, 5)); } }, 60);
+    return r;
+  } }); };
+  const asked = [], env = await learn(t, "Notepad", [text(HELLO)], { scene: { note: true, single: true, words: "my own words" }, quick: true, more: { wrap }, during: async e => { await answered(e, "use"); if (typed) asked.push(await answered(e, "stop")); } });
+  const copy = () => env.call("learn.his", { id: env.s.id }).then(r => r.text, e => e.message);
+  return { env, n: () => n, copy, asked };
+};
+test("in a text he handed over: no sample over his words, and taking back stops when it is his again", { skip, timeout: 60_000 }, async t => {
+  const { env, copy } = await inHis(t);
+  assert.deepEqual([env.of.Write, env.s.changed, await mine(env)], ["proven", undefined, "my own words"]);
+  assert.match(await copy(), /gone/, "nothing is kept when nothing is wrong");
+});
+test("a program that takes back two changes with one Ctrl+Z: it stops at once", { skip, timeout: 60_000 }, async t => {
+  const { env, n } = await inHis(t, { undo: async (ask, p, ms) => { await ask("act", p, ms); return ask("act", p, ms); } });
+  assert.deepEqual([env.s.changed, await mine(env)], [undefined, "my own words"]);
+  assert.ok(n() <= 4, `${n()} for four letters`);
+});
+test("a program that takes back nothing: never more Ctrl+Z than changes, then he is told and has his copy", { skip, timeout: 60_000 }, async t => {
+  const { env, n, copy } = await inHis(t, { undo: async (ask, p, ms) => ask("act", { ...p, actions: [{ type: "wait", ms: 1 }] }, ms) });
+  assert.deepEqual([env.s.changed, await copy()], [true, "my own words"]);
+  assert.ok(n() > 0 && n() <= 6, `${n()} Ctrl+Z`);
+  assert.doesNotMatch(JSON.stringify(env.s) + (await env.call("learn.copy")).text, /my own words/);
+});
+test("he types in it himself meanwhile: his new words are not taken back, and he is told", { skip, timeout: 60_000 }, async t => {
+  const { env, n, copy, asked } = await inHis(t, { typed: ask => ask("act", { actions: [{ type: "type", text: " and mine" }], speed: "fast" }, 9000) });
+  assert.match(asked[0]?.text ?? "", /shows your text/);
+  assert.match(await mine(env), /and mine/);
+  assert.deepEqual([n(), env.s.changed, await copy()], [0, true, "my own words"]);
+});

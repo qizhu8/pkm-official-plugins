@@ -44,6 +44,9 @@ struct Listed {
     exe: String,
     name: String,
     run: Vec<String>,
+    /// The process that has the windows, where that is another one: `swriter.exe` starts `soffice.bin`, on Windows as well.
+    #[serde(default)]
+    shows: String,
     #[serde(default)]
     opens: Vec<String>,
     #[serde(default)]
@@ -148,12 +151,29 @@ impl X11Desktop {
             _ => outer,
         };
         let mut title = self.words(id, a._NET_WM_NAME);
+        // Windows hides the ends of file names unless he has changed it.
+        if std::env::var("PKM_X11_NO_ENDINGS").is_ok() {
+            for end in [".png", ".jpg", ".txt", ".rtf"] { title = title.replace(end, "") }
+        }
         if title.is_empty() {
             title = self.words(id, AtomEnum::WM_NAME.into());
         }
         let class = self.words(id, a.WM_CLASS).split('\0').nth(1).unwrap_or("").to_string();
         let owner = self.numbers(id, a.WM_TRANSIENT_FOR).first().copied().filter(|o| *o != 0 && *o != self.root && *o != id);
         Some(Win { id, rect, inner, pid, title, class, popup: !client, tip: kinds.contains(&a._NET_WM_WINDOW_TYPE_TOOLTIP), owner, modal: self.numbers(id, a._NET_WM_STATE).contains(&a._NET_WM_STATE_MODAL), shown })
+    }
+
+    /// While a dialog comes up the window manager has given the keyboard to nobody for a moment. Windows has no such gap to speak of.
+    fn active(&self) -> Option<u32> {
+        let now = || self.numbers(self.root, self.atoms._NET_ACTIVE_WINDOW).first().copied().filter(|w| *w != 0);
+        now().or_else(|| {
+            if self.numbers(self.root, self.atoms._NET_CLIENT_LIST).is_empty() { return None; }
+            for _ in 0..12 {
+                std::thread::sleep(Duration::from_millis(25));
+                if let Some(w) = now() { return Some(w); }
+            }
+            None
+        })
     }
 
     /// Everything that is a window, front first; also what is made small.
@@ -170,9 +190,6 @@ impl X11Desktop {
     }
     fn window(&self, id: isize) -> Option<Win> {
         self.all().into_iter().find(|w| w.id as isize == id)
-    }
-    fn active(&self) -> Option<u32> {
-        self.numbers(self.root, self.atoms._NET_ACTIVE_WINDOW).first().copied().filter(|w| *w != 0)
     }
     /// The outermost window this one belongs to.
     fn outermost(all: &[Win], w: &Win) -> u32 {
@@ -222,7 +239,15 @@ impl X11Desktop {
     }
     fn tree_of(&self, w: &Win, max: usize, depth: usize) -> Vec<Node> {
         let Some(bus) = self.bus() else { return Vec::new() };
-        self.frame(&bus, w).map(|(f, by)| bus.tree(&f, by, max, depth)).unwrap_or_default()
+        let Some((f, by)) = self.frame(&bus, w) else { return Vec::new() };
+        if w.class.to_lowercase().starts_with("libreoffice") && !w.popup && bus.too_high(&f) {
+            let p = self.cursor();
+            for x in [1, 0] {
+                self.input.move_to(&self.x, Point { x: p.x + x, ..p });
+                std::thread::sleep(Duration::from_millis(60));
+            }
+        }
+        bus.tree(&f, by, max, depth)
     }
     /// What is at a point, inside first, when this window may be asked.
     fn chain(&self, p: Point) -> Vec<(atspi::Acc, Element)> {
@@ -246,9 +271,12 @@ impl X11Desktop {
         self.reads.may(&self.info(all, w), || web_class(&w.class))
     }
     fn in_front(&self) -> Option<(Vec<Win>, Win)> {
-        let (all, id) = (self.shown(), self.active()?);
-        let w = all.iter().find(|w| w.id == id)?.clone();
-        Some((all, w))
+        // Twice, when it came up while the others were listed.
+        (0..2).find_map(|_| {
+            let (id, all) = (self.active()?, self.shown());
+            let w = all.iter().find(|w| w.id == id)?.clone();
+            Some((all, w))
+        })
     }
     fn pieces_of(all: &[Win]) -> Vec<Piece> {
         let modal = all.iter().find(|w| w.modal);
@@ -453,7 +481,19 @@ impl Desktop for X11Desktop {
             return None;
         }
         let bus = self.bus()?;
+        // For the test alone: what stands in all windows, also behind an open question (bench/detect.mjs).
+        if std::env::var("PKM_X11_ALL").is_ok() {
+            return Some(all.iter().filter(|w| !w.popup).filter_map(|w| self.frame(&bus, w)).flat_map(|(f, by)| bus.texts(&f, by)).collect());
+        }
         self.frame(&bus, &front).map(|(f, by)| bus.texts(&f, by))
+    }
+    fn text_runs(&self) -> Option<Vec<crate::core::Run>> {
+        let (all, front) = self.in_front()?;
+        if !self.may(&all, &front) || self.reads.is_mute(&self.info(&all, &front)) {
+            return None;
+        }
+        let bus = self.bus()?;
+        self.frame(&bus, &front).and_then(|(f, by)| bus.runs(&f, by))
     }
     fn ui_tree(&self, max: usize, depth: usize) -> Option<Vec<Node>> {
         let (all, front) = self.in_front()?;
@@ -480,6 +520,9 @@ impl Desktop for X11Desktop {
         let all = self.all();
         let exe = self.app(all.iter().find(|w| w.pid == pid)?);
         Some(self.about_file(&format!("{FOLDER}{exe}")).unwrap_or_else(|| json!({ "exe": exe, "path": format!("{FOLDER}{exe}") })))
+    }
+    fn kin(&self, file: &str, pid: u32) -> bool {
+        self.listed.iter().any(|l| !l.shows.is_empty() && file.eq_ignore_ascii_case(&format!("{FOLDER}{}", l.exe)) && l.shows == app_of(pid, ""))
     }
     fn about_file(&self, path: &str) -> Option<Value> {
         let l = self.listed.iter().find(|l| path.eq_ignore_ascii_case(&format!("{FOLDER}{}", l.exe)))?;
@@ -552,7 +595,8 @@ impl Desktop for X11Desktop {
         self.tell(window as u32, self.atoms._NET_ACTIVE_WINDOW, [2, 0, 0, 0, 0]);
         // A dialog of it that has to be answered first keeps the keyboard, as on Windows: it is its program that is in front.
         let there = || self.active() == Some(window as u32) || self.in_front().is_some_and(|(all, w)| Self::outermost(&all, &w) as isize == window);
-        if self.until(1000, there) { Ok(()) } else { Err(format!("the window manager did not bring {} to the front", self.text_of(window))) }
+        // The picture a program shows while it starts is gone again before it could come to the front.
+        if self.until(1000, || there() || self.window(window).is_none()) { Ok(()) } else { Err(format!("the window manager did not bring {} to the front", self.text_of(window))) }
     }
     fn start(&mut self, file: &str, argument: Option<&str>) -> Result<(), String> {
         let name = file.rsplit('\\').next().unwrap_or("");

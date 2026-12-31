@@ -16,7 +16,9 @@ import { complete, follows, HOW, hueOf, LOOKING, TEXT, forgotten, MANY, measured
 import { type Block, type Look as Styled, ofManual, wordsOf, Writer } from "./document.js";
 import { Enough, type Way } from "./enough.js";
 import { given, type Given, waysToGive } from "./give.js";
-import { drawPicture, type Drawn, keepWidths, PLACES, toolsOf, WAYS, type Width, widthsOf } from "./picture.js";
+import { type Beside, drawTogether, room } from "./four.js";
+import { drawPicture, nearEnough, wrongText, type Drawn, keepWidths, PLACES, toolsOf, WAYS, type Width, widthsOf } from "./picture.js";
+import { keepMix, mixOf } from "./mix.js";
 import { fitting, runHis, type HisRun } from "./his.js";
 import { like, remap } from "./goon.js";
 import { ran } from "./made.js";
@@ -30,7 +32,7 @@ import { callUsage, estimateInput } from "./usage.js";
 /** What he is asked before anything is done: that it cannot become what he means, or that most of it is not known. */
 export interface Doubt { text: string; buttons: Array<{ id: string; label: string; main?: boolean }> }
 /** For the card: the parts in words, and what is doubtful. */
-export interface Ahead { parts: string[]; doubt: Doubt | null; /** One line more. */ note?: string }
+export interface Ahead { parts: string[]; doubt: Doubt | null; /** One line more. */ note?: string; /** A third button of the card, between yes and no. */ other?: { id: string; label: string } }
 type Divided = ReturnType<typeof readParts> & { missed: string[] };
 export interface LoopLimits { nano: number; minutes: number }
 /** So often another way is tried after the first; what came in between, or his hand, is no try. */
@@ -39,11 +41,18 @@ const MORE_TRIES = 2, BETWEEN = 3, HANDS = 6;
 const DRAW_S = 60, MORE_S = 90;
 /** So long he is asked to show a part before PKM looks for a way itself. */
 const SHOW_MS = 60_000;
-const ALL_WAYS: readonly Way[] = ["sketch", "dots", "outlines"];
+const ALL_WAYS: readonly Way[] = ["sketch", "dots", "outlines", "close"];
 /** Another window of the same program. */
 const AGAIN_MS = 8000;
 class Limit extends Error {}
-interface Came { yes: boolean; saw: string; why?: string; kind?: "missing" | "between" | "hand"; /** The control. */ missing?: string; seen?: Tried["seen"]; before: string }
+interface Came { yes: boolean; saw: string; why?: string; kind?: "missing" | "between" | "hand"; /** The control. */ missing?: string; seen?: Tried["seen"]; before: string; /** Of an exam: every step was done, only its own check did not see it. */ went?: true }
+/** What an exam came to. `now`: what the window says at the end, for whoever judges it; never the model's word. */
+export interface Examined {
+  status: "done" | "failed" | "cannot" | "limit"; why?: string;
+  parts: Array<{ name: string; /** Functions of the manual it used, by id. */ use: string[]; /** Worked out by the model: not in the manual. */ own?: true; state: "done" | "failed" | "open"; saw?: string }>;
+  now: Array<{ k?: string; role: string; name: string; value?: string }>; texts: Array<{ role: string; name: string; text?: string | null }>;
+  nano: number; ms: number;
+}
 type Look = { places: Spot[]; colours: Array<number[] | null>; texts: string };
 
 export class Loop {
@@ -65,6 +74,8 @@ export class Loop {
   private ways: readonly Way[] = ALL_WAYS;
   /** What was done, for the next time with the same words. */
   private readonly did: Part[] = [];
+  /** Some of it is done already when it hands over. */
+  get didParts() { return this.did.length > 0; }
   private touched = false;
   private queue: Part[] = [];
   /** Of the task, but in no part. */
@@ -81,7 +92,7 @@ export class Loop {
   private readonly given: Record<string, string>;
   get taskId() { return this.task.id; }
 
-  constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { /** Empty until `picks` found one. */ app: string; goal: string; limits: LoopLimits; /** The task goes on without a manual where this one ends: nobody is asked, and what is left is handed over. `here`: its window is in front already. */ auto?: { here: boolean; /** He started it himself and sits there: a part that fails he may show. */ his?: boolean; /** For a part of a task in another program. */ inner?: true }; /** Other programs whose manuals can do a part. */ others?: Other[]; /** What it is called, when nothing is known of it yet: learned is what the task needs, while it is done. */ fresh?: string }, private readonly lang: Lang) { this.stage = new Stage(task); this.stage.asksConsole = true; this.given = nowIs(lang); }
+  constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { /** Empty until `picks` found one. */ app: string; goal: string; limits: LoopLimits; /** The task goes on without a manual where this one ends: nobody is asked, and what is left is handed over. `here`: its window is in front already. */ auto?: { here: boolean; /** He started it himself and sits there: a part that fails he may show. */ his?: boolean; /** For a part of a task in another program. */ inner?: true }; /** Other programs whose manuals can do a part. */ others?: Other[]; /** An exam (`exam()`): with the manual only. Nobody is asked, nothing is looked for or written down, and the task it runs in goes on. */ exam?: true; /** What it is called, when nothing is known of it yet: learned is what the task needs, while it is done. */ fresh?: string }, private readonly lang: Lang) { this.stage = new Stage(task); this.stage.asksConsole = true; this.given = nowIs(lang); }
   private get w() { return words(this.lang).loop; }
   private note(what: string, more: Record<string, unknown> = {}) { this.log.push({ t: Date.now() - this.from, what, ...more }); }
 
@@ -164,6 +175,43 @@ export class Loop {
       this.note("met", { things: this.stage.things.length });
     } finally { this.task.doing(null); }
   }
+  /**
+   * One small task with the manual only, in the window that is in front, inside a task that goes on: for an exam (exams.ts). `page`: steps that lead to its
+   * page first. The manual offers only what was proven or partly seen, so nothing that is his or reaches out of the program.
+   */
+  async exam(page: Step[] = []): Promise<Examined> {
+    const out: Examined = { status: "done", parts: [], now: [], texts: [], nano: 0, ms: 0 };
+    this.from = Date.now(); this.word = "exam";
+    try {
+      await this.load();
+      await this.turn(this);
+      for (const s of page) await this.stage.step(s);
+      const parts = await this.parts();
+      out.parts = parts.map(p => ({ name: p.plan.name, use: p.use, ...(p.use.length ? {} : { own: true as const }), state: "open" as const }));
+      const not = this.divided!.cannot[0] ?? parts.find(p => p.his || p.other)?.plan.name ?? (this.divided!.document || this.divided!.needs || this.looks || !parts.length ? this.o.goal : undefined);
+      if (not) return { ...out, status: "cannot", why: not };
+      const ids = this.task.trail.plan(parts.map(p => ({ words: p.plan.name, ...this.how(p) })));
+      for (const [i, p] of parts.entries()) {
+        this.inTime();
+        const came = await this.part(p, ids[i]);
+        Object.assign(out.parts[i], { state: this.unseen ? "open" : came === "done" ? "done" : "failed", saw: this.lastSaw });
+        if (came !== "done") { Object.assign(out, { status: "failed", why: `${p.plan.name}: ${this.lastSaw}` }); break; }
+      }
+    } catch (error) {
+      if (this.task.final) throw error;
+      Object.assign(out, { status: error instanceof Limit ? "limit" : this.divided?.cannot.length ? "cannot" : "failed", why: clean((error as Error).message, 300) });
+    } finally {
+      if (!this.task.final) {
+        out.now = (await this.stage.look().catch(() => [])).map(t => ({ ...(t.k ? { k: t.k } : {}), role: t.role, name: t.name, ...(t.value !== undefined ? { value: String(t.value) } : {}) }));
+        out.texts = ((await this.stage.texts().catch(() => null))?.texts ?? []).map(({ role, name, text }) => ({ role, name, text }));
+      }
+      Object.assign(out, { nano: this.spent, ms: Date.now() - this.from });
+      this.note("exam", { status: out.status, why: out.why });
+    }
+    return out;
+  }
+  private lastSaw = "";
+  private unseen = false;
   /** What he clicked on the card. */
   async chose(word: string) { this.word = word; }
   private get others() { return [{ id: "sketch", label: this.w.sketch }, { id: "stop", label: this.w.drop }]; }
@@ -230,7 +278,9 @@ export class Loop {
       if (this.o.auto && !this.sketch && !this.task.final && (open.length || this.missed.length || this.task.record.checks?.some(c => !c.proof))) return this.rest(parts.filter(p => this.did.includes(p) && !left.includes(p.plan.name)).map(p => p.plan.name), open);
       // With one of his own in it the same words may mean something new the next time.
       if (!left.length && !this.missed.length && !this.sketch && !this.byHim && !parts.some(p => p.his || this.by.get(p)?.byHim)) { await this.keepParts(); if (!this.o.auto?.inner) this.task.record.keeps = true; }
-      const says = `${left.length ? fill(this.w.left, { done, all, left: left.join(", ") }) : all === 1 ? this.w.doneOne : fill(this.w.done, { all })}${this.missed.length ? ` ${fill(this.w.look, { what: this.missed.join(", ") })}` : ""}${this.sketch ? `${left.length ? "." : ""} ${this.w.bySketch}` : ""}`;
+      // What a sum came to is what was wanted: it is said, and stands in the result as a value for whoever goes on with it.
+      for (const p of parts) if (this.did.includes(p) && !p.gives && !p.other && !this.by.has(p)) { const c = p.plan.check, v = "text" in c && /^-?[\d.]+$/.test(c.text) ? await this.stage.reads(c.text, c.in).catch(() => null) ?? c.text : null; if (v !== null) this.facts.push(`${p.plan.name}: ${v}`), this.task.record.values = { ...this.task.record.values, [p.plan.name]: v }; }
+      const says = `${left.length ? fill(this.w.left, { done, all, left: left.join(", ") }) : all === 1 ? this.w.doneOne : fill(this.w.done, { all })}${this.missed.length ? ` ${fill(this.w.look, { what: this.missed.join(", ") })}` : ""}${this.sketch ? `${left.length ? "." : ""} ${this.w.bySketch}` : ""}${this.facts.length ? ` ${this.facts.join("; ")}` : ""}`;
       if (!this.task.final) await this.task.end(left.length || this.missed.length ? "failed" : "done", says, says);
       return null;
     } catch (error) {
@@ -257,13 +307,16 @@ export class Loop {
       pen = press && this.stage.things.find(t => t.k === press.press)?.name;
     }
     this.m = this.take(got.manual);
-    const ids = trail.plan(all.map(way => ({ words: one ? this.w.drawIt : ways[way], ...how }))), came: string[] = [];
+    const ids = trail.plan(all.map(way => ({ words: one ? this.w.drawIt : ways[way], ...how }))), came: string[] = [], wrong: string[] = [];
     if (!one) await this.shows(original, "", typeof this.file === "string" ? { path: this.file } : { picture: this.file!.kept });
+    const beside = one ? null : await this.beside(got, all, bucket, pen);
     for (const [i, way] of all.entries()) {
       trail.begin({ words: one ? this.w.drawIt : ways[way], ...how, run: this.runs = randomUUID() }, ids[i]);
       let r: Drawn = { ok: false, way };
       try {
         this.inTime();
+        if (beside) r = beside[i];
+        else {
         // What is drawn stays: the next one gets a window of its own, and what only this way needs is learned there.
         if (i) {
           this.task.doing({ kind: "open", what: this.title });
@@ -272,23 +325,45 @@ export class Loop {
           this.task.doing(null);
           this.m = this.take(got.manual);
         }
-        const tools = { ...got.tools, ...(pen && !got.tools.pen ? { pen } : {}) }, draws = (seconds: number, goesOn: boolean) => this.task.timed("act", drawPicture(this.task, { picture: this.file!, way, tools, manual: true, seconds, goesOn, ...(i && !goesOn ? { fresh: true } : {}) }, this.m));
+        const tools = { ...got.tools, ...(pen && !got.tools.pen ? { pen } : {}) }, draws = (seconds: number, goesOn: boolean) => this.task.timed("act", drawPicture(this.task, { picture: this.file!, way, tools, manual: true, own: true, seconds, goesOn, ...(i && !goesOn ? { fresh: true } : {}) }, this.m));
         r = await draws(this.task.timing.drawS ?? DRAW_S, false);
         if (r.ok && r.widths?.length) { await keepWidths(this.ctx, this.o.app, this.m, tools, r).catch(() => undefined); this.m = this.take(await manual(this.ctx, this.o.app) ?? this.m); }
-        if (r.ok && r.like !== undefined && r.like < (r.most ?? 100) * .8 && !this.task.final) r = await draws(this.task.timing.drawS ?? MORE_S, true);
+        if (r.ok && !nearEnough(r) && !this.task.final) r = await draws(this.task.timing.drawS ?? MORE_S, true);
+        }
       } catch (error) { if (this.task.final || error instanceof Limit) throw error; r = { ok: false, way, why: (error as Error).message }; }
       this.note("picture", { ...r });
       if (this.task.final) return null;
-      const like = r.like ?? Math.round(((r.bright ?? 0) + (r.lines ?? 0)) / 2), most = r.like === undefined ? 100 : r.most ?? 100, fine = r.ok && (r.like === undefined || like >= most * .8), full = r.like === undefined || most >= 100, of = r.ok ? fill(full ? this.w.like : this.w.likeOf, { like, most }) : clean(r.why, 300);
-      if (fine) good++;
-      came.push(one ? r.ok ? fill(full ? this.w.drawnLike : this.w.drawn, { like, most, app: this.title }) : of : `${ways[way]}: ${of}`);
-      trail.end(ids[i], fine ? { state: "done", saw: of } : { state: "failed", why: of });
-      if (r.ok && !one) await this.shows(ways[way], of, {});
+      const like = r.like ?? Math.round(((r.bright ?? 0) + (r.lines ?? 0)) / 2), most = r.like === undefined ? 100 : r.most ?? 100, off = wrongText(r, this.lang), full = r.like === undefined || most >= 100, of = r.ok ? `${fill(full ? this.w.like : this.w.likeOf, { like, most })}${off ? `. ${fill(words(this.lang).picture.wrong.is, { what: off })}` : ""}` : clean(r.why, 300);
+      // It is drawn, also with something in it that is not right: that is said, and it is no failure.
+      const there = r.ok && nearEnough(r);
+      if (there) good++;
+      if (there && off) wrong.push(one ? off : fill(this.w.offIn, { what: off, where: ways[way] }));
+      came.push(one ? r.ok ? `${fill(full ? this.w.drawnLike : this.w.drawn, { like, most, app: this.title })}${off ? ` ${fill(words(this.lang).picture.wrong.is, { what: off })}` : ""}` : of : `${ways[way]}: ${there ? of.split(". ")[0] : of}`);
+      trail.end(ids[i], there ? { state: "done", saw: of } : { state: "failed", why: of });
+      if (r.ok && !one) await this.shows(ways[way], of, { picture: beside?.[i].picture });
       if (r.ok && sizes && r.widths?.length) { sizes = false; this.m = this.take(await enough.measured(this.m, got.tools, r.widths)); }
     }
-    const says = came.join(" · ");
+    const says = `${!one && wrong.length && good === all.length ? `${fill(this.w.drawnAll, { n: all.length })} ${fill(words(this.lang).picture.wrong.is, { what: wrong.join(", ") })} ` : ""}${came.join(" · ")}`;
+    this.task.partly = good === all.length && wrong.length > 0;
     await this.task.end(good === all.length ? "done" : "failed", says, says);
     return null;
+  }
+  /** Each way in a window of its own, all at the same time, where the screen has room for them side by side. Null: one after the other. */
+  private async beside(got: Awaited<ReturnType<Enough["draw"]>>, ways: readonly Way[], bucket: boolean, pen?: string): Promise<Beside[] | null> {
+    const first = this.stage.window;
+    if (!(await room(this.task, first, ways.length))) return null;
+    // What the others need is learned on the first paper, while it is empty.
+    for (const way of ways.slice(1)) { got = await this.enough.draw(this.m, way, bucket); this.task.doing(null); this.m = this.take(got.manual); }
+    const windows = [first];
+    this.task.doing({ kind: "open", what: this.title });
+    try { while (windows.length < ways.length) { await this.stage.open(this.o.app, AGAIN_MS); if (windows.includes(this.stage.window)) return null; windows.push(this.stage.window); } }
+    catch (error) { if (this.task.final || error instanceof Limit) throw error; this.note("not beside", { why: (error as Error).message }); return null; }
+    finally { this.task.doing(null); }
+    const tools = { ...got.tools, ...(pen && !got.tools.pen ? { pen } : {}) };
+    // One mouse draws all of them: each gets the time it would have alone, so it takes as long as one after the other.
+    const seconds = this.task.timing.drawS ?? DRAW_S, end = Date.now() + seconds * ways.length * 1000, tell = () => this.task.doing({ kind: "draw", n: ways.length, left: Math.max(1, end - Date.now()) }), timer = setInterval(tell, 5000);
+    tell();
+    return this.task.timed("act", drawTogether(this.task, { windows, ways, picture: this.file!, seconds, tools, mix: mixOf(this.m) })).then(async r => { const d = r?.find(d => d.mix); if (d) { await keepMix(this.ctx, this.o.app, this.m, d); this.m = this.take(await manual(this.ctx, this.o.app) ?? this.m); } return r; }).catch(error => { if (this.task.final) throw error; return ways.map(way => ({ ok: false, way, why: (error as Error).message })); }).finally(() => { clearInterval(timer); this.task.doing(null); });
   }
   private aboutText(d: NonNullable<Divided["document"]>): string { const say = (b: Block) => clean(wordsOf(b).replace(/\{([a-z][a-z0-9_]*)\}/gi, (all, k: string) => this.given[k.toLowerCase()] ?? all), 60); return d.of ? fill(this.w.textOf, { app: d.of }) : fill(this.w.text, { what: say(d.blocks!.find(b => b.is === "title") ?? d.blocks!.find(b => b.is === "heading") ?? d.blocks!.reduce((a, b) => wordsOf(b).length > wordsOf(a).length ? b : a)), n: d.blocks!.length }); }
   /** A whole text on an empty page: how this program formats is learned first, on the same page; then it is written and read back. */
@@ -464,6 +539,7 @@ export class Loop {
     this.paper = !!(await this.stage.paper()).paper;
     // Something is in it: whether it is meant, a look tells better than a question.
     if (full && this.o.auto && !this.word) throw new Error(full);
+    if (full && this.o.exam) throw new Error(full);
     if (full && (await this.task.trail.ask(fill(this.w.full, { app: this.title }), [{ id: "yes", label: this.w.useIt, main: true }, { id: "no", label: this.w.stop }])) !== "yes") throw new Halt(this.w.stopped);
   }
 
@@ -498,7 +574,7 @@ export class Loop {
   private async divide(): Promise<Divided> {
     const before = this.sketch ? undefined : (this.m.data.tasks as Record<string, Part[]> | undefined)?.[this.key()];
     if (before?.length) { this.note("as before"); return this.join({ parts: structuredClone(before), cannot: [], look: [], odd: [], missed: [] }); }
-    const others = this.o.others ?? [], his = this.sketch || this.o.auto?.inner ? [] : await fitting(this.ctx, this.o.goal);
+    const others = this.o.others ?? [], his = this.sketch || this.o.auto?.inner || this.o.exam ? [] : await fitting(this.ctx, this.o.goal);
     if (his.length) this.note("his own", { names: his.map(h => h.name) });
     let missed: string[] = [], odd: string[] = [];
     const ask = () => this.think(splitQuestion(this.o.goal, missed, his, this.m, this.stage.things, this.paper, words(this.lang).loop.language, { gone: this.gone, fresh: this.gone.length ? this.stage.things.filter(t => !(this.m.data.elements as Thing[]).some(e => e.k === t.k)).slice(0, 30) : [] }, this.sketch, others, odd), 4000);
@@ -550,13 +626,17 @@ export class Loop {
       if ("ink" in part.plan.check && part.plan.check.broad) await this.thick(part, part.plan.check.broad);
       came = await this.once(part.plan, part.aim);
       this.note("tried", { part: part.plan.name, steps: part.plan.steps, check: part.plan.check, ...came });
-      if (came.yes) break;
-      if (part.way && !came.kind) await this.ran(part, false, 0);
+      this.lastSaw = clean(came.why ?? came.saw, 300);
+      this.unseen = !!came.went;
+      if (came.yes || came.went) break;
+      if (part.way && !came.kind && !this.o.exam) await this.ran(part, false, 0);
       if (came.kind === "hand") { this.touched = true; if (++hands > HANDS || !(await this.task.myTurn())) return "stop"; trail.turn(id, this.w.goesOn); continue; }
       if (came.kind === "between" && ++between <= BETWEEN) { trail.turn(id, fill(this.w.closed, { what: came.why ?? "" })); continue; }
       failed.push({ plan: part.plan, tried: { verdict: "not-seen", saw: came.saw, why: came.why, before: came.before, back: "", ms: 0, seen: came.seen } });
       try {
-        if (came.kind === "missing" && !looked) {
+        // Whether the manual is right is what an exam asks: once more, never another way.
+        if (this.o.exam) { if (tries++ < 1 && came.kind !== "missing") continue; }
+        else if (came.kind === "missing" && !looked) {
           // The manual names something that is not there: only this is looked at again.
           looked = true;
           trail.turn(id, fill(this.w.missing, { what: came.missing ?? "" }));
@@ -569,6 +649,7 @@ export class Loop {
           if (await another(!looked)) { looked = true; trail.turn(id, this.w.otherWay, this.how(part)); continue; }
         }
       } catch (error) { if (!(error instanceof Limit)) throw error; this.note("limit"); }
+      if (this.o.exam) { trail.end(id, { state: "failed", why: came.why ?? came.saw, nano: this.spent - nano }); return "left"; }
       const showing = !!this.task.showOne && !this.sketch;
       if (this.o.auto) {
         // He is asked once, and not waited for: a task goes on without him as it did before.
@@ -585,6 +666,7 @@ export class Loop {
       trail.end(id, { state: "failed", why: came.why ?? came.saw, nano: this.spent - nano });
       return answer === "skip" ? "left" : "stop";
     }
+    if (this.o.exam) { trail.end(id, { state: "done", saw: this.sawWords(part.plan, came.saw), nano: this.spent - nano }); return "done"; }
     if (part.way) await this.ran(part, true, Date.now() - at);
     // The part is done: what cannot be written down is no reason to call it undone.
     try { await this.writeBack(part, failed.length > 0, came.saw, id); } catch (error) { if (error instanceof Halt || this.task.final) throw error; this.note("not written", { why: (error as Error).message }); }
@@ -698,6 +780,8 @@ export class Loop {
       if (!r.yes && await this.free(plan, edge)) r = await this.stage.is(seen, start);
       if (r.yes) { await this.free(plan, edge); return { ...r, before: "" }; }
       saw = r.saw;
+      // What a part should show is the model's word; whether an exam is right is read at its end, so what was done stays.
+      if (this.o.exam) return { yes: false, saw, before: "", went: true };
       const news = { new: (await this.stage.look()).filter(x => !this.stage.things.some(b => same(b, x))).slice(0, 25).map(x => ({ role: x.role, name: x.name, state: x.state, value: x.value?.slice(0, 60) })) };
       const between = await this.clear();
       await this.takeBack(before, plan, edge);

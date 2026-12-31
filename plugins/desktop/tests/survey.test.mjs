@@ -56,7 +56,10 @@ test("an agent finds out what a drag, the wheel and a key do; what cannot be und
   await env.click("grant", "allow");
   await env.until(taskId, x => x.state === "running");
   const tool = async args => { const r = await env.host.callTool("pkm.desktop", "try_steps", { taskId, find: { app: "viewer" }, ...args }); return r.content ? JSON.parse(r.content[0].text) : r; };
+  // The viewer was open before, with a model in it: before the first drag he is asked, once for all that follows.
+  const yes = env.until(taskId, x => x.state === "confirm").then(async x => { await env.click(x.confirm.confirmId, "proceed"); return x.confirm.label; });
   const r = await tool({ tries: [{ do: "drag", at: [500, 300], by: [100, 40] }, { do: "wheel", at: [500, 315], by: [-200] }, { do: "drag", at: [400, 300], by: [0, 90], back: ["H"] }, { do: "hover", at: [44, 604] }, { do: "click", at: [44, 604] }] });
+  assert.match(await yes, /before this task/);
   const [drag, wheel, down, hover] = r.results;
   assert.ok(Math.abs(drag.moved.by[0] - 100) <= 8 && Math.abs(drag.moved.by[1] - 40) <= 8 && drag.back, JSON.stringify(drag));
   assert.ok(Math.abs(wheel.moved.times - 1.21) < 0.08 && wheel.back === "the same again", JSON.stringify(wheel));
@@ -72,5 +75,40 @@ test("an agent finds out what a drag, the wheel and a key do; what cannot be und
   const no = await tool({ tries: [{ do: "click", at: [44 + 6 * 69, 604] }] });
   assert.match(no.results[0].not ?? JSON.stringify([no, (await state(env)).pressed]), /“Save” may change/);
   assert.ok(!(await state(env)).pressed.some(p => HARM.includes(p)));
+});
+
+/** A question about his part, in a viewer that was open before: ten drags and clicks on it. */
+async function looks(t, answer, goal = "How wide is it?") {
+  const drag = i => ({ type: "drag", path: [{ x: 400 + i * 5, y: 300 }, { x: 440 + i * 5, y: 320 }] }), click = i => ({ type: "click", x: 420 + i * 5, y: 310 });
+  const acts = Array.from({ length: 5 }, (_, i) => () => act(`Look from side ${i + 1}`, [drag(i), click(i)]));
+  const env = await setup(t, [...acts, ...Array.from({ length: 2 }, () => call("done", { status: "done", summary: "It is wide." }))]), { taskId } = await env.start(goal), h = env.helper(), cards = [];
+  await h.request("sim.scene", { show: "survey" });
+  await env.click("grant", "allow");
+  let r; for (const end = Date.now() + 60_000; Date.now() < end; await new Promise(x => setTimeout(x, 30))) {
+    const { card } = (await h.request("sim.state")).overlay ?? {};
+    if (card && card.card !== "grant" && !cards.some(c => c.card === card.card)) { cards.push(card); await env.click(card.card, answer); }
+    if ((r = await env.until(taskId, () => true, 1000)).endedAt) break;
+  }
+  return { r, cards, acts: r.steps.filter(s => s.actions?.some(a => a.startsWith("drag"))), view: await state(env), log: (await h.request("sim.state")).log, seen: env.model.state.seen.join("\n") };
+}
+test("a question about his part: he is asked once, and after his yes ten drags and clicks need no other", { skip, timeout: 90_000 }, async t => {
+  const e = await looks(t, "proceed");
+  assert.equal(e.r.state, "done", e.r.reason);
+  assert.deepEqual([e.cards.length, e.acts.length, e.acts.filter(s => s.status === "completed").length], [1, 5, 5], JSON.stringify([e.cards, e.r.steps]).slice(0, 1500));
+  assert.deepEqual([e.log.filter(l => /^press in viewer/.test(l)).length, e.view.shift], [10, [200, 100]]);
+  assert.match(e.cards[0].title, /Turn or drag in “Part”\? It was open before this task/);
+  assert.ok(!/Not checked/.test(e.r.result?.summary ?? ""), e.r.result?.summary);
+});
+test("a question that names his part is no permission to touch it", { skip, timeout: 90_000 }, async t => {
+  const e = await looks(t, "stop", "How wide is the part that is open?");
+  assert.deepEqual([e.cards.length, e.view.shift], [1, [0, 0]]);
+});
+test("his no: nothing is clicked on the part, he is not asked again, and the answer says so", { skip, timeout: 90_000 }, async t => {
+  const e = await looks(t, "stop");
+  assert.equal(e.cards.length, 1, JSON.stringify(e.cards));
+  assert.equal(e.acts.filter(s => s.status === "completed").length, 0, JSON.stringify(e.r.steps).slice(0, 1500));
+  assert.deepEqual([e.log.filter(l => /^press/.test(l)), e.view.shift], [[], [0, 0]]);
+  assert.match(e.seen, /does not want the mouse used in “Part”/);
+  assert.match(e.r.result?.summary ?? "", /Not checked: .*nothing was turned or clicked in “Part”, because you said no/);
 });
 });

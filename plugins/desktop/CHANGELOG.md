@@ -1,18 +1,45 @@
 # Changelog
 
+## 0.7.0-beta.28
+
+- **The mouse is careful with what is yours, too**: PKM neither draws, fills nor drags in a picture that was open before the task, not even with one click, unless your task names it or you said yes. An empty picture without a name is used at once. It knows your picture also when Windows hides the file ending. The same holds for a part in a CAD program: no key and no menu deletes or changes it for a mere question. In a viewer whose title names your file it asks once before it turns the view; your yes holds for the whole task, and after a no it neither drags nor clicks on the model and says so. Where the title names no file, as in MeshLab, it turns the view without asking. In a viewer, commands directly in a menu, such as *Rotate left*, are written down, not pressed; switches and the View menu are tried.
+- **Known gaps, please save your work before a task**: where a program tells neither its text nor a name, PKM cannot see that what is open is yours. A paint program that shows neither colours nor named tools is taken for a viewer: a single click there is not stopped. In some CAD programs dragging moves a part, and your yes to turning the view holds for that, too. A CAD command whose name says nothing of a change, such as *Pad*, and a value typed into a field of your part are not stopped; Ctrl+Z takes them back. Deleting a file inside a program's own Open or Save window is not stopped. None of this has been tried on Windows.
+- **A task you keep in Automation can be done with other values**: "a disc 120 mm wide" gets a field for the width, and a number PKM read in the program comes out as a number, a file as a file, so that other Actions can go on with it. With the same values it still needs no model. An Action opens its program itself. (Needs PKM 5.1.67.)
+- **Three new Actions for Automation**: make a part, a document or a picture in a program on your screen. What was made lies in a folder of its own among your documents.
+- **A drawing is handed on as a picture file**, never over one that is there, and a sketch of a part shows its holes.
+- **A drawing that lacks a part, or has a line nobody drew, is no longer called good**; it says what is wrong: “Not right: 6 small outlines are missing, 3 lines too many.” Several pictures that are all there are not called failed because of it.
+- **Several pictures drawn at once each get as much time as one alone**, and the bar says how many are being drawn and how long it takes.
+- **Colours of its own**: before PKM paints a picture it mixes up to 16 colours the picture needs, where the program has a dialog for that. How this is done there PKM finds out once and keeps as “Mix any colour” in the program's manual. In a program without room for more colours they take the place of those the picture does not need, only in a window PKM opened for the drawing; the palette in your own window stays as it is.
+
 ## 0.7.0-beta.27
 
-- **Names of your files are covered in every picture a model gets**: in the title, on tabs, in the status bar, in lists of files and of what was open last, and in fields with a path. A name you say in your task stays. While PKM learns a program, these names are left out of the words as well, and a question for the web has only the program, its maker and the function. The title of a window that does not belong to your task is never told.
-- **"Proven" says less, and is true.** What PKM typed itself, a row that was only selected along with something else, a dialog that merely opened, and one sign seen for two different functions no longer prove anything. Entries of your manuals that rested on such a sign are marked *check again*.
-- **Exploring no longer stops half way**: when a help window comes to the front, a dialog opens a moment late, or one button is gone, PKM goes back to the program and on with the next one. After each trial the window has to be as it was before; what was left in PKM's own page is deleted.
-- **In a paint program** the colour picker, zoom and crop no longer spoil what is tried after them.
-- **Switches in a menu** are read there, so that turning them on can be proven.
-- **Viewers without a page of their own** (3D parts): PKM asks once whether it may try the buttons on what is open. The pointer rests on icons without a name, and what the tip says is their name from then on. What a button or the mouse does to the view is measured in the picture; the view is brought back.
-- **A whole text, formatted**: “Write a manual of Notepad in Notepad, in sections, with formatting”, or a letter, a list, a report. PKM learns once, on the empty page, what makes a title, a heading, a list, bold and italic in that program,
-  writes with the program's own functions, and reads the page back: each paragraph is there once and looks as it should. An editor that cannot format gets plain sections. The manual of a program holds only what PKM has proven.
-- **A question gets an answer in words**: “Which buttons does this window have?” is looked at and told; nothing is opened for it and nothing is typed. And “do not open another one” binds: PKM works in the window that is there.
-- **Drawing keeps your program as it is**: a colour of its palette was sometimes dragged to another field or onto the paper while PKM drew quickly. It no longer is. A thin line that nobody drew can still be left in a pencil sketch.
-- **Mixed colours in every drawing program**, also in one with only a very thin and a very broad pen.
+**You can trust what it says and does**
+- **What cannot be undone stops before it happens**, in most cases. A document or window that was open before the task is yours: PKM types into it only when your task names it, or after you said yes. A file that was there before is not replaced without your yes, unless you named it. A file you name only to read from stays as it is. Text you never saved is not thrown away with “Don't save” unless you say so. PKM looks which window is in front before every key.
+- **Known gaps, please save your work before a task**: dragging and drawing with the mouse are not guarded yet. Where a program does not tell what text it holds, PKM cannot see that a document without a name is yours. None of this has been tried on Windows.
+- **“Done” is more than the model's word**: when PKM saw nothing happen, or a dialog is still open, the card says “Not checked” and what was missing.
+- **It tells you only values it has read.** What is typed is read back from the field; another number there is put right. A value nobody could read is marked “Not checked”.
+- **Names of your files are covered in every picture a model gets**: in the title, on tabs, in the status bar, in lists of files and in paths. A name you say in your task stays. While PKM learns a program these names are left out of the words, too, and a question for the web has only the program, its maker and the function. Windows that do not belong to your task are never named.
+- **What is open may be yours**: in a viewer PKM sends no key that takes back, deletes, chooses everything or saves. Commands deep in its menus are written down, not pressed. With *Use this one*, when PKM learns in a window with your text, it keeps a copy first, takes back only what it typed, and never puts sample text over your words. If your text is not as it was, it says so, and *Copy my text* gives it to you.
+- **“Proven” says less, and is true.** Something typed by PKM itself, a dialog that merely opened, or one sign for two functions proves nothing any more. Entries that rested on such a sign are marked *check again*.
+- **PKM examines itself**: each page of a program gets one small task (“18 % of 2,450”), done with the manual only. The program works out what is right; the tree shows passed or not, with both numbers in the hover. *Test it* in the “…” asks again.
+
+**It learns a program better**
+- **How deep**: three levels, five or all. Afterwards one line says whether more opens below, with *Go deeper*. *Learn all of this* on an area or a function goes down to its end. The bar says “Level 2 of 3” and about how long it still takes.
+- **What a program is for, in one line under its name**: “Looks at 3D models · turn, measure, cut open”. PKM proposes it and tries first what stands first; a click changes it.
+- **Viewers** (3D parts): PKM asks once whether it may try the buttons on what is open. Icons without a name get the one their tip says. What turning and zooming do is measured in the picture.
+- **It no longer stops half way** when a help window comes to the front, a dialog opens late, or a button is gone. Switches in menus are read, and the colour picker, zoom and crop no longer spoil what is tried after them.
+- **It knows how large a shape becomes** from where the mouse goes down and up, and proves it with a size it has not tried.
+
+**Tasks**
+- **The same task a second time goes by itself**, without a model: a flange in FreeCAD took 184 s and 3.4 credits, then 52 s and 0.07. Where something is different a model does that one step. What sends, deletes or pays asks you every time. *Find another way* on the card starts afresh. The steps, with what was typed, stay on this computer.
+- **A whole text, formatted**: “Write a manual of Notepad in Notepad, in sections, with formatting”, or a letter, a list, a report, written with the program's own functions and read back.
+- **A question gets an answer in words**: “Which buttons does this window have?” opens nothing and types nothing. “Do not open another one” binds.
+- It no longer gives up near a limit, and chooses the name and folder of a new file itself and tells you.
+
+**Drawing**
+- **Mixed colours in every drawing program**, also with only a very thin and a very broad pen. A colour of the palette is no longer dragged away.
+- **Several ways at the same time**: a task that draws a picture in several ways opens four windows side by side, if your screen has room. In the Showroom, *One picture in four ways* lets you choose, and one click draws the whole picture that way. Each of the four gets less time, so the one in colour can be a little less like the picture than before; ask for one way only when you want it best. Not yet tried on Windows.
+- **Known faults**: when a drawing program lags, a thin line that nobody drew can lie across a picture, and a pencil sketch may miss small details. It is still called done.
 
 ## 0.7.0-beta.26
 

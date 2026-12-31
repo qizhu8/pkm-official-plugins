@@ -8,12 +8,20 @@ use super::easel::{Ink, Rgb};
 use super::engine::Pace;
 use super::frame::Bgra;
 use super::hands::{Dice, End, Is};
-use super::{Desktop, Point, Rect};
+use super::turns::{Lane, Tool, Turn, PIECE};
+use super::{now_ms, Desktop, Point, Rect};
 use serde_json::{json, Value};
 
 /// So far around the pointer a program may draw the brush it holds: what is there says nothing of the ink.
 const POINTER: i32 = 12;
 fn beside(p: (i32, i32), pointer: Option<(i32, i32)>) -> bool { pointer.is_none_or(|q| (p.0 - q.0).abs().max((p.1 - q.1).abs()) >= POINTER) }
+/// From the end of one stroke to a place farther than this the hand takes at least so long (µs). KolourPaint took 28 of 4500 strokes and the next one for one
+/// with half a millisecond between them, 2 with one, 14 with one and a half and none with two: a line right across the picture that nobody drew. Between
+/// neighbours nobody sees it.
+const JUMP: i32 = 12;
+const APART_US: u64 = 2000;
+/// What is seen later than this after the last of it was sent waited in the program.
+const BEHIND_MS: u64 = 80;
 /// A click on the way to a tool, and how long it takes until the next one makes sense: a menu that opens.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Click {
@@ -30,6 +38,27 @@ pub struct Tools {
     pub fill: Option<Vec<Click>>,
     pub ink: Ink,
 }
+fn spot(c: &[Click]) -> [i32; 2] { c.last().map_or([i32::MIN; 2], |c| [c.at.x, c.at.y]) }
+impl Tools {
+    /// The same tools of a window that stands elsewhere.
+    pub fn goes(&mut self, dx: i32, dy: i32) {
+        for c in self.colours.iter_mut().flat_map(|c| &mut c.1).chain(self.pens.iter_mut().flat_map(|p| &mut p.1)).chain(self.fill.iter_mut().flatten()) { (c.at.x, c.at.y) = (c.at.x + dx, c.at.y + dy); }
+    }
+    fn tool(&self, s: &Stroke) -> Tool { (spot(&self.colours[s.colour].1), s.pen.map_or([i32::MIN; 2], |p| spot(&self.pens[p].1))) }
+    /// How long a turn is: many times as long as it takes to choose the tool anew (ms).
+    fn piece(&self, s: &Stroke) -> u64 {
+        let wait = |c: &[Click]| c.iter().map(|c| c.wait + 5).sum::<u64>();
+        ((wait(&self.colours[s.colour].1) + s.pen.map_or(0, |p| wait(&self.pens[p].1))) * 6).clamp(PIECE.0, PIECE.1)
+    }
+    /// The pen and all it paints stay between the borders; its soft edge, one pixel, may reach over, so that no seam is left.
+    fn keeps_inside(&self, s: &mut Stroke, w: i32, h: i32) {
+        let r = s.pen.map_or(0, |p| (self.pens[p].0 - 1).max(0) / 2);
+        let to = |v: i32, most: i32| if r * 2 >= most { most / 2 } else { v.clamp(r, most - 1 - r) };
+        for p in &mut s.points { *p = (to(p.0, w), to(p.1, h)); }
+    }
+}
+/// A turn in a window of its own is at least so long (ms): coming to the front costs time each time.
+const WINDOW: u64 = 350;
 /// How a program takes strokes: the pause (µs) after a dot, after a line, and after each point of a longer one, so that all of it is drawn.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Takes {
@@ -77,9 +106,35 @@ pub trait Studio {
     fn tools(&mut self, desktop: &mut dyn Desktop, palette: &[Rgb], pens: &[i32], ink: Ink) -> Result<Tools, String>;
 }
 
+/// The one computer for several threads: whoever comes through has it alone.
+pub trait Door: Sync { fn with(&self, act: &mut dyn FnMut(&mut dyn Desktop)); }
+impl Door for std::sync::Mutex<&mut dyn Desktop> {
+    fn with(&self, act: &mut dyn FnMut(&mut dyn Desktop)) { act(&mut **self.lock().unwrap_or_else(|e| e.into_inner())) }
+}
+/// The screen and the mouse: its own, or shared with other drawings (turns.rs).
+pub enum Lent<'a> {
+    Own(&'a mut dyn Desktop),
+    Shared(&'a dyn Door, &'a Lane<'a>),
+}
+impl Lent<'_> {
+    pub fn with<R>(&mut self, act: impl FnOnce(&mut dyn Desktop) -> R) -> R {
+        match self {
+            Lent::Own(d) => act(*d),
+            Lent::Shared(door, lane) => {
+                let (from, mut act, mut out) = (now_ms(), Some(act), None);
+                door.with(&mut |d| {
+                    lane.lost(now_ms().saturating_sub(from));
+                    out = act.take().map(|a| a(d));
+                });
+                out.expect("the door lets everybody through once")
+            }
+        }
+    }
+}
+
 /// The hand that draws, and what it knows of this window: which tool it holds, and how fast it goes here.
 pub struct Painting<'a> {
-    pub desktop: &'a mut dyn Desktop,
+    pub desktop: Lent<'a>,
     /// Sends input; it ends early when the user takes the mouse.
     pub act: &'a dyn Fn(&mut dyn Desktop, &[Value], Pace) -> Is<()>,
     pub sleep: &'a dyn Fn(u64),
@@ -89,6 +144,10 @@ pub struct Painting<'a> {
     pub at: Rect,
     /// What was on it at the last look: by that it is found again when the window rearranged itself.
     pub last: Option<Pic>,
+    /// It is a part of a paper: what is beside it belongs to others.
+    pub inside: bool,
+    /// Drawing goes on in these windows at the same time; this one first, with its place when the drawing began. None: only here.
+    pub among: Vec<(isize, Rect)>,
 }
 struct Held {
     tools: Tools,
@@ -101,6 +160,12 @@ struct Held {
     known: Takes,
     /// The last clicks on tools: the same one twice in a moment would be a double click, which often means something else.
     clicked: Vec<(Point, u64)>,
+    /// What should be on the paper by all that was sent, where that is followed.
+    on: Option<Pic>,
+    /// How long it draws before it looks (s): less when the program is behind.
+    turn: f64,
+    /// Before each far jump the last stroke has to be seen: a program that is behind draws a line to wherever the pointer is by then, whatever the pause.
+    calm: bool,
 }
 /// Whether this stroke may touch that place.
 fn near(s: &Stroke, x: i32, y: i32, wide: i32) -> bool {
@@ -114,6 +179,10 @@ fn near(s: &Stroke, x: i32, y: i32, wide: i32) -> bool {
         (px - k * dx).hypot(py - k * dy) <= r
     })
 }
+/// Whether the hand goes farther than to a neighbour from the one to the other.
+fn far(a: &Stroke, b: &Stroke) -> bool {
+    a.points.last().zip(b.points.first()).is_some_and(|(a, b)| (a.0 - b.0).abs().max((a.1 - b.1).abs()) > JUMP)
+}
 /// What the pointer has to do for it, without choosing a colour.
 fn size(s: &Stroke) -> f64 {
     s.points.len() as f64 + 2.0
@@ -122,7 +191,7 @@ pub fn of_screen(b: &Bgra) -> Pic {
     Pic::new(b.width, b.height, b.data.chunks(4).map(|c| [c[2], c[1], c[0]]).collect())
 }
 
-impl Painting<'_> {
+impl<'a> Painting<'a> {
     /// What is on the paper now, as the screen shows it.
     pub fn paper(&mut self) -> Is<Pic> {
         // A window needs a moment to show what came.
@@ -132,49 +201,76 @@ impl Painting<'_> {
         Ok(seen)
     }
     fn look(&mut self, at: Rect) -> Is<Pic> {
-        self.desktop.capture(at).map(|b| of_screen(&b)).map_err(End::Broken)
+        self.desktop.with(|d| d.capture(at)).map(|b| of_screen(&b)).map_err(End::Broken)
     }
+    fn acts(&mut self, a: &[Value], pace: Pace) -> Is<()> {
+        let act = self.act;
+        self.desktop.with(|d| act(d, a, pace))
+    }
+    /// With other drawings beside it, the mouse is asked for first.
+    fn turn(&self, wants: Option<Tool>) -> Option<Turn<'a>> { match &self.desktop { Lent::Shared(_, l) => Some(l.turn(wants)), _ => None } }
     fn send(&mut self, lines: Vec<Vec<[i32; 2]>>, gap: [u64; 3]) -> Is<()> {
         if lines.is_empty() {
             return Ok(());
         }
-        // A click beside the paper is one on a tool.
-        let rests: Vec<usize> = (0..lines.len()).filter(|i| lines[*i].len() == 1 && !self.at.contains(Point { x: lines[*i][0][0], y: lines[*i][0][1] })).collect();
-        (self.act)(self.desktop, &[json!({ "type": "strokes", "space": "screen", "strokes": lines, "gapUs": gap, "rests": rests })], Pace { point: 0, ..Pace::default() })
+        // A click beside the paper is one on a tool. Before it the hand rests, too, and before it goes to another drawing: a program that asks where the pointer is when
+        // it hears that the button went up would draw a line to wherever it has got by then.
+        let on = |p: [i32; 2]| self.at.contains(Point { x: p[0], y: p[1] });
+        let tool = |i: usize| lines[i].len() == 1 && !on(lines[i][0]);
+        let shared = matches!(self.desktop, Lent::Shared(..));
+        let rests: Vec<Value> = (0..lines.len()).filter_map(|i| {
+            let last = *lines[i].last()?;
+            if tool(i) || if i + 1 < lines.len() { tool(i + 1) } else { shared } { return Some(json!(i)); }
+            lines.get(i + 1).map(|l| l[0]).filter(|n| on(*n) && on(last) && (n[0] - last[0]).abs().max((n[1] - last[1]).abs()) > JUMP).map(|_| json!([i, APART_US]))
+        }).collect();
+        self.acts(&[json!({ "type": "strokes", "space": "screen", "strokes": lines, "gapUs": gap, "rests": rests })], Pace { point: 0, ..Pace::default() })
     }
-    /// Takes away lines that nobody drew, where strokes ran together, draws again what they crossed, and is slower from here on. How many there are still.
-    fn parted(&mut self, b: &mut Held, sent: &[Stroke], white: usize, until: u64) -> Is<usize> {
+    /// What is not as it was sent (`Held::on`), as a line that nobody drew where two strokes ran together, is drawn over as it should be there: slowly, so that
+    /// this is right. How much of it stays, in pixels, and how long the longest piece of it is.
+    fn mends(&mut self, b: &mut Held, most_ms: u64) -> Is<(usize, usize)> {
         let (palette, pens): (Vec<Rgb>, Vec<i32>) = (b.tools.colours.iter().map(|c| c.0).collect(), b.tools.pens.iter().map(|p| p.0).collect());
-        for _ in 0..3 {
-            let wrong = styles::joins(sent, &palette, &pens, &self.paper()?);
-            if wrong.is_empty() || (self.now)() >= until { return Ok(wrong.len()); }
-            let slow = |g: u64| (g * 3).clamp(2000, 6000);
+        let (until, mut before) = ((self.now)() + most_ms, usize::MAX);
+        loop {
+            let Some(mut on) = b.on.clone() else { return Ok((0, 0)) };
+            self.aside()?;
+            let seen = self.paper()?;
+            // Where the pointer waits there may be a brush.
+            for y in seen.h.saturating_sub(24)..seen.h { for x in seen.w.saturating_sub(24)..seen.w { on.px[y * seen.w + x] = seen.px[y * seen.w + x]; } }
+            let (all, size, long) = styles::wrong(&on, &seen, &palette, &pens);
+            // Once more only as long as that helps.
+            if all.is_empty() || size * 10 > before.saturating_mul(8) || (self.now)() >= until { return Ok((size, long)); }
+            before = size;
+            let slow = |g: u64| (g * 2).clamp(3000, 8000);
+            let (was, on) = ((b.takes, b.known, b.rate), b.on.clone());
             b.takes = Takes { dot: b.takes.dot.map(slow), line: slow(b.takes.line), path: b.takes.path.map(slow) };
             b.known = b.takes;
-            let away: Vec<Stroke> = wrong.into_iter().map(|s| Stroke { colour: white, ..s }).collect();
-            self.strokes(b, &away, until)?;
-            let missing = art::lost(sent, &self.paper()?);
-            self.strokes(b, &missing, until)?;
+            b.calm = true;
+            let done = self.strokes(b, &all, until);
+            b.calm = false;
+            done?;
+            (b.takes, b.known, b.rate) = was;
+            // It was meant to be so before, too.
+            b.on = on;
         }
-        Ok(styles::joins(sent, &palette, &pens, &self.paper()?).len())
     }
     /// To the edge of the paper, and as long as a tip needs to go.
     fn aside(&mut self) -> Is<()> {
         let (x, y) = (self.at.x + self.at.width - 3, self.at.y + self.at.height - 3);
-        (self.act)(self.desktop, &[json!({ "type": "path", "space": "screen", "path": [[x - 1, y], [x, y]], "button": "none", "gapUs": 0 })], Pace { point: 0, ..Pace::default() })?;
+        { let _turn = self.turn(None); self.acts(&[json!({ "type": "path", "space": "screen", "path": [[x - 1, y], [x, y]], "button": "none", "gapUs": 0 })], Pace { point: 0, ..Pace::default() })?; }
         (self.sleep)(350);
         Ok(())
     }
     /// How many movements this computer takes in a second: measured above the paper with nothing pressed, so that nothing is drawn.
     fn pace(&mut self) -> Is<f64> {
         const N: usize = 240;
+        let _turn = self.turn(None);
         let (c, from) = (self.at.center(), (self.now)());
         let path: Vec<Value> = (0..N).map(|i| json!([c.x + (i % 7) as i32 * 3, c.y + (i % 5) as i32 * 3])).collect();
-        (self.act)(self.desktop, &[json!({ "type": "path", "space": "screen", "path": path, "button": "none", "gapUs": 0 })], Pace { point: 0, ..Pace::default() })?;
+        self.acts(&[json!({ "type": "path", "space": "screen", "path": path, "button": "none", "gapUs": 0 })], Pace { point: 0, ..Pace::default() })?;
         Ok((N as f64 * 1000.0 / ((self.now)() - from).max(1) as f64).clamp(100.0, 20_000.0))
     }
     fn hold(&self, tools: Tools, rate: f64, takes: Takes) -> Held {
-        Held { tools, colour: usize::MAX, pen: Some(usize::MAX), rate, takes, known: takes, clicked: Vec::new() }
+        Held { tools, colour: usize::MAX, pen: Some(usize::MAX), rate, takes, known: takes, clicked: Vec::new(), on: None, turn: 0.5, calm: false }
     }
     /// Which clicks take this colour and this pen.
     fn choose(&self, b: &mut Held, s: &Stroke) -> Vec<Click> {
@@ -189,16 +285,86 @@ impl Painting<'_> {
         }
         out
     }
+    /// With other windows beside it: before each turn its own window has to be free where it draws, and is followed when it was moved. True: it is.
+    fn free(&mut self, b: &mut Held, s: &Stroke) -> bool {
+        let Some((home, was)) = self.among.first().copied() else { return true };
+        let Some(is) = self.desktop.with(|d| d.placed(home)).filter(|p| !p.minimized) else { return false };
+        let (dx, dy) = (is.rect.x - was.x, is.rect.y - was.y);
+        if (is.rect.width, is.rect.height) != (was.width, was.height) { return false; }
+        if (dx, dy) != (0, 0) {
+            (self.at.x, self.at.y) = (self.at.x + dx, self.at.y + dy);
+            b.tools.goes(dx, dy);
+            b.clicked.clear();
+            self.among[0].1 = is.rect;
+        }
+        let on = |p: &(i32, i32)| Point { x: self.at.x + p.0, y: self.at.y + p.1 };
+        let mut places = vec![on(&s.points[0]), on(s.points.last().expect("it has points"))];
+        places.extend(b.tools.colours[s.colour].1.iter().chain(s.pen.iter().flat_map(|p| &b.tools.pens[*p].1)).map(|c| c.at));
+        self.desktop.with(|d| places.iter().all(|p| d.root_at(*p) == home))
+    }
+    /// The first press in a window that is not in front may do no more than bring it there, and what follows is torn: a line from where the pen was last. So the tool
+    /// it holds is clicked once more, which changes nothing, and the drawing begins when the window has come.
+    fn comes(&mut self, b: &mut Held, home: isize) -> Is<()> {
+        if self.desktop.with(|d| d.front()).is_some_and(|f| f.id == home) { return Ok(()); }
+        let n = b.pen.filter(|n| *n < b.tools.pens.len()).unwrap_or(0);
+        for c in b.tools.pens[n].1.clone() {
+            self.send(vec![vec![[c.at.x, c.at.y]]], [0; 3])?;
+            (self.sleep)(c.wait);
+        }
+        b.pen = if b.tools.pens[n].1.is_empty() { b.pen } else { Some(n) };
+        for _ in 0..40 {
+            if self.desktop.with(|d| d.front()).is_none_or(|f| f.id == home) { break; }
+            (self.sleep)(5);
+        }
+        (self.sleep)(15);
+        Ok(())
+    }
+    /// What lies over it may be a question or a list of its own program: that one goes away by Esc, once it is in front.
+    fn own_dialog(&mut self, b: &Held, s: &Stroke) -> Is<()> {
+        let Some((home, _)) = self.among.first().copied() else { return Ok(()) };
+        let mut places: Vec<Point> = s.points.iter().map(|p| Point { x: self.at.x + p.0, y: self.at.y + p.1 }).collect();
+        places.extend(b.tools.colours[s.colour].1.iter().chain(s.pen.iter().flat_map(|p| &b.tools.pens[*p].1)).map(|c| c.at));
+        let among: Vec<isize> = self.among.iter().map(|w| w.0).collect();
+        let over = self.desktop.with(|d| {
+            let all = d.windows();
+            let pid = all.iter().find(|w| w.0 == home)?.1.pid;
+            let id = places.iter().map(|p| d.root_at(*p)).find(|id| !among.contains(id))?;
+            all.into_iter().find(|w| w.0 == id && w.1.pid == pid).map(|w| w.2)
+        });
+        let Some(r) = over else { return Ok(()) };
+        // On its title, where a click does nothing but bring it to the front.
+        self.send(vec![vec![[r.x + r.width / 3, r.y + 8]]], [0; 3])?;
+        (self.sleep)(120);
+        self.acts(&[json!({ "type": "keypress", "keys": ["ESC"] })], Pace::default())?;
+        (self.sleep)(200);
+        Ok(())
+    }
+    /// Its window is covered or away: only this drawing rests, the others go on. It waits for a minute.
+    fn waits(&mut self, b: &mut Held, s: &Stroke) -> Is<Option<Turn<'a>>> {
+        const AWAY: u64 = 60_000;
+        for n in 0..AWAY / 200 {
+            let turn = self.turn(Some(b.tools.tool(s)));
+            if self.free(b, s) { return Ok(turn); }
+            if n < 3 { self.own_dialog(b, s)?; }
+            drop(turn);
+            // The others may be done, and his Stop is heard only by whoever moves the mouse.
+            self.acts(&[json!({ "type": "wait", "ms": 1 })], Pace::default())?;
+            (self.sleep)(200);
+            if let Lent::Shared(_, l) = &self.desktop { l.lost(200) }
+        }
+        Err(End::Broken("covered: its window was covered or closed, and did not come back".into()))
+    }
     /// Something of the program came before its window, such as a question or a list of colours: away with it, or it swallows everything that follows.
     fn alone(&mut self, home: isize) -> Is<()> {
         for _ in 0..3 {
-            if self.desktop.front().is_none_or(|f| f.id == home) {
+            if self.desktop.with(|d| d.front()).is_none_or(|f| f.id == home || self.among.iter().any(|w| w.0 == f.id)) {
                 return Ok(());
             }
-            (self.act)(self.desktop, &[json!({ "type": "keypress", "keys": ["ESC"] })], Pace::default())?;
+            let _turn = self.turn(None);
+            self.acts(&[json!({ "type": "keypress", "keys": ["ESC"] })], Pace::default())?;
             (self.sleep)(250);
         }
-        if self.desktop.front().is_none_or(|f| f.id == home) { Ok(()) } else { Err(End::Broken("another window came before the drawing and does not go away".into())) }
+        if self.desktop.with(|d| d.front()).is_none_or(|f| f.id == home || self.among.iter().any(|w| w.0 == f.id)) { Ok(()) } else { Err(End::Broken("another window came before the drawing and does not go away".into())) }
     }
     /// How this program takes strokes: some of each kind at one pace after the other, on the paper that is covered afterwards, until all of it is seen there.
     fn learns(&mut self, b: &mut Held, p: &art::Painter, pic: &Pic) -> Is<Takes> {
@@ -276,19 +442,36 @@ impl Painting<'_> {
     /// how fast it goes is measured all the time: the last ones, which are the least important, are left out then. How many were sent.
     fn strokes(&mut self, b: &mut Held, all: &[Stroke], until: u64) -> Is<usize> {
         let mut at = 0;
-        let (all, mut gaps) = (b.takes.fits(all), b.takes.gaps());
-        let (home, mut missed) = (self.desktop.root_at(self.at.center()), 0u32);
+        let (mut all, mut gaps) = (b.takes.fits(all), b.takes.gaps());
+        // Beside other drawings on the same paper no pen reaches over its border.
+        if self.inside { for s in &mut all { b.tools.keeps_inside(s, self.at.width, self.at.height) } }
+        let (home, mut missed) = ({ let c = self.at.center(); self.desktop.with(|d| d.root_at(c)) }, 0u32);
         let (mut row, mut fine, known) = (0, 0, b.known.gaps());
         while at < all.len() {
+            let turn = self.waits(b, &all[at])?;
+            // A window of its own keeps its tool.
+            if self.among.is_empty() && turn.as_ref().is_some_and(|t| t.changed) {
+                // Another one had the mouse: what is chosen there now is its tool, unless both need the same.
+                let (c, p) = turn.as_ref().and_then(|t| t.held).unwrap_or(([i32::MIN; 2], [i32::MIN; 2]));
+                b.colour = b.tools.colours.iter().position(|k| spot(&k.1) == c).unwrap_or(usize::MAX);
+                b.pen = b.tools.pens.iter().position(|k| spot(&k.1) == p).map_or(Some(usize::MAX), Some);
+                b.clicked.clear();
+            }
+            if !self.among.is_empty() && turn.as_ref().is_some_and(|t| t.changed) { self.comes(b, home)?; }
+            // Shorter where the program is behind.
+            let most = turn.as_ref().map_or(b.turn, |_| b.tools.piece(&all[at]).max(if self.among.is_empty() { 0 } else { WINDOW }) as f64 / 1000.0 * (b.turn * 2.0));
             let from = (self.now)();
             let time = until.saturating_sub(from) as f64 / 1000.0;
             if time <= 0.0 {
                 break;
             }
             let (mut lines, mut sent, first): (Vec<Vec<[i32; 2]>>, f64, usize) = (Vec::new(), 0.0, at);
-            // Half a second, then it looks at the time again.
-            while at < all.len() && at - first < 400 && sent < b.rate * time.min(0.5) {
+            let mut opening = 0;
+            // Half a second, or its turn, then it looks at the time again. And never on to another tool before the last stroke is seen: some programs ask where the
+            // pointer is now, not where it was when it was pressed. One that is behind draws a line to the palette then.
+            while at < all.len() && at - first < 400 && sent < b.rate * time.min(most) {
                 let s = &all[at];
+                if at > first && (s.colour != b.colour || s.pen != b.pen || b.calm && far(&all[at - 1], s)) { break; }
                 at += 1;
                 sent += size(s);
                 for c in self.choose(b, s) {
@@ -298,12 +481,14 @@ impl Painting<'_> {
                     if b.clicked.last().is_some_and(|k| k.0 == c.at) {
                         self.send(std::mem::take(&mut lines), gaps)?;
                         (self.sleep)(700);
+                        opening += 700;
                     }
                     b.clicked.push((c.at, now));
                     lines.push(vec![[c.at.x, c.at.y]]);
                     if c.wait > 0 {
                         self.send(std::mem::take(&mut lines), gaps)?;
                         (self.sleep)(c.wait);
+                        opening += c.wait;
                     }
                 }
                 lines.push(s.points.iter().map(|p| [self.at.x + p.0, self.at.y + p.1]).collect());
@@ -330,6 +515,21 @@ impl Painting<'_> {
                 }
             }
             self.send(lines, gaps)?;
+            if let Some(t) = &turn { t.holds(b.tools.tool(&all[at - 1])); }
+            if let Some(on) = b.on.take().filter(|_| all[first..at].iter().all(|s| s.pen.is_some())) {
+                let mut on = on;
+                let (palette, pens): (Vec<Rgb>, Vec<i32>) = (b.tools.colours.iter().map(|c| c.0).collect(), b.tools.pens.iter().map(|p| p.0).collect());
+                styles::draws(&mut on, &palette, &pens, &all[first..at]);
+                b.on = Some(on);
+            }
+            // The pointer rests on it, and a program may show its brush there: a little aside, on the paper, so that it is seen at once.
+            if let Some((x, y)) = sign.map(|s| end(s)).filter(|p| !beside(*p, rests)) {
+                let (w, h) = (self.at.width, self.at.height);
+                let to = [self.at.x + if x + 60 < w { x + 50 } else { (x - 50).max(1) }, self.at.y + if y + 60 < h { y + 50 } else { (y - 50).max(1) }];
+                self.acts(&[json!({ "type": "path", "space": "screen", "path": [to, to], "button": "none", "gapUs": 0 })], Pace { point: 0, ..Pace::default() })?;
+            }
+            let gone = (self.now)();
+            // Its turn ends when the last stroke is seen: what the program has not taken yet would follow the pointer to the others.
             let latest = (self.now)() + if sign.is_some() { 600 } else { 25 };
             let mut came = sign.is_none();
             while let Some(s) = sign {
@@ -339,8 +539,20 @@ impl Painting<'_> {
                 }
                 (self.sleep)(5);
             }
+            drop(turn);
+            // How far it is behind with what it was sent: then strokes are lost or run together. Slower at once, before that shows.
+            let behind = sign.is_some() && came && (self.now)() - gone > BEHIND_MS;
+            if behind {
+                gaps = gaps.map(|g| (g * 3 / 2).clamp(500, 4000));
+                b.takes.slower(gaps);
+                b.turn = (b.turn / 2.0).max(0.1);
+            } else if came {
+                b.turn = (b.turn * 1.2).min(0.5);
+            }
+            // Nothing of it can be seen for sure: a moment, as if it were behind a little.
+            if sign.is_none() && at < all.len() { (self.sleep)(10); }
             missed = if came { missed.saturating_sub(1) } else { missed + 2 };
-            fine = if came { fine + 1 } else { 0 };
+            fine = if came && !behind { fine + 1 } else { 0 };
             if fine >= 8 {
                 // It was only a moment: back towards the pace that was measured.
                 fine = 0;
@@ -358,7 +570,8 @@ impl Painting<'_> {
                 b.takes.slower(gaps);
             }
             self.alone(home)?;
-            b.rate = (b.rate * 0.5 + sent / ((self.now)().saturating_sub(from).max(1) as f64 / 1000.0) * 0.5).max(50.0);
+            // How long a menu takes to open says nothing of how fast it draws: counted in, less and less would be planned.
+            b.rate = (b.rate * 0.5 + sent / ((self.now)().saturating_sub(from + opening).max(1) as f64 / 1000.0) * 0.5).max(50.0);
         }
         Ok(at)
     }
@@ -444,11 +657,30 @@ impl Painting<'_> {
         if has.pens.is_empty() { Err(End::Broken("tools: a line that was drawn is not seen on the paper: the tool that is chosen does not draw".into())) } else { Ok(()) }
     }
 
-    /// `way`: dots, outlines or sketch; `goes_on`: what is there stays, and only what is still off is drawn. What came of it, measured on the screen.
+    /// Once for all parts of a paper: how broad its pens are, how it takes strokes, and white paper again after that.
+    pub fn prepares(&mut self, mut has: Tools, pic: &Pic, goes_on: bool) -> Is<(Tools, Takes)> {
+        self.measures(&mut has)?;
+        let rate = self.pace()?;
+        let mut white = art::Painter::new(pic, has.colours.iter().map(|c| c.0).collect(), Vec::new(), Some(has.pens.iter().map(|p| p.0).collect()));
+        white.ground = art::nearest(&white.palette, [255; 3]);
+        let mut b = self.hold(has.clone(), rate, Takes::CAREFUL);
+        if goes_on || has.ink == Ink::Pencil { return Ok((has, b.takes)); }
+        b.takes = self.learns(&mut b, &white, pic)?;
+        b.known = b.takes;
+        for _ in 0..3 {
+            self.strokes(&mut b, &white.whole(pic, None), u64::MAX)?;
+            let seen = self.paper()?;
+            if seen.px.iter().filter(|c| c.iter().any(|v| *v < 240)).count() * 200 <= seen.px.len() { break; }
+        }
+        Ok((has, b.takes))
+    }
+
+    /// `way`: dots, outlines, sketch or close (as like it as these tools can); `goes_on`: what is there stays, and only what is still off is drawn. What came of it, measured on the screen.
     pub fn draw(&mut self, studio: &mut dyn Studio, way: &str, pic: &Pic, seconds: u64, goes_on: bool) -> Is<Value> {
         let now = self.now;
         let began = now();
         let mut meant = None;
+        let mut unlike = (0, 0);
         // A poster needs its time: in a few seconds the areas alone, by the nearest colours, are more of a picture.
         let short = way == "outlines" && seconds < 15;
         let mut has = studio.has();
@@ -476,7 +708,7 @@ impl Painting<'_> {
                 let under = sheet.as_ref().map_or_else(|| lit.blurred((pic.w.max(pic.h) / 90).max(2)), |s| s.flat.clone());
                 let p = art::Painter::new(&under, palette.clone(), Vec::new(), Some(h.pens.iter().map(|p| p.0).collect()));
                 let plain = art::Painter::new(pic, palette.clone(), Vec::new(), Some(p.pens.clone()));
-                let tools = studio.tools(self.desktop, &p.palette, &p.pens, Ink::Smooth).map_err(End::Broken)?;
+                let tools = self.desktop.with(|d| studio.tools(d, &p.palette, &p.pens, Ink::Smooth)).map_err(End::Broken)?;
                 let mut b = self.hold(tools, rate, studio.takes().unwrap_or(Takes::CAREFUL));
                 if !goes_on { self.covers(&mut b, &p, &under)?; }
                 // Never on a picture that stays: what it tries there would lie over it. It goes on at the careful pace then.
@@ -490,6 +722,7 @@ impl Painting<'_> {
                 // The shares are of the time in which it draws, not of what measuring and computing took.
                 let (end, drawing) = (enough(end), now());
                 let part = |of: f64| drawing + ((end - drawing) as f64 * of) as u64;
+                b.on = Some(self.paper()?);
                 if let Some(s) = &sheet {
                     if !goes_on && h.fill.is_some() {
                         let a = art::outlines(&under, &p, most(b.rate, end));
@@ -498,6 +731,7 @@ impl Painting<'_> {
                             let fills = a.fills(&p, &self.paper()?);
                             count += self.strokes(&mut b, &fills, part(until))?;
                         }
+                        b.on = Some(self.paper()?);
                     }
                     // The borders are smooth already where the bucket was; the time is for the lines.
                     count += self.paints(&mut b, &p, &under, part(0.62))?;
@@ -519,23 +753,26 @@ impl Painting<'_> {
                             count += self.strokes(&mut b, &all, end)?;
                         }
                     }
-                    // All the time that is left goes where it is still off the most; after each part it is looked at again.
+                    // All the time that is left goes where it is still off the most; after each part it is looked at again. A tenth is for what has to be put right.
                     for _ in 0..40 {
-                        let left = end.saturating_sub(now());
+                        let left = part(0.9).saturating_sub(now());
                         if left < 500 { break; }
                         let all = styles::better(&lit, &self.paper()?, &palette, &p.pens, (b.rate * (left as f64 / 1000.0).min(6.0)) as usize);
                         if all.len() < 12 { break; }
                         count += self.strokes(&mut b, &all, end)?;
                     }
                 }
+                // A poster is known to the pixel: by that, not by what was on the paper after the bucket, where a wrong line may be already.
+                if sheet.is_some() { b.on = meant.clone(); }
+                unlike = self.mends(&mut b, end.saturating_sub(now()).max((seconds * 100).max(1500)))?;
                 takes = b.takes;
             }
-            "outlines" | "dots" => {
+            "outlines" | "dots" | "close" => {
                 let lines = way == "outlines" && !goes_on && has.as_ref().is_none_or(|h| h.fill.is_some());
                 let palette = has.as_ref().map_or_else(|| art::palette(pic, if lines { 22 } else { 32 }), |h| h.colours.iter().map(|c| c.0).collect());
                 let pens = has.as_ref().map(|h| h.pens.iter().map(|p| p.0).collect::<Vec<_>>());
                 let p = art::Painter::new(pic, palette, if lines && has.is_none() { vec![3] } else { Vec::new() }, pens);
-                let tools = studio.tools(self.desktop, &p.palette, &p.pens, if lines { Ink::Flat } else { Ink::Smooth }).map_err(End::Broken)?;
+                let tools = self.desktop.with(|d| studio.tools(d, &p.palette, &p.pens, if lines { Ink::Flat } else { Ink::Smooth })).map_err(End::Broken)?;
                 let mut b = self.hold(tools, rate, studio.takes().unwrap_or(Takes::CAREFUL));
                 // At once, so that none of it stays white when he stops it early.
                 if !goes_on {
@@ -565,7 +802,7 @@ impl Painting<'_> {
                 let own = art::sketch(pic, most(rate, end));
                 let fit = Fit::new(&own, has.as_ref());
                 let p = fit.plan(&own);
-                let tools = studio.tools(self.desktop, &p.palette, &p.pens, p.ink).map_err(End::Broken)?;
+                let tools = self.desktop.with(|d| studio.tools(d, &p.palette, &p.pens, p.ink)).map_err(End::Broken)?;
                 let mut b = self.hold(tools, rate, studio.takes().unwrap_or(Takes::CAREFUL));
                 let mut white = art::Painter::new(pic, p.palette.clone(), Vec::new(), Some(p.pens.clone()));
                 white.ground = art::nearest(&p.palette, [255; 3]);
@@ -598,8 +835,7 @@ impl Painting<'_> {
                     self.strokes(&mut b, &missing, part(0.7))?;
                 }
                 let wipes = b.tools.ink != Ink::Pencil && b.tools.colours[white.ground].0.iter().all(|v| *v >= 246);
-                // Before there is any hatching: in that nobody could tell a wrong line from a right one.
-                if wipes { self.parted(&mut b, &lines[..n], white.ground, part(0.8))?; }
+                if wipes { b.on = Some(styles::meant(&lines[..n], &p.palette, &p.pens, (pic.w, pic.h))); self.mends(&mut b, (seconds * 100).max(1500))?; }
                 let right = art::as_planned(&p, &lines[..n], &self.paper()?);
                 let mut sent = lines[..n].to_vec();
                 // Hatching is planned once for the time that is left: a second plan over the first would be too dark.
@@ -613,6 +849,7 @@ impl Painting<'_> {
                     sent.extend_from_slice(&all[..more]);
                     layers.drain(..more.min(layers.len()));
                 }
+                if wipes { b.on = Some(styles::meant(&sent, &p.palette, &p.pens, (pic.w, pic.h))); unlike = self.mends(&mut b, end.saturating_sub(now()).max((seconds * 100).max(1500)))?; }
                 count = sent.len();
                 takes = b.takes;
                 planned = Some((p, sent, right));
@@ -631,7 +868,7 @@ impl Painting<'_> {
                 strange = styles::strange(&want, &seen, &palette);
                 let Some(at) = strange else { break };
                 let p = art::Painter::new(&want, palette.clone(), Vec::new(), Some(Vec::clone(&pens)));
-                let tools = studio.tools(self.desktop, &p.palette, &p.pens, Ink::Smooth).map_err(End::Broken)?;
+                let tools = self.desktop.with(|d| studio.tools(d, &p.palette, &p.pens, Ink::Smooth)).map_err(End::Broken)?;
                 let mut b = self.hold(tools, rate, takes);
                 // Everything else counts as right.
                 let mut only = want.clone();
@@ -650,6 +887,12 @@ impl Painting<'_> {
         if let Some(h) = &has {
             r["widths"] = h.pens.iter().filter_map(|(w, c)| c.last().map(|c| json!([c.at.x, c.at.y, w]))).collect();
         }
+        // On a paper that was drawn on before, what was sent now is not all of it.
+        let on = planned.as_ref().filter(|_| !goes_on).map(|(p, sent, _)| styles::meant(sent, &p.palette, &p.pens, (pic.w, pic.h)));
+        let mut faults = super::faults::of(pic, &seen, on.as_ref());
+        // Of a painting it is known by what was sent (`mends`); specks among its dots nobody sees, a line across it everybody.
+        if way != "sketch" && faults.extra.is_empty() && unlike.1 > (self.at.width.max(self.at.height) / 7) as usize { faults.extra.push([0, 0, self.at.width, self.at.height]); }
+        faults.tell(&mut r);
         for (k, v) in [("strokes", json!(count)), ("seconds", json!((took * 10.0).round() / 10.0)), ("wanted", json!(seconds)), ("perSecond", json!(rate.round())), ("gapUs", json!(takes.gaps()))] {
             r[k] = v;
         }

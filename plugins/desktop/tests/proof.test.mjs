@@ -136,10 +136,18 @@ test("the tool made two of one: said, and not repeated", { skip, timeout: 60_000
 });
 
 test("the first try of a submit failed: the way has it once, so no other row is sent twice", { skip, timeout: 60_000 }, async t => {
-  // Covered for some seconds after the first row was typed.
-  const html = tool("async (n, name) => { await post(name); say(name + ' was ordered'); }").replace("</script>", "addEventListener('input', e => { if (e.target.value !== 'ink' || window.once) return; window.once = 1; const c = document.createElement('div'); c.style = 'position:fixed;inset:0;z-index:9'; document.body.append(c); setTimeout(() => c.remove(), 5000); });</script>");
+  // Covered once the first row was typed, until a try of its submit failed.
+  const html = tool("async (n, name) => { await post(name); say(name + ' was ordered'); }").replace("</script>", "addEventListener('input', e => { if (e.target.value !== 'ink' || window.once) return; window.once = 1; const c = document.createElement('div'); c.style = 'position:fixed;inset:0;z-index:9'; c.id = 'cover'; document.body.append(c); });</script>");
   const again = () => web("Send it", [{ do: "submit", name: "Send order" }]);
-  const r = await run(t, html, ["ink", "paper", "pens"], [FIRST()[0], ...Array(6).fill(m => /was ordered/.test(said(m)) ? done("ink was ordered") : again()), m => /was ordered/.test(said(m)) ? done("ink was ordered") : again(), () => done("ink was ordered"), () => done("ink was ordered")]);
+  const r = await run(t, html, ["ink", "paper", "pens"], [FIRST()[0], ...Array(6).fill(m => /was ordered/.test(said(m)) ? done("ink was ordered") : again()), m => /was ordered/.test(said(m)) ? done("ink was ordered") : again(), () => done("ink was ordered"), () => done("ink was ordered")], { before: ({ browser, env, taskId }) => {
+    const seen = setInterval(async () => {
+      const x = await env.task(taskId).catch(() => null);
+      if (!x?.steps.some(s => s.item === 0 && s.status === "failed")) return;
+      clearInterval(seen);
+      await browser.page.evaluate(() => document.querySelector("#cover")?.remove()).catch(() => undefined);
+    }, 20);
+    t.after(() => clearInterval(seen));
+  } });
   honest(r);
   assert.ok(r.end.steps.filter(s => s.item === 0 && s.status === "failed").length, "it did fail first");
   const way = Object.entries(r.env.host.storeOf("pkm.desktop")).find(([k]) => k.startsWith("job-way:"))[1];

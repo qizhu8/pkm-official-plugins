@@ -3,6 +3,7 @@
 //! pictures of the popping figures (games.rs) stay in memory. The result is a table; its pace is what the engine uses from then on for paths and characters that are given exactly.
 
 use super::drawings::drawing;
+use super::fingers::{self, Came, Finger, Sent};
 use super::engine::{self, Context, Mapping, Pace};
 use super::guard::{Interrupt, Stop};
 use super::motion::Speed;
@@ -71,7 +72,7 @@ impl May {
 }
 fn outcome(desktop: &mut dyn Desktop, actions: &[Value], pace: Pace, may: &May, interrupt: &Interrupt, sleep: &dyn Fn(u64), pause: &dyn Fn(u64)) -> engine::Outcome {
     let monitors = desktop.monitors();
-    let ctx = Context { speed: Speed::Instant, pace, blocked: &may.blocked, allowed: &may.allowed, only: &may.only, consoles: &[], interrupt, map: Mapping::default(), screens: &monitors, within: None, point: &|_| 0, on_drag: &|_| {},
+    let ctx = Context { speed: Speed::Instant, pace, blocked: &may.blocked, allowed: &may.allowed, only: &may.only, consoles: &[], keep: &super::his::OFF, front: None, interrupt, map: Mapping::default(), screens: &monitors, within: None, point: &|_| 0, on_drag: &|_| {},
         on_act: &|_, _| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, kin: &|_| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep, pause };
     engine::run(desktop, actions, &ctx)
 }
@@ -97,9 +98,9 @@ pub struct Test<'a> {
     pub touched: &'a dyn Fn() -> u64,
     /// The user took over and is gone again: forgotten, for the next part.
     pub again: &'a dyn Fn(),
-    pub sleep: &'a dyn Fn(u64),
-    pub now: &'a dyn Fn() -> u64,
-    pub pause: &'a dyn Fn(u64),
+    pub sleep: &'a (dyn Fn(u64) + Sync),
+    pub now: &'a (dyn Fn() -> u64 + Sync),
+    pub pause: &'a (dyn Fn(u64) + Sync),
     /// `{text}`: what it does now, for the page; with `test, n, of` when another one begins, and `ended, ok` when one is over.
     pub progress: &'a dyn Fn(Value),
     /// Lets a helper end with a key down and lets go of it as the plugin does: whether it was down, and still is.
@@ -121,7 +122,7 @@ pub struct Test<'a> {
 }
 
 /// In the order in which they are done: what needs the user comes last.
-const ALL: [&str; 15] = ["screens", "across", "text", "clicks", "basic", "signature", "slow", "quiet", "solids", "still", "pops", "packet", "stop", "mouse", "esc"];
+const ALL: [&str; 16] = ["screens", "across", "text", "clicks", "basic", "signature", "slow", "quiet", "fingers", "solids", "still", "pops", "packet", "stop", "mouse", "esc"];
 /// Stopping by itself, by his mouse and by Esc is one thing to him.
 fn item(id: &str) -> &str {
     if matches!(id, "mouse" | "esc") { "stop" } else { id }
@@ -246,7 +247,7 @@ impl Test<'_> {
         with.iter().fold(self.words[k].as_str().unwrap_or("{n} / {of}").to_string(), |t, (k, v)| t.replace(&format!("{{{k}}}"), v))
     }
     fn seconds(&self, id: &str) -> f64 {
-        self.known["seconds"][id].as_f64().unwrap_or(match id { "basic" => 2.0, "signature" => 3.0, "solids" => 8.0, "still" => 15.0, "slow" => 3.0, "clicks" => 5.0, "pops" => 13.0, "packet" => 7.0, "text" => 5.0, "quiet" => 5.0, "long" => 8.0, "stop" => 1.5, _ => 3.0 }) * if self.limits && matches!(id, "basic" | "slow" | "text") { 6.0 } else { 1.0 }
+        self.known["seconds"][id].as_f64().unwrap_or(match id { "basic" => 2.0, "signature" => 3.0, "solids" => 8.0, "still" => 15.0, "slow" => 3.0, "clicks" => 5.0, "pops" => 13.0, "packet" => 7.0, "text" => 5.0, "quiet" => 5.0, "fingers" => 7.0, "long" => 8.0, "stop" => 1.5, _ => 3.0 }) * if self.limits && matches!(id, "basic" | "slow" | "text") { 6.0 } else { 1.0 }
     }
     /// The next one begins: `at` of `all`.
     fn begins(&mut self, all: &[&str], at: usize) -> Is<()> {
@@ -673,6 +674,44 @@ impl Test<'_> {
         Ok(json!(out))
     }
 
+    /// More and more lines at the same moment, each by a finger of its own: how many of them arrive whole, and that all are lifted, also when it is stopped in the middle.
+    fn several(&mut self, place: Place) -> Is<Value> {
+        let (mut rows, interrupt) = (Vec::new(), self.interrupt);
+        let area = Rect { x: place.canvas.x + 8, y: place.canvas.y + 8, width: place.canvas.width - 16, height: place.canvas.height - 16 };
+        let mut tries = |t: &mut Self, n: usize, points: usize, stop: &dyn Fn() -> bool| -> Is<(Result<Sent, String>, Vec<Came>, Value)> {
+            t.fresh()?;
+            t.target.original(&[]).map_err(End::Broken)?;
+            (t.sleep)(120);
+            let (front, cursor, ways) = (t.desktop.front().map(|f| f.id), t.desktop.cursor(), fingers::lines(area, n, points));
+            let all: Vec<Finger> = ways.iter().map(|w| Finger { home: t.desktop.root_at(w[0]), way: w.clone() }).collect();
+            let r = t.desktop.fingers(&all, 8, &|| interrupt.get() != Stop::None || stop());
+            (t.sleep)(200);
+            let (now, after) = (t.desktop.cursor(), t.desktop.front().map(|f| f.id));
+            let got: Vec<Got> = t.got()?.into_iter().filter(|g| g.kind == "touch").collect();
+            // His hand came: that is no result of the fingers.
+            if interrupt.get() != Stop::None { return Err(End::Stopped); }
+            let came = fingers::judged(&ways, &got);
+            Ok((r, came, json!({ "movesPointer": (now.x - cursor.x).abs() + (now.y - cursor.y).abs() > 2, "takesFocus": after != front })))
+        };
+        for n in [1, 2, 5, 10] {
+            let (r, came, more) = tries(self, n, 90, &|| false)?;
+            let whole = came.iter().filter(|c| c.part >= 0.95 && c.lifted).count();
+            let ms = r.as_ref().map_or(0, |s| s.ms).max(1);
+            let arrived: f64 = came.iter().map(|c| c.part * 90.0).sum();
+            rows.push(with(json!({ "n": n, "whole": whole, "began": came.iter().filter(|c| c.part > 0.0).count(), "down": came.iter().filter(|c| c.part > 0.0 && !c.lifted).count(), "rate": (arrived * 1000.0 / ms as f64).round(), "error": r.err() }), more));
+            if whole == 0 { break; }
+        }
+        let best = rows.iter().filter_map(|r| r["whole"].as_u64()).max().unwrap_or(0) as usize;
+        let mut out = json!({ "rows": rows, "best": best });
+        if best > 0 {
+            // In the middle of all lines: every finger goes up at once.
+            let steps = Cell::new(0);
+            let (r, came, _) = tries(self, best, 90, &|| { steps.set(steps.get() + 1); steps.get() > 30 })?;
+            out["stop"] = json!({ "stopped": r.is_ok_and(|s| s.stopped), "down": came.iter().filter(|c| c.part > 0.0 && !c.lifted).count(), "part": came.iter().map(|c| c.part).fold(0.0, f64::max) });
+        }
+        Ok(out)
+    }
+
     pub(super) fn window_on(m: &Monitor) -> Rect {
         let (w, h) = ((m.work.width * 4 / 5).clamp(480, 2200), (m.work.height * 17 / 20).clamp(400, 1500));
         Rect { x: m.work.x + (m.work.width - w) / 2, y: m.work.y + (m.work.height - h) / 2, width: w, height: h }
@@ -824,6 +863,14 @@ impl Test<'_> {
                     // Which of them a computer has is no mistake; one is enough.
                     self.ends(id, n > 0, format!("{n} / 5"));
                     out["quiet"] = r;
+                }
+                "fingers" => {
+                    let r = self.several(place)?;
+                    let (best, down) = (r["best"].as_u64().unwrap_or(0), r["rows"].as_array().into_iter().flatten().chain([&r["stop"]]).filter_map(|r| r["down"].as_u64()).sum::<u64>());
+                    let most = r["rows"].as_array().and_then(|a| a.last()).map_or((0, 0), |r| (r["whole"].as_u64().unwrap_or(0), r["n"].as_u64().unwrap_or(0)));
+                    // How many this computer takes is no mistake; that none stays down is what counts, and more than one makes it worth it.
+                    self.ends(id, best > 1 && down == 0 && r["stop"]["stopped"] == true, format!("{} / {}", most.0, most.1));
+                    out["fingers"] = r;
                 }
                 "stop" => {
                     let r = self.stops(place, pace, None)?;
@@ -977,6 +1024,18 @@ mod tests {
         (r, target.0)
     }
 
+    #[test]
+    fn several_lines_at_once_are_counted_and_a_stop_lifts_every_finger() {
+        for (hands, best, last) in [(10, 10, "10 / 10"), (5, 5, "5 / 10"), (1, 1, "1 / 10")] {
+            let mut d = SimDesktop::scene();
+            d.hands = hands;
+            let (r, _) = tests(&mut d, &json!({ "only": ["fingers"] }));
+            let f = &r["fingers"];
+            assert_eq!((&r["done"], &f["best"], &r["list"][0][2]), (&json!(true), &json!(best), &json!(last)), "{r}");
+            assert_eq!((&r["list"][0][0], &f["stop"]["stopped"], &f["stop"]["down"]), (&json!(hands > 1), &json!(true), &json!(0)), "{r}");
+            assert!(f["stop"]["part"].as_f64() < Some(0.5), "it was in the middle: {f}");
+        }
+    }
     #[test]
     fn one_clean_run_at_the_known_pace_is_enough_and_the_window_shows_how_far_it_is() {
         let mut d = SimDesktop::scene();

@@ -29,6 +29,7 @@ async function studio(t, seed) {
 test("drawn, then compared and mended: one permission for both, and the numbers are those of the paper", { skip, timeout: 90_000 }, async t => {
   const e = await studio(t, 31), drawn = await e.run("picture.draw", { picture: e.file, program: PROGRAM, seconds: 5, more: true });
   assert.equal(drawn.$failed, undefined, JSON.stringify(drawn));
+  assert.ok(drawn.drawing?.startsWith(e.host.dataDir("pkm.desktop")) && fs.existsSync(drawn.drawing), "without a path PKM keeps it");
   assert.deepEqual([drawn.program, drawn.way, drawn.$changed, drawn.strokes > 100], [PROGRAM, "dots", [PROGRAM], true]);
   assert.ok(e.said.length > 1 && e.said.every(s => s.of === 5 && s.run === "r1") && /Draw “hills\.png”/.test(e.said[0].now));
   const before = await e.off(), checked = await e.run("picture.check", { picture: e.file, program: PROGRAM, repair: 5, more: false }, { id: "r2", scene: false });
@@ -37,6 +38,20 @@ test("drawn, then compared and mended: one permission for both, and the numbers 
   const all = await e.tasks();
   assert.deepEqual(all.map(x => [x.state, x.goal]), [["done", "Draw “hills.png” in daub.exe"]], "one task, asked for once, over at the end");
   assert.match(all[0].result.summary, /“hills\.png” in daub\.exe: \d+ % like the picture, of \d+ %/);
+});
+
+test("the drawing is handed on as a file: what stands on the paper, never over another file; without a path PKM keeps it", { skip, timeout: 90_000 }, async t => {
+  const e = await studio(t, 34), to = path.join(path.dirname(e.file), "new", "sketch.png"), args = { picture: e.file, program: PROGRAM, seconds: 5, way: "sketch", more: true };
+  const r = await e.run("picture.draw", { ...args, file: to });
+  assert.deepEqual([r.$failed, r.drawing, r.$changed], [undefined, to, [PROGRAM, to]]);
+  // The file and the paper are the same drawing: measured against the picture they are equally like it.
+  const h = e.helper(), paper = await h.request("paint.read", { path: to }), was = await h.request("sim.atelier", { size: true });
+  assert.ok(Math.abs(paper.width - was.board[0]) <= 1 || Math.abs(paper.height - was.board[1]) <= 1, JSON.stringify([paper, was]));
+  const bytes = fs.readFileSync(to), again = await e.run("picture.check", { ...args, seconds: undefined, repair: 5, file: to }, { id: "r2", scene: false });
+  assert.equal(again.drawing, to.replace("sketch.png", "sketch (2).png"));
+  assert.deepEqual(fs.readFileSync(to), bytes, "his file is as it was");
+  const bad = await e.run("picture.check", { ...args, seconds: undefined, repair: 5, file: "sketch.png" }, { id: "r3", scene: false });
+  assert.equal(bad.$failed.code, "input");
 });
 
 test("stopped in the middle, then on: what stands there stays and only the rest is drawn; a paper with something on it is not touched", { skip, timeout: 90_000 }, async t => {
@@ -66,6 +81,17 @@ test("a paper with something on it is not touched; the caller hears that it can 
   assert.deepEqual([no.$failed.code, no.$next, no.strokes], ["paper-used", [{ choice: "draw-over", with: { goes_on: true } }], 0]);
   const only = await e.run("picture.check", { picture: e.file, program: PROGRAM, more: false }, { id: "r3", scene: false });
   assert.deepEqual([only.strokes, only.like > 50, await e.off()], [0, true, was], JSON.stringify(only));
+});
+
+test("the program is not open: the Action opens it itself", { skip, timeout: 60_000 }, async t => {
+  const e = await studio(t, 36), run = e.run("picture.draw", { picture: e.file, program: "notepad.exe", seconds: 5 }, { scene: false });
+  while (!(await e.helper()?.request("sim.state").catch(() => null))?.overlay?.card) await wait(30);
+  await e.helper().request("sim.scene", { show: "he-closes", app: "notepad.exe" });
+  await e.helper().request("sim.scene", { show: "he-closes", app: "Notepad.exe" });
+  await e.click("grant", "allow");
+  const r = await run, { windows } = await e.helper().request("sim.state");
+  assert.doesNotMatch(r.$failed?.message ?? "", /unknown action|did not open/, "a paper is not in it, but it was opened");
+  assert.ok(windows.some(w => /^notepad\.exe$/i.test(w.app)), JSON.stringify(windows));
 });
 
 test("he says no: the caller hears it, nothing is drawn", { skip, timeout: 60_000 }, async t => {

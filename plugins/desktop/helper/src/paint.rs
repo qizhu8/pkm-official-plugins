@@ -1,7 +1,7 @@
 //! Drawing in the window of a task: a picture is taken in, the paper is found, it is drawn with the tools the caller knows of (core/paint.rs), compared and
 //! repaired. Every answer comes from the screen; a program is never asked what arrived.
 
-use crate::core::art::Pic;
+use crate::core::art::{self, Pic};
 use crate::core::engine::Pace;
 use crate::core::frame::{encode_jpeg, Rgb};
 use crate::core::guard::Stop;
@@ -9,15 +9,15 @@ use crate::core::hands::{sends, End, May};
 use crate::core::ink::Picture;
 use crate::core::paint::{self, of_screen, Click, Painting, Studio, Tools};
 use crate::core::report::{self, lock};
-use crate::core::{easel::Ink, now_ms, paper, Desktop, Point, Rect};
+use crate::core::{easel::Ink, faults, now_ms, paper, parts, Desktop, Point, Rect};
 use crate::Shared;
 use base64::Engine;
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-/// So many are kept in memory; the oldest goes first.
-const KEPT: usize = 6;
+/// So many are kept in memory; the oldest goes first. The original and four ways of drawing it, each in two rounds, are nine.
+const KEPT: usize = 10;
 /// Larger ones only cost time: no paper on a screen shows more.
 const LARGE: usize = 2000;
 
@@ -117,9 +117,36 @@ pub fn read(shared: &Shared, p: &Value) -> Result<Value, String> {
         e.set_color(png::ColorType::Rgb);
         e.set_depth(png::BitDepth::Eight);
         e.write_header().and_then(|mut w| w.write_image_data(pic.px.as_flattened())).map_err(|e| e.to_string())?;
-        std::fs::write(to, out).map_err(|e| format!("the picture cannot be written: {e}"))?;
+        let at = if p["new"] == true { writes_new(to, &out)? } else { std::fs::write(to, &out).map(|()| to.to_string()).map_err(|e| format!("the picture cannot be written: {e}"))? };
+        // What is in the file now, not what was meant to be.
+        let there = std::fs::read(&at).map_err(|e| e.to_string()).and_then(|b| self::png(&b))?;
+        if (there.w, there.h) != (pic.w, pic.h) || there.px != pic.px {
+            return Err("the picture in the file is not the one that was written".into());
+        }
+        let mut r = lock(&shared.pictures).keep(pic);
+        r["file"] = json!(at);
+        return Ok(r);
     }
     Ok(lock(&shared.pictures).keep(pic))
+}
+
+/// Never over a file that is there: "sketch.png", else "sketch (2).png". Where it is.
+fn writes_new(to: &str, bytes: &[u8]) -> Result<String, String> {
+    use std::io::Write;
+    let path = std::path::Path::new(to);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("this folder cannot be made: {e}"))?;
+    }
+    let (name, kind) = (path.file_stem().unwrap_or_default().to_string_lossy(), path.extension().unwrap_or_default().to_string_lossy());
+    for n in 1..100 {
+        let at = if n == 1 { path.to_path_buf() } else { path.with_file_name(format!("{name} ({n}).{kind}")) };
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&at) {
+            Ok(mut f) => return f.write_all(bytes).map(|()| at.to_string_lossy().into_owned()).map_err(|e| format!("the picture cannot be written: {e}")),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("the picture cannot be written: {e}")),
+        }
+    }
+    Err("there are too many files of this name already".into())
 }
 
 /// The paper in the window in front: where it is, its colour, and the window. `on`: something was drawn on it, and an even part of a drawing looks like
@@ -143,6 +170,31 @@ pub fn canvas(shared: &Shared, p: &Value) -> Result<Value, String> {
     // How much of it is not bare, in thousandths.
     let other = (r.y..r.y + r.height).step_by(2).flat_map(|y| (r.x..r.x + r.width).step_by(2).map(move |x| (y as usize * b.width + x as usize) * 4)).filter(|i| (0..3).any(|c| b.data[i + c].abs_diff(colour[2 - c]) > 24)).count();
     Ok(json!({ "used": other * 4000 / (r.width * r.height).max(1) as usize, "canvas": [front.rect.x + r.x, front.rect.y + r.y, r.width, r.height], "colour": colour, "window": front.id, "app": info.app, "at": [front.rect.x, front.rect.y, front.rect.width, front.rect.height] }))
+}
+
+/// `{windows: [ids]}`: side by side, without a gap and without one over another (core/parts.rs). `of`: only whether this one would fit there with so many.
+pub fn tile(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let ids: Vec<isize> = p["windows"].as_array().into_iter().flatten().filter_map(|w| w.as_i64().map(|w| w as isize)).collect();
+    let mut desktop = lock(&shared.desktop);
+    // Before the others are opened: whether so many of them have room.
+    if let (Some(n), [one]) = (p["of"].as_u64(), ids.as_slice()) { 
+        return parts::fits(desktop.as_mut(), *one, n.clamp(1, 9) as usize, &|d, at| {
+            // It draws itself anew at that size; a palette may have no room any more.
+            (0..5).any(|_| { std::thread::sleep(std::time::Duration::from_millis(200)); d.capture(at).ok().and_then(|b| Some(!paper::palette(&b, paper::find(&b)?.0).is_empty())).unwrap_or(false) })
+        });
+    }
+    parts::tile(desktop.as_mut(), &ids)
+}
+/// `{window}`: its paper and its colours, wherever it stands.
+pub fn sheet(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let id = p["window"].as_i64().ok_or("which window?")? as isize;
+    let mut desktop = lock(&shared.desktop);
+    let at = desktop.placed(id).ok_or("this window is gone")?.rect;
+    let b = desktop.capture(at)?;
+    let (r, colour) = paper::find(&b).ok_or("no paper is seen in this window")?;
+    let all = paper::palette(&b, r);
+    Ok(json!({ "window": id, "canvas": [at.x + r.x, at.y + r.y, r.width, r.height], "colour": colour, "at": [at.x, at.y, at.width, at.height],
+        "colours": all.iter().map(|(rgb, r)| { let m = r.center(); json!({ "rgb": rgb, "clicks": [[at.x + m.x, at.y + m.y]] }) }).collect::<Vec<_>>() }))
 }
 
 /// Where the paper is after the window rearranged itself, by what was drawn on it already.
@@ -176,6 +228,14 @@ pub fn tools(shared: &Shared, p: &Value) -> Result<Value, String> {
     let b = desktop.capture(w)?;
     let all = paper::palette(&b, Rect { x: c.x - w.x, y: c.y - w.y, ..c });
     Ok(json!({ "colours": all.iter().map(|(rgb, r)| { let m = r.center(); json!({ "rgb": rgb, "clicks": [[w.x + m.x, w.y + m.y]] }) }).collect::<Vec<_>>() }))
+}
+
+/// `{picture, canvas, colours, most}`: the colours this picture needs beside those that are there, the most needed first, and in the place of which one.
+pub fn own(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let pic = lock(&shared.pictures).of(&p["picture"])?;
+    let have: Vec<[u8; 3]> = p["colours"].as_array().into_iter().flatten().map(|c| [0, 1, 2].map(|k| c[k].as_u64().unwrap_or(0).min(255) as u8)).collect();
+    let all = art::own(&pic, &have, p["most"].as_u64().unwrap_or(12) as usize);
+    Ok(json!({ "own": all.iter().map(|(at, c)| json!({ "rgb": c, "instead": at })).collect::<Vec<_>>() }))
 }
 
 /// Where the picture goes on this paper: as large as it fits, in the middle.
@@ -219,7 +279,7 @@ impl Studio for Known {
     }
 }
 
-/// `{picture, canvas, way, seconds, tools, goesOn?}`; a pen without a width is measured first: on a thread of its own; the user can take the mouse at any moment. `goesOn`: what is there stays, and only
+/// `{picture, canvas, way, seconds, tools, goesOn?, parts?}` (`parts`: core/parts.rs, instead of one way for all of it); a pen without a width is measured first: on a thread of its own; the user can take the mouse at any moment. `goesOn`: what is there stays, and only
 /// what is still missing is drawn.
 pub fn draw(shared: Arc<Shared>, id: Value, p: Value) {
     if !lock(&shared.session).active || shared.busy.swap(true, Ordering::SeqCst) {
@@ -252,16 +312,45 @@ fn draws(shared: &Shared, p: &Value) -> Result<Value, String> {
     { let mut p = lock(&shared.pictures); (p.stop, p.drawing) = (false, true); }
     let mut desktop = lock(&shared.desktop);
     let way = p["way"].as_str().unwrap_or("dots");
+    let parts: Vec<_> = p["parts"].as_array().into_iter().flatten().filter_map(|v| {
+        let mut part = parts::Part::read(v, p["seconds"].as_u64().unwrap_or(30))?;
+        // In a window of its own, with the tools of that window.
+        if let (Some(window), Some(paper)) = (v["window"].as_i64(), rect(&v["canvas"])) { part.sheet = Some(parts::Sheet { window: window as isize, at: fitted(&pic, paper), tools: Known::read(&v["tools"]).ok()?.0 }); }
+        Some(part)
+    }).collect();
+    if !parts.is_empty() {
+        let act = |d: &mut dyn Desktop, a: &[Value], pace: Pace| sends(d, a, pace, &may, &shared.interrupt, &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), &Shared::exactly);
+        let homes: Vec<Option<Rect>> = parts.iter().map(|s| desktop.placed(s.sheet.as_ref()?.window).map(|p| p.rect)).collect();
+        let room = parts::Room { act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at };
+        let done = studio.has().ok_or(End::Broken("which tools does this program have?".into())).and_then(|has| parts::draws(desktop.as_mut(), &room, &has, &pic, &parts, p["goesOn"] == true, &|_, v| shared.emit(json!({ "event": "part", "of": v }))));
+        let seen = desktop.capture(at).ok().map(|b| of_screen(&b));
+        // What became of each in a window of its own, to be shown beside the picture.
+        let done = done.map(|mut r| {
+            for (i, s) in parts.iter().enumerate().filter_map(|(i, s)| Some((i, s.sheet.as_ref()?))) {
+                let to = homes[i].zip(desktop.placed(s.window)).map_or((0, 0), |(was, is)| (is.rect.x - was.x, is.rect.y - was.y));
+                if let Ok(b) = desktop.capture(Rect { x: s.at.x + to.0, y: s.at.y + to.1, ..s.at }) { r["parts"][i]["picture"] = lock(&shared.pictures).keep(of_screen(&b))["picture"].clone(); }
+            }
+            r
+        });
+        drop(desktop);
+        return ends(shared, done, seen, at, canvas);
+    }
     let window = desktop.front().map(|f| (f.id, f.rect));
-    let mut painting = Painting { desktop: desktop.as_mut(), act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at, last: None };
-    let done = painting.draw(&mut studio, way, &pic, p["seconds"].as_u64().unwrap_or(30).clamp(5, 3600), p["goesOn"] == true);
+    let mut painting = Painting { desktop: crate::core::paint::Lent::Own(desktop.as_mut()), act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at, last: None, inside: false, among: Vec::new() };
+    let sheet = |p: &mut Painting| p.desktop.with(|d| d.capture(canvas)).ok().map(|b| of_screen(&b));
+    let before = sheet(&mut painting);
+    let mut done = painting.draw(&mut studio, way, &pic, p["seconds"].as_u64().unwrap_or(30).clamp(5, 3600), p["goesOn"] == true);
     // Stopped between two looks more is on the paper than at the last one: by an old look it would seem to have moved.
-    if matches!(done, Err(End::Stopped)) && painting.last.is_some() && painting.desktop.front().map(|f| (f.id, f.rect)) == window {
+    if matches!(done, Err(End::Stopped)) && painting.last.is_some() && painting.desktop.with(|d| d.front()).map(|f| (f.id, f.rect)) == window {
         let _ = painting.paper();
     }
+    if let (Ok(r), Some(now)) = (&mut done, sheet(&mut painting)) { strays(r, &now, before.as_ref(), at, canvas); }
     let last = painting.last.take();
     if let Some(t) = studio.1 { lock(&shared.pictures).takes = Some((canvas, t)); }
     drop(desktop);
+    ends(shared, done, last, at, canvas)
+}
+fn ends(shared: &Shared, done: Result<Value, End>, last: Option<Pic>, at: Rect, canvas: Rect) -> Result<Value, String> {
     let asked = { let mut p = lock(&shared.pictures); p.drawing = false; std::mem::take(&mut p.stop) };
     if asked && shared.interrupt.get() == Stop::Pause {
         shared.interrupt.clear();
@@ -293,7 +382,18 @@ pub fn compare(shared: &Shared, p: &Value) -> Result<Value, String> {
     let at = fitted(&pic, rect(&p["canvas"]).ok_or("where is the paper?")?);
     let seen = of_screen(&lock(&shared.desktop).capture(at)?);
     let pic = pic.scaled(at.width as usize, at.height as usize);
-    Ok(paint::judged(p["way"].as_str().unwrap_or("dots"), &pic, &seen, Known::read(&p["tools"]).ok().map(|k| k.0).as_ref(), None))
+    let mut r = paint::judged(p["way"].as_str().unwrap_or("dots"), &pic, &seen, Known::read(&p["tools"]).ok().map(|k| k.0).as_ref(), None);
+    faults::of(&pic, &seen, None).tell(&mut r);
+    let canvas = rect(&p["canvas"]).ok_or("where is the paper?")?;
+    if let Ok(b) = lock(&shared.desktop).capture(canvas) { strays(&mut r, &of_screen(&b), None, at, canvas); }
+    Ok(r)
+}
+/// Lines on the paper beside the picture, into the answer.
+fn strays(r: &mut Value, sheet: &Pic, before: Option<&Pic>, at: Rect, canvas: Rect) {
+    // A broad brush reaches over the edge of the picture by half of its width.
+    let brush = r["widths"].as_array().into_iter().flatten().filter_map(|w| w[2].as_i64()).max().unwrap_or(0) as i32;
+    let n = faults::beside(sheet, before, [at.x - canvas.x, at.y - canvas.y, at.width, at.height], (brush / 2 + 3).max(16)).len();
+    if n > 0 { r["extra"] = json!(r["extra"].as_u64().unwrap_or(0) + n as u64); r["wrong"] = json!(true); }
 }
 
 #[cfg(test)]

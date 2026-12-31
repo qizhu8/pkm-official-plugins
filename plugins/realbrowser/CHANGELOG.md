@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0-beta.17
+
+- **A page that draws itself anew no longer loses the button** a desktop task is about to press. The same button is found again by its name and the words around it, and only when it is the only one like it: never the button of another row.
+
 ## 0.10.0-beta.16
 
 - **What you say while you record stands at the right step, also when the computer was busy.** When it stood still for more than one and a half seconds, a sentence could land at the next step.

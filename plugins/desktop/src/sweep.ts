@@ -28,6 +28,7 @@ export class Sweep {
   private start = "";
   private comma = false;
   private byHand = 0;
+  private windows = 0;
   private readonly base = new Map<string, Thing[]>();
   readonly hits = new Map<string, Hit>();
   constructor(private readonly stage: Stage, private readonly say: (what: string, more?: Record<string, unknown>) => void) {}
@@ -125,16 +126,27 @@ export class Sweep {
   async number(t: Thing): Promise<Hit> {
     const from = Date.now(), hit: Hit = { k: t.k, ms: 0, one: [], told: [], opened: [] };
     let dirty = !!t.via;
+    this.windows ||= (await this.stage.windows()).length;
     try {
       for (const input of INPUTS) {
         const r = await this.once(t, input), d = this.diff(r.was, r.now);
+        // A window of its own came: the number is behind it.
+        if (!d.opened.length && !this.at(r.now)) d.opened.push(...r.now.filter(x => x.name && !/\d/.test(x.name) && !r.was.some(y => this.stage.same(x, y))).map(x => x.name).slice(0, 6));
         hit.one!.push({ in: input, out: this.bare(r.out) });
         if (d.opened.length) this.stage.adopt(t, r.now);
         if (d.told.length || d.opened.length) { hit.told.push(...d.told.filter(x => !hit.told.includes(x))); hit.opened.push(...d.opened.filter(x => !hit.opened.includes(x))); dirty = true; }
         // It turned something: whether that is all it does, the second number does not tell.
         if (d.opened.length || d.told.some(x => !/^[^a-z]*→[^a-z]*$/i.test(x)) && r.out === this.out(r.was)) { hit.one = []; break; }
       }
-      if (hit.one!.length && hit.one!.every(r => r.out === this.bare(this.out(this.base.get(r.in)!)))) {
+      if (hit.one!.length && !hit.opened.length && (await this.stage.windows()).length > this.windows) {
+        // A window that came late: what is typed now would go into it.
+        const before = this.base.get(INPUTS[0]) ?? [];
+        await this.stage.rest(150); this.stage.last = null;
+        const now = await this.stage.look().catch(() => [] as Thing[]), names = now.filter(x => /\p{L}{2}/u.test(x.name) && !/\d/.test(x.name) && !before.some(y => this.stage.same(x, y))).map(x => x.name);
+        hit.opened.push(...names.slice(0, 6)); hit.one = []; dirty = true;
+        this.stage.adopt(t, now);
+      }
+      if (hit.one!.length && !hit.opened.length && hit.one!.every(r => r.out === this.bare(this.out(this.base.get(r.in)!)))) {
         // It leaves the number as it is: it may wait for a second one, or end what was begun.
         await this.stage.send(...this.typed(PAIR.join("*")));
         const was = await this.still(), old = this.out(was);
@@ -240,15 +252,15 @@ export class Text {
   private place: number[] = [];
   private want = "";
   constructor(private readonly stage: Stage, private readonly say: (what: string, more?: Record<string, unknown>) => void) {}
-  private async doc() { const r = await this.stage.texts(), t = r.texts?.filter(t => t.role === "document" || t.role === "edit" && t.rect[3] > 60).sort((a, b) => b.rect[2] * b.rect[3] - a.rect[2] * a.rect[3])[0]; if (t) this.place = t.rect; return t ? (t.text ?? "").replace(/\r\n?/g, "\n") : null; }
+  private async doc() { const r = await this.stage.texts(), t = r.texts?.filter(t => !t.fixed && (t.role === "document" || t.role === "edit" && t.rect[3] > 60)).sort((a, b) => b.rect[2] * b.rect[3] - a.rect[2] * a.rect[3])[0]; if (t) this.place = t.rect; return t ? (t.text ?? "").replace(/\r\n?/g, "\n") : null; }
   private rows = () => this.stage.ask<Rows>("rows", { at: this.place });
   private key = (...keys: string[]) => ({ type: "keypress", keys });
   /** The sample into the page; true when it stands there. */
   async fill(): Promise<boolean> {
     const { stage } = this;
     if (await this.doc() === null) return false;
-    const d = (await stage.look()).find(t => t.role === "document");
-    if (d) await stage.click(d);
+    const [x, y, w, h] = this.place;
+    if (w) await stage.send({ type: "click", x: Math.round(x + w / 2), y: Math.round(y + h / 2), space: "screen" });
     await stage.send(this.key("CTRL", "A"), { type: "type", text: SAMPLE });
     await stage.rest(120);
     this.want = await this.doc() ?? "";
@@ -284,10 +296,13 @@ export class Text {
       const other = (r: Rows) => Math.abs(r.ink - look.ink) > look.ink * .03;
       let now: Thing[] = [], text: string | null = null, rows = look;
       for (const end = Date.now() + 350; ;) { stage.last = null; [now, text, rows] = [await stage.look(), await this.doc(), await this.rows()]; if (stage.up(now, t) && Date.now() < end) { await stage.rest(25); continue; } if (Date.now() > end || text !== this.want || rows.lines !== look.lines || rows.high !== look.high || other(rows) || news(now).some(x => !stage.covers(x, t))) break; await stage.rest(25); }
+      const came = t.state === undefined ? news(now).filter(x => old.get(sign(x)) === undefined && /button|menu item|list item|check box|radio/.test(x.role) && !stage.covers(x, t) && !stage.opens1(x, t)) : [];
+      if (came.length) stage.adopt(t, now);
       // A menu that stays open lies over the text: closed, before anything is measured.
       if (stage.up(now, t)) await stage.home();
       await stage.rest(40); stage.last = null; [now, text, rows] = [await stage.look(), await this.doc(), await this.rows()];
       for (const x of news(now)) { const o = old.get(sign(x)); if (stage.covers(x, t) || stage.opens1(x, t)) continue; if (o === undefined) { if (!(x.role === "text" && /\d/.test(x.name))) m.opened.push(x.name || x.role); } else if (sign(x) === sign(t) || !drifted(x.role, o, says(x))) m.told.push(`${o} → ${says(x)}`); }
+      if (!m.opened.length) m.opened.push(...came.map(x => x.name).filter(Boolean).slice(0, 6));
       if (text !== null && text !== this.want) m.text = text.length < this.want.length * .5 ? `${this.want.length} letters became ${text.length}` : `${text.length - this.want.length} letters more`;
       if (text === this.want && (rows.lines !== look.lines || rows.high !== look.high || Math.abs(rows.right - look.right) > 12 || other(rows))) m.rows = rows.lines === look.lines && rows.high === look.high ? "the lines run in another way" : `${look.lines} lines ${look.high} px high became ${rows.lines}, ${rows.high} px high`;
       if (!m.text && !m.rows && !m.told.length && !m.opened.length) m.none = true;

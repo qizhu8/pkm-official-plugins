@@ -15,7 +15,7 @@
     "ar": "متصفح حقيقي"
   },
   "description": "Optional: extra browsers for you and your agents (Tools › Browser › My browser), each with its own cookies and history. They open in their own window with the Edge or Chrome you have (you choose which); on a computer without a desktop their pages show in PKM. Per browser, when you want it: a proxy, another country (language, time zone, place), everything deleted when it closes. See and manage its history, downloads, cookies, site storage, network and permissions. Agents may use one only while you allow it; what they do is listed.",
-  "version": "0.10.0-beta.16",
+  "version": "0.10.0-beta.17",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -1579,7 +1579,7 @@
   },
   "files": {
     "bin/win32-x64/pkm-eye.exe": "9c2e3db2cfcb50ef9bd99f5f35331d1d3009eaf6e25074e5349d1c4ac2646c4f",
-    "dist/index.js": "8ec91c96d1a6682e56aa6d8a4d226899747151b8c9b93b04e86e1a43af64eb40",
+    "dist/index.js": "72ba9fcac592c541d9f6c108e280b702c89376232dd2893970300db1ec97a6dc",
     "dist/launcher.js": "58490005c04a0bc29cdf10a5c814e459d956c7108975521a7911c852af6679cf",
     "dist/saver.js": "2773833092de617e87d966493bbd2faa0bc1d170f6135d74455e9f2a0c034564",
     "extension/eye16.png": "0f2e8344b8014c6b6be25e6ec95b7d5ba15022f96060576eab35e0f61f12212e",

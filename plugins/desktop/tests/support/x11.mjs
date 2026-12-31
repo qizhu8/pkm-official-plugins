@@ -26,8 +26,8 @@ const tools = {
   elements: first(["/usr/libexec/at-spi-bus-launcher", "/usr/lib/at-spi2-core/at-spi-bus-launcher"]),
 };
 
-// Of the same distribution: `apt-cache depends --recurse … kolourpaint`, unpacked into kde/, and meshlab/ in the same way. FreeCAD: its official AppImage, unpacked.
-const kde = path.join(toolsDir, "kde/usr"), meshlab = path.join(toolsDir, "meshlab/usr"), freecad = real(path.join(toolsDir, "freecad"));
+// Of the same distribution: `apt-cache depends --recurse … kolourpaint`, unpacked into kde/ (and libexec/kf5/kioslave5 linked into its usr/bin, else it cannot save), and meshlab/ and gimp/ in the same way. FreeCAD: its official AppImage, unpacked.
+const kde = path.join(toolsDir, "kde/usr"), gimp = path.join(toolsDir, "gimp"), gimpLib = path.join(gimp, "usr/lib/x86_64-linux-gnu"), meshlab = path.join(toolsDir, "meshlab/usr"), freecad = real(path.join(toolsDir, "freecad")), office = path.join(toolsDir, "libreoffice/opt/libreoffice25.8/program");
 /** What runs there. `exe`: as the plugin would know it on Windows; `at`: the file that must be there; `env`: only for it; `home`: files it finds in
  * its home; `large`: the class of its windows that fill the screen. */
 export const PROGRAMS = {
@@ -35,6 +35,12 @@ export const PROGRAMS = {
   gedit: { exe: "gedit.exe", name: "Text Editor", at: "/usr/bin/gedit", run: ["/usr/bin/gedit"], opens: ["txt", "md"] },
   kolourpaint: { exe: "kolourpaint.exe", name: "KolourPaint", at: path.join(kde, "bin/kolourpaint"), run: [path.join(kde, "bin/kolourpaint")], opens: ["png", "jpg", "bmp"], version: "19.12.3",
     env: { LD_LIBRARY_PATH: path.join(kde, "lib/x86_64-linux-gnu"), QT_PLUGIN_PATH: path.join(kde, "lib/x86_64-linux-gnu/qt5/plugins"), XDG_DATA_DIRS: `${kde}/share:/usr/share`, XDG_CONFIG_DIRS: path.join(toolsDir, "kde/etc/xdg") } },
+  // The official build (the one of this distribution draws no menu bar). As on Windows, swriter.exe starts soffice.bin, whose windows these are.
+  writer: { exe: "swriter.exe", name: "LibreOffice Writer", at: path.join(office, "soffice.bin"), run: [path.join(office, "soffice"), "--writer", "--norestore", "--nologo"], shows: "soffice.bin", opens: ["odt", "docx", "rtf"], version: "25.8.7",
+    env: { SAL_USE_VCLPLUGIN: "gtk3" } },
+  gimp: { exe: "gimp-2.10.exe", name: "GIMP", at: path.join(gimp, "usr/bin/gimp-2.10"), run: [path.join(gimp, "usr/bin/gimp-2.10"), "--no-splash"], opens: ["xcf"], version: "2.10.18", large: "Gimp*",
+    env: { LD_LIBRARY_PATH: [path.join(gimp, "usr/lib"), gimpLib, path.join(gimpLib, "blas"), path.join(gimpLib, "lapack")].join(":"), GIMP2_DATADIR: path.join(gimp, "usr/share/gimp/2.0"), GIMP2_SYSCONFDIR: path.join(gimp, "etc/gimp/2.0"), GIMP2_PLUGINDIR: path.join(gimp, "usr/lib/gimp/2.0"), GTK_MODULES: "gail:atk-bridge", GTK_PATH: path.join(gimpLib, "gtk-2.0"),
+      BABL_PATH: path.join(gimpLib, "babl-0.1"), GEGL_PATH: path.join(gimpLib, "gegl-0.4"), XDG_DATA_DIRS: `${gimp}/usr/share:/usr/share` } },
   // A viewer: a 3D view that is drawn, and a bar of icons. samples/flange.stl is a part of our own.
   meshlab: { exe: "meshlab.exe", name: "MeshLab", at: path.join(meshlab, "bin/meshlab"), run: [path.join(meshlab, "bin/meshlab"), "flange.stl"], opens: ["stl", "obj", "ply"], version: "2020.03", large: "[mM]esh[lL]ab*",
     env: { LD_LIBRARY_PATH: `${meshlab}/lib/x86_64-linux-gnu:${meshlab}/lib/x86_64-linux-gnu/meshlab:${meshlab}/lib/meshlab`, QT_PLUGIN_PATH: `${meshlab}/lib/x86_64-linux-gnu/qt5/plugins` }, home: { "flange.stl": path.join(toolsDir, "samples/flange.stl") } },
@@ -104,12 +110,13 @@ export async function openDisplay({ programs = Object.keys(PROGRAMS), width = 16
       .replace("</applications>", `${programs.flatMap(p => PROGRAMS[p].large ? [`<application class="${PROGRAMS[p].large}" type="normal"><maximized>yes</maximized></application>`] : []).join("")}</applications>`));
     begin(tools.windows, ["--sm-disable", "--config-file", at("rc.xml")], { LD_LIBRARY_PATH: libs, XDG_DATA_DIRS: `${root}/usr/share:/usr/share` });
     for (const [to, from] of programs.flatMap(p => Object.entries(PROGRAMS[p].home ?? {}))) { fs.mkdirSync(path.dirname(path.join(home, to)), { recursive: true }); fs.copyFileSync(from, path.join(home, to)); }
-    const sockets = "/tmp/.X11-unix", walls = [tools.walls, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--ro-bind", sockets, sockets, "--tmpfs", os.homedir(), "--bind", dir, dir, "--chdir", home, "--"];
+    // One /tmp for all programs of the display: a second start finds the first one there (LibreOffice).
+    const sockets = "/tmp/.X11-unix", walls = [tools.walls, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", at("tmp"), "/tmp", "--ro-bind", sockets, sockets, "--tmpfs", os.homedir(), "--bind", dir, dir, "--chdir", home, "--"];
     const listed = programs.map(p => PROGRAMS[p]).filter(p => fs.existsSync(p.at)).map(({ at: _, home: __, large: ___, env: own = {}, ...p }) => ({ ...p, run: [...walls.slice(0, -1), ...Object.entries(own).flatMap(([k, v]) => ["--setenv", k, v]), "--", ...p.run] }));
     return {
-      dir, home, env, close, log: () => fs.readFileSync(at("log"), "utf8"),
-      /** The helper on this display, as the plugin's link. */
-      link: async bin => { const l = stdioLink(bin, [], { backend: "x11", env: { ...env, PKM_DESKTOP_X11_PROGRAMS: JSON.stringify(listed), ...(nameless ? { PKM_DESKTOP_X11_NAMELESS: "1" } : {}) } }); await l.ready; return l; },
+      dir, home, env, close, log: () => fs.readFileSync(at("log"), "utf8"), listed: () => listed,
+      /** The helper on this display, as the plugin's link. `more`: only for this one. */
+      link: async (bin, more = {}) => { const l = stdioLink(bin, [], { backend: "x11", env: { ...env, ...more, PKM_DESKTOP_X11_PROGRAMS: JSON.stringify(listed), ...(nameless ? { PKM_DESKTOP_X11_NAMELESS: "1" } : {}) } }); await l.ready; return l; },
     };
   } catch (error) { await close(); throw error; }
 }

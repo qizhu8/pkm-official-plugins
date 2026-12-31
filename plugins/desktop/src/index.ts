@@ -13,6 +13,8 @@
  *
  * One task at a time (the desktop is one). The helper runs per task, in a kernel execution.
  */
+import { asDepth } from "./depth.js";
+import { mkdir, stat } from "node:fs/promises";
 import { definePlugin, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { checkParamsV2, type ActionV2 } from "@pkm/sdk/contracts/computer-v2";
 import { appNames } from "./apps.js";
@@ -41,18 +43,21 @@ import { DRAWS, draws, exe, meant as manualMeant, named, opened, ordinary } from
 import type { Other } from "./split.js";
 import { Loop } from "./loop.js";
 import { attempts, dropRuns, fromTask, keepRun as keepLearned, putBack as putAttemptBack, sessions as learnRuns, undoable } from "./attempts.js";
-import { copyOf, Explorer, modes, type Mode, type Session } from "./explore.js";
+import { purposeFrom, purposeOf, purposeSaid } from "./purpose.js";
+import { copyOf, copyOfHis, Explorer, modes, type Mode, type Session } from "./explore.js";
 import { knownTree, sayOf } from "./known.js";
-import { careIs, type Danger, forget as forgetLearned, functionText, groups, idOf, manuals as learnedManuals, restart, tidy as tidyLearned } from "./store.js";
+import { filled as filledIn, forgetOf as forgetWays, routeOf, type Values, wrongWay } from "./route.js";
+import { careIs, type Danger, forget as forgetLearned, functionText, groups, idOf, manuals as learnedManuals, restart, setData, tidy as tidyLearned } from "./store.js";
 import { again, programName, proved, RECORD, Showing, showMethods } from "./show/index.js";
 import { handsOf } from "./show/hands.js";
 import { answered, byId, left, Lesson, MOST, toPractise } from "./show/guide.js";
-import { keepTask } from "./keep.js";
+import { keepTask, kindOfFile, numberRead } from "./keep.js";
 import { Line } from "./line.js";
 import { doShown, showOne } from "./show/one.js";
 import { filled, type Tried } from "./show/steps.js";
 import { sentence, type Tongue } from "./show/words.js";
 import * as manuals from "./manual.js";
+import { Trace } from "./route.js";
 import { checksOf, emptyBin, keepRun, looks, onePage, pathOf, picture, putBack, remove, runs, shareRun, stillThere, tidySeen } from "./seen.js";
 import { checksFor, type Check } from "./checks.js";
 import { OwnHands, Refusal, tidy, type StretchArgs, type Stretched } from "./own.js";
@@ -63,7 +68,10 @@ import { isChat, isPortal, NextTasks, Refused, whoAsks, type Who } from "./who.j
 export { HandsTest };
 export * as manual from "./manual.js";
 export { fitDrag, offBy, placeDrag } from "./drag.js";
-export { drawPicture, toolsOf } from "./picture.js";
+export { drawPicture, toolsOf, goodEnough, nearEnough, pictureText, wrongText, said as drawnSaid } from "./picture.js";
+export { fieldsOf, Mixer, mixOf } from "./mix.js";
+export { drawTogether, room as roomBeside } from "./four.js";
+export * as route from "./route.js";
 export { fetchPicture, findPictures, given, waysToGive, wikis } from "./give.js";
 export * as known from "./known.js";
 export { attempts, fromTask } from "./attempts.js";
@@ -72,12 +80,16 @@ export { linkOf, readLink } from "./links.js";
 export { review } from "./safety.js";
 export { Lines, Wire } from "./link.js";
 export { exitWords, startWords } from "./exit.js";
-export { tidyActions } from "./tidy.js";
+export { misplaced, TAKES, tidyActions } from "./tidy.js";
+export { claims as claimed, numbers, unread } from "./claims.js";
+export { asksOnly, drops, filesIn, kept, means, names } from "./whose.js";
+export { ordinary } from "./auto.js";
 export * as manualStore from "./store.js";
 import { readWays, type Way as Given } from "./ways.js";
 export { byNames, readWays, toolsFor, wayLine } from "./ways.js";
 export { mayKey, mayPress, wanted } from "./trial.js";
 export { askable, forgetOpen, hide, hideOpen, mask, masked as maskAll, veiled } from "./mask.js";
+export { asDepth, Depth, families, further, nextCosts, rootsOf, seenBefore, timeLeft } from "./depth.js";
 export { cover, levels, nextOf, usable } from "./cover.js";
 export { Reading } from "./expect.js";
 export { judge } from "./judge.js";
@@ -380,7 +392,7 @@ export function createPlugin(options: Options = {}) {
       if (current === task) [current, ended] = [null, task];
       // The screen says what came of it first.
       const over = () => ctx.executions.update(execution.id, execution.epoch, task.state === "failed"
-        ? { state: "failed", error: { message: task.record.reason ?? "failed" } } : { state: "succeeded", result: { state: task.state } }).catch(() => undefined);
+        ? { state: "failed", error: { message: task.record.reason ?? "failed" } } : { state: "succeeded", result: { state: task.state, ...(task.record.result?.status === "partly" ? { status: "partly" } : {}) } }).catch(() => undefined);
       // The list that is still read only keeps the helper alive: an update need not wait for it.
       const list = await resting(words("en").running.list, words("zh-hans").running.list);
       if (list) await over();
@@ -418,7 +430,7 @@ export function createPlugin(options: Options = {}) {
     return planWeb(ctx, { url }, [], files, true).catch(() => undefined);
   }
 
-  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan; most?: TaskRecord["most"]; given?: string; checks?: Check[]; ways?: Given[]; /** He chose it from the list, for this task. */ program?: Program }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
+  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan; most?: TaskRecord["most"]; given?: string; checks?: Check[]; ways?: Given[]; /** He chose it from the list, for this task. */ program?: Program; /** A step of an automation: its words with {names}, and their values. The way it went is kept with them. */ way?: { template: string; values: Values } }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
     const minutes = refused.minutes(who);
     if (minutes) throw new Error(`REFUSED_RECENTLY: the user did not allow a task of ${who!.name} just now; they are not asked again for ${minutes} min. Do not repeat the call; ask them first if it is still needed.`);
     const s = await settings();
@@ -451,8 +463,13 @@ export function createPlugin(options: Options = {}) {
           const mine = byManual("", false, [], ""), can = (await programs.all(task.link).catch(() => [])).filter(x => !x.never);
           return await mine.picks(can.slice(0, 250).map(x => ({ name: x.names?.[0] ?? x.name, exe: x.exe }))).catch(() => false) ? mine : null;
         };
+        // The same task was done before: the same steps, without thinking.
+        task.kept = goal.way;
+        let route = (his || goal.way) && ordinary(task.record) ? await routeOf(ctx, goal.way?.template ?? goal.goal, goal.way?.values).catch(() => null) : null;
+        if (route) { const { steps } = route; task.chose = async word => { if (word === "anew") route = null; }; task.ahead = { parts: route.need.map(n => steps[n - 1]?.intent ?? "").filter(Boolean), doubt: null, note: fill(words(lang).loop.knownWay, { n: Math.max(1, Math.round(route.ms / 60_000)) }), other: { id: "anew", label: words(lang).loop.anew } }; }
         // His own words: what will be done is worked out first, so that the card can say it. For anybody else nothing is spent before he allows it.
-        let loop = his ? await meansIt() : null;
+        const knew = !!route;
+        let loop = his && !route ? await meansIt() : null;
         if (loop) {
           const mine = loop;
           task.chose = word => mine.chose(word);
@@ -461,9 +478,10 @@ export function createPlugin(options: Options = {}) {
           task.thinks(false);
         }
         if (!(await task.requestGrant(choice.label, choice.source, choice.direct))) return;
-        if (!his) loop = await meansIt();
+        if (!his && !route || knew && !route) loop = await meansIt();
         if (loop && await works(loop)) return;
-        await runTask(ctx, task, choice, lang, await wayOf(goal.job), loop ? undefined : async name => await opened(ctx, task.record, name) && await works(byManual(name, true)));
+        if (ordinary(task.record) && !loop?.didParts) task.trace = new Trace();
+        await runTask(ctx, task, choice, lang, await wayOf(goal.job), loop ? undefined : async name => await opened(ctx, task.record, name) && await works(byManual(name, true)), route);
       } catch (error) {
         await task.end("failed", (error as Error).message);
       }
@@ -530,9 +548,14 @@ export function createPlugin(options: Options = {}) {
     await owns(program);
     const task = await open({ goal: fill(words(lang).loop.goal, { app: title, goal, credits, minutes }), apps: [file], hands: true }, s, choice.label, undefined, false, undefined, undefined, program);
     if (app !== file) task.opens = { [app]: file };
-    const mine = working = new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal, limits: { nano: credits * 1e9, minutes } }, lang);
+    const mine = working = new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal, limits: { nano: credits * 1e9, minutes }, ...(args?.exam === true ? { exam: true as const } : {}) }, lang);
     void (async () => {
-      try { if (await task.requestGrant(choice.label, choice.source, choice.direct)) await mine.run(); } catch (error) { await task.end("failed", (error as Error).message); }
+      try {
+        if (await task.requestGrant(choice.label, choice.source, choice.direct)) {
+          if (args?.exam !== true) await mine.run();
+          else { const r = await mine.exam(Array.isArray(args.page) ? args.page : []); mine.log.push({ what: "examined", ...r }); await task.end(r.status === "done" ? "done" : "failed", r.why ?? "", r.why ?? ""); }
+        }
+      } catch (error) { await task.end("failed", (error as Error).message); }
       await keepLog(ctx, task.view(), mine.log).catch(e => ctx.log.warn(`what the task did is not kept: ${(e as Error).message}`));
     })();
     return { taskId: task.id };
@@ -544,7 +567,7 @@ export function createPlugin(options: Options = {}) {
   const keepLearning = (session: Session, now: boolean) => { if (now || Date.now() - learnSaved > 5000) { learnSaved = Date.now(); void keepLearned(ctx, session).catch(e => ctx.log.warn(`the learning run is not kept: ${(e as Error).message}`)); } };
   async function learnProgram(args: any): Promise<{ taskId: string; attempt: string }> {
     const limit = Number(args?.limit), mode: Mode = args?.mode === "with" ? "with" : "own";
-    const look = args?.look === true, want = Array.isArray(args?.want) ? args.want.map(String).slice(0, 20) as string[] : [];
+    const look = args?.look === true, want = Array.isArray(args?.want) ? args.want.map(String).slice(0, 20) as string[] : [], under = args?.under && (args.under.area || args.under.fn) ? { ...(args.under.fn ? { fn: clean(args.under.fn, 200) } : { area: idOf(clean(args.under.area, 200)) }), name: clean(args.under.name, 120) } : undefined;
     if (!look && !(Number.isInteger(limit) && limit >= 1 && limit <= 1_000_000)) throw new Error("limit: a whole number of credits, 1 or more");
     if (!modes().includes(mode)) throw new Error("this way of learning is not there yet");
     const s = await settings(), choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), program = await chosenBy(args), file = program.exe.toLowerCase(), app = program.book ? `${program.book}.exe` : file, title = program.names?.[0] ?? program.name;
@@ -552,7 +575,7 @@ export function createPlugin(options: Options = {}) {
     const task = await open({ goal: fill(look ? words(lang).learnLook : words(lang).learnGoal, { app: title, limit }), apps: [file], hands: true }, s, choice.label, undefined, false, undefined, undefined, program);
     if (app !== file) task.opens = { [app]: file };
     if (args?.over === true) await restart(ctx, app);
-    const mine = learning = new Explorer(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, title, limit: look ? 0 : limit * 1e9, mode, about: clean(args?.about, 300), want, look, ...(options.timing?.quick === false ? { sweep: false } : {}), ...(options.timing?.waitMs ? { waitMs: options.timing.waitMs } : {}) }, () => {
+    const mine = learning = new Explorer(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, title, limit: look ? 0 : limit * 1e9, mode, about: clean(args?.about, 300), want, look, ...(args?.exam === true ? { exam: true } : {}), depth: asDepth(args?.depth), ...(under ? { under } : {}), ...(options.timing?.quick === false ? { sweep: false } : {}), ...(options.timing?.waitMs ? { waitMs: options.timing.waitMs } : {}) }, () => {
       keepLearning(mine.session, !!mine.session.endedAt);
       void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
     });
@@ -580,7 +603,7 @@ export function createPlugin(options: Options = {}) {
     // One that was tried and of which nothing is known yet stands there too.
     for (const a of tried) if (a.app && a.kind !== "task" && !keys.has(a.app)) keys.set(a.app, a.program);
     if (run && !keys.has(idOf(run.app))) keys.set(idOf(run.app), run.title);
-    const trees = [...keys].map(([app, name]) => { const m = books.find(b => b.app === app) ?? null, t = told.find(x => idOf(x.app) === app) ?? null, its = tried.filter(a => a.app === app); return { ...knownTree(app, name, m, t, run && idOf(run.app) === app ? run : null), tried: its.length, learned: its.filter(a => a.kind !== "task").length, at: Math.max(m?.at ?? 0, t?.at ?? 0, its[0]?.at ?? 0), app: t?.app ?? app, version: m?.version ?? t?.version, names: m ? names(m) : [], ...(m?.data.program ? { program: m.data.program } : {}), mine: !!m, told: !!t }; }).sort((a, b) => b.at - a.at);
+    const trees = [...keys].map(([app, name]) => { const m = books.find(b => b.app === app) ?? null, t = told.find(x => idOf(x.app) === app) ?? null, its = tried.filter(a => a.app === app); return { ...knownTree(app, name, m, t, run && idOf(run.app) === app ? run : null, lang), tried: its.length, learned: its.filter(a => a.kind !== "task").length, at: Math.max(m?.at ?? 0, t?.at ?? 0, its[0]?.at ?? 0), app: t?.app ?? app, version: m?.version ?? t?.version, names: m ? names(m) : [], ...(m?.data.program ? { program: m.data.program } : {}), mine: !!m, told: !!t }; }).sort((a, b) => b.at - a.at);
     const dock = (await ctx.store.get<{ order: string[]; gone: string[] }>("dock").catch(() => null))?.value ?? { order: [], gone: [] };
     // A new one comes at the end and stays where it is, whatever is learned in the others.
     const fresh = trees.filter(r => r.mine && !dock.order.includes(r.id)).sort((a, b) => a.at - b.at).map(r => r.id);
@@ -789,22 +812,35 @@ export function createPlugin(options: Options = {}) {
   }
 
   /** The drawing engine as Actions (drawing.ts). */
+  /** A helper for one question, outside of any task. */
+  async function forAMoment<T>(use: (link: HelperLink) => Promise<T>): Promise<T> { const { link } = await readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays })); try { return await use(link); } finally { await link.close().catch(() => undefined); } }
   const drawing = new Drawing({
     ctx: () => ctx, lang: () => lang, find: id => find(id), hands: task => own.get(task.id), finished: (run, output) => finished(run, output),
-    helper: async use => { const { link } = await readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays })); try { return await use(link); } finally { await link.close().catch(() => undefined); } },
+    helper: use => forAMoment(use),
     open: () => [...tasks.values()].find(t => !t.final && own.has(t.id)) ?? null,
     begin: async (goal, program, info) => startOwn({ goal, apps: [program] }, false, info ? await whoAsks(ctx, info, lang) : undefined),
     keep: async (run, open) => { if (open) begunHere.add(run.work); await ctx.store.commit({ changes: [{ key: `${KEPT}${run.work}`, value: open ? { run: run.id, at: Date.now(), parts: [], once: false } : null }] }); },
   });
   /** A task of his that was kept in Automation, or a step of a Recipe: the same as in his box, and the run learns what came of it. */
+  async function ownPlace(name: string): Promise<string> {
+    const day = new Date(), two = (n: number) => String(n).padStart(2, "0"), folder = `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())} ${two(day.getHours())}.${two(day.getMinutes())} ${name.replace(/\.\w+$/, "")}`;
+    return (await forAMoment(l => l.request<{ file: string }>("place.make", { folder, name }, 10_000))).file;
+  }
+  const kept_ = (goal: unknown, file: boolean) => `${clean(goal, 2000)}${file && !/\{file\}/.test(String(goal)) ? " Save it as {file}." : ""}`;
+  /** Why the last try at a task did not come out right: the next one begins with it instead of finding it out again. */
+  const lastTry = new Map<string, string>(), lastDone = new Map<string, string>();
   async function keptRun(args: any): Promise<Record<string, unknown>> {
-    const { $run: run, task: goal, app, credits } = args as { $run?: { id: string; work: string; goesOn?: boolean }; task?: string; app?: string; credits?: number };
-    const words = clean(goal, 2000), failed = (code: string, message: string) => ({ $failed: { code, message } });
+    const { $run: run, task: goal, app, credits, values: given, file: asked } = args as { $run?: { id: string; work: string; goesOn?: boolean }; task?: string; app?: string; credits?: number; values?: Values; file?: string };
+    // A name without a folder: each run has one of its own among his documents, so that nothing of his is ever overwritten.
+    const file = asked && !/[\\/]/.test(asked) ? await ownPlace(asked) : asked;
+    const values: Values = { ...given, ...(file ? { file } : {}) }, own = Object.keys(values).length > 0, template = kept_(goal, !!file), from = Date.now();
+    const words = own ? filledIn(template, values) : clean(goal, 2000), failed = (code: string, message: string) => ({ $failed: { code, message } });
     if (!words) return failed("input", "what is to be done?");
     if (run) begunHere.add(run.work);
     const flow = async (): Promise<Record<string, unknown>> => {
       if (current && !current.final) return failed("busy", "another desktop task is at work");
-      const task = await startTask({ goal: words, ...(app ? { apps: [app] } : {}), most: { credits: Math.min(300, Math.max(0.01, Number(credits) || 20)) } }, false, { name: "PKM Automation", short: "Automation", kind: "plugin" });
+      const before = lastTry.get(template);
+      const task = await startTask({ goal: words, ...(before ? { context: `An earlier try at the same did not come out right, begin anew and do that part differently: ${before}` } : {}), ...(app ? { apps: [app] } : {}), ...(own ? { way: { template, values } } : {}), most: { credits: Math.min(300, Math.max(0.01, Number(credits) || 20)) } }, false, { name: "PKM Automation", short: "Automation", kind: "plugin" });
       if (run) await ctx.store.commit({ changes: [{ key: `${KEPT}${run.work}`, value: { run: run.id, at: Date.now() } }] }).catch(() => undefined);
       while (!task.final) {
         await task.waitChange(3000);
@@ -814,7 +850,19 @@ export function createPlugin(options: Options = {}) {
       }
       if (run) await ctx.store.commit({ changes: [{ key: `${KEPT}${run.work}`, value: null }] }).catch(() => undefined);
       const summary = clean(task.record.result?.summary ?? task.record.reason, 600);
-      return task.state === "done" ? { summary, $changed: [task.record.appNames ? Object.values(task.record.appNames)[0] : "window"] } : failed(task.state === "denied" ? "needs-ok" : task.state === "stopped" ? "stopped" : "not-done", summary);
+      if (task.state === "done") { lastTry.delete(template); lastDone.set(template, clean(summary, 900)); } else if (task.state === "failed") lastTry.set(template, clean(task.record.result?.summary ?? task.record.reason, 1500));
+      // A file it was to make counts when it is there, not empty, and new: whatever was said about it.
+      if (task.state === "done" && file) {
+        const s = await forAMoment(l => l.request<{ size: number; modified?: number } | null>("file.look", { path: file }, 10_000)).catch(() => null);
+        if (!s?.size || (s.modified ?? Infinity) < from - 2000) {
+          const why = !s ? `it said it is done, but there is no file ${file}` : !s.size ? `the file ${file} is empty` : `the file ${file} is older than this run`;
+          if (own) await wrongWay(ctx, template);
+          lastTry.set(template, `${why}. ${summary}`);
+          return failed("not-done", why);
+        }
+      }
+      const kind = kindOfFile(file ?? ""), read = numberRead(Object.values(task.record.values ?? {}).at(-1));
+      return task.state === "done" ? { summary, ...read, ...(file ? { file, ...(kind ? { [kind]: file } : {}) } : {}), $changed: file ? [file] : [task.record.appNames ? Object.values(task.record.appNames)[0] : "window"] } : failed(task.state === "denied" ? "needs-ok" : task.state === "stopped" ? "stopped" : "not-done", summary);
     };
     if (!run) return flow().catch(error => failed("internal", (error as Error).message));
     void flow().catch(error => failed("internal", (error as Error).message)).then(output => finished(run.id, output)).catch(error => ctx.log.warn(`do_in_program: ${(error as Error).message}`));
@@ -1288,17 +1336,27 @@ export function createPlugin(options: Options = {}) {
         "picture.recipe": async (args: any, _c, info) => {
           pageOnly(info); needUser(info, args);
           const { name } = PICTURE_RECIPE.card, { cards } = await ctx.call<{ cards: unknown[] }>("pkm.workflows", "automations.cards", { names: [name] }, { deadlineMs: 10_000 }).catch(() => ({ cards: [] }));
-          if (!cards?.some(c => (c as { name?: string }).name === name)) await ctx.call("pkm.workflows", "automations.save", { automation: PICTURE_RECIPE }, { deadlineMs: 30_000 });
+          if (!cards?.some(c => (c as { name?: string }).name === name)) {
+            // Automation keeps what does not fit together as a draft only: then there is nothing to open.
+            const r = await ctx.call<{ draft?: boolean; problems?: Array<{ text?: string }> }>("pkm.workflows", "automations.save", { automation: PICTURE_RECIPE }, { deadlineMs: 30_000 });
+            if (r?.draft) throw new Error(r.problems?.map(p => p.text).filter(Boolean).slice(0, 3).join("; ") || "Automation could not take this Recipe");
+          }
           return { name };
         },
         "picture.read": (args: any) => drawing.read(args ?? {}), "picture.draw": (args: any, _c, info) => drawing.draw(args ?? {}, args?.$run ? null : info), "picture.check": (args: any, _c, info) => drawing.check(args ?? {}, args?.$run ? null : info),
         kept: (args: any) => keptRun(args ?? {}),
+        // Who looked at what it made says that it is not right: nobody goes that way again.
+        "kept.wrong": async (args: any) => {
+          const said = lastDone.get(kept_(args?.task, true)) ?? "";
+          for (const file of [false, true]) { const key = kept_(args?.task, file); await wrongWay(ctx, key); if (args?.why) lastTry.set(key, lastTry.get(key) ?? `${clean(args.why, 600)}${said ? ` It was said to be done like this: ${said}` : ""}`); }
+          return {};
+        },
         /** "Keep in Automation", on the page of a task that PKM can repeat by itself. */
         "task.keep": async (args: any, _c, info) => {
           needUser(info, args);
           const r = await recordOf(String(args?.taskId));
           if (!r?.keeps) throw new Error("only a task that was done from the User manual can be kept");
-          const { name } = r.kept ? { name: r.kept } : await keepTask(ctx, r.goal, r.apps?.[0]), live = tasks.get(r.id);
+          const { name } = r.kept ? { name: r.kept } : await keepTask(ctx, r.goal, r.apps?.[0], Object.values(r.values ?? {}).at(-1)), live = tasks.get(r.id);
           if (live) { live.record.kept = name; persist(live, true); } else await ctx.store.commit({ changes: [{ key: `task:${r.id}`, value: { ...r, kept: name } }] });
           return { name };
         },
@@ -1331,7 +1389,7 @@ export function createPlugin(options: Options = {}) {
           pageOnly(info);
           const s = learning?.session;
           return { possible: possibleHere(), modes: modes(), session: s ? { ...s, log: undefined, limit: s.limit / 1e9, spent: s.spent / 1e9 } : null,
-            manuals: (await (cleared ??= tidyLearned(ctx).catch(() => undefined)), await learnedManuals(ctx)).map(m => ({ app: m.app, name: m.name, names: namesOf(m), version: m.version, about: m.about, at: m.at, cautions: m.cautions, places: groups(m), functions: m.functions.map(({ machine: _m, tasks: _t, ...f }) => ({ ...f, text: functionText(m, { ...f } as never) })) })) };
+            manuals: (await (cleared ??= tidyLearned(ctx).catch(() => undefined)), await learnedManuals(ctx)).map(m => ({ app: m.app, name: m.name, names: namesOf(m), version: m.version, about: m.about, ...(purposeOf(m.data) ? { purpose: purposeSaid(purposeOf(m.data)!, lang) } : {}), at: m.at, cautions: m.cautions, places: groups(m), functions: m.functions.map(({ machine: _m, tasks: _t, ...f }) => ({ ...f, text: functionText(m, { ...f } as never) })) })) };
         },
         // The program chooser (ui/programs.js): only for his pages, never for an agent or a model.
         "programs.find": async (args: any, _c, info) => { pageOnly(info); return programs.find(String(args?.q ?? "").slice(0, 100)); },
@@ -1342,11 +1400,21 @@ export function createPlugin(options: Options = {}) {
         "programs.bind": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); const p = await programs.one(args?.program ?? {}), app = String(args?.app ?? idOf(p.exe)); if (idOf(p.exe) !== app) throw new Error(fill(words(lang).which.other, { name: p.name })); await programs.bind(app, p); void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined); return {}; },
         "programs.named": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); await programs.named(await programs.one(args?.program ?? {}), clean(args?.name, 80), args?.move === true); return {}; },
         "programs.names": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); await programs.setNames(String(args?.app ?? ""), (Array.isArray(args?.names) ? args.names : []).map(String), args?.move === true); return {}; },
+        "learn.purpose": async (args: any, _c, info) => {
+          pageOnly(info); needUser(info, args);
+          const app = clean(args?.app, 120), p = purposeFrom(String(args?.line ?? ""));
+          if (!app || !p) throw new Error("what is it for?");
+          await setData(ctx, app, { purpose: p });
+          if (learning?.session.app === app && !current?.final) learning.aims(p);
+          void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
+          return { purpose: purposeSaid(p, lang) };
+        },
+        "learn.his": (args: any, _c, info) => { pageOnly(info); const text = copyOfHis(String(args?.id ?? "")); if (text === null) throw new Error("the copy is gone"); return { text }; },
         "learn.copy": (_args: any, _c, info) => { pageOnly(info); if (!learning) throw new Error("nothing was learned yet"); return { text: copyOf(learning.session, ctx.manifest.version) }; },
         /** More or less than he said first, while it runs. */
         "learn.limit": async (args: any, _c, info) => { needUser(info, args); const n = Number(args?.limit); if (!learning || learning.session.endedAt) throw new Error("nothing is being learned now"); if (!(Number.isInteger(n) && n >= 1 && n <= 1_000_000)) throw new Error("limit: a whole number of credits, 1 or more"); learning.setLimit(n * 1e9); return { limit: n }; },
         "learn.stop": async (args: any, _c, info) => { needUser(info, args); const t = learning && tasks.get(learning.session.taskId); if (t && !t.final) await t.end("stopped", "stopped by the user"); return {}; },
-        "learn.forget": async (args: any, _c, info) => { needUser(info, args); await forgetLearned(ctx, String(args?.app)); return {}; },
+        "learn.forget": async (args: any, _c, info) => { needUser(info, args); await forgetLearned(ctx, String(args?.app)); await forgetWays(ctx, String(args?.app)); return {}; },
         /** The programs with what is known of them as trees, and everything that was done ("Attempts"). */
         "known.list": async (_args: any, _c, info) => { pageOnly(info); return known(); },
         /** One of them: the tree with what this run tried and changed. */
@@ -1487,10 +1555,12 @@ export { panel, result, PanelSender } from "./panel.js";
 export { akin, meant as meantProgram, search as findPrograms } from "./programs.js";
 export { digitsOf, follows, forgotten, promised, shaky } from "./split.js";
 export { filled, shownAs, worked } from "./sums.js";
-export { nameFor, recipeOf } from "./keep.js";
+export { bits as examBits, converted, endOf, endText, judge as judgeExam, made as madeExams, numbersIn, question as examQuestion, useless } from "./exam.js";
+export { examsOf, pagesOf as examPages } from "./exams.js";
+export { nameFor, numberRead, recipeOf } from "./keep.js";
 export { clauses, fitting, runHis } from "./his.js";
 export { counts, Trail } from "./trail.js";
-export { stepsOf as trailSteps, summary, withHow } from "./bar.js";
+export { doingLine, stepsOf as trailSteps, summary, withHow } from "./bar.js";
 export { Doer, rowIn, stepsOf, treeOfSteps } from "./doer.js";
 export { listedIn } from "./list.js";
 export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";
@@ -1500,10 +1570,11 @@ export { programName } from "./show/index.js";
 export { how as shownHow, sentence, markdown, outcome, then as shownThen, asks as shownAsks } from "./show/words.js";
 export { TreeView } from "./tree.js";
 export { Talk } from "./talk.js";
+export { firstOf, purposeFrom, purposeSaid } from "./purpose.js";
 export { doubtful, drifted, wroteIt } from "./evidence.js";
 export { answeredBy, bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";
 export { add, callUsage, estimateInput, pictureTokens, head, used } from "./usage.js";
 export { grantCard } from "./desktop.js";
-export { overlayLabels } from "./text.js";
+export { overlayLabels, words as textOf } from "./text.js";
 export { NextTasks, Refused } from "./who.js";
 export { NO_OTHER, ordinary as ordinaryTask } from "./auto.js";

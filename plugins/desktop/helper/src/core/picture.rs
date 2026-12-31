@@ -12,6 +12,10 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
 const WAYS: [&str; 3] = ["dots", "outlines", "sketch"];
+/// One picture in four parts, four pictures: a way for each, at the same time (four.rs).
+const SEVERAL: [&str; 2] = ["parts", "papers"];
+/// Several papers need one bar for all of them; until the window has it (win/board.rs), only the first is offered.
+const OFFERED: usize = 1;
 const TIMES: [u64; 3] = [30, 60, 120];
 /// Nobody decides for so long: the window closes.
 const FORGOTTEN: u64 = 30 * 60_000;
@@ -28,7 +32,7 @@ pub fn layout((w, h): (i32, i32), k: f64, shape: f64, n: usize) -> ((i32, i32), 
         (across, down, (by * shape) as i32, by as i32)
     };
     // Whichever way it becomes larger: a wide one goes above the other.
-    let all = if n > 1 { vec![fits(2, 2), fits(n as i32 + 1, 1)] } else { vec![fits(2, 1), fits(1, 2)] };
+    let all = if n > 1 { [(2, 2), (3, 2), (n as i32 + 1, 1)].into_iter().filter(|(a, d)| a * d > n as i32).map(|(a, d)| fits(a, d)).collect() } else { vec![fits(2, 1), fits(1, 2)] };
     let (across, _, cw, ch) = all.into_iter().max_by_key(|f| f.2).expect("two ways");
     let cells = (0..=n as i32).map(|i| {
         let (col, row) = (i % across, i / across);
@@ -51,6 +55,18 @@ struct Choice {
     way: String,
     seconds: u64,
 }
+/// The bar of the test window with these colours and pens. `of`: for which board, or for how many papers at once (`papers`).
+pub(super) fn bar(target: &mut dyn Target, desktop: &mut dyn Desktop, palette: &[[u8; 3]], pens: &[i32], ink: Ink, of: &Value) -> Result<Tools, String> {
+    let mut ask = of.clone();
+    (ask["op"], ask["palette"], ask["pens"], ask["ink"]) = (json!("easel"), json!(palette), json!(pens), json!(ink as u8));
+    let r = target.ask(desktop, &ask)?;
+    let at: Vec<Vec<Click>> = r["tools"].as_array().into_iter().flatten().map(|p| vec![Click { at: Point { x: p[0].as_i64().unwrap_or(0) as i32, y: p[1].as_i64().unwrap_or(0) as i32 }, wait: 0 }]).collect();
+    if at.len() != palette.len() + pens.len() + 1 {
+        return Err("window: it has no palette".into());
+    }
+    let (colours, rest) = at.split_at(palette.len());
+    Ok(Tools { colours: palette.iter().copied().zip(colours.iter().cloned()).collect(), pens: pens.iter().copied().zip(rest.iter().cloned()).collect(), fill: rest.last().cloned(), ink })
+}
 /// The board of the test window: it makes any palette and any pens.
 struct Easel<'a> {
     target: &'a mut dyn Target,
@@ -63,13 +79,7 @@ impl Studio for Easel<'_> {
     }
     // It counts what comes in, and was made for this.
     fn tools(&mut self, desktop: &mut dyn Desktop, palette: &[[u8; 3]], pens: &[i32], ink: Ink) -> Result<Tools, String> {
-        let r = self.target.ask(desktop, &json!({ "op": "easel", "board": self.board, "palette": palette, "pens": pens, "ink": ink as u8, "name": self.name }))?;
-        let at: Vec<Vec<Click>> = r["tools"].as_array().into_iter().flatten().map(|p| vec![Click { at: Point { x: p[0].as_i64().unwrap_or(0) as i32, y: p[1].as_i64().unwrap_or(0) as i32 }, wait: 0 }]).collect();
-        if at.len() != palette.len() + pens.len() + 1 {
-            return Err("window: it has no palette".into());
-        }
-        let (colours, rest) = at.split_at(palette.len());
-        Ok(Tools { colours: palette.iter().copied().zip(colours.iter().cloned()).collect(), pens: pens.iter().copied().zip(rest.iter().cloned()).collect(), fill: rest.last().cloned(), ink })
+        bar(self.target, desktop, palette, pens, ink, &json!({ "board": self.board, "name": self.name }))
     }
 }
 /// How long the photo of the self-test may take to draw (s). Where movements go through fast it is done much sooner.
@@ -206,6 +216,8 @@ impl Test<'_> {
     /// The same picture in as many ways as he likes. True: he wants another one.
     fn draws_it(&mut self, got: &Value, area: (i32, i32), k: f64, choice: &mut Choice, drawn: &mut Vec<Value>) -> Is<bool> {
         let px = |v: f64| (v * k).round() as i32;
+        // He has seen it as a part: the whole picture that way, without another question.
+        let mut whole = false;
         loop {
             let shown = self.asks(json!({ "op": "cells", "n": 1 }))?;
             let pic = unpacked(&shown).ok_or_else(|| End::Broken("window: the picture did not arrive".into()))?;
@@ -214,13 +226,16 @@ impl Test<'_> {
             self.heads(self.say("how", &[]), self.say(line, &[]), 0.0)?;
             // The choices stand where the drawing will be.
             let to = cell(&shown["cells"][1]);
-            loop {
+            while !std::mem::take(&mut whole) {
                 let wide = (to.width - px(20.0)).min(px(520.0)).max(px(260.0));
                 let x = (to.x + (to.width - wide) / 2).clamp(0, (area.0 - wide).max(0));
                 // Nine rows, as high as there is room for.
                 let row = ((area.1 - px(8.0)).min(px(9.0 * 54.0)) / 9).max(px(30.0));
                 let top = (to.y + (to.height - row * 9) / 2).clamp(0, (area.1 - row * 9).max(0));
-                let mut buttons: Vec<Value> = ["dots", "outlines", "sketch", "all"].iter().enumerate().map(|(i, w)| json!({ "id": format!("way:{w}"), "text": self.way(w), "at": [x, top + i as i32 * row, wide, row - px(6.0)], "size": 22, "radio": true, "on": choice.way == *w })).collect();
+                let mut buttons: Vec<Value> = WAYS.iter().enumerate().map(|(i, w)| json!({ "id": format!("way:{w}"), "text": self.way(w), "at": [x, top + i as i32 * row, wide, row - px(6.0)], "size": 22, "radio": true, "on": choice.way == *w })).collect();
+                // Several ways at the same time: on one paper, or each on a paper of its own.
+                let half = (wide - px(6.0) * (OFFERED as i32 - 1)) / OFFERED as i32;
+                buttons.extend(SEVERAL[..OFFERED].iter().enumerate().map(|(i, w)| json!({ "id": format!("way:{w}"), "text": self.way(w), "at": [x + i as i32 * (half + px(6.0)), top + 3 * row, half, row - px(6.0)], "size": if OFFERED > 1 { 18 } else { 22 }, "radio": true, "on": choice.way == *w })));
                 let third = (wide - px(12.0)) / 3;
                 buttons.extend(TIMES.iter().enumerate().map(|(i, s)| json!({ "id": format!("time:{s}"), "text": self.words["picture"]["times"][i].as_str().unwrap_or("?"), "at": [x + i as i32 * (third + px(6.0)), top + row * 9 / 2, third, row - px(6.0)], "size": 20, "radio": true, "on": choice.seconds == *s })));
                 buttons.push(json!({ "id": "draw", "text": self.say("draw", &[]), "at": [x, top + row * 6, wide, row * 3 / 2 - px(6.0)], "size": 32, "first": true }));
@@ -238,44 +253,57 @@ impl Test<'_> {
                 }
             }
             self.asks(json!({ "op": "buttons", "buttons": [] }))?;
-            let ways: Vec<&str> = if choice.way == "all" { WAYS.to_vec() } else { WAYS.into_iter().filter(|w| *w == choice.way).collect() };
-            let shown = self.asks(json!({ "op": "cells", "n": ways.len() }))?;
+            // All of them, or the one he chose; what he wants whole of the parts is drawn at once.
+            let several = SEVERAL.contains(&choice.way.as_str());
+            let way = choice.way.clone();
+            let papers = if way == "papers" { super::four::WAYS.len() } else { 1 };
+            let shown = self.asks(json!({ "op": "cells", "n": papers }))?;
             let pic = unpacked(&shown).ok_or_else(|| End::Broken("window: the picture did not arrive".into()))?;
             let mut stopped = false;
-            for (i, way) in ways.iter().enumerate() {
-                self.heads(if ways.len() > 1 { self.say("drawsOne", &[("way", self.way(way)), ("n", (i + 1).to_string()), ("of", ways.len().to_string())]) } else { self.say("draws", &[("way", self.way(way))]) }, self.say("still", &[]), choice.seconds as f64)?;
-                self.target.front(self.desktop, true).map_err(End::Broken)?;
-                let r = match self.my_turn() { Ok(()) => self.draws_way(way, i, cell(&shown["boards"][i]), &pic, choice.seconds), Err(e) => Err(e) };
-                match r {
-                    Ok(r) => drawn.push(r),
-                    // His hand came: what is there stays, and he decides.
-                    Err(End::Stopped) if self.interrupt.get() != Stop::Stop => {
-                        stopped = true;
-                        break;
-                    }
-                    Err(e) => return Err(e),
-                }
+            self.heads(self.say("draws", &[("way", self.way(&way))]), self.say("still", &[]), choice.seconds as f64)?;
+            self.target.front(self.desktop, true).map_err(End::Broken)?;
+            let boards: Vec<Rect> = shown["boards"].as_array().into_iter().flatten().map(cell).collect();
+            let r = match self.my_turn() {
+                Ok(()) if several => self.draws_four(&boards, &pic, choice.seconds).map(|mut r| { r["way"] = json!(way); r }),
+                Ok(()) => self.draws_way(&way, 0, boards[0], &pic, choice.seconds),
+                Err(e) => Err(e),
+            };
+            match r {
+                Ok(r) => drawn.push(r),
+                // His hand came: what is there stays, and he decides.
+                Err(End::Stopped) if self.interrupt.get() != Stop::Stop => stopped = true,
+                Err(e) => return Err(e),
             }
-            let last = drawn.last().filter(|_| !stopped && ways.len() == 1);
-            let line = last.map_or_else(|| self.say(if stopped { "touched" } else { "compare" }, &[]), |r| self.result(r));
+            // How it went, over each paper; parts of one paper say it on their buttons.
+            let parts: Vec<Value> = drawn.last().filter(|_| several && !stopped).and_then(|r| r["parts"].as_array().cloned()).unwrap_or_default();
+            if papers > 1 {
+                for (i, p) in parts.iter().enumerate() { let name = self.told(p); self.asks(json!({ "op": "named", "board": i, "name": name }))?; }
+            }
+            let last = drawn.last().filter(|_| !stopped && !several);
+            let line = last.map_or_else(|| self.say(if stopped { "touched" } else { "whole" }, &[]), |r| self.result(r));
             self.heads(self.say(if stopped { "stopped" } else { "ready" }, &[]), line, 0.0)?;
             // As it stands there now, whatever he looks at afterwards; it is only given on when he says so.
             let shot = if drawn.is_empty() || stopped { Value::Null } else { self.shot(both(&shown), super::hands::SHOT * 2) };
             // What he can look at in another way, then what comes next.
-            let mut ids = Vec::new();
-            if ways.len() == 1 {
-                ids.extend(["over", "differences"]);
-                ids.extend((ways[0] == "sketch").then_some("grey"));
-            }
+            let mut ids: Vec<&str> = Vec::new();
+            if papers == 1 { ids.extend(["over", "differences"]); }
+            ids.extend((way == "sketch").then_some("grey"));
             ids.extend((!shot.is_null()).then_some("keep"));
             ids.extend(["another", "other", "close"]);
+            let of: Vec<(String, String)> = parts.iter().filter(|p| p["why"].is_null()).map(|p| (format!("whole:{}", p["way"].as_str().unwrap_or("")), self.told(p))).collect();
+            let count = (ids.len() + of.len()) as i32;
             let (gap, high) = (px(6.0), px(46.0));
-            let wide = ((area.0 - px(24.0) - gap * (ids.len() as i32 - 1)) / ids.len() as i32).min(px(300.0));
-            let left = (area.0 - (wide + gap) * ids.len() as i32 + gap) / 2;
+            let wide = ((area.0 - px(24.0) - gap * (count - 1)) / count).min(px(300.0));
+            let left = (area.0 - (wide + gap) * count + gap) / 2;
             loop {
-                let buttons: Vec<Value> = ids.iter().enumerate().map(|(i, id)| json!({ "id": id, "text": self.say(id, &[]), "at": [left + i as i32 * (wide + gap), area.1 - high - px(6.0), wide, high], "size": 20, "toggle": matches!(*id, "over" | "differences" | "grey") })).collect();
+                let all = of.iter().cloned().chain(ids.iter().map(|id| (id.to_string(), self.say(id, &[]))));
+                let buttons: Vec<Value> = all.enumerate().map(|(i, (id, text))| json!({ "id": id, "text": text, "at": [left + i as i32 * (wide + gap), area.1 - high - px(6.0), wide, high], "size": if count > 6 { 16 } else { 20 }, "toggle": matches!(id.as_str(), "over" | "differences" | "grey") })).collect();
                 self.asks(json!({ "op": "buttons", "buttons": buttons, "end": true }))?;
                 match self.choice()?.as_str() {
+                    c if c.starts_with("whole:") => {
+                        (choice.way, whole) = (c[6..].into(), true);
+                        break;
+                    }
                     "keep" => {
                         if let Some(d) = drawn.last_mut() { d["shot"] = shot.clone() }
                         ids.iter_mut().filter(|i| **i == "keep").for_each(|i| *i = "kept");
@@ -290,6 +318,13 @@ impl Test<'_> {
         }
     }
 
+    /// One of several, in a few words: "Dots · 62 %", or why it was not drawn.
+    fn told(&self, r: &Value) -> String {
+        let way = r["way"].as_str().unwrap_or("");
+        let name = self.words["picture"]["short"][way].as_str().unwrap_or(way);
+        if r["why"].is_string() { return format!("{name} · {}", self.say("missed", &[])); }
+        format!("{name} · {:.0} % · {:.0} s", r["like"].as_f64().or(r["bright"].as_f64()).unwrap_or(0.0), r["seconds"].as_f64().unwrap_or(0.0))
+    }
     fn result(&self, r: &Value) -> String {
         self.words_of(if r["way"] == "sketch" { "sketchResult" } else { "result" }, r)
     }
@@ -303,7 +338,7 @@ impl Test<'_> {
         let (may, interrupt, sleep, pause) = (super::hands::May::only(&self.app), self.interrupt, self.sleep, self.pause);
         let act = |d: &mut dyn Desktop, a: &[Value], pace: Pace| super::hands::sends(d, a, pace, &may, interrupt, sleep, pause);
         let mut easel = Easel { target: self.target, board: i, name };
-        let r = Painting { desktop: self.desktop, act: &act, sleep, now: self.now, seed: self.seed, at, last: None }.draw(&mut easel, way, pic, seconds, false)?;
+        let r = Painting { desktop: super::paint::Lent::Own(self.desktop), act: &act, sleep, now: self.now, seed: self.seed, at, last: None, inside: false, among: Vec::new() }.draw(&mut easel, way, pic, seconds, false)?;
         let short = self.words_of(if way == "sketch" { "sketchLike" } else { "like" }, &r);
         self.asks(json!({ "op": "named", "board": i, "name": format!("{} · {short}", self.way(way)) }))?;
         Ok(r)
@@ -346,17 +381,16 @@ mod tests {
         runs_at(clicks, stop_at, &|_| 20)
     }
     /// `each`: how long one movement takes here (µs), at this time (ms).
-    fn runs_at(clicks: &[&str], stop_at: Option<usize>, each: &dyn Fn(u64) -> u64) -> (Value, Vec<Value>, super::super::sim::SimDesktop) {
+    fn runs_at(clicks: &[&str], stop_at: Option<usize>, each: &(dyn Fn(u64) -> u64 + Sync)) -> (Value, Vec<Value>, super::super::sim::SimDesktop) {
         use super::super::{guard::Interrupt, hands::SimTarget, sim::{SimDesktop, TEST_APP}};
         let (mut desktop, interrupt) = (SimDesktop::scene(), Interrupt::default());
         let clock = desktop.clock.clone();
-        let count = std::cell::Cell::new(0);
+        let count = std::sync::atomic::AtomicUsize::new(0);
         let add = |us: u64| {
             let slow = each(clock.load(std::sync::atomic::Ordering::SeqCst) / 1000);
             clock.fetch_add(us.max(slow), std::sync::atomic::Ordering::SeqCst);
             if us == 0 {
-                count.set(count.get() + 1);
-                if stop_at == Some(count.get()) {
+                if stop_at == Some(count.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1) {
                     interrupt.raise(Stop::Takeover);
                 }
             }
@@ -377,12 +411,11 @@ mod tests {
         (desktop.monitors[0].bounds, desktop.monitors[0].work) = (all, all);
         (desktop.way, desktop.taken) = ((810, 90), Some(pic.clone()));
         let clock = desktop.clock.clone();
-        let from = std::cell::Cell::new(None);
+        let from = std::sync::atomic::AtomicU64::new(u64::MAX);
         let add = |us: u64| {
             let t = clock.fetch_add(us, SeqCst) + us;
             if us == 0 || us < 20_000 {
-                let began = from.get().unwrap_or(t);
-                from.set(Some(began));
+                let began = from.compare_exchange(u64::MAX, t, SeqCst, SeqCst).map_or_else(|b| b, |_| t);
                 if stop_at_ms.is_some_and(|ms| t - began > ms * 1000) {
                     interrupt.raise(Stop::Takeover);
                 }
@@ -454,13 +487,37 @@ mod tests {
 
     #[test]
     fn he_takes_a_picture_and_it_is_drawn_in_each_way_likened_by_what_is_on_the_screen() {
-        let (r, shown, _) = runs(&["take", "way:all", "draw", "other", "way:dots", "time:60", "draw", "another", "mine", "close"], None);
+        let (r, shown, _) = runs(&["take", "way:dots", "draw", "other", "way:outlines", "draw", "other", "way:sketch", "draw", "other", "way:dots", "time:60", "draw", "another", "mine", "close"], None);
         let d = r["drawn"].as_array().unwrap();
         assert_eq!((&r["done"], d.iter().map(|d| d["way"].as_str().unwrap()).collect::<Vec<_>>()), (&json!(true), vec!["dots", "outlines", "sketch", "dots"]), "{r}");
         assert!(d.iter().filter(|d| d["way"] != "sketch").all(|d| d["like"].as_f64() > Some(88.0)), "{d:?}");
         assert!(d[2]["bright"].as_f64() > Some(75.0) && d[2]["lines"].as_f64() > Some(75.0), "{}", d[2]);
         assert_eq!(d[3]["wanted"], 60);
         assert!(shown.iter().any(|s| s["buttons"].as_array().is_some_and(|b| b.iter().any(|b| b["id"] == "over"))), "original and drawing can be laid over each other");
+    }
+
+    #[test]
+    fn several_ways_at_once_on_one_paper_or_on_four_and_then_the_whole_picture_in_the_one_he_likes() {
+        for way in ["parts", "papers"] {
+            let (r, shown, desktop) = runs(&["take", &format!("way:{way}"), "draw", "whole:outlines", "close"], None);
+            let d = r["drawn"].as_array().unwrap();
+            assert_eq!((&r["done"], d.iter().map(|d| d["way"].as_str().unwrap()).collect::<Vec<_>>()), (&json!(true), vec![way, "outlines"]), "{r}");
+            let parts = d[0]["parts"].as_array().unwrap();
+            assert_eq!(parts.iter().map(|p| p["way"].as_str().unwrap()).collect::<Vec<_>>(), super::super::four::WAYS);
+            assert!(parts.iter().all(|p| p["why"].is_null() && p["strokes"].as_f64() > Some(20.0) && p["like"].as_f64().or(p["bright"].as_f64()) > Some(60.0)), "{way}: {parts:?}");
+            // One bar for all of them, and one button for each when they are done.
+            let bars: Vec<&Value> = shown.iter().filter(|s| s["op"] == "easel").collect();
+            assert_eq!((bars.len(), &bars[0]["papers"]), (2, &json!(if way == "papers" { 4 } else { 1 })), "{way}");
+            let ids: Vec<Vec<&str>> = shown.iter().filter_map(|s| s["buttons"].as_array()).map(|b| b.iter().filter_map(|b| b["id"].as_str()).collect()).collect();
+            assert_eq!(ids.iter().filter(|b| b.contains(&"whole:close")).count(), 1);
+            let offered = |id: &str| ids.iter().any(|b| b.contains(&id));
+            assert!(offered("way:parts") && !offered("way:papers"), "his window has no bar for several papers yet");
+            assert_eq!(shown.iter().filter(|s| s["op"] == "named" && s["name"].as_str().is_some_and(|n| n.contains(" % · "))).count(), if way == "papers" { 4 } else { 0 });
+            assert!(desktop.held().is_empty());
+        }
+        // His hand comes: all of them end, what is there stays.
+        let (r, shown, _) = runs(&["take", "way:papers", "draw", "close"], Some(60));
+        assert!(r["done"] == true && r["drawn"].as_array().unwrap().is_empty() && !shown.iter().any(|s| s["buttons"].as_array().is_some_and(|b| b.iter().any(|b| b["id"] == "whole:dots"))), "{r}");
     }
 
     #[test]

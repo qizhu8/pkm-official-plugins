@@ -26,7 +26,7 @@ const Loop = (() => {
   function question(task) {
     const asks = task.trail?.asks;
     if (!asks) return [];
-    return [el("strong", { textContent: asks.text, dir: "auto" }), el("div", { className: "dc-row" }, ...asks.buttons.map(b => { const e = el("button", { type: "button", className: `pkm-btn${b.main ? " primary" : ""}`, textContent: b.label }); e.onclick = async () => { const restore = PKM.busy(e); try { await call("trail.answer", { taskId: task.id, ask: asks.id, button: b.id }); } catch (error) { PKM.toast(error?.message ?? String(error), { icon: "error" }); } finally { restore(); } }; return e; }))];
+    return [el("strong", { textContent: asks.text, dir: "auto" }), el("div", { className: "dc-row" }, ...asks.buttons.map(b => { const e = el("button", { type: "button", className: `pkm-btn${b.main ? " primary" : ""}`, textContent: b.label }); if (b.tip) Tip.set(e, b.tip); e.onclick = async () => { const restore = PKM.busy(e); try { await call("trail.answer", { taskId: task.id, ask: asks.id, button: b.id }); } catch (error) { PKM.toast(error?.message ?? String(error), { icon: "error" }); } finally { restore(); } }; return e; }))];
   }
   return { steps, question };
 })();

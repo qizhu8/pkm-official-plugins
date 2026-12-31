@@ -2,6 +2,7 @@
 
 use crate::core::{tree, Element, Node, Point, Rect};
 use futures_util::future::join_all;
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use zbus::{block_on, connection::Builder, Connection, Message, OwnedObjectPath, OwnedVariant, Variant};
 
@@ -43,6 +44,7 @@ mod role {
 }
 mod state {
     pub const CHECKED: u32 = 4;
+    pub const CHECKABLE: u32 = 41;
     pub const EDITABLE: u32 = 7;
     pub const ENABLED: u32 = 8;
     pub const EXPANDABLE: u32 = 9;
@@ -73,6 +75,8 @@ pub struct Acc {
     index: i32,
     value: Option<String>,
     id: Option<String>,
+    /// A menu hangs on it; whether that is open.
+    menu: Option<bool>,
 }
 
 impl Acc {
@@ -97,6 +101,8 @@ enum Body<'a> {
     Property(&'static str, &'static str),
     Number(i32),
     Extent(u32),
+    /// A place in a text, with what is the default there.
+    Run(i32),
     Range(i32, i32),
     Place(Point),
     Words(&'a str),
@@ -165,7 +171,7 @@ mod eye {
             let role = if n["password"] == true { super::role::PASSWORD } else { n["role"].as_u64()? as u32 };
             Some(Acc { at: (bus.into(), super::OwnedObjectPath::try_from(n["at"].as_str()?).ok()?), name: text("name").unwrap_or_default(), rect: Rect { x: r(0), y: r(1), width: r(2), height: r(3) }, role,
                 states: n["states"].as_array()?.iter().filter_map(|b| b.as_u64()).fold(0, |s, b| s | 1 << b), parent: n["parent"].as_u64().map(|p| p as usize), index: n["index"].as_i64().unwrap_or(-1) as i32,
-                value: text("value").filter(|v| !v.is_empty()).map(|v| v.chars().take(200).collect()), id: text("id").filter(|i| !i.is_empty()) })
+                value: text("value").filter(|v| !v.is_empty()).map(|v| v.chars().take(200).collect()), id: text("id").filter(|i| !i.is_empty()), menu: None })
         }).collect()
     }
 }
@@ -190,6 +196,7 @@ impl Bus {
             Body::Property(of, name) => c.call_method(bus, path, i, m, &(*of, *name)).await,
             Body::Number(n) => c.call_method(bus, path, i, m, &(*n,)).await,
             Body::Extent(n) => c.call_method(bus, path, i, m, &(*n,)).await,
+            Body::Run(at) => c.call_method(bus, path, i, m, &(*at, true)).await,
             Body::Range(from, to) => c.call_method(bus, path, i, m, &(*from, *to)).await,
             Body::Place(p) => c.call_method(bus, path, i, m, &(p.x, p.y, 0u32)).await,
             Body::Words(t) => c.call_method(bus, path, i, m, &(*t,)).await,
@@ -241,11 +248,23 @@ impl Bus {
             let states = m[1].as_ref()?.body().deserialize::<Vec<u32>>().ok()?;
             let half = |i: usize| states.get(i).copied().unwrap_or(0) as u64;
             let of = |i: usize| m.get(i).and_then(Option::as_ref);
-            Some(Acc { at, role, states: half(0) | half(1) << 32, rect: rect(of(2)).unwrap_or_default(), name: text(of(3)), parent, index, value: None, id: None })
+            Some(Acc { at, role, states: half(0) | half(1) << 32, rect: rect(of(2)).unwrap_or_default(), name: text(of(3)), parent, index, value: None, id: None, menu: None })
         }).collect()
     }
 
     /// The showing elements of a window, each after its parent. `by`: so far its places are from those on the screen.
+    /// LibreOffice counts its menu bar only after the pointer moved over it: until then both bars it tells stand at one place, and all below is told too high.
+    pub fn too_high(&self, root: &Acc) -> bool {
+        let mut level: Vec<Acc> = vec![root.clone()];
+        let mut bars: Vec<i32> = Vec::new();
+        for _ in 0..6 {
+            let kids = self.all(&level.iter().map(|a| Ask(&a.at, ACCESSIBLE, "GetChildren", Body::Nothing)).collect::<Vec<_>>());
+            let next: Vec<_> = kids.iter().flat_map(|m| refs(m.as_ref())).take(40).map(|r| (r, None, 0)).collect();
+            level = self.level(next, true).into_iter().filter(|a| a.is(state::SHOWING)).collect();
+            bars.extend(level.iter().filter(|a| a.role == role::MENU_BAR).map(|a| a.rect.y));
+        }
+        bars.len() == 2 && bars[0] == bars[1]
+    }
     fn read(&self, root: &Acc, what: What, by: Point) -> Vec<Acc> {
         let until = Instant::now() + WINDOW;
         let shift = |mut a: Acc| { a.rect.x += by.x; a.rect.y += by.y; a };
@@ -271,6 +290,10 @@ impl Bus {
             next.truncate(MOST);
             level.clear();
             for a in self.level(next, what != What::Focus) {
+                // Qt calls what opens a menu an entry like any other; the menu is its child, shown or not.
+                if let Some(p) = a.parent.filter(|p| matches!(a.role, role::MENU | role::POPUP_MENU) && out[*p].role == role::MENU_ITEM) {
+                    out[p].menu = Some(a.is(state::SHOWING) && a.rect.height > 0);
+                }
                 if !a.is(state::SHOWING) {
                     continue;
                 }
@@ -281,6 +304,10 @@ impl Bus {
                 }
                 let menu = matches!(a.role, role::MENU | role::POPUP_MENU);
                 let a = shift(a);
+                // LibreOffice tells its menu bar twice; the second one, without height, cannot be seen.
+                if a.role == role::MENU_BAR && a.rect.height == 0 {
+                    continue;
+                }
                 let above = clip[a.parent.unwrap_or(0)];
                 let seen = a.rect.width > 0 && a.rect.height > 0;
                 // Scrolled away: many programs still say that it shows.
@@ -325,6 +352,8 @@ impl Bus {
     /// The elements of a window as the plugin gets them.
     pub fn tree(&self, root: &Acc, by: Point, max: usize, depth: usize) -> Vec<Node> {
         let mut all = self.read(root, What::All, by);
+        // It closed while it was being read.
+        if all.is_empty() { return Vec::new(); }
         self.fill(&mut all, 40);
         let mut kids: Vec<Vec<usize>> = vec![Vec::new(); all.len()];
         for (i, a) in all.iter().enumerate() {
@@ -415,7 +444,57 @@ impl Bus {
     pub fn texts(&self, root: &Acc, by: Point) -> Vec<crate::core::Text> {
         let all = self.read(root, What::All, by);
         (0..all.len()).filter(|i| matches!(word(&all, *i), "edit" | "document") && all[*i].role != role::PASSWORD).take(60)
-            .map(|i| crate::core::Text { role: word(&all, i).into(), name: all[i].name.clone(), rect: Rect { x: all[i].rect.x + by.x, y: all[i].rect.y + by.y, ..all[i].rect }, text: self.whole_text(&all[i]), look: None, fixed: Some(!all[i].is(state::EDITABLE)) }).collect()
+            .map(|i| crate::core::Text { role: word(&all, i).into(), name: all[i].name.clone(), rect: Rect { x: all[i].rect.x + by.x, y: all[i].rect.y + by.y, ..all[i].rect }, text: self.whole_text(&all[i]).or_else(|| self.paragraphs(&all, i)), look: None, fixed: Some(!all[i].is(state::EDITABLE)) }).collect()
+    }
+    /// A document whose text is told by its paragraphs only (LibreOffice): those that are shown.
+    fn paragraphs(&self, all: &[Acc], doc: usize) -> Option<String> {
+        let inside = |mut i: usize| loop {
+            match all[i].parent {
+                Some(p) if p == doc => return true,
+                Some(p) => i = p,
+                None => return false,
+            }
+        };
+        let lines: Vec<String> = (0..all.len()).filter(|&i| matches!(all[i].role, 73 | 83) && inside(i)).filter_map(|i| self.whole_text(&all[i])).collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+    /// The largest text piece by piece, each with how its letters look. Paragraphs are elements of their own there.
+    pub fn runs(&self, root: &Acc, by: Point) -> Option<Vec<crate::core::Run>> {
+        let all = self.read(root, What::All, by);
+        if eye::is(root) {
+            return None;
+        }
+        let area = |i: &usize| all[*i].rect.width as i64 * all[*i].rect.height as i64;
+        let page = (0..all.len()).filter(|i| word(&all, *i) == "document").max_by_key(area)?;
+        let inside = |mut i: usize| loop { match all[i].parent { Some(p) if p == page => break true, Some(p) => i = p, None => break false } };
+        let mut parts: Vec<usize> = (0..all.len()).filter(|i| matches!(all[*i].role, 73 | 83) && inside(*i)).collect();
+        if parts.is_empty() {
+            parts.push(page);
+        }
+        let mut out = Vec::new();
+        for i in parts {
+            let a = &all[i];
+            let own: HashMap<String, String> = self.ask(Ask(&a.at, ACCESSIBLE, "GetAttributes", Body::Nothing)).and_then(|m| m.body().deserialize().ok()).unwrap_or_default();
+            let text: Vec<char> = self.whole_text(a)?.chars().collect();
+            let list = text.first().is_some_and(|c| "•●◦▪–\u{f0b7}\u{f0a7}\u{2023}".contains(*c)) || own.keys().any(|k| k.contains("list"));
+            let mut at = 0usize;
+            while at < text.len() && out.len() < 2000 {
+                let (looks, _, end): (HashMap<String, String>, i32, i32) = self.ask(Ask(&a.at, TEXT, "GetAttributeRun", Body::Run(at as i32)))?.body().deserialize().ok()?;
+                let to = (end.max(at as i32 + 1) as usize).min(text.len());
+                let number = |k: &str| looks.get(k).and_then(|v| v.trim_end_matches(|c: char| c.is_alphabetic()).parse::<f64>().ok());
+                out.push(crate::core::Run {
+                    text: text[at..to].iter().collect(),
+                    size: number("size"),
+                    bold: Some(number("weight").is_some_and(|w| w >= 600.0)),
+                    italic: Some(looks.get("style").is_some_and(|s| s == "italic" || s == "oblique")),
+                    style: if a.role == 83 { Some("heading".into()) } else { list.then(|| "item".into()) },
+                });
+                if std::env::var("PKM_X11_LOOKS").is_ok() { eprintln!("{own:?} {looks:?} {:?}", out.last()); }
+                at = to;
+            }
+            out.push(crate::core::Run { text: "\n".into(), ..Default::default() });
+        }
+        Some(out)
     }
     pub fn whole_text(&self, a: &Acc) -> Option<String> {
         if a.role == role::PASSWORD {
@@ -511,6 +590,8 @@ fn word(all: &[Acc], i: usize) -> &'static str {
         91 => "tree item",
         role::TABLE => "table",
         56 if matches!(parent, role::TREE | role::TREE_TABLE) => "tree item",
+        // A list that opened at a combo box has a window of its own and is told as a table.
+        56 | 90 if std::iter::successors(a.parent, |p| all[*p].parent).any(|p| matches!(all[p].role, 69 | 23) && all[p].name.is_empty()) => "list item",
         56 | 90 => "data item",
         10 | 47 | 57 | 58 => "header item",
         71 => "header",
@@ -527,15 +608,17 @@ fn word(all: &[Acc], i: usize) -> &'static str {
 fn told(all: &[Acc], i: usize) -> Element {
     let a = &all[i];
     let role = word(all, i);
-    let submenu = a.role == role::MENU && role == "menu item";
+    let open = a.menu.or_else(|| (a.role == role::MENU_ITEM && a.parent.is_some_and(|p| all[p].role == role::MENU_BAR)).then_some(false));
+    let submenu = a.role == role::MENU && role == "menu item" || open.is_some();
     let expands = a.is(state::EXPANDABLE) || a.role == role::COMBO_BOX || submenu;
     let state = match a.role {
         role::CHECK_BOX if a.is(state::INDETERMINATE) => Some("mixed"),
         role::CHECK_BOX | role::CHECK_MENU_ITEM | role::TOGGLE_BUTTON => Some(if a.is(state::CHECKED) || a.is(state::PRESSED) { "on" } else { "off" }),
         role::RADIO_BUTTON | role::RADIO_MENU_ITEM if a.is(state::CHECKED) => Some("selected"),
-        role::PUSH_BUTTON | role::MENU_ITEM if a.is(state::CHECKED) => Some("on"),
+        role::PUSH_BUTTON | role::MENU_ITEM if a.is(state::CHECKED) && !submenu => Some("on"),
+        role::MENU_ITEM if a.is(state::CHECKABLE) && !submenu => Some("off"),
         _ if a.is(state::SELECTED) && !matches!(role, "menu item" | "menu") => Some("selected"),
-        _ if expands => Some(if a.is(state::EXPANDED) || submenu && a.is(state::SELECTED) { "expanded" } else { "collapsed" }),
+        _ if expands => Some(if a.is(state::EXPANDED) || open == Some(true) || submenu && open.is_none() && a.is(state::SELECTED) { "expanded" } else { "collapsed" }),
         _ => None,
     };
     // As a program that draws its bars itself: its buttons are there and say nothing.

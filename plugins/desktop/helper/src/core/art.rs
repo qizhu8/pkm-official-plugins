@@ -135,6 +135,39 @@ pub fn palette(pic: &Pic, n: usize) -> Vec<Rgb> {
     }
     all
 }
+/// Which colours a picture needs that are not there, the most needed first, and in the place of which one each goes: every time the colour that takes
+/// away the most of what looks wrong, for the one whose loss is felt the least. Far off counts more than large: a small red flag stays red. The paper's
+/// white and the darkest one stay.
+pub fn own(pic: &Pic, have: &[Rgb], most: usize) -> Vec<(usize, Rgb)> {
+    if have.len() < 4 {
+        return Vec::new();
+    }
+    let small: Vec<[f32; 3]> = pic.scaled(pic.w.min(80), pic.h.min(80)).px.iter().map(|c| lab(*c)).collect();
+    let row = |c: Rgb| { let c = lab(c); small.iter().map(|p| (0..3).map(|k| (p[k] - c[k]).powi(2)).sum::<f32>()).collect::<Vec<f32>>() };
+    let bright = |i: &usize| have[*i].iter().map(|v| *v as u32).sum::<u32>();
+    let stays = [(0..have.len()).max_by_key(bright), (0..have.len()).min_by_key(bright)];
+    let mut now: Vec<Vec<f32>> = have.iter().map(|c| row(*c)).collect();
+    let mut want: Vec<(Rgb, Vec<f32>)> = palette(pic, have.len() + 10).into_iter().skip(1).map(|c| (c, row(c))).collect();
+    let (mut free, mut out): (Vec<usize>, Vec<(usize, Rgb)>) = ((0..have.len()).filter(|i| !stays.contains(&Some(*i))).collect(), Vec::new());
+    // What is wrong in all, for each place without the colour that is the nearest there: that is what its loss costs.
+    let wrong = |now: &[Vec<f32>], without: Option<usize>, with: Option<&[f32]>| (0..small.len()).map(|p| now.iter().enumerate().filter(|(i, _)| Some(*i) != without).map(|(_, r)| r[p]).chain(with.map(|r| r[p])).fold(f32::MAX, f32::min)).sum::<f32>();
+    let first = wrong(&now, None, None);
+    let mut so_far = first;
+    while out.len() < most && !free.is_empty() && !want.is_empty() {
+        let (k, _) = want.iter().enumerate().map(|(k, w)| (k, wrong(&now, None, Some(&w.1)))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0, 0.0));
+        let (c, r) = want.swap_remove(k);
+        let (f, then) = free.iter().enumerate().map(|(f, i)| (f, wrong(&now, Some(*i), Some(&r)))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0, f32::MAX));
+        // It is not worth a second when nobody sees it.
+        if so_far - then < first / 400.0 {
+            break;
+        }
+        let i = free.swap_remove(f);
+        now[i] = r;
+        so_far = then;
+        out.push((i, c));
+    }
+    out
+}
 pub fn nearest(palette: &[Rgb], c: Rgb) -> usize {
     // The paper's own white only for what is white: else a light place looks as if it was forgotten. Wherever it stands in this palette.
     let (white, best) = (is_paper(c), |of: &dyn Fn(Rgb) -> bool| palette.iter().enumerate().filter(|(_, p)| of(**p)).min_by_key(|(_, p)| apart(c, **p)).map(|x| x.0));
@@ -568,7 +601,7 @@ fn slopes(g: &[f32], w: usize, h: usize) -> Vec<(f32, f32, f32)> {
     }).collect()
 }
 /// Lines along the steepest places, the most telling first: how much each says, and its points.
-fn contours(pic: &Pic, r: usize) -> Vec<(f32, Vec<(i32, i32)>)> {
+pub(super) fn contours(pic: &Pic, r: usize) -> Vec<(f32, Vec<(i32, i32)>)> {
     let (w, h) = (pic.w, pic.h);
     // As far apart as eyes see two colours, not only two greys: a red apple before dark green has a contour, too.
     let lab: Vec<[f32; 3]> = pic.px.iter().map(|c| lab(*c)).collect();
@@ -597,7 +630,8 @@ fn contours(pic: &Pic, r: usize) -> Vec<(f32, Vec<(i32, i32)>)> {
     let mut all: Vec<f32> = top.iter().copied().filter(|m| *m > 0.02).collect();
     all.sort_by(f32::total_cmp);
     let at = |p: f32| all.get((all.len() as f32 * p) as usize).copied().unwrap_or(1.0);
-    let (high, low) = (at(0.75).max(0.05), at(0.45).max(0.03));
+    // As clear as the clearest quarter of a photo is clear in any picture: in a drawing with a few strong edges, such as a part from a CAD program, the fine ones count, too.
+    let (high, low) = (at(0.75).clamp(0.05, 0.5), at(0.45).clamp(0.03, 0.25));
     let around = |k: usize| { let w = w as i64; [1, w, -1, -w, 1 + w, w - 1, -1 - w, 1 - w].map(|d| (k as i64 + d) as usize) };
     let mut used = vec![false; w * h];
     let mut out = Vec::new();
@@ -631,6 +665,11 @@ fn contours(pic: &Pic, r: usize) -> Vec<(f32, Vec<(i32, i32)>)> {
     out
 }
 
+/// By what the others are measured: the first of them, but no more than it says in a photo at most. Else the rim of a part from a CAD program makes nothing of its holes.
+fn strongest(lines: &[(f32, Vec<(i32, i32)>)], w: usize, h: usize) -> f32 {
+    lines.first().map_or(1.0, |l| l.0.min((w + h) as f32 * 0.5))
+}
+
 /// The paper, and a pencil held lightly, normally and firmly.
 const LEADS: [Rgb; 4] = [[255; 3], [172, 172, 178], [104, 104, 112], [40, 40, 46]];
 /// How light a pencil draws a colour: a strong one is lighter than its grey, as with a red filter before a camera. Else a red apple is as dark as its shadow.
@@ -651,7 +690,7 @@ fn for_pencil(pic: &Pic) -> Vec<f32> {
     }).collect()
 }
 /// How far the pencil looks for contours: finer than this is no thing of its own.
-fn eye(w: usize, h: usize) -> usize {
+pub(super) fn eye(w: usize, h: usize) -> usize {
     ((w.max(h) as f64 / 380.0).round() as usize).max(1)
 }
 /// Without the steps of the pixels it was found on.
@@ -675,7 +714,7 @@ pub fn sketch(pic: &Pic, most: usize) -> Plan {
     let size = w.max(h) as f64;
     let pens = [1.3, 2.6, 4.2].map(|p| (p * size / 750.0).round().max(1.0) as i32).into_iter().chain(1..=HATCH as i32).collect();
     let lines = contours(pic, eye(w, h));
-    let strongest = lines.first().map_or(1.0, |l| l.0);
+    let strongest = strongest(&lines, w, h);
     let mut strokes: Vec<Stroke> = Vec::new();
     let mut used = 0;
     for (says, line) in lines.iter().filter(|l| l.0 > strongest * 0.02 && l.1.len() as f64 > size / 45.0) {
@@ -815,7 +854,7 @@ pub fn contours_drawn(pic: &Pic, drawn: &Pic) -> f64 {
     let k = (w.max(h) as f32 / 750.0).max(0.6);
     let (tones, is) = (blur(&for_pencil(pic), w, h, 1), drawn.greys());
     let lines = contours(pic, eye(w, h));
-    let strongest = lines.first().map_or(1.0, |l| l.0);
+    let strongest = strongest(&lines, w, h);
     // Where, and in which direction.
     let mut places: Vec<((f32, f32), (f32, f32))> = Vec::new();
     for (_, line) in lines.iter().filter(|l| l.0 > strongest * 0.06 && l.1.len() as f32 > w.max(h) as f32 / 25.0) {
@@ -955,8 +994,51 @@ pub fn telling(all: &[Pic], seed: u64) -> (usize, super::Rect) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::easel::{Easel, Tool};
+
+    /// A disc with a bore and six bolt holes, as a CAD program shows it: a strong rim, thin lines around the holes.
+    fn flange(holes: bool) -> Pic {
+        let (w, h) = (400usize, 240usize);
+        let ring = |x: f32, y: f32, cx: f32, cy: f32, r: f32| ((x - cx).hypot((y - cy) / 0.6) - r).abs();
+        Pic::new(w, h, (0..w * h).map(|k| {
+            let (x, y) = ((k % w) as f32, (k / w) as f32);
+            let from = (x - 200.0).hypot((y - 120.0) / 0.6);
+            let hole = holes && (0..6).any(|i| { let a = i as f32 * std::f32::consts::TAU / 6.0; ring(x, y, 200.0 + 60.0 * a.cos(), 120.0 + 36.0 * a.sin(), 9.0) < 0.6 });
+            if from > 90.0 || from < 25.0 { [247; 3] } else if hole { [60, 190, 235] } else { [16, 255, 255] }
+        }).collect())
+    }
+    #[test]
+    fn the_holes_of_a_part_are_drawn_and_missed_when_they_are_not() {
+        let part = flange(true);
+        let plan = sketch(&part, 20_000);
+        let near = |s: &Stroke, (cx, cy): (f32, f32)| s.points.iter().any(|p| (p.0 as f32 - cx).hypot((p.1 as f32 - cy) / 0.6) < 13.0);
+        for i in 0..6 {
+            let a = i as f32 * std::f32::consts::TAU / 6.0;
+            assert!(plan.strokes.iter().any(|s| near(s, (200.0 + 60.0 * a.cos(), 120.0 + 36.0 * a.sin()))), "hole {i} is not in the plan");
+        }
+        let drawn = |of: &Plan| { let mut on = Pic::new(400, 240, vec![[255; 3]; 400 * 240]); super::super::styles::draws(&mut on, &of.palette, &of.pens, &of.strokes); contours_drawn(&part, &on) };
+        let (whole, without) = (drawn(&plan), drawn(&sketch(&flange(false), 20_000)));
+        assert!(whole > 85.0 && without < 80.0, "with its holes {whole}, without them {without}");
+    }
+
+    #[test]
+    fn a_picture_gets_the_colours_it_lacks_and_a_small_red_flag_keeps_its_red() {
+        // Browns and blues, and one place in fifty is red.
+        let of = |x: usize, y: usize| if x < 14 && y < 14 { [214, 30, 32] } else if y < 50 { [120 + (x / 2) as u8, 140, 190] } else { [80 + (x / 4) as u8, 60, 40] };
+        let pic = Pic::new(100, 100, (0..10_000).map(|k| of(k % 100, k / 100)).collect());
+        let have: Vec<Rgb> = vec![[255; 3], [0; 3], [128; 3], [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0], [255, 0, 255], [0, 255, 255], [128, 0, 0]];
+        let all = own(&pic, &have, 6);
+        assert!((3..=6).contains(&all.len()) && all.iter().all(|(i, _)| *i > 1), "white and black stay: {all:?}");
+        let mut then = have.clone();
+        all.iter().for_each(|(i, c)| then[*i] = *c);
+        let red = then[nearest(&then, [214, 30, 32])];
+        assert!(red[0] > 150 && red[1] < 70 && red[2] < 70, "{red:?}");
+        let off = |p: &[Rgb]| pic.px.iter().map(|c| apart(*c, p[nearest(p, *c)]) as i64).sum::<i64>();
+        assert!(off(&then) * 8 < off(&have), "{} of {}", off(&then), off(&have));
+        assert!(own(&pic, &then, 6).len() < 3, "with its colours there is little left to wish");
+        assert!(own(&pic, &have[..3], 6).is_empty() && own(&pic, &have, 0).is_empty());
+    }
     use super::super::{Point, Rect};
     use super::*;
 
@@ -977,7 +1059,7 @@ mod tests {
         Pic::new(e.board.width as usize, e.board.height as usize, e.paper.clone())
     }
     /// All three, as they look in the end, and what each cost.
-    fn all(pic: &Pic, most: usize) -> [(Pic, usize); 3] {
+    pub fn all(pic: &Pic, most: usize) -> [(Pic, usize); 3] {
         let paint = |p: &Painter, e: &mut Easel, spent: &mut usize| for _ in 0..8 {
             let left = most.saturating_sub(*spent);
             let next = p.next(pic, &seen(e), if left < most / 10 { left } else { left * 3 / 10 });

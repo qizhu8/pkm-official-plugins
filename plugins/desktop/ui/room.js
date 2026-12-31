@@ -9,7 +9,7 @@ const Room = (() => {
   const n = value => Number(value).toLocaleString(language());
   const date = at => new Date(at).toLocaleString(language(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-  const BASIC = ["screens", "across", "text", "clicks", "basic", "signature", "slow", "quiet", "stop"];
+  const BASIC = ["screens", "across", "text", "clicks", "basic", "signature", "slow", "quiet", "fingers", "stop"];
   const GROUPS = [["basic", [["", BASIC]]], ["advanced", [["drawing", ["solids", "still", "own"]], ["shooting", ["pops"]], ["fast", ["packet"]]]]];
   const ADVANCED = GROUPS[1][1].flatMap(([, ids]) => ids).filter(id => id !== "own");
   /** These draw or show the same again when they get the number of that run. */
@@ -20,6 +20,8 @@ const Room = (() => {
   const api = { possible: null, changed: () => undefined, /** What was chosen is no longer shown. */ leaves: () => undefined, get at() { return at; } };
 
   // ---- what was measured, in words ----
+  /** Several ways drawn at the same time are told one by one. */
+  const single = drawn => (drawn ?? []).flatMap(d => d.parts ?? [d]).filter(d => !d.why);
   /** What is said about one test: pairs of what, and what came of it. */
   function about(id, m) {
     const rows = [], part = (key, vars) => t(`dc.hands.${key}`, vars), add = (key, text) => text && rows.push([part(key), text]);
@@ -30,7 +32,7 @@ const Room = (() => {
     const d = m.drawings?.find(d => d.name === id);
     if (d) add("result", drawn(d));
     if (id === "basic" && m.long) add("line", m.long.lost || !m.long.whole ? part("lost", { n: n(m.long.lost), of: n(m.long.points) }) : part("whole", { of: n(m.long.points), rate: n(Math.round(m.long.points / Math.max(m.long.seconds, 0.1))) }));
-    if (id === "own") for (const d of m.drawn ?? []) rows.push([part(`w.${d.way}`), d.like === undefined ? part("sketched", { bright: n(Math.round(d.bright)), lines: n(Math.round(d.lines)), strokes: n(d.strokes), seconds: n(d.seconds) }) : part("alike", { like: n(Math.round(d.like)), strokes: n(d.strokes), seconds: n(d.seconds) })]);
+    if (id === "own") for (const d of single(m.drawn)) rows.push([part(`w.${d.way}`), d.like === undefined ? part("sketched", { bright: n(Math.round(d.bright)), lines: n(Math.round(d.lines)), strokes: n(d.strokes), seconds: n(d.seconds) }) : part("alike", { like: n(Math.round(d.like)), strokes: n(d.strokes), seconds: n(d.seconds) })]);
     if (id === "slow" && m.slow) add("slow", m.slow.perSecond ? part("rate", { rate: n(m.slow.perSecond) }) : part("never"));
     if (id === "text" && m.text) {
       add("typed", m.text.wrong === 0 ? part("right", { of: n(m.text.characters), rate: n(m.text.perSecond) }) : part("wrong", { n: n(m.text.wrong), of: n(m.text.characters) }));
@@ -53,6 +55,10 @@ const Room = (() => {
       if (m.dies) add("dies", m.dies.isDown ? part("down", { names: "Shift" }) : part("free"));
     }
     if (id === "quiet") for (const q of m.quiet ?? []) add(q.way, !q.works ? part("no") : [part("yes"), q.movesPointer ? part("moves") : part("stays"), ...(q.takesFocus ? [part("focus")] : [])].join(" "));
+    if (id === "fingers" && m.fingers) {
+      for (const r of m.fingers.rows) rows.push([part("fingers-n", { n: n(r.n) }), r.error ? part("fingers-none", { why: r.error }) : [part("fingers-is", { whole: n(r.whole), n: n(r.n), rate: n(r.rate) }), ...(r.takesFocus ? [part("fingers-taken")] : []), ...(r.down ? [part("fingers-down", { n: n(r.down) })] : [])].join(" ")]);
+      if (m.fingers.stop) rows.push([part("fingers-stop"), m.fingers.stop.stopped && !m.fingers.stop.down ? part("fingers-up") : part("fingers-down", { n: n(m.fingers.stop.down) })]);
+    }
     return rows;
   }
   /** The one number that matters. */
@@ -60,13 +66,14 @@ const Room = (() => {
     const d = m.drawings?.find(d => d.name === id), of = (a, b) => `${n(a)} / ${n(b)}`, sum = (all, f) => all.reduce((s, x) => s + f(x), 0), pc = v => `${n(Math.round(v))} %`;
     if (id === "still") return d ? pc(Math.min(d.bright, d.lines)) : "";
     if (d) return `${n(d.largest)} px`;
-    if (id === "own") return m.drawn?.length ? pc(Math.max(...m.drawn.map(d => d.like ?? Math.min(d.bright, d.lines)))) : "";
+    if (id === "own") return m.drawn?.length ? pc(Math.max(0, ...single(m.drawn).map(d => d.like ?? Math.min(d.bright, d.lines)))) : "";
     if (id === "screens") return m.screens?.length ? of(sum(m.screens, s => s.hits.within1), sum(m.screens, s => s.hits.of)) : "";
     if (id === "across") return m.across ? of(m.across.of - m.across.lost, m.across.of) : "";
     if (id === "text") return !m.text ? "" : m.text.wrong ? of(m.text.characters - m.text.wrong, m.text.characters) : m.text.perSecond ? `${n(m.text.perSecond)}/s` : "";
     if (id === "clicks") return m.kinds ? of(m.kinds.of - m.kinds.wrong.length, m.kinds.of) : "";
     if (id === "slow") return m.slow?.perSecond ? `${n(m.slow.perSecond)}/s` : "";
     if (id === "quiet") return m.quiet?.length ? of(m.quiet.filter(q => q.works).length, m.quiet.length) : "";
+    if (id === "fingers") { const r = m.fingers?.rows.at(-1); return r ? of(r.whole, r.n) : ""; }
     if (id === "stop") { const ms = m.stop?.mouse?.noticed ?? m.stop?.itself?.ms; return ms === undefined ? "" : `${n(ms)} ms`; }
     if (id === "pops") return m.pops ? m.pops.limit ? `${n(m.pops.limit)} ms` : of(m.pops.hit, m.pops.of) : "";
     if (id === "packet") return m.packet ? of(m.packet.opened, m.packet.of) : "";

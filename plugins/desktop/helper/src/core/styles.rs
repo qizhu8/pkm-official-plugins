@@ -189,21 +189,100 @@ pub fn strange(want: &Pic, seen: &Pic, palette: &[Rgb]) -> Option<super::Rect> {
     Some(super::Rect { x: l as i32, y: t as i32, width: (r - l) as i32, height: (u - t) as i32 })
 }
 
-/// Lines that nobody drew, from the end of a stroke to the start of the next one: this program took the two for one, as it was too fast for it. `all` is what
-/// was sent, in its order, `seen` the paper.
-pub fn joins(all: &[Stroke], palette: &[Rgb], pens: &[i32], seen: &Pic) -> Vec<Stroke> {
-    let mut meant = Pic::new(seen.w, seen.h, vec![[255; 3]; seen.w * seen.h]);
-    draws(&mut meant, palette, pens, all);
-    let dark = |p: &Pic, (x, y): (i32, i32)| x >= 0 && y >= 0 && (x as usize) < p.w && (y as usize) < p.h && p.px[y as usize * p.w + x as usize].iter().all(|v| *v < 215);
-    all.windows(2).filter(|s| s[0].colour == s[1].colour && s[0].pen == s[1].pen).filter_map(|s| {
-        let (a, b) = (*s[0].points.last()?, s[1].points[0]);
-        let n = (b.0 - a.0).abs().max((b.1 - a.1).abs());
-        if n < 14 { return None; }
-        let on: Vec<(i32, i32)> = (4..n - 3).map(|i| (a.0 + (b.0 - a.0) * i / n, a.1 + (b.1 - a.1) * i / n)).filter(|p| !dark(&meant, *p)).collect();
-        // One pixel beside it is it, too: each program rounds in its own way.
-        let there = on.iter().filter(|p| (-1..=1).any(|d| dark(seen, (p.0 + d, p.1)) || dark(seen, (p.0, p.1 + d)))).count();
-        (on.len() >= 6 && there * 10 >= on.len() * 9).then(|| Stroke { colour: s[0].colour, pen: s[0].pen, points: vec![a, b] })
-    }).collect()
+/// What all these strokes make of white paper.
+pub fn meant(all: &[Stroke], palette: &[Rgb], pens: &[i32], (w, h): (usize, usize)) -> Pic {
+    let mut on = Pic::new(w, h, vec![[255; 3]; w * h]);
+    draws(&mut on, palette, pens, all);
+    on
+}
+
+/// Where the paper is not as it should be by what was sent (`on`), in pieces of some length: what has to be drawn there, and how many pixels it is.
+/// Nothing to draw, but the number, when it is another drawing altogether.
+#[cfg(test)]
+pub fn unlike(on: &Pic, seen: &Pic, palette: &[Rgb], pens: &[i32]) -> (Vec<Stroke>, usize) { let (all, size, _) = wrong(on, seen, palette, pens); (all, size) }
+/// The same, and how long the longest piece is: a line across the picture is seen, however few pixels it has; specks among dots are not.
+pub fn wrong(on: &Pic, seen: &Pic, palette: &[Rgb], pens: &[i32]) -> (Vec<Stroke>, usize, usize) {
+    let (w, h) = (seen.w, seen.h);
+    let apart = |a: Rgb, b: Rgb| a.iter().zip(b).map(|(a, b)| a.abs_diff(b) as u32).max().unwrap_or(0);
+    let odd: Vec<bool> = (0..w * h).map(|k| {
+        let (x, y) = (k % w, k / w);
+        // One pixel beside it is right, too: each program rounds in its own way.
+        (y.saturating_sub(1)..=(y + 1).min(h - 1)).flat_map(|v| (x.saturating_sub(1)..=(x + 1).min(w - 1)).map(move |u| v * w + u)).all(|k2| apart(seen.px[k], on.px[k2]) > 40)
+    }).collect();
+    // So much that drawing over it helps nothing, as with another pen than was thought: it is told all the same.
+    let much = odd.iter().filter(|o| **o).count();
+    if much * 5 > w * h { return (Vec::new(), much, w.max(h)); }
+    // Among mixed dots a line has gaps where it happens to be right: pieces are joined over two pixels.
+    let near = art::blur(&odd.iter().map(|o| *o as u8 as f32).collect::<Vec<_>>(), w, h, 1);
+    let joined: Vec<bool> = near.iter().map(|v| *v > 0.03).collect();
+    let (of, all) = parts(&joined, w);
+    let mut count = vec![0usize; all.len()];
+    (0..w * h).filter(|k| odd[*k]).for_each(|k| count[of[k] as usize] += 1);
+    let long = |id: u32| count[id as usize] >= 12;
+    let mut around = vec![(w, 0usize, h, 0usize); all.len()];
+    for k in (0..w * h).filter(|k| odd[*k] && long(of[*k])) {
+        let (a, x, y) = (&mut around[of[k] as usize], k % w, k / w);
+        *a = (a.0.min(x), a.1.max(x), a.2.min(y), a.3.max(y));
+    }
+    let longest = around.iter().filter(|a| a.0 <= a.1).map(|a| (a.1 - a.0).max(a.3 - a.2) + 1).max().unwrap_or(0);
+    let Some(pen) = (0..pens.len()).min_by_key(|i| pens[*i]) else { return (Vec::new(), 0, 0) };
+    let (mut out, mut size) = (Vec::new(), 0);
+    let step = pens[pen].max(1) as usize;
+    for y in 0..h {
+        let mut x = 0;
+        while x < w {
+            let k = y * w + x;
+            if !odd[k] || !long(of[k]) { x += 1; continue; }
+            let from = x;
+            while x < w && odd[y * w + x] && on.px[y * w + x] == on.px[k] { x += 1; }
+            size += x - from;
+            if y % step == 0 || y == 0 || !odd[k - w] { out.push(Stroke { colour: nearest(palette, on.px[k]), pen: Some(pen), points: if x - from > 1 { vec![(from as i32, y as i32), (x as i32 - 1, y as i32)] } else { vec![(from as i32, y as i32)] } }); }
+        }
+    }
+    (neighbours(out), size, longest)
+}
+
+/// Colour after colour, each stroke beside the one before it where there is one, from the end that is nearer: a line that comes from one to the next by mistake
+/// lies where it should be then.
+pub fn neighbours(all: Vec<Stroke>) -> Vec<Stroke> {
+    const CELL: i32 = 16;
+    let mut out: Vec<Stroke> = Vec::with_capacity(all.len());
+    let mut colours: Vec<usize> = all.iter().map(|s| s.colour).collect();
+    colours.sort_unstable();
+    colours.dedup();
+    for c in colours {
+        // By where their ends are.
+        let mut left: std::collections::BTreeMap<(i32, i32), Vec<usize>> = Default::default();
+        let ends = |i: usize| { let p = &all[i].points; [p[0], p[p.len() - 1]] };
+        let cell = |p: (i32, i32)| (p.1.div_euclid(CELL), p.0.div_euclid(CELL));
+        for i in (0..all.len()).filter(|i| all[*i].colour == c) {
+            for e in ends(i) { left.entry(cell(e)).or_default().push(i); }
+        }
+        let mut used = vec![false; all.len()];
+        let mut at: Option<(i32, i32)> = None;
+        loop {
+            let near = at.and_then(|p| {
+                let (cy, cx) = cell(p);
+                (cy - 1..=cy + 1).flat_map(|y| (cx - 1..=cx + 1).map(move |x| (y, x))).filter_map(|k| left.get(&k)).flatten().filter(|i| !used[**i])
+                    .flat_map(|i| { let [a, b] = ends(*i); [(a, *i, false), (b, *i, true)] }).min_by_key(|(q, i, _)| ((q.0 - p.0).pow(2) + (q.1 - p.1).pow(2), *i)).map(|(_, i, turned)| (i, turned))
+            });
+            // None beside it: the next one from the top.
+            let Some((i, turned)) = near.or_else(|| {
+                while let Some((k, v)) = left.first_key_value() {
+                    if let Some(i) = v.iter().find(|i| !used[**i]) { return Some((*i, false)); }
+                    let k = *k;
+                    left.remove(&k);
+                }
+                None
+            }) else { break };
+            used[i] = true;
+            let mut s = all[i].clone();
+            if turned { s.points.reverse(); }
+            at = s.points.last().copied();
+            out.push(s);
+        }
+    }
+    out
 }
 
 /// Whether mixing dots makes it more like the picture than its nearest colours do, in the time there is (`most` movements): with a photo it does, with an even
@@ -448,7 +527,7 @@ mod tests {
         let on = Pic::new(pic.w, pic.h, pic.px.iter().map(|c| PALETTE[nearest(&PALETTE, *c)]).collect());
         assert!(strange(&pic, &on, &PALETTE).is_none());
         // Without any red: the red area is far off, but it is the best there is.
-        let few: Vec<Rgb> = PALETTE.iter().copied().filter(|c| c[0] < c[1].max(c[2]) + 60).collect();
+        let few: Vec<Rgb> = PALETTE.iter().copied().filter(|c| i32::from(c[0]) < i32::from(c[1].max(c[2])) + 60).collect();
         assert!(strange(&pic, &Pic::new(pic.w, pic.h, pic.px.iter().map(|c| few[nearest(&few, *c)]).collect()), &few).is_none());
         let mut with = on.clone();
         for y in 20..42 { for x in 160..216 { with.px[y * pic.w + x] = if (x / 3 + y / 5) % 4 == 0 { [0; 3] } else { [255; 3] }; } }
@@ -456,14 +535,61 @@ mod tests {
         assert!(at.x <= 164 && at.y <= 24 && at.x + at.width >= 212 && at.y + at.height >= 38 && at.width < 90 && at.height < 60, "{at:?}");
     }
     #[test]
-    fn strokes_that_ran_together_are_found_and_others_are_not() {
+    fn a_line_that_nobody_drew_is_found_also_over_hatching_and_nothing_else_is_harmed() {
+        let s = |a: (i32, i32), b: (i32, i32), colour| Stroke { colour, pen: Some(0), points: vec![a, b] };
+        let sent: Vec<Stroke> = (0..20).map(|i| s((20 + i * 6, 20), (40 + i * 6, 100), 1)).chain([s((10, 10), (60, 14), 0), s((100, 80), (150, 82), 0), s((20, 120), (90, 125), 0)]).collect();
+        let good = meant(&sent, &PALETTE, &[1], (240, 180));
+        assert_eq!(unlike(&good, &good, &PALETTE, &[1]).1, 0);
+        // One, and a whole net of them.
+        for wrong in [vec![s((60, 14), (100, 80), 0)], vec![s((5, 170), (230, 30), 0), s((10, 20), (220, 175), 0), s((120, 5), (110, 175), 0), s((5, 90), (235, 95), 0)]] {
+            let mut bad = good.clone();
+            draws(&mut bad, &PALETTE, &[1], &wrong);
+            let off = |p: &Pic| p.px.iter().zip(&good.px).filter(|(a, b)| a != b).count();
+            let before = off(&bad);
+            let again = unlike(&good, &bad, &PALETTE, &[1]).0;
+            draws(&mut bad, &PALETTE, &[1], &again);
+            assert!(off(&bad) * 4 < before && unlike(&good, &bad, &PALETTE, &[1]).1 < 6, "{before} → {}", off(&bad));
+        }
+    }
+    #[test]
+    fn another_drawing_altogether_is_not_told_as_right() {
+        let good = Pic::new(240, 180, vec![[255; 3]; 240 * 180]);
+        let bad = Pic::new(240, 180, vec![[0; 3]; 240 * 180]);
+        assert_eq!(unlike(&good, &bad, &PALETTE, &[1]), (Vec::new(), 240 * 180));
+        // One line across is long; as many pixels in specks are not.
+        let (mut line, mut specks) = (good.clone(), good.clone());
+        for i in 0..160 { line.px[90 * 240 + 40 + i] = [255, 0, 255]; }
+        for i in 0..10 { for k in 0..16 { specks.px[(20 + i * 14) * 240 + 30 + k + (i % 3) * 60] = [255, 0, 255]; } }
+        let (l, s) = (wrong(&good, &line, &PALETTE, &[1]), wrong(&good, &specks, &PALETTE, &[1]));
+        assert!(l.2 > 100 && s.2 < 30, "{} and {}", l.2, s.2);
+    }
+    #[test]
+    fn what_is_drawn_again_goes_along_the_wrong_line_and_not_row_by_row() {
         let s = |a: (i32, i32), b: (i32, i32)| Stroke { colour: 0, pen: Some(0), points: vec![a, b] };
-        let all = [s((10, 10), (60, 14)), s((100, 80), (150, 82)), s((152, 84), (190, 90)), s((20, 120), (90, 125))];
-        let mut seen = Pic::new(240, 180, vec![[255; 3]; 240 * 180]);
-        draws(&mut seen, &PALETTE, &[1], &all);
-        assert!(joins(&all, &PALETTE, &[1], &seen).is_empty());
-        draws(&mut seen, &PALETTE, &[1], &[s((60, 14), (100, 80))]);
-        assert_eq!(joins(&all, &PALETTE, &[1], &seen).iter().map(|s| s.points.clone()).collect::<Vec<_>>(), [vec![(60, 14), (100, 80)]]);
+        let good = Pic::new(240, 180, vec![[255; 3]; 240 * 180]);
+        let mut bad = good.clone();
+        draws(&mut bad, &PALETTE, &[1], &[s((5, 170), (230, 30)), s((10, 20), (220, 175))]);
+        let (all, _) = unlike(&good, &bad, &PALETTE, &[1]);
+        let jumps = all.windows(2).filter(|w| { let (a, b) = (w[0].points[w[0].points.len() - 1], w[1].points[0]); (a.0 - b.0).abs().max((a.1 - b.1).abs()) > 12 }).count();
+        assert!(all.len() > 100 && jumps <= 4, "{} strokes, {jumps} jumps", all.len());
+    }
+    #[test]
+    fn a_bar_across_a_painting_of_dots_is_found_and_drawn_over() {
+        let pic = scene();
+        let p = Painter::new(&pic, PALETTE.to_vec(), Vec::new(), Some(vec![1, 3, 8]));
+        let mut on = pic.blurred(4);
+        for c in &mut on.px { *c = PALETTE[nearest(&PALETTE, *c)]; }
+        for d in dots(&pic, &p, 60_000) { let s = d.strokes(&pic, &PALETTE, &on); draws(&mut on, &PALETTE, &[1, 3, 8], &s); }
+        assert_eq!(unlike(&on, &on, &PALETTE, &[1, 3, 8]).1, 0);
+        for pen in [0, 2] {
+            let mut seen = on.clone();
+            draws(&mut seen, &PALETTE, &[1, 3, 8], &[Stroke { colour: 5, pen: Some(pen), points: vec![(60, 20), (200, 178)] }]);
+            let (all, size) = unlike(&on, &seen, &PALETTE, &[1, 3, 8]);
+            assert!(size > 60, "{size}");
+            draws(&mut seen, &PALETTE, &[1, 3, 8], &all);
+            let left = unlike(&on, &seen, &PALETTE, &[1, 3, 8]).1;
+            assert!(left * 12 < size, "{size} → {left}");
+        }
     }
     #[test]
     fn a_poster_has_few_colours_no_specks_and_skin_is_not_grey() {

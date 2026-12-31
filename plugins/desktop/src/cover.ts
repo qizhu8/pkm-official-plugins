@@ -7,16 +7,16 @@ import type { Fn, Manual } from "./store.js";
 import { mayPress } from "./trial.js";
 
 /** As a look has them, and as they are stored. */
-export interface Control { k?: string; role: string; name: string; id?: string; via?: string; group?: string }
+export interface Control { /** Others of its family are tried for it (depth.ts). */ as?: string; k?: string; role: string; name: string; id?: string; via?: string; group?: string }
 export interface Cover { used: number; of: number; /** Names of those nobody used yet, in the order of the window. */ left: string[]; /** The same for each level. */ levels: Array<{ used: number; of: number }> }
-const PRESSED = /^(button|split button|menu item|list item|tab item|check box|radio button|combo box|tree item|hyperlink|slider|spinner|app bar)$/;
+export const PRESSED = /^(button|split button|menu item|list item|tab item|check box|radio button|combo box|tree item|hyperlink|slider|spinner|app bar)$/;
 const key = (c: Control) => `${c.via ?? ""}|${c.group ?? ""}|${c.name}`;
 
 /** What can be used without harm, each once: an entry of a list and the button in it are one. No scroll bars, no title bar, nothing that only closes what is open. */
 export function usable<T extends Control>(all: T[]): T[] {
   const seen = new Set<string>(), out: T[] = [];
   for (const c of all) {
-    if (!PRESSED.test(c.role) || !mayPress(c.name) || /^(system|系统)$/i.test(c.name) || /dismiss|^(vertical|horizontal)(small|large)/i.test(c.id ?? "") || /^(vertical|horizontal) (small|large) (in|de)crease$/i.test(c.name)) continue;
+    if (c.as || !PRESSED.test(c.role) || !mayPress(c.name) || /^(system|系统)$/i.test(c.name) || /dismiss|^(vertical|horizontal)(small|large)/i.test(c.id ?? "") || /^(vertical|horizontal) (small|large) (in|de)crease$/i.test(c.name)) continue;
     if (!seen.has(key(c)) && seen.add(key(c))) out.push(c);
   }
   return out;

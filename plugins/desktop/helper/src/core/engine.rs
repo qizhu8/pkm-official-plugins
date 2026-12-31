@@ -9,7 +9,7 @@ use super::motion::{self, Speed};
 use super::open::{self, Verdict};
 use super::screens::{self, Monitor};
 use super::mark::Act;
-use super::{policy, Button, Desktop, Point, Rect, WindowInfo};
+use super::{policy, Button, Desktop, Element, Point, Rect, WindowInfo};
 use serde_json::{json, Value};
 
 /// The picture the model saw: which part of the desktop, and how many pixels it has. Both directions have their own
@@ -56,6 +56,10 @@ pub struct Context<'a> {
     pub only: &'a [String],
     /// Programs in whose consoles the user lets this task type.
     pub consoles: &'a [String],
+    /// What is the user's and what is PKM's among documents and files (his.rs).
+    pub keep: &'a std::sync::Mutex<super::his::Keep>,
+    /// The window in front when the agent last looked: the first keys are meant for it.
+    pub front: Option<isize>,
     pub interrupt: &'a Interrupt,
     pub map: Mapping,
     /// The screens when the agent last looked. Once they changed, no point it knows is right any more.
@@ -145,6 +149,9 @@ struct Run<'a, 'd> {
     /// What came of typing (`compared`).
     typed: Option<Value>,
     at: usize,
+    /// The window the next keys are meant for, and the windows there were when PKM last did something: one that came since is of its doing.
+    meant: std::cell::Cell<Option<isize>>,
+    opened: std::cell::RefCell<Option<Vec<isize>>>,
 }
 
 impl Run<'_, '_> {
@@ -293,6 +300,9 @@ impl Run<'_, '_> {
             }
             self.check()?;
             self.pointer_ok(p)?;
+            // Whichever button: a pen has a colour for the other one.
+            if i == 0 { self.mark_ok(p, true)?; }
+            if i == 0 && b == Button::Left && self.desktop.front().is_some_and(|f| f.area.contains(p)) { self.press_ok(self.desktop.element_at(p).as_ref())?; }
             self.sent = true;
             self.desktop.button(b, true);
             self.held_buttons.push(b);
@@ -338,6 +348,46 @@ impl Run<'_, '_> {
             return Err(Halt::Handoff("password".into(), "this is a password field: please type it yourself".into(), Some(window)));
         }
         Ok(window)
+    }
+
+    /// Before anything that changes what is in the window in front: it is PKM's page, or the user allows it.
+    fn keep_ok(&mut self, field: bool) -> Result<(), Halt> {
+        // A console has its own question (console_ok), and is no page.
+        if self.desktop.focused().and_then(|e| super::console::is(&e, None)).is_some() { return Ok(()) }
+        let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).refuses(&mut *self.desktop, field);
+        why.map_or(Ok(()), |w| Err(Halt::Outside(w)))
+    }
+
+    /// Before a button is pressed: it writes over no file of the user, and changes no page of theirs.
+    fn press_ok(&mut self, e: Option<&Element>) -> Result<(), Halt> {
+        let Some(e) = e else { return Ok(()) };
+        let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).overwrites(&*self.desktop, Some(&e.name));
+        if let Some(w) = why { return Err(Halt::Outside(w)) }
+        self.drop_ok(Some(&e.name))?;
+        if super::his::changes(e) { self.keep_ok(false) } else { Ok(()) }
+    }
+
+    /// Before “Don't save”: text of his that was never saved is not thrown away.
+    fn drop_ok(&self, pressed: Option<&str>) -> Result<(), Halt> {
+        let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).loses(&*self.desktop, pressed);
+        why.map_or(Ok(()), |w| Err(Halt::Outside(w)))
+    }
+
+    /// Before the button goes down for a drag, a line or a dot: whose page it is there.
+    fn mark_ok(&mut self, p: Point, click: bool) -> Result<(), Halt> {
+        let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).marks(&mut *self.desktop, p, click);
+        why.map_or(Ok(()), |w| Err(Halt::Outside(w)))
+    }
+
+    /// Before keys: the window in front is the one they are meant for. One that came meanwhile, by itself or by the user's hand, gets none.
+    fn front_ok(&self) -> Result<(), Halt> {
+        if !self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).on { return Ok(()) }
+        let (Some(f), Some(meant)) = (self.desktop.front(), self.meant.get()) else { return Ok(()) };
+        if f.id == meant || f.main == meant || self.opened.borrow().as_ref().is_some_and(|was| !was.contains(&f.id)) { return Ok(()) }
+        // Asked for in the step before, it came after that one was over. A dialog nobody has seen yet is not meant.
+        { let k = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()); if k.front == Some(f.id) || f.id == f.main && !k.last.is_empty() && !k.last.contains(&f.id) { return Ok(()) } }
+        let title = self.desktop.foreground().title;
+        Err(Halt::Failed(format!("FRONT: “{title}” came to the front meanwhile, so this did not go there: nothing was sent. Look, and bring the window that is meant to the front")))
     }
 
     /// What is typed into a console runs: only where the user has allowed it for this task.
@@ -430,6 +480,7 @@ impl Run<'_, '_> {
         let home = self.desktop.root_at(first);
         self.at = 0;
         if let Some(b) = button {
+            self.mark_ok(first, false)?;
             self.sent = true;
             self.desktop.button(b, true);
             self.held_buttons.push(b);
@@ -487,7 +538,7 @@ impl Run<'_, '_> {
         }
         let gaps: Vec<u64> = (0..3).map(|i| a["gapUs"][i].as_u64().or(a["gapUs"].as_u64()).unwrap_or(0).min(20_000)).collect();
         // After these the hand rests, however fast the rest goes: one that presses a colour and is on its way at once is taken for dragging that colour away.
-        let rests: Vec<usize> = a["rests"].as_array().into_iter().flatten().filter_map(|n| n.as_u64().map(|n| n as usize)).collect();
+        let rests: std::collections::HashMap<usize, u64> = a["rests"].as_array().into_iter().flatten().filter_map(|n| n.as_u64().map(|n| (n as usize, RESTS_US)).or_else(|| Some((n[0].as_u64()? as usize, n[1].as_u64()?)))).collect();
         let mut home = 0;
         self.at = 0;
         for (n, s) in all.iter().enumerate() {
@@ -495,6 +546,7 @@ impl Run<'_, '_> {
             if n == 0 {
                 self.desktop.move_to(s[0]);
                 self.pointer_ok(s[0])?;
+                self.mark_ok(s[0], false)?;
                 home = self.desktop.root_at(s[0]);
             } else if n % 8 == 0 && self.desktop.root_at(s[0]) != home {
                 // Another window came between.
@@ -517,7 +569,7 @@ impl Run<'_, '_> {
                 self.held_buttons.retain(|b| *b != Button::Left);
             }
             self.at = n + 1;
-            self.pause(if rests.contains(&n) { gap.max(RESTS_US) } else { gap })?;
+            self.pause(rests.get(&n).map_or(gap, |us| gap.max((*us).min(20_000))))?;
         }
         Ok(())
     }
@@ -589,6 +641,7 @@ impl Run<'_, '_> {
                 if let (Some(w), Some(h)) = (a["size"][0].as_i64().filter(|w| (1..700).contains(w)), a["size"][1].as_i64().filter(|h| (1..300).contains(h))) {
                     (self.ctx.on_act)(Act::Aim(Rect { x: p.x - w as i32 / 2, y: p.y - h as i32 / 2, width: w as i32, height: h as i32 }), 0);
                 }
+                self.press_ok(Some(&Element { role: a["role"].as_str().unwrap_or("").into(), name: a["name"].as_str().unwrap_or("").into(), ..Default::default() }))?;
                 self.sent = true;
                 let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
                 self.desktop.press_element(p, &s("role"), &s("name"), &s("id")).map_err(Halt::Failed)?;
@@ -607,6 +660,7 @@ impl Run<'_, '_> {
                 if let Some(name) = there.as_ref().filter(|_| text.is_some() && !self.ctx.consoles.iter().any(|a| a.eq_ignore_ascii_case(&app))).and_then(|e| super::console::is(e, None)) {
                     return Err(Halt::Outside(format!("CONSOLE: {app}: {name}")));
                 }
+                if text.is_some() { self.keep_ok(there.as_ref().is_some_and(super::his::field))?; } else { self.press_ok(there.as_ref())?; }
                 self.sent = true;
                 let is = self.desktop.by_name(p, text);
                 (self.ctx.on_target)(None);
@@ -638,6 +692,7 @@ impl Run<'_, '_> {
                 let screen: Vec<Point> = points.iter().map(|p| self.target(p)).collect::<Result<_, _>>()?;
                 self.move_to(screen[0])?;
                 self.pointer_ok(screen[0])?;
+                self.mark_ok(screen[0], false)?;
                 let b = match a["button"].as_str() { Some("right") => Button::Right, Some("middle") => Button::Middle, _ => Button::Left };
                 (self.ctx.on_act)(Act::Drag(screen.clone()), 0);
                 self.sent = true;
@@ -654,8 +709,10 @@ impl Run<'_, '_> {
                 Ok(())
             }
             "type" => {
+                self.front_ok()?;
                 let mut seen = self.keyboard_ok(true)?;
                 self.console_ok()?;
+                { let field = self.desktop.focused().is_some_and(|e| super::his::field(&e)); self.keep_ok(field)?; }
                 let text = a["text"].as_str().unwrap_or("");
                 let was = self.desktop.field_text();
                 let exact = a["exact"] == true;
@@ -696,8 +753,26 @@ impl Run<'_, '_> {
                 // Start opens over any window; PKM does nothing in the one below it.
                 let start = keys::opens_start(&chord) && self.held_keys.is_empty();
                 let mut seen = if start { self.desktop.foreground() } else { self.keyboard_ok(typing)? };
+                if !start { self.front_ok()?; }
                 if !super::console::harmless(&chord) {
                     self.console_ok()?;
+                }
+                if !start && self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).on {
+                    let in_page = self.desktop.focused().is_some_and(|e| e.role == "document" || e.role == "edit" && e.rect.height > 60);
+                    let all: Vec<Key> = self.held_keys.iter().chain(&chord).copied().collect();
+                    if !super::his::quiet(&all, in_page) && !self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).shows(&mut *self.desktop, &all) { { let field = self.desktop.focused().is_some_and(|e| super::his::field(&e)); self.keep_ok(field)?; } }
+                    // Enter, the space bar and a letter with Alt press a button as well.
+                    let presses = chord.iter().any(|k| matches!(k, Key::Vk(keys::VK_RETURN | keys::VK_SPACE))) || all.contains(&Key::Vk(keys::VK_MENU));
+                    if presses && !in_page {
+                        let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).overwrites(&*self.desktop, None);
+                        if let Some(w) = why { return Err(Halt::Outside(w)) }
+                    }
+                    // In a dialog a letter alone presses its button, too. Which one Enter and the space bar press is known by what has the keys.
+                    let dialog = self.desktop.front().is_some_and(|f| f.id != f.main);
+                    if !in_page && (presses || dialog && chord.iter().any(|k| matches!(k, Key::Vk(0x41..=0x5A) | Key::Char(_)))) {
+                        let on = self.desktop.focused().filter(|e| e.role == "button" && !e.name.is_empty() && !all.contains(&Key::Vk(keys::VK_MENU)) && presses);
+                        self.drop_ok(on.as_ref().map(|e| e.name.as_str()))?;
+                    }
                 }
                 (self.ctx.on_act)(Act::Keys(keys::caps(&names)), 0);
                 // A letter alone is a shortcut of the program, not the beginning of a word.
@@ -817,10 +892,30 @@ impl Run<'_, '_> {
             let Some(is) = self.desktop.field_text() else { return Ok(()) };
             let v = compared(&was, text, &is);
             let same = v["same"] == true;
+            let mut v = v;
+            // Into a page, not into a field of a dialog: it has to stand there at the end, too.
+            if self.desktop.focused().is_some_and(|e| e.role == "document" || e.role == "edit" && e.rect.height > 60) { v["page"] = json!(true); }
             self.typed = Some(v);
             if same {
                 break;
             }
+        }
+        Ok(())
+    }
+
+    /// A field of one line in which something was chosen to be replaced: "2.00 50 mm" is not 50 mm. Once more with Ctrl+A; a number that is still another
+    /// one ends the list there, before a button takes it.
+    fn whole(&mut self, text: &str) -> Result<(), Halt> {
+        let one = |s: &str| !s.contains(['\n', '\r']) && s.chars().count() <= 80;
+        let Some(is) = self.desktop.field_text().filter(|s| one(s) && one(text)) else { return Ok(()) };
+        if replaced(text, &is) { return Ok(()); }
+        self.one(&json!({ "type": "keypress", "keys": ["CTRL", "A"] }))?;
+        self.one(&json!({ "type": "type", "text": text }))?;
+        let Some(is) = self.desktop.field_text() else { return Ok(()) };
+        if replaced(text, &is) {
+            self.typed = Some(json!({ "same": true, "all": is, "again": true }));
+        } else if number(text).is_some() {
+            return Err(Halt::Failed(format!("the field shows “{}”, not “{text}”; nothing after it was done", is.trim())));
         }
         Ok(())
     }
@@ -918,16 +1013,33 @@ pub fn point_of(map: &Mapping, a: &Value) -> Option<Point> {
 }
 
 pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outcome {
-    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false, framed: Default::default(), found: false, kin: Vec::new(), unseen: None, typed: None, at: 0 };
+    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false, framed: Default::default(), found: false, kin: Vec::new(), unseen: None, typed: None, at: 0, meant: std::cell::Cell::new(ctx.front), opened: Default::default() };
     let mut results = Vec::new();
     for (index, a) in actions.iter().enumerate() {
         let kind = a["type"].as_str().unwrap_or("?").to_string();
         (run.sent, run.found, run.unseen, run.typed, run.at) = (false, false, None, None, 0);
-        match run.one(a) {
+        // What was chosen before it is typed is to be replaced: then the whole field is what was typed, or the next button must not be pressed.
+        let instead = kind == "type" && actions[..index].iter().rfind(|b| b["type"] != "wait").is_some_and(chooses_all);
+        let hands = !matches!(kind.as_str(), "wait" | "annotate" | "annotate_clear" | "move");
+        let there = (hands && ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).on).then(|| run.desktop.windows().into_iter().map(|(id, ..)| id).collect::<Vec<_>>());
+        let did = run.one(a).and_then(|_| if instead { run.whole(a["text"].as_str().unwrap_or("")) } else { Ok(()) });
+        match did {
             Ok(()) => {
+                if there.is_some() {
+                    run.meant.set(run.desktop.front().map(|f| f.id));
+                    { let mut k = ctx.keep.lock().unwrap_or_else(|e| e.into_inner()); k.last = there.clone().unwrap_or_default(); k.front = run.meant.get(); }
+                    *run.opened.borrow_mut() = there;
+                    if matches!(kind.as_str(), "type" | "keypress" | "fill_name" | "key_up" | "click") { ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).after(&*run.desktop) }
+                }
                 let mut r = json!({ "index": index, "type": kind, "status": "done" });
                 if run.found {
                     r["found"] = json!(true);
+                }
+                // Where on the screen, and in which window: a picture and its pixels are gone later.
+                if a["x"].is_number() {
+                    if let Some(p) = point_of(&ctx.map, a) { r["place"] = json!([p.x, p.y]); }
+                } else if let Some(all) = a["path"].as_array() {
+                    r["places"] = all.iter().filter_map(|p| point_of(&ctx.map, p)).map(|p| json!([p.x, p.y])).collect();
                 }
                 if let Some(n) = run.unseen {
                     r["unseen"] = json!(n);
@@ -991,6 +1103,33 @@ fn compared(was: &str, text: &str, is: &str) -> Value {
     json!({ "same": false, "at": right + 1, "wanted": part(text.clone()), "there": part(new[at..].iter().collect()) })
 }
 
+/// Everything in the field, or what a triple click takes, is chosen by it.
+fn chooses_all(a: &Value) -> bool {
+    a["type"] == "triple_click" || a["type"] == "keypress" && a["keys"].as_array().is_some_and(|k| k.len() == 2 && k[0].as_str().is_some_and(|k| k.eq_ignore_ascii_case("ctrl")) && k[1].as_str().is_some_and(|k| k.eq_ignore_ascii_case("a")))
+}
+
+/// "20", "-5 mm", "30,31°": the number, and what stands behind it.
+fn number(s: &str) -> Option<(f64, &str)> {
+    let s = s.trim();
+    let end = s.char_indices().find(|(i, c)| !(c.is_ascii_digit() || matches!(c, '.' | ',') || *i == 0 && matches!(c, '-' | '+' | '−'))).map_or(s.len(), |(i, _)| i);
+    let plain: String = s[..end].replace('−', "-");
+    // One comma alone is a decimal point, else commas part thousands.
+    let plain = if plain.matches(',').count() == 1 && !plain.contains('.') { plain.replace(',', ".") } else { plain.replace(',', "") };
+    let unit = s[end..].trim();
+    (unit.chars().count() <= 5 && !unit.contains(|c: char| c.is_ascii_digit() || c.is_whitespace())).then(|| plain.parse().ok()).flatten().map(|n| (n, unit))
+}
+
+/// Whether a field holds just what was typed: the same number, or the same text and at most what the program adds behind it.
+fn replaced(text: &str, is: &str) -> bool {
+    match (number(text), number(is)) {
+        // In another unit it is another number: 6 cm are 2.36″. Whether it is right is looked at later (claims.ts).
+        (Some((_, u)), Some((_, v))) if !u.is_empty() && !v.is_empty() && !u.eq_ignore_ascii_case(v) => true,
+        (Some((a, _)), Some((b, _))) => (a - b).abs() < 1e-9 + a.abs() * 1e-6,
+        (Some(_), None) => false,
+        _ => is.trim_start().starts_with(text.trim()),
+    }
+}
+
 /// Up to 40 places of a path, as they were before it.
 struct Looks(Vec<(Point, [u8; 3])>);
 
@@ -1025,7 +1164,7 @@ mod tests {
 
     fn ctx<'a>(interrupt: &'a Interrupt, blocked: &'a [String]) -> Context<'a> {
         static ONE: std::sync::OnceLock<Vec<Monitor>> = std::sync::OnceLock::new();
-        Context { speed: Speed::Fast, pace: Pace::default(), pause: &|_| {}, blocked, allowed: &[], only: &[], consoles: &[], interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
+        Context { speed: Speed::Fast, pace: Pace::default(), pause: &|_| {}, blocked, allowed: &[], only: &[], consoles: &[], keep: &super::super::his::OFF, front: None, interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
             point: &|_| 0, on_drag: &|_| {}, on_act: &|_, _| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, kin: &|_| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
     }
 
@@ -1058,6 +1197,27 @@ mod tests {
         let out = run(&mut d, &[json!({ "type": "open", "app": "notepad.exe" }), json!({ "type": "type", "text": "Hello" }), json!({ "type": "type", "text": " 你好 🙂" })], &ctx(&i, &[]));
         assert_eq!((&out.results[1]["typed"]["at"], &out.results[2]["typed"]["same"]), (&json!(4), &json!(true)), "{out:?}");
         assert_eq!(d.basics.as_ref().unwrap().tabs[0].1, "my own words");
+    }
+
+    #[test]
+    fn what_is_typed_over_a_chosen_text_is_the_whole_field() {
+        for (text, is, yes) in [("50 mm", "2.00 50 mm", false), ("-1", "0.00 -1", false), ("35", "35 mm", true), ("20", "20.00 mm", true), ("12,5", "12.50", true), ("10", "510", false), ("-5", "−5 mm", true), ("30.31", "30.311 mm", false), ("Flange", "UnnamedFlange", false), ("Flange", "Flange.FCStd", true), ("Flange", "Flange", true), ("20", "20 of 30", false), ("6 cm", "2.36″", true)] {
+            assert_eq!(replaced(text, is), yes, "{text} | {is}");
+        }
+        // A triple click chooses nothing in this field, as in a slow program; a button follows.
+        let go = |held: bool| {
+            let mut d = scene();
+            let (i, at) = (Interrupt::default(), { let e = d.windows[0].elements.iter_mut().find(|e| e.role == "edit").unwrap(); e.value = Some("2.00 ".into()); e.rect.center() });
+            d.stubborn = held;
+            let click = |k: &str| json!({ "type": k, "x": at.x, "y": at.y, "space": "screen" });
+            let out = run(&mut d, &[click("triple_click"), json!({ "type": "type", "text": "50 mm" }), json!({ "type": "keypress", "keys": ["TAB"] })], &ctx(&i, &[]));
+            (out, d.windows[0].elements.iter().find(|e| e.role == "edit").unwrap().value.clone().unwrap())
+        };
+        let (out, is) = go(false);
+        assert_eq!((out.status, is.as_str(), &out.results[1]["typed"]["again"]), ("completed", "50 mm", &json!(true)), "{out:?}");
+        let (out, _) = go(true);
+        assert_eq!((out.status, &out.results[2]["status"]), ("failed", &json!("skipped")), "{out:?}");
+        assert!(out.reason.unwrap().starts_with("the field shows “2.00"), "said with what stands there");
     }
 
     #[test]
