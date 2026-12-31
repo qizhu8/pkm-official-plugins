@@ -364,7 +364,7 @@ fn goes(shared: &Shared, p: &Value) -> Result<Value, String> {
             monitors
         };
         let overlay = &shared.overlay;
-        let ctx = engine::Context { speed: crate::core::motion::Speed::Instant, pace: *lock(&shared.pace), pause: &Shared::exactly, blocked: &blocked, allowed: &allowed, only: &only, consoles: &[], interrupt: &shared.interrupt, map: Mapping::default(), screens: &monitors, within: None,
+        let ctx = engine::Context { speed: crate::core::motion::Speed::Instant, pace: *lock(&shared.pace), pause: &Shared::exactly, blocked: &blocked, allowed: &allowed, only: &only, consoles: &[], keep: &crate::core::his::OFF, front: None, interrupt: &shared.interrupt, map: Mapping::default(), screens: &monitors, within: None,
             point: &|_| 0, on_drag: &|_| {}, on_act: &|_, _| {}, on_target: &|r| overlay.target(r), home: None, opening: &|_, _| {}, kin: &|_| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|targets: &[Point]| overlay.make_way(targets), held: &|| overlay.held(),
             sleep: &|ms| std::thread::sleep(Duration::from_millis(ms)) };
         let end = {
