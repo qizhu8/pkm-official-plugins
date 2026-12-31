@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { landscape } from "./support/hills.mjs";
+import { NO_OTHER, ordinaryTask } from "../dist/index.js";
 import { act, setup, skip } from "./support/session.mjs";
 import { wiki } from "./support/wiki.mjs";
 
@@ -32,6 +33,13 @@ const LIBERTY = "In Paint: Draw a small picture of 'Liberty leads people'";
 const photo = (t, seed) => { const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-pic-")), "liberty.png"); t.after(() => fs.rmSync(path.dirname(f), { recursive: true, force: true })); fs.writeFileSync(f, landscape(seed).png); return f; };
 const RIGHT = [RED, RED, RED, RED, BLUE, BLUE];
 
+test("what is open already, and what he does not want opened, is told from work that begins on a new sheet", () => {
+  const r = goal => ordinaryTask({ kind: "task", goal });
+  for (const g of ["Look at a picture of the window that I have open in the text editor now, do not open another one, and tell me which buttons are at its top.", "Which tabs are open in Notepad?", "看看开着的记事本里写了什么", "别再打开新的，告诉我画图里有什么", "Read it in Notepad without opening a new window"]) assert.equal(r(g), false, g);
+  for (const g of ["Open Paint and draw a red circle", "In Notepad write a letter to open the season", "打开画图，画一个红色的圆", "Draw a flange in FreeCAD. Save it.", "Don't open with a greeting: write a short note in Notepad"]) assert.equal(r(g), true, g);
+  for (const g of ["do not open another one", "Don't open a new window", "不要打开新的窗口", "别再开了"]) assert.match(g, NO_OTHER);
+});
+
 describe("a program with proven functions", { concurrency: 14 }, () => {
   test("his sentence, his box: one question to the model, every press is a proven one or the colour he said, none is wrong", { skip, timeout: 60_000 }, async t => {
     const e = await go(t, [TWO, () => assert.fail("a second question")], "In Paint: draw a red rectangle and below it a blue line");
@@ -51,6 +59,18 @@ describe("a program with proven functions", { concurrency: 14 }, () => {
     const { data } = JSON.parse(fs.readFileSync(path.join(e.host.dataDir("pkm.desktop"), "user-manuals/mspaint/_data/desktop.json"), "utf8"));
     assert.deepEqual([Object.keys(data.widths), data.widths.line[0].to < data.widths.line[7].to], [["line", "pencil"], true]);
     assert.deepEqual(await e.helper().request("sim.paper", { near: 0, at: [[.1, .4], [.3, .4], [.5, .4], [.9, .4]] }), Array(4).fill([255, 255, 255]), "what was tried is gone");
+  });
+  // A run on a real editor typed its answer into a new document and said "Done."
+  for (const said of [{ needs: "looking" }, { parts: [], answer: "Save, Undo" }]) test(`a question about what is there is looked at and told, nothing is opened or typed (${Object.keys(said).join(", ")})`, { skip, timeout: 60_000 }, async t => {
+    const e = await go(t, [() => ({ text: JSON.stringify(said) }), () => ({ name: "done", arguments: { status: "done", summary: "Save, Undo and Redo are at its top." } })], "Which buttons does Paint have at its top?");
+    assert.deepEqual([e.r.state, e.r.result?.summary, e.calls()], ["done", "Save, Undo and Redo are at its top.", 2], e.r.reason);
+    assert.deepEqual((await e.helper().request("sim.state")).log.filter(l => /type|open/i.test(JSON.stringify(l))), []);
+  });
+  test("“do not open another one” binds: a model that opens one all the same is told no, and nothing opens", { skip, timeout: 60_000 }, async t => {
+    let told = "";
+    const e = await go(t, [() => act("Open a new one", [{ type: "open", app: "mspaint.exe" }]), m => { told = JSON.stringify(m.slice(-3)); return { name: "done", arguments: { status: "done", summary: "Save and Undo." } }; }], "Look at the window in Paint, do not open another one, and tell me its buttons");
+    assert.match(told, /nothing else is to be opened/);
+    assert.deepEqual([e.r.state, (await e.helper().request("sim.state")).log.filter(l => /open/i.test(JSON.stringify(l)))], ["done", []]);
   });
   test("he calls the program by a name of his own", { skip, timeout: 60_000 }, async t => {
     const e = await go(t, [TWO, () => assert.fail("a second question")], "In Bilder: draw a red rectangle and below it a blue line", { names: ["Bilder"] });
