@@ -23,6 +23,7 @@ pub mod paint11;
 #[cfg(any(test, feature = "fake"))]
 pub mod canvas;
 pub mod console;
+pub mod cover;
 pub mod drawings;
 pub mod easel;
 pub mod engine;
