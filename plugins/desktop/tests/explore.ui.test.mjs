@@ -128,7 +128,7 @@ test("a run that is over after a moment stays on the page and says why", { timeo
   const over = { ...RUN, app: "notepad.exe", title: "Notepad", state: "failed", endedAt: AT + 4300, spent: 0, items: [], why };
   // Paint is known and would be shown otherwise; the run is over before the page asks for the first time.
   await page.evaluate(([a, b, c]) => { window.trees = [a]; window.tries = b; window.runsOf = c; window.started = { attempt: "learn:s", taskId: "t" }; }, [tree(PAINT), list(over), { "learn:s": { live: false, session: { ...over, say: known.sayOf(why) }, tree: null } }]);
-  await view.locator("#learn-app").fill("Notepad");
+  await view.locator("#learn-app").fill("Notepad"); await view.locator("#which-0.on").waitFor(); await view.locator("#learn-app").press("Enter");
   await view.locator("#learn-own").click();
   await view.locator("#app .dc-state").waitFor();
   assert.match(await view.locator("#app").innerText(), /Notepad[\s\S]*它已经开着。请先关掉/);
