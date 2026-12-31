@@ -54,10 +54,13 @@ export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) 
       if (!job(p, info).sites.includes(new URL(p.url).host)) return { status: "site", site: new URL(p.url).host };
       if (p.where === "open" && fake.open?.why) return { status: "protected", why: fake.open.why };
       const mine = p.where === "open" && fake.open;
-      if (mine) fake.page = own;
+      // The job's own tab by now: loaded like any other.
+      const had = !!fake.page && fake.page === own && jobs.get(p.job).has;
+      if (mine) { fake.page = own; jobs.get(p.job).has = true; }
       fake.page ??= await context.newPage();
-      if (!mine || fake.page.url() !== p.url) await fake.page.goto(p.url);
-      return { status: "ok", tab: "job-tab", url: p.url, title: await fake.page.title(), ...(mine ? { where: "open", pid: fake.pid ?? 77, bounds: { x: 0, y: 0, width: 1100, height: 840 } } : p.where === "window" || p.else === "window" ? { where: "window", window: "w-office", pid: fake.pid ?? 77, bounds: { x: p.place.x, y: p.place.y, width: p.place.width, height: p.place.height } } : { where: "tab" }) };
+      const loads = !mine || had || fake.page.url() !== p.url;
+      if (loads) await fake.page.goto(p.url);
+      return { status: "ok", tab: "job-tab", url: p.url, navigated: loads, title: await fake.page.title(), ...(mine ? { where: "open", pid: fake.pid ?? 77, bounds: { x: 0, y: 0, width: 1100, height: 840 } } : p.where === "window" || p.else === "window" ? { where: "window", window: "w-office", pid: fake.pid ?? 77, bounds: { x: p.place.x, y: p.place.y, width: p.place.width, height: p.place.height } } : { where: "tab" }) };
     }),
     point: method("point", async p => busy(p) ?? (p.draw === false ? { status: "ok", ref: p.ref, rect: await fake.page.locator(`[data-ref="${p.ref}"]`).boundingBox(), view: { width: 1100, height: 760 }, screen: { x: 0, y: 80, scale: 1 }, still: false } : null) ?? (await fake.page.waitForTimeout(Math.min(p.ms ?? 0, fake.most ?? 1e9)), { status: "ok" })),
     value: method("value", async p => busy(p) ?? { status: "ok", found: 1, ref: `at:${p.label}` }),
