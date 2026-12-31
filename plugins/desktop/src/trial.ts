@@ -32,7 +32,7 @@ const TEXT = "there is text in it already", DRAWN = "there is something on the p
 const UNSURE = "it does not say whether something is in it";
 export const needOf = (full: string): Need => full === TEXT ? "text" : full === UNSURE ? "unsure" : "paper";
 /** A field or a text of the window in front, whole; `text` absent: it does not tell. */
-interface Text { role: string; name: string; rect: number[]; text?: string | null; look?: string | null }
+interface Text { role: string; name: string; rect: number[]; text?: string | null; look?: string | null; /** Nobody can write in it. */ fixed?: boolean | null }
 
 /** On paper of its own much may be done that would be too much elsewhere (cut, format, clear). Never what goes out of the program, saves, opens, deletes, costs something, or changes settings. */
 const NEVER = /\b(save|export|import|print|scan|open|new|load|recent|close|exit|quit|log(ged)? ?(in|out|on|off)|sign(ed)? ?(in|out)|accounts?|profile|share|send|e-?mail|publish|upload|download|sync|connect|buy|order|upgrade|update|install|activate|licen[cs]e|restart|delete|remove|web ?site|online|store|feedback|rate|run|execute|macro|settings?|options|preferences|desktop background|wallpaper|copilot|cocreator|image creator|generative|generate|record|camera|microphone|minimi[sz]e|maximi[sz]e|restore|full ?screen|(keep|always) on top)s?\b|保存|另存|导出|导入|打印|扫描|打开|新建|加载|最近|关闭|退出|登录|注销|账户|帐户|分享|共享|发送|邮件|发布|上传|下载|同步|连接|购买|升级|更新|安装|激活|许可|重启|删除|移除|网站|在线|商店|反馈|运行|执行|宏|设置|选项|首选项|桌面背景|壁纸|生成|录制|相机|麦克风|最小化|最大化|还原|全屏|置顶|始终在最前/i;
@@ -214,6 +214,8 @@ export class Stage {
     [this.window, this.app, this.tab, this.docs] = was; this.last = null;
     return false;
   }
+  /** Something it pressed opened another program (its help, a web page): that one is left as it is, and PKM's window comes to the front again. */
+  async comeBack() { await this.ask("act", { actions: [{ type: "focus_app", app: this.app }], speed: "fast" }, 20_000).catch(() => undefined); await this.rest(300); this.last = null; }
   /** Its window is not there any more. */
   gone = async () => !(await this.own());
   /** For a run that tries things out: nothing is changed before `prove`. */
@@ -230,14 +232,25 @@ export class Stage {
     this.proven = false;
     // Many programs draw their tool under the pointer.
     await this.aside(true).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; });
-    const full = await this.isEmpty(true), { window, texts } = await this.texts(), own = !this.before.has(this.window);
-    const all = ((await this.ask<{ uiTree?: { nodes: Array<{ id: string; parent?: string; role: string; on?: { width: number; height: number } }> } }>("observe", { quick: true, uiTree: { maxNodes: 900, depth: 25, places: true } }).catch(() => ({ uiTree: undefined }))).uiTree?.nodes ?? []);
-    const area = (r: number[]) => r[2] * r[3], whole = window.length ? area(window) : 0, editor = (t: Text) => t.role === "document" || t.rect[3] > 60 && area(t.rect) > whole * .15;
+    const full = await this.isEmpty(true), got = await this.texts(), own = !this.before.has(this.window);
+    const all = ((await this.ask<{ uiTree?: { nodes: Array<{ id: string; parent?: string; role: string; name?: string; value?: string; on?: { width: number; height: number } }> } }>("observe", { quick: true, uiTree: { maxNodes: 900, depth: 25, places: true } }).catch(() => ({ uiTree: undefined }))).uiTree?.nodes ?? []);
+    // A system that has no list of its texts: those of the tree, as long as they are told to their end.
+    const root = all[0]?.on as { x?: number; y?: number; width: number; height: number } | undefined, window = got.window.length ? got.window : root ? [root.x ?? 0, root.y ?? 0, root.width, root.height] : [];
+    const texts = got.texts ?? (all.length ? all.filter(n => /^(document|edit)$/.test(n.role)).map((n): Text => ({ role: n.role, name: "", rect: n.on ? [0, 0, n.on.width, n.on.height] : [0, 0, 0, 0], text: n.value === undefined ? null : n.value.length < 200 ? n.value : "…" })) : null);
+    const area = (r: number[]) => r[2] * r[3], whole = window.length ? area(window) : 0, editor = (t: Text) => !(t.fixed && own) && (t.role === "document" || t.rect[3] > 60 && area(t.rect) > whole * .15);
+    let dumb: typeof all = [];
     const why = await (async (): Promise<string | null> => {
-      if (full) return full;
-      if (!texts || !whole || all.filter(n => PRESSABLE.test(n.role)).length < 3) return UNSURE;
-      const editors = texts.filter(editor), left = texts.filter(t => !editor(t) && t.text?.trim());
+      // The list of texts says more than the tree: also whose they are.
+      if (full && !(full === TEXT && got.texts)) return full;
+      if (!texts) return UNSURE;
+      if (!whole || all.filter(n => PRESSABLE.test(n.role)).length < 3) return UNSURE;
+      const editors = texts.filter(editor), left = texts.filter(t => !editor(t) && !t.fixed && t.text?.trim());
       if (editors.some(t => t.text?.trim())) return TEXT;
+      // An even area that is a field of the program is no paper: a display, an editor.
+      // A pad of digits stands for a number, whatever even area is above it.
+      if (new Set(all.filter(n => /button/.test(n.role)).map(n => n.name?.trim()).filter(n => /^\d$/.test(n ?? ""))).size > 7) this.flat = true;
+      const p0 = this.flat ? null : (await this.paper()).paper;
+      if (p0 && editors.some(t => t.rect[2] > p0[2] * .8 && t.rect[3] > p0[3] * .5 && t.rect[2] < p0[2] * 1.4)) this.flat = true;
       if (editors.some(t => typeof t.text !== "string")) return UNSURE;
       // A small field of a new window has what the program itself put there (a font, a size); in one that was there before it may be his.
       if (!own && left.length) return TEXT;
@@ -245,11 +258,11 @@ export class Stage {
         const p = await this.ask<Paper & { ink?: number | null }>("paper", { points: [], ink: true }).catch(() => null);
         if (p?.paper) { this.say("paper", { ink: p.ink }); return typeof p.ink === "number" ? p.ink ? DRAWN : null : UNSURE; }
       }
-      const parents = new Set(all.map(n => n.parent)), dumb = all.filter(n => /^(pane|custom|image|group)$/.test(n.role) && !parents.has(n.id) && !!n.on && n.on.width * n.on.height > whole * .25);
+      const parents = new Set(all.map(n => n.parent)); dumb = all.filter(n => /^(pane|custom|image|group)$/.test(n.role) && !parents.has(n.id) && !!n.on && n.on.width * n.on.height > whole * .25);
       return dumb.length || !own && !editors.length ? UNSURE : null;
     })();
     this.proven = why === null;
-    this.say(why ? "not empty" : "empty", { ...(why ? { why } : {}), own, texts: texts?.length ?? null, flat: this.flat });
+    this.say(why ? "not empty" : "empty", { ...(why ? { why, areas: dumb.slice(0, 3).map(n => n.role) } : {}), fields: (texts ?? []).slice(0, 4).map(t => [t.role, ...t.rect].join(" ")), own, texts: got.texts?.length ?? null, of: all.length, flat: this.flat });
     return why;
   }
   windowsNow = async () => new Set((await this.windows().catch(() => [])).map(w => w.window));
@@ -721,7 +734,7 @@ export class Stage {
     const out: Omit<Start, "texts"> = {};
     if ("value" in c) { out.number = await this.numberOf(c.value); out.numbers = await this.numbers(c.value); }
     if ("size" in c) out.size = (await this.paper()).paper ?? undefined;
-    if ("changes" in c || "opens" in c) { out.there = await this.look(); if ("changes" in c) { const x = this.nowOf(out.there, this.thing(c.changes)); if (x) out.told = sayingOf(x); } }
+    if ("changes" in c || "opens" in c || "text" in c) { out.there = await this.look(); if ("changes" in c) { const x = this.nowOf(out.there, this.thing(c.changes)); if (x) out.told = sayingOf(x); } }
     return out;
   }
   /** The colours at any places of the screen, inside of the window in front. */
@@ -810,7 +823,7 @@ export class Stage {
     if ("changes" in c) { const t = this.thing(c.changes), x = this.nowOf(now, t), says = x ? sayingOf(x) : ""; return { yes: !!x && start.told !== undefined && says !== start.told, saw: x ? `“${clean(x.name, 60)}”${x.state ? ` is ${x.state}` : ""}${x.value ? ` shows ${clean(x.value, 40)}` : ""}${start.told !== undefined && says !== start.told ? `, it was ${start.told}` : ""}` : `“${t.name}” is not in sight` }; }
     // What was there before did not come from this.
     if ("opens" in c) { const want = c.opens.toLowerCase(), had = start.there ?? [], x = now.find(y => y.name.toLowerCase().includes(want) && !had.some(b => this.same(b, y))); return { yes: !!x, saw: x ? `“${x.name}” is there` : `nothing called “${c.opens}” is there` }; }
-    const typed = plan.steps.some(s => "type" in s), flat = (t: string) => t.replace(/[\s,\u200e\u00a0]/g, "").toLowerCase(), want = flat(String(c.text)), says = (t: string) => { const f = flat(t); if (want.length > 4) return f.includes(want); return new RegExp(`(^|[^\\p{L}\\p{N}.]|(?<=\\p{L})(?=\\p{N})|(?<=\\p{N})(?=\\p{L}))${want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${/^-?\d+\.\d{2,}$/.test(want) ? "\\d*" : ""}($|[^\\p{L}\\p{N}.])`, "u").test(t.toLowerCase().replace(/[,\u200e\u00a0]/g, "")) || f === want; }, /* What was typed must be all that stands in a field: behind the old text it changed nothing. */ only = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "") === String(c.text).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), of = c.in ? this.thing(c.in) : null, find = (of: Thing | null) => now.find(y => (of ? y.role === of.role && (y.id ? y.id === of.id : true) : true) && (!typed || /^(edit|document|combo box)$/.test(y.role)) && (typed && y.role !== "document" ? only(y.value ?? "") : says(y.value ?? "") || !PRESSABLE.test(y.role) && says(y.name))), x = find(of) ?? (of && !typed && want.length > 2 ? find(null) : undefined);
+    const typed = plan.steps.some(s => "type" in s), flat = (t: string) => t.replace(/[\s,\u200e\u00a0]/g, "").toLowerCase(), want = flat(String(c.text)), says = (t: string) => { const f = flat(t); if (want.length > 4) return f.includes(want); return new RegExp(`(^|[^\\p{L}\\p{N}.]|(?<=\\p{L})(?=\\p{N})|(?<=\\p{N})(?=\\p{L}))${want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${/^-?\d+\.\d{2,}$/.test(want) ? "\\d*" : ""}($|[^\\p{L}\\p{N}.])`, "u").test(t.toLowerCase().replace(/[,\u200e\u00a0]/g, "")) || f === want; }, /* What was typed must be all that stands in a field: behind the old text it changed nothing. */ only = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "") === String(c.text).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), of = c.in ? this.thing(c.in) : null, new1 = start.there ? now.filter(y => !start.there!.some(b => b.role === y.role && b.name === y.name && (b.value ?? "") === (y.value ?? ""))) : now, /* What stood there before the steps, and stands there still, did not come from them. */ find = (of: Thing | null) => new1.find(y => (of ? y.role === of.role && (y.id ? y.id === of.id : true) : true) && (!typed || /^(edit|document|combo box)$/.test(y.role)) && (typed && y.role !== "document" ? only(y.value ?? "") : says(y.value ?? "") || !PRESSABLE.test(y.role) && says(y.name))), x = find(of) ?? (of && !typed && want.length > 2 ? find(null) : undefined);
     return { yes: !!want && !!x, saw: x ? `“${clean(says(x.value ?? "") ? x.value : x.name, 80)}” stands in ${x.role} ${says(x.value ?? "") ? `“${x.name}”` : ""}`.trim() : `“${c.text}” stands nowhere` };
   }
 
@@ -948,7 +961,7 @@ export class Stage {
       await this.time.during("ready", () => this.into([...plan.before ?? [], ...plan.steps][0]));
       for (const s of plan.before ?? []) await this.step(s);
       Object.assign(start, await this.notes(plan));
-      if (!draws) { const b = await this.is(plan, start); before = b.saw; if (b.yes) return done({ verdict: "partly", say: { is: "before" }, why: "it was so before anything was done, so nothing is proven", saw: b.saw, before, back: await this.back(plan, start) }); }
+      if (!draws) { const b = await this.is(plan, "text" in c ? { ...start, there: undefined } : start); before = b.saw; if (b.yes) return done({ verdict: "partly", say: { is: "before" }, why: "it was so before anything was done, so nothing is proven", saw: b.saw, before, back: await this.back(plan, start) }); }
       if ("width" in c) {
         // The same line without what is new, once: wider than what?
         const less = this.without(plan);

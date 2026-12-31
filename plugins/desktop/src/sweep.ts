@@ -61,7 +61,9 @@ export class Sweep {
     if (text) return "text";
     const before = await this.stage.look(), said = new Map(before.filter(numeric).map(t => [sign(t), says(t)]));
     const own = before.filter(t => numeric(t) && /^\D*0\D*$/.test(says(t)));
-    if (!own.length) return "none";
+    // Its number may stand in a field that is empty now.
+    const fields = own.length ? [] : ((await this.stage.texts()).texts ?? []).filter(t => /^(edit|document)$/.test(t.role) && t.text === "");
+    if (!own.length && !(fields.length && before.filter(t => /button/.test(t.role) && /^[\d.,+−×÷=-]$/.test(t.name.trim())).length > 5)) return "none";
     await this.stage.send({ type: "type", text: INPUTS[0] });
     const now = await this.still(all => all.some(t => numeric(t) && /\b0[.,]6\b/.test(says(t)) && said.get(sign(t)) !== says(t)), 800);
     this.display = now.find(t => numeric(t) && /\b0[.,]6\b/.test(says(t)) && said.get(sign(t)) !== says(t)) ?? null;
@@ -152,6 +154,7 @@ export class Sweep {
       this.byHand++;
       this.say("not pressed", { of: t.name, why: (error as Error).message });
       hit.why = (error as Error).message; hit.none = true; dirty = true;
+      this.hits.set(t.k, hit);
     }
     if (dirty) await this.restore(t);
     hit.ms = Date.now() - from;
@@ -176,6 +179,11 @@ export class Sweep {
     const kept = by.get("keeps"), recall = by.get("recalls"), open = by.get("bracket ("), shut = by.get("bracket )");
     const from = Date.now();
     try {
+      if (!/\by\b/.test(c) && !h.none && INPUTS.some(x => Number.isFinite(formula(c, Number(x)))) && agrees(claim, h.one ?? [], null, null, { start: this.bare(this.start), comma: this.comma }).yes !== true) {
+        // It may want its number behind it, or a key that ends it: "√5 =".
+        const want = formula(c, 5), near = (o: string) => Math.abs(shown(o, this.comma) - want) <= Math.max(1e-9, Math.abs(want) * 1e-5);
+        if (Number.isFinite(want) && want !== 5) for (const parts of [[t, "5", "ENTER"], ["5", t, "ENTER"]] as Array<Array<string | Thing>>) { const out = await run(...parts); if (near(out)) { await saw(want, `${parts[0] === t ? `${t.name} 5` : `5 ${t.name}`} =`, ...parts); h.chain!.yes = near(h.chain!.out); break; } }
+      }
       if (/\by\b/.test(c)) { const want = formula(c, 7, 3); if (Number.isFinite(want)) await saw(want, "7 and 3", PAIR[0], t, PAIR[1], "ENTER"); }
       else if (kept && recall && /^(keeps|recalls)$/.test(c)) await saw(5, "5, kept and recalled", "5", kept, "ESC", recall);
       else if (kept && recall && /^keeps\s*[+-]$/.test(c)) { const plus = c.endsWith("+"); await saw(plus ? 8 : 2, `5, then ${plus ? "+" : "−"} 3`, "5", kept, "ESC", "3", t, "ESC", recall); }
@@ -194,7 +202,8 @@ export class Sweep {
     if (h.chain) return { yes: h.chain.yes, saw: h.chain.saw, ...(h.chain.yes ? {} : { why: h.chain.saw }), plan: { steps: h.chain.steps, check: { text: h.chain.out } } };
     if (h.why) return { yes: null, saw: "", why: h.why };
     const c = claim.trim().toLowerCase(), press = { press: t.k };
-    const state = h.told.filter(x => !/^\W*→\W*$/.test(x)), opens = h.opened;
+    // A field that takes what is pressed is no switch.
+    const state = h.told.filter(x => !/^\W*→\W*$/.test(x) && !/^[^a-z]*→[^a-z]*$/i.test(x)), opens = h.opened;
     if (c === "opens" || c === "switch" || c === "zoom") {
       if (opens.length) return { yes: true, saw: `new: ${opens.slice(0, 4).join(", ")}`, plan: { steps: [press], check: { opens: opens[0] } } };
       if (state.some(x => !/\d/.test(x)) || state.length && !h.one?.some(r => r.out !== r.in)) return { yes: true, saw: state.slice(0, 2).join("; "), plan: { steps: [press], check: { changes: t.k } } };
