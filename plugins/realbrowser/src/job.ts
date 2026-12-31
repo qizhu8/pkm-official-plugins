@@ -328,6 +328,11 @@ export class Jobs {
   }
 
   /** One step of the job in its tab, one after the other. What the user did in the meantime comes back as a status. */
+  /** A page that waits for a server answers nothing, not even whether the badge is shown. What it still loads is not wanted any more. */
+  private async stopLoading(w: BrowserWindow, tab: string) {
+    const session = w.tabs.get(tab)?.sessionId;
+    if (w.alive && session) await asPkm(() => w.cdp.send("Page.stopLoading", {}, session, 2000)).catch(() => undefined);
+  }
   private inTab<T>(job: Job, tab: string, op: string, fn: (d: Driver, t: JobTab) => Promise<T>, more: { any?: boolean; race?: boolean } = {}): Promise<T | Stop | { status: "site"; site: string }> {
     const work = async (): Promise<T | Stop | { status: "site"; site: string }> => {
       const no = this.stopped(job, tab);
@@ -430,7 +435,9 @@ export class Jobs {
       await asPkm(() => this.adopt(job, w, tab!, !!apart));
       this.hold(job, w);
     }
-    const id = tab, r = await this.inTab(job, id, "job.open", async (d, t) => {
+    const id = tab;
+    if (!fresh && !came && !again) await this.stopLoading(w, id);
+    const r = await this.inTab(job, id, "job.open", async (d, t) => {
       t.blocked = null;
       t.ours = Date.now() + 60_000;
       await this.fence(w, d.sessionId);
@@ -870,7 +877,7 @@ export class Jobs {
       files: mine((job, p) => this.lookFor(job, p)),
       expect: mine((job, p) => this.expect(job, p)),
       got: mine((job, p) => this.got(job, p)),
-      drop: mine(async (job, p) => { await this.files.drop(this.files.find(job.id, p.expect).id); return { status: "ok" as const }; }),
+      drop: mine(async (job, p) => { const { id, window, tab } = this.files.find(job.id, p.expect); await this.files.drop(id); await this.stopLoading(window, tab); return { status: "ok" as const }; }),
       wait: mine((job, p) => this.wait(job, String(p.tab), Number(p.ms))),
       blind: m(() => ({ windows: this.blind() })),
     };

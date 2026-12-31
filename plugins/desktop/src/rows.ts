@@ -149,6 +149,8 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /** How long it is waited for what the first row had, before it counts as different. */
 const SETTLE_S = 8;
+/** A page that waits for its server says nothing until it answers: so long its silence is waited for beside a file that is on its way. */
+const CLICKED_MS = 10_000, SILENT_MS = 3000;
 /** So long a click is tried again that provably did nothing because the page drew itself anew under it; for any other reason twice. */
 const AGAIN_MS = 10_000, MOVED = /not in the page|moved away|hold still/;
 /** After so long the list says what is waited for. A value that is another one and stays so is told at once. */
@@ -598,7 +600,7 @@ export class Row {
         await this.did("click");
         // While the tool prepares the file, the page may not answer at all: whether it was pressed is seen by what comes.
         const late = (error: Error): Did => { if (/deadline/i.test(error.message)) return { status: "ok" }; throw error; };
-        const said = this.saidLines(s, page.text), at = page.url.split("#")[0], did = await this.inWeb(w => w.do([{ type: "click", ref: r.ref, ...(s.accept ? { accept: s.accept } : {}) }], { id: `${task.id}:${record.n}:${round}:${n}:${tries.n}`, by: "user:job", at: Date.now(), label: r.button, values: r.values, shown: r.lines }).catch(late));
+        const said = this.saidLines(s, page.text), at = page.url.split("#")[0], did = await this.inWeb(w => w.do([{ type: "click", ref: r.ref, ...(s.accept ? { accept: s.accept } : {}) }], { id: `${task.id}:${record.n}:${round}:${n}:${tries.n}`, by: "user:job", at: Date.now(), label: r.button, values: r.values, shown: r.lines }, CLICKED_MS).catch(late));
         if (!did) continue;
         if (did.kind === "page-dialog") throw new Different(this.learning ? `the page asks: “${clean(did.text, 300)}” and was answered no. If yes is right, do the download again with accept: "${clean(did.text, 300)}"` : fill(this.w.asks, { text: clean(did.text, 200) }));
         if (did.status === "changed") { round++; continue; }
@@ -658,7 +660,7 @@ export class Row {
         task.waitsFor(fill(this.w.loading, { name, got: sizeOf(g.received ?? 0), all: g.total ? ` / ${sizeOf(g.total)}` : "" }));
       } else {
         task.waitsFor(fill(this.w.preparing, { name }));
-        const p = await this.inWeb(w => w.see().catch(error => { if (/deadline/i.test((error as Error).message)) return { status: "ok" as const, url: at }; throw error; }));
+        const p = await this.inWeb(w => w.see(SILENT_MS).catch(error => { if (/deadline/i.test((error as Error).message)) return { status: "ok" as const, url: at }; throw error; }));
         // The page went to the file itself: the browser shows it, and nothing is saved.
         if (p && p.url.split("#")[0] !== at && ++elsewhere > 2) throw no(fill(this.w.inPage, { url: clean(p.url, 120) }), false, true);
       }

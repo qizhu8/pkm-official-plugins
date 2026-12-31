@@ -1,7 +1,7 @@
 // A table job in Real Browser: the user's 43 uploads on a made-up work tool. The page is real (Chromium), Real Browser is a stand-in with
 // the agreed interface, the helper is the real one on the fake desktop, and no model is asked anything.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { setup, skip } from "./support/session.mjs";
 import { fakeRealBrowser, SITE } from "./support/realbrowser.mjs";
 import { uploads } from "./support/upload-tool.mjs";
@@ -23,6 +23,7 @@ async function begin(t, rows, { steps = STEPS, title = "Office uploads", before,
 }
 const texts = c => c.rows.map(r => r.text ?? "").join("\n");
 
+describe("a table of rows", { concurrency: 4 }, () => {
 test("43 uploads: one permission with the whole table, one review, OK for the rest, each submitted once and with the right values", { skip, timeout: 120_000 }, async t => {
   const job = await begin(t, ROWS);
   const id = await job.begin();
@@ -228,4 +229,5 @@ test("steps are checked before anybody is asked", { skip }, async t => {
     await assert.rejects(job.start("x", { web, job: { title: "x", rows: ROWS.slice(0, 1), steps } }), why);
   await assert.rejects(job.start("x", { web: { ...web, browser: "Work" }, job: { title: "x", rows: ROWS.slice(0, 1), steps: STEPS } }), /name the browser in web\.browser: “Office”/);
   await assert.rejects(job.start("x", { web, job: { title: "x", rows: [{ name: "a", file: "C:\\a", group: "" }], steps: STEPS } }), /every row needs the same columns/);
+});
 });

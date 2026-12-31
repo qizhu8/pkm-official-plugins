@@ -1,7 +1,7 @@
 // Desktop Control as a doer of PKM's Jobs: the job (a stand-in for pkm.workflows) gives rows of its table, the tool is a made-up one in
 // Chromium with a list of its own, Real Browser a stand-in, the model scripted, the kernel's permission counted.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { setup, skip } from "./support/session.mjs";
 import { LISTS, PARCELS, site } from "./support/sites.mjs";
 import { SITE } from "./support/realbrowser.mjs";
@@ -33,6 +33,7 @@ async function begin(t, html, script = [], more = {}) {
 }
 const yes = async (env, r, how = "rest") => { const c = (await env.host.call("pkm.desktop", "tasks.list", {})).tasks.find(x => x.confirm); await env.click(c.confirm.confirmId, how); };
 
+describe("PKM's Jobs gives the work", { concurrency: 4 }, () => {
 test("only PKM's Jobs gives work; the first way is looked through, the rest goes by itself; each number comes back", { skip, timeout: 90_000 }, async t => {
   const env = await begin(t, PARCELS, FIRST), p = { job: "j1", run: "j1.1", title: "Parcel lists", action: UPLOAD, rows: rows("north", "south", "west"), mode: "do" };
   await assert.rejects(env.host.call("pkm.job.doer", "start", p, "test.other"), /NOT_FOR_YOU/);
@@ -197,4 +198,5 @@ test("the job's one permission: what the kernel is asked for, as counted lines; 
   assert.deepEqual(rowIn(["north-2 51002 40 %"], [], { name: "north" }).state, "none");
   assert.deepEqual(rowIn(["north 51001 12345"], [], { name: "north" }, "task").values, {}, "two numbers: none is guessed");
   assert.deepEqual(rowIn(["north Task 7 of 12345"], [{ listed: "{name}", id: "Task *" }], { name: "north" }, "task").values, { task: "7" });
+});
 });

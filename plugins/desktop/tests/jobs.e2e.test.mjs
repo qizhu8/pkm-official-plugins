@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import https from "node:https";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { atEnd } from "../../../test-support/end.mjs";
 import { kernelHelpers, needsPkm, pkmRepo } from "../../../test-support/pkm.mjs";
@@ -92,6 +92,7 @@ async function begin(t, screen, { model = MODEL, tasks } = {}) {
     task: async () => (await call("pkm.desktop", "tasks.list")).tasks.find(x => !x.endedAt) });
 }
 
+describe("a job of PKM's Jobs", { concurrency: 3 }, () => {
 for (const screen of [false, true]) test(`five rows, one differs, PKM is killed twice, he answers: the tool gets each row once, and nobody asks twice${screen ? " (a click on the card counts in the kernel)" : ""}`, { skip, timeout: 240_000 }, async t => {
   const w = await begin(t, screen), names = ["north", "south", "west", "bad-east", "hill"], rows = names.map((name, i) => ({ name, file: path.join(w.dir, `${name}.csv`), drivers: String(2 + i) })), tell = async () => JSON.stringify([await w.job(), await w.task()]).slice(0, 3000);
   for (const r of rows) fs.writeFileSync(r.file, "a,b\n");
@@ -191,4 +192,5 @@ test("a file for each row: the job asks for folder and names, he sees the option
   assert.deepEqual(w.tool.changed, []);
   assert.deepEqual(["9001", "9003", "9004", "9005"].map(id => w.tool.fetched.filter(f => f === id).length), [1, 1, 1, 1], "only the one that broke off was fetched again");
   assert.equal(await w.asked(), 3, "the model did the first row only");
+});
 });

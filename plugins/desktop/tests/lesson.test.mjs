@@ -1,7 +1,7 @@
 // A table and a goal, no steps: the model does the first row in the page, the others are done as it did them, and where a page is
 // different the model looks again. Six made-up tools (sites.mjs) in Chromium, Real Browser as a stand-in, the model scripted.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { setup, skip } from "./support/session.mjs";
 import { pidOf } from "./support/sim.mjs";
 import { NOTES, PARCELS, ROOMS, SHIRTS, site, TICKETS, TRAVEL } from "./support/sites.mjs";
@@ -41,6 +41,7 @@ async function job(t, html, rows, script, { page = true, scene, right, title = "
 }
 const FOLDER = "C:\\Lists";
 
+describe("a table and a goal", { concurrency: 6 }, () => {
 test("a form that is a table, with a file: the values of each row, one review, the page's own number for each", { skip, timeout: 60_000 }, async t => {
   const rows = ["north", "south", "west", "north-2", "south-2"].map((n, i) => ({ name: n, file: `${FOLDER}\\${n}.csv`, depot: ["D-114", "D-115", "D-116"][i % 3], drivers: 2 + i % 3 }));
   const j = await job(t, PARCELS, rows, [
@@ -117,6 +118,7 @@ test("a wizard over several pages: what was entered on an earlier page is still 
   const end = await j.next(taskId);
   assert.equal(end.state, "done", JSON.stringify([end.reason, end.request, end.confirm, end.steps.at(-1)]));
   assert.deepEqual(j.browser.posted, rows.map(r => ({ no: r.name, eur: r.euro, why: r.reason })));
+  assert.equal(j.browser.calls.find(([m]) => m === "do")[1].actions[0].type, "fill", "its Next is not taken for the next page of a list");
 });
 
 test("an app that draws everything anew all the time", { skip, timeout: 60_000 }, async t => {
@@ -448,4 +450,5 @@ test("in Chinese the list has every step in Chinese; only what the page calls it
   for (const s of steps) assert.match(s, /^(点击|把|检查|填写|打开|选择|在|勾选|按|第一行)/, s);
   await j.yes(first);
   assert.equal((await j.next(taskId)).state, "done");
+});
 });

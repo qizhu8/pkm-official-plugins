@@ -1,6 +1,6 @@
 // Learning goes on: three runs of one program, a stop in the middle, another version, a fault of ours. The helper is real, the program and the model are not.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { planned, queueOf, remap } from "../dist/index.js";
 import { patient } from "./support/learn.mjs";
 import { setup, skip } from "./support/session.mjs";
@@ -34,6 +34,7 @@ async function start(t, script) {
 }
 const tried = r => r.log.filter(x => x.what === "tried").map(x => x.name);
 
+describe("it goes on where it ended", { concurrency: 4 }, () => {
 test("three runs: nothing proven is tried twice, what failed gets another way with what was seen, menus are not opened again, and it ends when there is nothing new", { skip, timeout: 200_000 }, async t => {
   let may = 4;
   const env = await start(t, Array(60).fill(m => answer(ALL(m).slice(0, may))));
@@ -80,4 +81,5 @@ test("what comes when; a plan finds its controls again under other numbers", () 
   assert.deepEqual(remap({ steps: [{ press: "k1" }], check: { selected: "k1" } }, [is], things), { steps: [{ press: "k7" }], check: { selected: "k7" } });
   assert.equal(remap(plan, [{ k: "k1", role: "button", name: "Gone" }], things), null);
   assert.deepEqual([planned(10), planned(100), planned(5000)], [8, 25, 179]);
+});
 });
