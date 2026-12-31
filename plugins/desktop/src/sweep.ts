@@ -209,6 +209,112 @@ export class Sweep {
     return { yes: null, saw: h.none ? "" : [...state, ...opens].slice(0, 2).join("; ") };
   }
 }
+/**
+ * What stands in PKM's own empty page before anything is tried there, each line for a reason: on an empty page nothing can be seen to change. Long without a
+ * break (wrapping), a word seven times in both cases (find, replace), tabs and blanks at the start, an empty line, numbers, an address, two scripts, marks that
+ * some editors show in another way, and more lines than a window has.
+ */
+export const SAMPLE = [
+  `Wide line without a break: ${"the quick brown fox jumps over the lazy dog, ".repeat(8)}end.`,
+  "Maple is here once, and maple twice.", "\tOne tab before it, then MAPLE.", "    Four blanks before it: Maple, maple.", "", "Numbers: 12, 345 and 6.78", "An address: https://example.com/page",
+  "\u4e2d\u6587\u548c English \u5728\u4e00\u8d77\u3002", "# Heading", "**bold** and *italic* and `code`", "- first", "- second", "1. one", "2. two", "[link](https://example.com)", "| a | b |", "| 1 | 2 |",
+  ...Array.from({ length: 12 }, (_, i) => `Line ${i + 18} of the sample${i === 4 ? ", maple" : i === 9 ? ", Maple" : ""}.`),
+].join("\n");
+interface Rows { lines: number; high: number | null; right: number; ink: number }
+export interface Told { k: string; ms: number; told: string[]; opened: string[]; text?: string; rows?: string; undid?: boolean; none?: true; why?: string }
+
+/** The quick round in a text: every control pressed with all of the sample chosen; what changed is read from the text, from the window and from how the lines look. */
+export class Text {
+  readonly marks = new Map<string, Told>();
+  private place: number[] = [];
+  private want = "";
+  constructor(private readonly stage: Stage, private readonly say: (what: string, more?: Record<string, unknown>) => void) {}
+  private async doc() { const r = await this.stage.texts(), t = r.texts?.filter(t => t.role === "document" || t.role === "edit" && t.rect[3] > 60).sort((a, b) => b.rect[2] * b.rect[3] - a.rect[2] * a.rect[3])[0]; if (t) this.place = t.rect; return t ? (t.text ?? "").replace(/\r\n?/g, "\n") : null; }
+  private rows = () => this.stage.ask<Rows>("rows", { at: this.place });
+  private key = (...keys: string[]) => ({ type: "keypress", keys });
+  /** The sample into the page; true when it stands there. */
+  async fill(): Promise<boolean> {
+    const { stage } = this;
+    if (await this.doc() === null) return false;
+    const d = (await stage.look()).find(t => t.role === "document");
+    if (d) await stage.click(d);
+    await stage.send(this.key("CTRL", "A"), { type: "type", text: SAMPLE });
+    await stage.rest(120);
+    this.want = await this.doc() ?? "";
+    this.say("sample text", { letters: this.want.length, whole: this.want.replace(/\s+/g, "") === SAMPLE.replace(/\s+/g, "") });
+    return this.want.length > SAMPLE.length * .8;
+  }
+  /** As before the trial: the text by Ctrl+Z, else put in anew; settings by the same control or the one beside it. */
+  private async back(t: Thing, was: Thing[], look: Rows) {
+    const { stage } = this, says = (x: Thing) => [x.name, x.state].filter(Boolean).join("|"), rest = (l: Thing[]) => l.filter(x => !/\d/.test(x.name) || /%/.test(x.name)).map(says).sort().join("\n"), want = rest(was);
+    await stage.home();
+    for (let n = 0; n < 6 && await this.doc() !== this.want; n++) { await stage.send(this.key("CTRL", "Z")); await stage.rest(60); }
+    if (await this.doc() !== this.want) await this.fill();
+    const same = async () => { stage.last = null; const r = await this.rows(); return rest(await stage.look()) === want && r.lines === look.lines && r.high === look.high && Math.abs(r.ink - look.ink) <= look.ink * .03; };
+    const beside = stage.things.filter(o => o !== t && o.via === t.via && o.role === t.role && mayPress(o.name)).sort((a, b) => Math.hypot(a.at[0] - t.at[0], a.at[1] - t.at[1]) - Math.hypot(b.at[0] - t.at[0], b.at[1] - t.at[1])).slice(0, 2);
+    for (const o of [t, ...beside.flatMap(b => [b, b])]) {
+      if (await same()) return;
+      try { await stage.click(o.via ? await stage.find(o.k) : o); await stage.rest(60); await stage.home(); } catch (e) { if (e instanceof Halt || e instanceof Interrupted) throw e; }
+      for (let n = 0; n < 3 && await this.doc() !== this.want; n++) { await stage.send(this.key("CTRL", "Z")); await stage.rest(60); }
+    }
+    if (!(await same())) this.say("not as before", { of: t.name });
+  }
+  async alone(t: Thing) {
+    const { stage } = this, from = Date.now(), m: Told = { k: t.k, ms: 0, told: [], opened: [] };
+    this.marks.set(t.k, m);
+    try {
+      await stage.home();
+      await stage.send(this.key("CTRL", "A"));
+      await stage.rest(40); stage.last = null;
+      const was = await stage.look(), look = await this.rows(), old = new Map(was.map(x => [sign(x), says(x)]));
+      await stage.click(t.via ? await stage.find(t.k) : t);
+      const news = (now: Thing[]) => now.filter(x => old.get(sign(x)) !== says(x) && !(t.via && stage.things.some(b => b.via === t.via && stage.same(b, x))));
+      // More lines than the window has: their number may stay, and what is written there is another part.
+      const other = (r: Rows) => Math.abs(r.ink - look.ink) > look.ink * .03;
+      let now: Thing[] = [], text: string | null = null, rows = look;
+      for (const end = Date.now() + 350; ;) { stage.last = null; [now, text, rows] = [await stage.look(), await this.doc(), await this.rows()]; if (Date.now() > end || text !== this.want || rows.lines !== look.lines || rows.high !== look.high || other(rows) || news(now).some(x => !stage.covers(x, t))) break; await stage.rest(25); }
+      await stage.rest(40); stage.last = null; [now, text, rows] = [await stage.look(), await this.doc(), await this.rows()];
+      for (const x of news(now)) { const o = old.get(sign(x)); if (stage.covers(x, t)) continue; if (o === undefined) m.opened.push(x.name || x.role); else m.told.push(`${o} → ${says(x)}`); }
+      if (text !== null && text !== this.want) m.text = text.length < this.want.length * .5 ? `${this.want.length} letters became ${text.length}` : `${text.length - this.want.length} letters more`;
+      if (text === this.want && (rows.lines !== look.lines || rows.high !== look.high || Math.abs(rows.right - look.right) > 12 || other(rows))) m.rows = rows.lines === look.lines && rows.high === look.high ? "the lines run in another way" : `${look.lines} lines ${look.high} px high became ${rows.lines}, ${rows.high} px high`;
+      if (!m.text && !m.rows && !m.told.length && !m.opened.length) m.none = true;
+      await this.back(t, was, look);
+    } catch (error) {
+      if (error instanceof Halt || error instanceof Interrupted) throw error;
+      m.none = true; m.why = (error as Error).message;
+      await stage.home();
+    }
+    m.ms = Date.now() - from;
+  }
+  /** Taking back needs something to take back. */
+  async tell(t: Thing, claim: string) {
+    const c = claim.trim().toLowerCase(), m = this.marks.get(t.k), { stage } = this;
+    if (!m || m.undid !== undefined || !/^(undoes|redoes)$/.test(c)) return;
+    await stage.home();
+    await stage.send(this.key("CTRL", "END"), { type: "type", text: " maple" });
+    await stage.rest(80);
+    const more = await this.doc();
+    if (c === "redoes") { await stage.send(this.key("CTRL", "Z")); await stage.rest(60); }
+    await stage.click(t.via ? await stage.find(t.k) : t); await stage.rest(80);
+    const now = await this.doc();
+    m.undid = c === "undoes" ? more !== this.want && now === this.want : now === more && more !== this.want; m.text = m.undid ? "what was typed last is gone" : "what was typed last is still there";
+    await stage.home();
+    if (await this.doc() !== this.want) await this.fill();
+  }
+  verdict(t: Thing, claim: string): Verdict {
+    const m = this.marks.get(t.k), c = claim.trim().toLowerCase(), press = { press: t.k }, type = { type: "Maple maple" }, all = { key: "Ctrl+A" };
+    if (!m) return { yes: null, saw: "" };
+    if (m.why) return { yes: null, saw: "", why: m.why };
+    if (m.undid !== undefined) return { yes: m.undid, saw: m.text!, ...(m.undid ? {} : { why: m.text }), plan: { steps: [type, press], check: { gone: true } } };
+    const status = m.told[0] && this.stage.things.find(x => x.name === m.told[0].split(" → ")[0].split(" · ")[0])?.k;
+    if (c === "text" && m.text) return { yes: true, saw: m.text, plan: { steps: [type, all, press], check: /became/.test(m.text) ? { gone: true } : { changes: t.k } } };
+    if ((c === "look" || c === "zoom" || c === "switch" || c === "status") && (m.rows || m.told.length)) return { yes: true, saw: [m.rows, ...m.told].filter(Boolean).slice(0, 2).join("; "), plan: { steps: [press], check: { changes: status ?? t.k } } };
+    if ((c === "opens" || c === "status" || c === "look") && m.opened.length) return { yes: true, saw: `new: ${m.opened.slice(0, 4).join(", ")}`, plan: { steps: [press], check: { opens: m.opened[0] } } };
+    return { yes: null, saw: [m.text, m.rows, ...m.told, ...m.opened].filter(Boolean).slice(0, 2).join("; ") };
+  }
+  /** The page empty again, as PKM found it. */
+  async clean() { await this.stage.home(); await this.stage.send(this.key("CTRL", "A"), this.key("DELETE")); await this.stage.rest(60); }
+}
 /** Pressed in the quick round: harmless by its name, and no list or panel, which has its own turn. */
 export const quick = (t: Thing) => /^(button|split button|menu item|list item|check box|radio button|tab item|app bar)$/.test(t.role) && mayPress(t.name) && !t.opens && t.state !== "collapsed" && !/^(system|系统)$/i.test(t.name) && !/dismiss/i.test(t.id ?? "");
 export const whole = (n: Named) => Object.keys(n.of);

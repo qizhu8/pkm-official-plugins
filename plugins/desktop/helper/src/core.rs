@@ -2,6 +2,7 @@
 //! backend trait and the action engine. Unit-tested on every platform; the Windows backend (`win`) and the scripted
 //! fake desktop (`sim`) implement `Desktop`.
 
+pub mod rows;
 pub mod apart;
 pub mod art;
 #[cfg(any(test, feature = "fake"))]
@@ -65,6 +66,7 @@ pub mod show;
 pub mod sim;
 pub mod still;
 pub mod stretch;
+pub mod styles;
 pub mod survey;
 pub mod teams;
 pub mod tongues;

@@ -2,6 +2,8 @@
 
 ## 0.7.0-beta.26
 
+- **A quick round first when the Agent explores**: everything that shows at once is pressed straight on and measured by the program, without a question to the model for each. A calculator gets telling numbers (never 0), a paint program gets every tool, shape and colour in a cell of its own on one paper, a text program a sample text in PKM's own page. Settings are set back. What shows nothing is not a failure: it gets a closer look afterwards.
+- Copy result says where the time went.
 - **One sentence, three drawings**: *Draw “Liberty leads people”*. PKM finds the program that draws, asks which picture, and draws it as a pencil sketch, in colour and as filled outlines, each in a window of its own that stays. On the page
   the original and the three stand beside each other with how alike they are. *As a pencil sketch* draws only that one.
 - **A program PKM has never seen draws at once**: it learns only what this drawing needs (one stroke, what makes it thicker, what fills), in a few seconds, and keeps it in the manual.
@@ -15,6 +17,7 @@
 - **I'll show it** says how long to wait before you talk, lets you choose between several microphones, and has *Test* in its bar as well. Nothing of a test is recorded or kept.
 - **What exploring cannot learn stands in one line** at the end of a program: *Not by exploring · 6*. In it: what only you can do, such as signing in, what reaches outside of the program, and what PKM found
   no way for. You can show each of them; PKM never tries the first two by itself, not even to practise.
+- **A button that is only an icon** has the name its tip says, where the program tells it.
 - **A program in a new version**: when its manual goes with it to another folder, what was proven in the version before is marked *check again* at once.
 - **Drop a program on the dock** from the file list of VS Code, or as a path. Windows does not tell PKM where a file from its own Explorer is: then paste its path.
 - **Drawing is three Actions now**: *Get a picture* (its name, a file, the clipboard), *Draw a picture*, and *Compare a drawing, and mend it*. Use them in any Recipe; agents and tasks use the same
