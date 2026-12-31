@@ -68,6 +68,8 @@ pub mod sim;
 pub mod still;
 pub mod stretch;
 pub mod styles;
+pub mod inks;
+pub mod marks;
 pub mod survey;
 pub mod teams;
 pub mod tongues;
