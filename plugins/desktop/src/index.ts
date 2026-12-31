@@ -1289,7 +1289,8 @@ export function createPlugin(options: Options = {}) {
           const task = String(args?.id).startsWith("task:") ? await recordOf(String(args.id).slice(5)) : null;
           if (task && !fromTask(task)) return { id: String(args.id), task: withUsed(tasks.get(task.id)?.view() ?? task) };
           const { session, id } = await runOf(String(args?.id)), { trees } = await known(session), live = learning?.session.id === session.id && !session.endedAt;
-          return { id, live, session: { ...session, log: undefined, limit: session.limit / 1e9, spent: session.spent / 1e9, ...(session.why ? { say: sayOf(session.why) } : {}) }, tree: trees.find(t => t.id === idOf(session.app)) ?? null };
+          const can = ((await learnedManuals(ctx)).find(m => m.app === idOf(session.app))?.functions ?? []).filter(f => f.state === "proven").map(f => ({ name: f.name, ...(f.labels[0] ? { zh: f.labels[0] } : {}) }));
+          return { id, live, can, session: { ...session, log: undefined, limit: session.limit / 1e9, spent: session.spent / 1e9, ...(session.why ? { say: sayOf(session.why) } : {}) }, tree: trees.find(t => t.id === idOf(session.app)) ?? null };
         },
         "link.of": async (args: any, _c, info) => { pageOnly(info); return { url: linkOf(await here(ctx), String(args?.id)) }; },
         /** What a link shows, also of another computer of his. */

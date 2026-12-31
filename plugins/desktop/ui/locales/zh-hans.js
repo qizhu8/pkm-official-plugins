@@ -490,6 +490,7 @@ PKM.i18n.register("zh-hans", {
   "dc.tree.say.notThere": "这个版本里没找到。",
   "dc.tree.say.notEmpty": "新窗口不是空的，所以 PKM 什么都没做。",
   "dc.tree.say.paused": "等了你 10 分钟。", "dc.learn.left": "你的文字里可能还留着 PKM 输入的内容，在那里按 Ctrl+Z 就能撤销。",
+  "dc.learn.can": "会：", "dc.learn.used": "{of} 个按钮用过 {n} 个", "dc.learn.same": "没有新的", "dc.learn.now": "现在会 {n} 个", "dc.learn.open": "还有 {n} 个按钮没试", "dc.learn.open1": "还有 1 个按钮没试", "dc.learn.comma": "、", "dc.learn.all": "按钮都试过了", "dc.learn.more": "等 {all} 个", "dc.learn.try": "试一下：{what}",
   "dc.tree.say.openAlready": "它已经开着。请先关掉：PKM 只在自己打开的窗口里试。",
   "dc.tree.say.noWindow": "这个程序没有打开窗口。",
   "dc.tree.say.limit": "到上限了。",

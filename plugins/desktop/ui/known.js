@@ -105,6 +105,10 @@ const Known = (() => {
     return [path, Tree.view([n], o)];
   }
   const link2 = (text, does) => { const b = el("button", { type: "button", className: "dc-add", textContent: text, dir: "auto" }); b.onclick = does; return b; };
+  /** What it can do now, in its own words; all of them for a closer look. */
+  const said = can => { const names = can.map(f => /^zh/i.test(document.documentElement.lang) && f.zh || f.name), more = names.length - 8; return Tip.set(el("span", { textContent: names.slice(0, more > 1 ? 8 : 99).join(t("dc.learn.comma")) + (more > 1 ? ` ${t("dc.learn.more", { n: more, all: names.length })}` : "") }), more > 1 ? names.join(", ") : ""); };
+  /** A small task with what it has learned, on the spot. */
+  const tryIt = (s, example) => { const b = el("button", { type: "button", className: "pkm-btn", textContent: t("dc.learn.try", { what: example }), dir: "auto" }); b.onclick = async () => { const restore = PKM.busy(b); try { await call("user.start", { goal: example, app: s.app, credits: 20 }); Known.leave(); host.go("tasks"); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); } }; return el("p", {}, b); };
   /** A run in which PKM tried a program: one line that says how it stands, and the tree of the program with what this run did. */
   function run(a) {
     const r = one?.id === a.id ? one : null, s = r?.session;
@@ -112,9 +116,13 @@ const Known = (() => {
     const tried = s.items.filter(i => !["expected", "trying"].includes(i.state)).length, proven = s.items.filter(i => i.state === "proven").length, state = r.live ? t(`dc.learn.${s.state}`, { app: s.title }) : [t(`dc.tree.state.${a.state === "done" && !proven ? "bare" : a.state}`), s.say ? Tree.say(s.say) : ""].filter(Boolean).join(": ").replace(/([^.。!?])$/, "$1.").replace(/:\s*\.$/, ".");
     const tip = [s.items.length ? t("dc.tree.count", { tried, of: s.items.length, proven }) : "", s.limit ? t("dc.tree.spent", { n: n2(s.spent), of: n2(s.limit) }) : s.spent ? t("dc.tree.credits", { n: n2(s.spent) }) : "", took((s.endedAt ?? Date.now()) - s.startedAt), `${day(a.at)}, ${time(a.at)}`];
     const o = options({ label: s.title, bare: true, run: true, live: r.live, only, of: r.live ? "live:" : "" }), again = () => learn(s.title, { ...(s.look ? { look: true } : {}), limit: s.limit >= 1 ? Math.round(s.limit) : limit() }), tree = r.tree?.children.length ? r.tree : null;
+    // How far it is through the program: by its buttons, which are there to count; what it expects may grow.
+    const c = !s.look && s.cover?.of ? s.cover : null, open = c ? c.of - Math.max(c.used, c.tried ?? 0) : 0, zh = /^zh/i.test(document.documentElement.lang), can = r.can ?? [], example = s.example && (zh && s.example.zh || s.example.en);
+    const count = !c ? s.items.length ? t("dc.tree.of", { n: r.live ? tried : proven, of: s.items.length }) : "" : r.live ? t("dc.learn.used", { n: c.used, of: c.of }) : [s.fresh ? `+${s.fresh}` : t("dc.learn.same"), t("dc.learn.now", { n: s.before + s.fresh }), open === 1 ? t("dc.learn.open1") : open ? t("dc.learn.open", { n: open }) : t("dc.learn.all")].join(" · ");
     const rest = [Links.item(a.id), ...(tree ? [{ label: t("dc.tree.only"), checked: only, run: () => { only = !only; host.changed(); } }, ...folds([tree], o)] : []), ...(r.live ? [{ label: t("dc.tree.limit"), icon: "credit-card", run: does(async () => { const v = await PKM.prompt({ title: t("dc.learn.most"), value: String(s.limit), ok: t("dc.tree.care.keep") }); if (v !== null) await call("learn.limit", { limit: Number(v) }); }) }] : ["-", { label: t("dc.jobs.delete"), icon: "trash", danger: true, run: does(() => away(a)) }])];
     return [head(title(a), "", ...(r.live ? [button("dc.learn.stop", () => call("learn.stop").then(refresh))] : [PKM_ICON("copy", "dc.learn.copy", async () => PKM.copy((await call("tried.copy", { id: a.id })).text)), button("dc.tree.on", again)]), more(rest)),
-      Tip.set(el("p", { className: "dc-state", role: "status" }, state, s.items.length ? el("span", { className: "pkm-muted", textContent: ` ${t("dc.tree.of", { n: r.live ? tried : proven, of: s.items.length })}` }) : null), tip),
+      Tip.set(el("p", { className: "dc-state", role: "status" }, r.live || !c || a.state !== "done" ? `${state} ` : "", el("span", { className: r.live || !c || a.state !== "done" ? "pkm-muted" : "", textContent: count }), c ? Tree.progress({ proven: c.used, of: c.of }) : null), tip),
+      ...(r.live ? [] : [can.length ? el("p", { className: "dc-can", dir: "auto" }, el("span", { className: "pkm-muted", textContent: `${t("dc.learn.can")} ` }), said(can)) : null, example && can.length ? tryIt(s, example) : null].filter(Boolean)),
       ...(r.live && s.asks ? Loop.question({ id: s.taskId, trail: { asks: s.asks } }) : []), ...(s.changed ? [el("p", { className: "pkm-muted", textContent: t("dc.learn.left") })] : []),
       ...(tree ? [Tree.view([tree], o)] : s.items.length || r.live ? [] : [el("p", { className: "pkm-muted", textContent: t("dc.tree.nothingTried") })])];
   }
