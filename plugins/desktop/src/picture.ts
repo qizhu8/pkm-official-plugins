@@ -10,8 +10,8 @@ import type { Manual } from "./store.js";
 export const WAYS = ["dots", "outlines", "sketch"] as const;
 /** Names of the program's own controls. `sizes`: buttons, or one slider. */
 export interface Tools { pen?: string; sizes?: string[]; fill?: string }
-export interface Wish { /** A file on this computer (png, jpeg), or one that the helper of this task has already. */ picture: string | { kept: number }; way?: typeof WAYS[number]; seconds?: number; tools?: Tools; /** What is on the paper stays; only what is missing is drawn. */ goesOn?: boolean; seed?: number }
-export interface Drawn { ok: boolean; why?: string; /** Of 100; a sketch has its brightness and its contours instead. */ like?: number; /** The most that this program's colours allow. */ most?: number; bright?: number; lines?: number; /** Places that stayed bare. */ bare?: number; strokes?: number; seconds?: number; way?: string; colours?: number; pens?: number; app?: string; /** The user took the mouse so often. */ taken?: number }
+export interface Wish { /** A file on this computer (png, jpeg), or one that the helper of this task has already. */ picture: string | { kept: number }; way?: typeof WAYS[number]; seconds?: number; tools?: Tools; /** What is on the paper stays; only what is missing is drawn. */ goesOn?: boolean; /** A paper with something on it is not touched. */ fresh?: boolean; /** Where the paper was in the window the last time, for `goesOn` in another task. */ paper?: number[]; /** Nothing is drawn. */ only?: "compare"; /** It ends at the next stroke. */ signal?: AbortSignal; seed?: number }
+export interface Drawn { ok: boolean; why?: string; /** Somebody asked for the end. */ stopped?: true; /** There was something on the paper. */ used?: true; /** Where the paper is in the window, and the window's size. */ paper?: number[]; /** Of 100; a sketch has its brightness and its contours instead. */ like?: number; /** The most that this program's colours allow. */ most?: number; bright?: number; lines?: number; /** Places that stayed bare. */ bare?: number; strokes?: number; seconds?: number; way?: string; colours?: number; pens?: number; app?: string; /** The user took the mouse so often. */ taken?: number }
 
 /** What its manual says: the proven functions that draw, choose a size and fill, by their role, never by their names. */
 export function toolsOf(m: Manual | null): Tools {
@@ -24,6 +24,7 @@ export function toolsOf(m: Manual | null): Tools {
   return { ...(pen ? { pen } : {}), ...(sizes.length ? { sizes } : {}), ...(fill && fill !== pen ? { fill } : {}) };
 }
 
+const said = ({ like, most, bright, lines, bare }: Record<string, any>) => like === undefined ? { bright, lines } : { like, bare, ...(most === undefined ? {} : { most: Math.max(most, like) }) };
 type Clicks = number[][];
 interface Has { colours: Array<{ rgb: number[]; clicks: Clicks }>; pens?: Array<{ width?: number; clicks: Clicks }>; fill?: Clicks }
 export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual | null = null): Promise<Drawn> {
@@ -33,8 +34,13 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
     if (!(WAYS as readonly string[]).includes(way)) throw new Error(`way: ${WAYS.join(", ")}`);
     const picture = typeof wish.picture === "string" ? (await link.request<{ picture: number }>("paint.read", { path: wish.picture }, 30_000)).picture : wish.picture.kept;
     if (!(await task.myTurn())) throw new Error("the task is over");
-    const place = await link.request<{ canvas: number[]; app: string }>("paint.canvas", {}, 20_000), has = await link.request<Has>("paint.tools", { canvas: place.canvas }, 20_000);
+    const place = await link.request<{ canvas: number[]; app: string; used?: number; colour?: number[]; at?: number[] }>("paint.canvas", wish.goesOn || wish.only ? { on: true, known: wish.paper } : {}, 20_000), has = await link.request<Has>("paint.tools", { canvas: place.canvas }, 20_000);
     app = place.app;
+    const paper = place.at && [place.canvas[0] - place.at[0], place.canvas[1] - place.at[1], place.canvas[2], place.canvas[3], place.at[2], place.at[3]];
+    // An even part of something that is there looks like a small paper, or like a coloured one.
+    const k = wish.paper, small = !!paper && k?.length === 6 && k[4] === paper[4] && k[5] === paper[5] && paper[2] * paper[3] < k[2] * k[3] * .9;
+    if (wish.fresh && ((place.used ?? 0) > 3 || small || place.colour?.some(c => c < 235))) return { ok: false, used: true, way, app, why: "something is on this paper already: open a new one, or draw over it (goes_on)" };
+    if (wish.only === "compare") { const r = await link.request<Record<string, any>>("paint.compare", { picture, canvas: place.canvas, way, tools: has }, 60_000); return { ok: true, way, app, paper, ...said(r) }; }
     if (!has.colours.length) throw new Error("no palette is seen in this window: small fields in different colours beside the paper");
     /** Pens and bucket where they are now. */
     const others = async (): Promise<Pick<Has, "pens" | "fill">> => {
@@ -45,9 +51,12 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
       return { ...(sizes.length || pen.length ? { pens: sizes.length ? sizes.map(s => ({ clicks: [...pen, ...s] })) : [{ clicks: pen }] } : {}), ...(tools.fill ? { fill: spot(tools.fill) } : {}) };
     };
     Object.assign(has, await others());
-    const end = Date.now() + seconds * 1000;
+    const end = Date.now() + seconds * 1000, off = () => void link.request("paint.stop", {}, 5000).catch(() => undefined);
+    // Asked before it began to draw, it is asked once more.
+    const ending = async <T>(work: Promise<T>): Promise<T> => { if (!wish.signal) return work; const again = setInterval(() => { if (wish.signal!.aborted) off(); }, 300); wish.signal.addEventListener("abort", off, { once: true }); try { return await work; } finally { clearInterval(again); wish.signal.removeEventListener("abort", off); } };
     for (let goesOn = wish.goesOn === true; ;) {
-      const left = Math.max(5, Math.round((end - Date.now()) / 1000)), r = await link.request<Record<string, any>>("paint.draw", { picture, canvas: place.canvas, way, seconds: left, tools: has, seed: wish.seed ?? 1, goesOn }, (left + 90) * 1000);
+      const left = Math.max(5, Math.round((end - Date.now()) / 1000)), r = await ending(link.request<Record<string, any>>("paint.draw", { picture, canvas: place.canvas, way, seconds: left, tools: has, seed: wish.seed ?? 1, goesOn }, (left + 90) * 1000));
+      if (r.status === "paused" && wish.signal?.aborted) return { ok: false, stopped: true, way, app, paper, why: "stopped" };
       if (r.status === "paused") {
         taken++;
         // What stands there stays; when he lets go, only what is missing is drawn.
@@ -60,7 +69,7 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
       // Its bars went to another place, or the paper did: a look where all of it is now, and on with what is missing.
       if (r.status === "failed" && /no longer seen/.test(String(r.why)) && again < 3 && Date.now() < end - 3000) {
         again++;
-        const now = await link.request<{ canvas: number[] }>("paint.again", { canvas: place.canvas }, 20_000).catch(() => null), there = now && await link.request<Has>("paint.tools", { canvas: now.canvas }, 20_000).catch(() => null);
+        const now = await link.request<{ canvas: number[] }>("paint.again", {}, 20_000).catch(() => null), there = now && await link.request<Has>("paint.tools", { canvas: now.canvas }, 20_000).catch(() => null);
         if (now && there?.colours.length) {
           place.canvas = now.canvas; has.colours = there.colours;
           Object.assign(has, await others());
@@ -69,11 +78,10 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
         }
       }
       if (r.status !== "done") throw new Error(r.why ?? r.status);
-      const { like, most, bright, lines, bare, strokes, seconds: took } = r;
-      return { ok: true, way, app, colours: has.colours.length, pens: has.pens?.length ?? 1, strokes, seconds: took, ...(like === undefined ? { bright, lines } : { like, bare, ...(most === undefined ? {} : { most: Math.max(most, like) }) }), ...(taken ? { taken } : {}) };
+      return { ok: true, way, app, paper, colours: has.colours.length, pens: has.pens?.length ?? 1, strokes: r.strokes, seconds: r.seconds, ...said(r), ...(taken ? { taken } : {}) };
     }
   } catch (error) { return { ok: false, why: (error as Error).message, way, ...(app ? { app } : {}), ...(taken ? { taken } : {}) }; }
 }
 /** Good enough to be called done: near what is possible here. */
-const good = (d: Drawn) => d.like === undefined || d.like >= (d.most ?? 100) * .8;
-export const pictureText = (d: Drawn) => d.ok ? `${good(d) ? "done, the whole picture is there" : "drawn, but parts are still off: goes_on true draws only what is missing"}: ${d.like === undefined ? `brightness ${d.bright} %, contours ${d.lines} %` : `${d.like} % like the picture${d.most === undefined ? "" : `, of ${d.most} % that are possible with the ${d.colours} colours of this program`}`}, compared on the screen by PKM; ${d.strokes} strokes, ${d.seconds} s${d.taken ? `; the user had the mouse ${d.taken}×, it went on afterwards` : ""}` : `not drawn: ${d.why}`;
+export const goodEnough = (d: Drawn) => d.like === undefined || d.like >= (d.most ?? 100) * .8;
+export const pictureText = (d: Drawn) => d.ok ? `${goodEnough(d) ? "done, the whole picture is there" : "drawn, but parts are still off: goes_on true draws only what is missing"}: ${d.like === undefined ? `brightness ${d.bright} %, contours ${d.lines} %` : `${d.like} % like the picture${d.most === undefined ? "" : `, of ${d.most} % that are possible with the ${d.colours} colours of this program`}`}, compared on the screen by PKM; ${d.strokes} strokes, ${d.seconds} s${d.taken ? `; the user had the mouse ${d.taken}×, it went on afterwards` : ""}` : `not drawn: ${d.why}`;

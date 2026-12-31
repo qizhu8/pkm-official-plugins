@@ -5,6 +5,11 @@
 - **I'll show it** says how long to wait before you talk, lets you choose between several microphones, and has *Test* in its bar as well. Nothing of a test is recorded or kept.
 - **A program in a new version**: when its manual goes with it to another folder, what was proven in the version before is marked *check again* at once.
 - **Drop a program on the dock** from the file list of VS Code, or as a path. Windows does not tell PKM where a file from its own Explorer is: then paste its path.
+- **Drawing is three Actions now**: *Get a picture* (its name, a file, the clipboard), *Draw a picture*, and *Compare a drawing, and mend it*. Use them in any Recipe; agents and tasks use the same
+  ones. They say how far they are, stop at the next stroke, and go on with what is missing, also after PKM was closed in the middle.
+- **A Recipe of the three**: Showroom › Your own picture › *As a Recipe*. It asks your permission once for all its steps and is yours to change.
+- A paper with something on it is not drawn over: PKM says so, and you choose.
+- *Go on* and *compare* could take an even part of a drawing, such as the sky, for the paper. They find the real one again now.
 
 ## 0.7.0-beta.25
 

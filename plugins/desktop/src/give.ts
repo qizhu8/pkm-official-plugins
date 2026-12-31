@@ -61,9 +61,13 @@ export async function fetchPicture(ctx: PluginContext, f: Found, get: Get = fetc
   const dir = path.join(ctx.dataDir, "given"), file = path.join(dir, `${createHash("sha256").update(bytes).digest("hex").slice(0, 16)}.${kind}`);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await writeFile(file, bytes, { mode: 0o600 });
+  await tidy(dir);
+  return file;
+}
+/** The newest stay. */
+export async function tidy(dir: string): Promise<void> {
   const old = (await Promise.all((await readdir(dir)).map(async n => ({ n, at: (await stat(path.join(dir, n))).mtimeMs })))).sort((a, b) => b.at - a.at).slice(KEEP);
   await Promise.all(old.map(o => rm(path.join(dir, o.n), { force: true })));
-  return file;
 }
 
 export interface Button { id: string; label: string; main?: boolean }
