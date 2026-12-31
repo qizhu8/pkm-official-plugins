@@ -461,12 +461,19 @@ export function createPlugin(options: Options = {}) {
     if (f.program.never) throw new Error(fill(words(lang).which.never, { name: f.program.name }));
     return f.program;
   }
+  /** One manual, one program: what he chose is the manual's program from now on, unless that one is still there. */
+  async function owns(p: Program): Promise<void> {
+    const other = await programs.taken(p);
+    if (other) throw new Error(fill(words(lang).which.taken, { name: p.names?.[0] ?? p.name, other }));
+    await programs.bind(idOf(p.exe), p);
+  }
   /** A task from the User manual (loop.ts), inside a task of its own. */
   let working: Loop | null = null;
   async function workFromManual(args: any): Promise<{ taskId: string }> {
     const goal = clean(args?.goal, 2000), credits = Math.min(300, Math.max(1, Number(args?.credits) || 20)), minutes = Math.min(60, Math.max(1, Number(args?.minutes) || 10));
     if (!goal) throw new Error("what, and in which program?");
     const s = await settings(), choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), program = await chosenBy(args), app = program.exe.toLowerCase(), title = program.names?.[0] ?? program.name;
+    await owns(program);
     const task = await open({ goal: fill(words(lang).loop.goal, { app: title, goal, credits, minutes }), apps: [app], hands: true }, s, choice.label, undefined, false, undefined, undefined, program);
     const mine = working = new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal, limits: { nano: credits * 1e9, minutes } }, lang);
     void (async () => { try { if (await task.requestGrant(choice.label, choice.source, choice.direct)) await mine.run(); } catch (error) { await task.end("failed", (error as Error).message); } })();
@@ -483,6 +490,7 @@ export function createPlugin(options: Options = {}) {
     if (!look && !(Number.isInteger(limit) && limit >= 1 && limit <= 1_000_000)) throw new Error("limit: a whole number of credits, 1 or more");
     if (!modes().includes(mode)) throw new Error("this way of learning is not there yet");
     const s = await settings(), choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), program = await chosenBy(args), app = program.exe.toLowerCase(), title = program.names?.[0] ?? program.name;
+    await owns(program);
     const task = await open({ goal: fill(look ? words(lang).learnLook : words(lang).learnGoal, { app: title, limit }), apps: [app], hands: true }, s, choice.label, undefined, false, undefined, undefined, program);
     if (args?.over === true) await restart(ctx, app);
     const mine = learning = new Explorer(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, title, limit: look ? 0 : limit * 1e9, mode, about: clean(args?.about, 300), want, look }, () => {
@@ -492,6 +500,7 @@ export function createPlugin(options: Options = {}) {
     void (async () => {
       try { if (await task.requestGrant(choice.label, choice.source, choice.direct)) await mine.run(); else { mine.session.state = "stopped"; mine.session.why = task.record.reason; } } catch (error) { mine.session.state = "failed"; mine.session.why = (error as Error).message; await task.end("failed", (error as Error).message); }
       mine.session.endedAt ??= Date.now();
+      await programs.bind(idOf(app), program).catch(() => undefined);
       keepLearning(mine.session, true);
       void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
     })();
@@ -1157,6 +1166,8 @@ export function createPlugin(options: Options = {}) {
         "programs.fresh": async (_args: any, _c, info) => { pageOnly(info); programs.again(); return {}; },
         "programs.icon": async (args: any, _c, info) => { pageOnly(info); return { data: await programs.icon(String(args?.id ?? "")) }; },
         "programs.file": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); return { program: await programs.file() }; },
+        "programs.mine": async (_args: any, _c, info) => { pageOnly(info); return programs.mine(); },
+        "programs.bind": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); const p = await programs.one(args?.program ?? {}), app = String(args?.app ?? ""); if (idOf(p.exe) !== app) throw new Error(fill(words(lang).which.other, { name: p.name })); await programs.bind(app, p); void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined); return {}; },
         "programs.named": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); await programs.named(await programs.one(args?.program ?? {}), clean(args?.name, 80), args?.move === true); return {}; },
         "programs.names": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); await programs.setNames(String(args?.app ?? ""), (Array.isArray(args?.names) ? args.names : []).map(String), args?.move === true); return {}; },
         "learn.copy": (_args: any, _c, info) => { pageOnly(info); if (!learning) throw new Error("nothing was learned yet"); return { text: copyOf(learning.session, ctx.manifest.version) }; },

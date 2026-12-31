@@ -367,6 +367,8 @@ PKM.i18n.register("zh-hans", {
   "dc.tree.limit": "修改上限",
   "dc.tree.most": "用到这么多就停。进行中也能改。",
   "dc.tree.say.taken": "你接手了。",
+  "dc.dock.gone": "不在原来的位置了",
+  "dc.which.gone": "“{name}”不在原来的位置了。现在是哪个程序？",
   "dc.dock.add": "学习一个新程序",
   "dc.dock.open": "正开着",
   "dc.dock.rename": "改名",

@@ -1594,7 +1594,17 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             Ok(json!({ "app": window.app, "title": if refused.is_some() { "" } else { window.title.as_str() }, "own": window.own, "refused": refused, "front": front, "scale": screen, "chain": chain }))
         }
         // The user chooses a program (ui/programs.js). The shell takes its time: nothing else waits for it.
-        "programs.list" => { let all = lock(&shared.desktop).programs(); let (b, a) = (strings(&p["blocked"]), strings(&p["allowed"])); Ok(json!({ "programs": all.iter().map(|x| core::programs::told(x, &b, &a)).collect::<Vec<_>>() })) }
+        "programs.list" => {
+            let desktop = lock(&shared.desktop);
+            let mut all = desktop.programs();
+            // Programs without an entry that he picked as a file once: those that are still at their place.
+            for id in strings(&p["files"]) {
+                if core::open::is_program(&id) && !all.iter().any(|x| x.path.eq_ignore_ascii_case(&id) || x.id.eq_ignore_ascii_case(&id)) && desktop.is_folder(&id) == Some(false) {
+                    let exe = id.rsplit(['\\', '/']).next().unwrap_or("").to_string();
+                    all.push(core::programs::Program { name: exe[..exe.len() - 4].to_string(), exe, path: id.clone(), id, store: false });
+                }
+            }
+            let (b, a) = (strings(&p["blocked"]), strings(&p["allowed"])); Ok(json!({ "programs": all.iter().map(|x| core::programs::told(x, &b, &a)).collect::<Vec<_>>() })) }
         "programs.use" => { crate::core::open::choose(&p["programs"], true); Ok(json!({})) }
         "programs.icon" => Ok(lock(&shared.desktop).program_icon(p["entry"].as_str().unwrap_or("")).and_then(|i| png_of(&i)).map_or(Value::Null, |d| json!({ "data": d }))),
         "programs.file" => { let one = lock(&shared.desktop).program_file(); let (b, a) = (strings(&p["blocked"]), strings(&p["allowed"])); Ok(one.map_or(Value::Null, |x| core::programs::told(&x, &b, &a))) }

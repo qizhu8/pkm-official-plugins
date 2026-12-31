@@ -367,6 +367,8 @@ PKM.i18n.register("en", {
   "dc.tree.limit": "Change the limit",
   "dc.tree.most": "PKM stops when it has used this many. You can change it while it runs.",
   "dc.tree.say.taken": "You took over.",
+  "dc.dock.gone": "not at its place any more",
+  "dc.which.gone": "“{name}” is not where it was. Which program is it now?",
   "dc.dock.add": "Learn a new program",
   "dc.dock.open": "open now",
   "dc.dock.rename": "Rename",

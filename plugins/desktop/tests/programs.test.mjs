@@ -80,3 +80,28 @@ test("what he wants to show is not open: PKM starts it by its entry in Windows' 
   await assert.rejects(e.rec("open", { program: { id: "Microsoft.Windows.RegistryEditor" } }), /does not work in/);
   await assert.rejects(e.host.call("pkm.desktop.record", "open", { program: { id: entry } }, undefined, { actor: "mcp:external/copilot:1" }), /only/);
 });
+
+test("a manual is of one real program: by its place, not by a file name alone; gone from there it is said, never another one taken", { skip, timeout: 60_000 }, async t => {
+  const list = (e, programs) => e.helper().request("sim.scene", { show: "programs", programs }), old = { id: "D:\\old\\labels.exe", name: "Label Maker", exe: "labels.exe", path: "D:\\old\\labels.exe" }, other = { id: "C:\\Labels\\labels.exe", name: "Labels", exe: "labels.exe", path: "C:\\Labels\\labels.exe" }, USER = { actor: "user:local", userAction: true };
+  const e = await show(t), dir = path.join(e.host.dataDir("pkm.desktop"), "user-manuals/labels/_data"), call = (m, a = {}) => e.host.call("pkm.desktop", m, a, undefined, USER);
+  fs.mkdirSync(dir, { recursive: true });
+  const write = data => fs.writeFileSync(path.join(dir, "desktop.json"), JSON.stringify({ app: "labels", name: "Label Maker", match: ["labels.exe"], at: 1, about: "", cautions: [], functions: [], data })), saved = () => JSON.parse(fs.readFileSync(path.join(dir, "desktop.json"), "utf8")).data.program;
+  await call("programs.find", { q: "" });
+  await list(e, [old]); await call("programs.fresh"); write({});
+  // One program has that file name: it is that one. After that its place counts.
+  assert.equal((await call("programs.mine")).labels.gone, undefined);
+  assert.deepEqual([saved().id, saved().path], [old.id, old.path]);
+  await list(e, [other]); await call("programs.fresh"); write({ program: { id: "D:\\missing\\labels.exe", exe: "labels.exe", path: "D:\\missing\\labels.exe" } });
+  const { labels } = await call("programs.mine");
+  assert.equal(labels.gone, true);
+  assert.equal((await call("programs.find", { q: "Labels" })).programs.find(p => p.id === other.id).manual, undefined, "another program of the same file name has no manual");
+  await assert.rejects(e.host.call("pkm.desktop", "programs.bind", { app: "labels", program: { id: other.id } }, undefined, { actor: "mcp:external/copilot:1" }), /only/);
+  await call("programs.bind", { app: "labels", program: { id: other.id } });
+  assert.deepEqual([saved().id, (await call("programs.mine")).labels.gone], [other.id, undefined]);
+  // One that he picked as a file has no entry in Windows' list: it counts as long as the file is there.
+  await list(e, []); await call("programs.fresh"); write({ program: { id: old.id, exe: "labels.exe", path: old.path } });
+  assert.equal((await call("programs.mine")).labels.gone, undefined);
+  // Its icon stays on this computer: asked for once.
+  const data = (await call("programs.icon", { id: old.id })).data;
+  assert.ok(data.startsWith("iVBOR") && fs.readdirSync(path.join(e.host.dataDir("pkm.desktop"), "icons")).length === 1);
+});
