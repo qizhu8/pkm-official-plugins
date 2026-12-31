@@ -22,12 +22,12 @@ const automation = { "automations.find": ({ task }) => ({ found: task.length > 7
   "automations.cards": ({ names }) => ({ cards: names.map(name => ({ name, kind: "action", card: { title: { en: OWN.find(o => o[0] === name)[1] } } })) }), "automations.call": p => { ran.push(p); return { status: "done", run: `run_${ran.length}`, summary: "Done." }; } };
 const host = await createTestHost([{ manifest, definition: createPlugin({ lang: "en", timing: { grantTimeoutMs: 5000, noticeMs: 0 }, link: async () => { const l = stdioLink(bin); links.push(l); await l.ready; return l; } }) }, model], { "pkm.workflows": automation, "pkm.settings": { values: () => ({ values: { model: `test.model/${MODEL}` } }) } });
 const call = (m, a = {}) => host.call("pkm.desktop", m, a, undefined, USER), wait = ms => new Promise(r => setTimeout(r, ms)), link = () => links.at(-1);
-const begin = async scene => { await link().request("sim.scene", { show: "basics", ...(process.env.REAL ? { real: true } : {}), ...scene }); };
+const begin = async scene => { await link().request("sim.scene", { show: "basics", ...(process.env.REAL ? { real: true, calc: true, note: true } : {}), ...scene }); };
 const allow = () => link().request("sim.physical", { kind: "card", card: "grant", button: "allow" });
 
 // MANUALS=<folder>: what was learned once is used again.
 const store = path.join(host.dataDir("pkm.desktop"), "user-manuals"), keep = process.env.MANUALS;
-if (process.env.BOX) { /* his */ } else if (keep && fs.existsSync(keep)) { fs.mkdirSync(path.dirname(store), { recursive: true }); fs.cpSync(keep, store, { recursive: true }); } else for (const app of ["Paint", "Notepad"]) {
+if (process.env.BOX) { /* his */ } else if (keep && fs.existsSync(keep)) { fs.mkdirSync(path.dirname(store), { recursive: true }); fs.cpSync(keep, store, { recursive: true }); } else for (const app of (process.env.APPS ?? "Paint,Notepad").split(",")) {
   const from = Date.now(), n = nano;
   await call("learn.start", { app, limit: 100 }); await begin({ alone: true }); await allow();
   let s; do { await wait(200); s = (await call("learn.get")).session; } while (!["done", "failed", "stopped"].includes(s.state));
@@ -94,6 +94,23 @@ const rows = [];
 if (process.env.SAY) {
   // BOX=<a stored manual>: as he types it in the one box, with his own functions. CARD=<his click on the card>, ASK=<his answers after it, by ,>, PICK=<the picture he picks>.
   if (process.env.BOX) { fs.mkdirSync(path.join(store, "mspaint/_data"), { recursive: true }); fs.copyFileSync(process.env.BOX, path.join(store, "mspaint/_data/desktop.json")); }
+  // MANUALS without Paint: his box, and what stands in Calculator and Notepad afterwards.
+  if (!fs.existsSync(path.join(store, "mspaint/_data/desktop.json"))) {
+    for (const goal of process.env.SAY.split("|")) {
+      const from = Date.now(), n = nano, c0 = calls, { taskId: id } = await call("user.start", { goal });
+      await begin({ alone: true });
+      let c; for (const end = Date.now() + 60_000; Date.now() < end && (c = (await link().request("sim.state")).overlay?.card)?.card !== "grant";) await wait(100);
+      console.log(`“${goal}”\n  card after ${((Date.now() - from) / 1000).toFixed(1)} s: ${c?.rows.map(r => r.text).filter(Boolean).slice(1, -3).join(" · ")} ${c?.buttons.map(b => `[${b.label}]`).join(" ")}`);
+      await link().request("sim.physical", { kind: "card", card: "grant", button: c?.buttons[0].id });
+      let x, told = ""; const answers = (process.env.ASK ?? "stop").split(",");
+      do { await wait(150); x = (await call("tasks.get", { taskId: id })).task; const now = (x.trail?.steps ?? []).filter(s => s.state !== "next").map(s => `${s.state} ${s.words} ${s.turns.at(-1) ?? ""}`).at(-1) ?? ""; if (process.env.WATCH && now !== told) console.log(`  ${((Date.now() - from) / 1000).toFixed(0)} s ${told = now}`);
+        if (x.trail?.asks) { console.log(`  asked: ${x.trail.asks.text} ${x.trail.asks.buttons.map(b => `[${b.label}]`).join(" ")}`); await call("trail.answer", { taskId: id, ask: x.trail.asks.id, button: answers.length > 1 ? answers.shift() : answers[0] }); } } while (!["done", "failed", "stopped", "denied"].includes(x.state) && Date.now() - from < 240_000);
+      const s = await link().request("sim.state");
+      console.log(`  ${x.state}: ${x.result?.summary ?? x.reason} · ${((nano - n) / 1e9).toFixed(3)} credits, ${calls - c0} calls · ${((Date.now() - from) / 1000).toFixed(0)} s\n${(x.shown?.en ?? []).map(s => `    ${s.state} ${s.text} [${s.how?.text}] ${(s.under ?? []).map(u => u.text).join(" / ")}`).join("\n")}\n  Calculator: ${s.display ?? "-"} · Notepad: ${JSON.stringify(s.tabs)}`);
+      if (process.env.COPY) fs.writeFileSync(`${process.env.COPY}-say-${goal.length}.json`, (await call("loop.copy").catch(() => ({ text: "[]" }))).text);
+    }
+    for (const l of links) await l.kill(); process.exit();
+  }
   const file = path.join(store, "mspaint/_data/desktop.json"), m = JSON.parse(fs.readFileSync(file, "utf8")), n = m.data.elements.length, next = k => `k${Number(k.slice(1)) % n + 1}`;
   if (!process.env.BOX) m.data.elements = m.data.elements.map(x => ({ ...x, k: next(x.k), ...(x.via ? { via: next(x.via) } : {}) })); fs.writeFileSync(file, JSON.stringify(m));
   for (const goal of process.env.SAY.split("|")) {

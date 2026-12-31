@@ -537,6 +537,22 @@ export class Stage {
   way(steps: Step[]): Spot[] { const s = steps.findLast(x => "drag" in x || "point" in x); return !s ? [] : "drag" in s ? s.drag : "point" in s ? [s.point] : []; }
   /** The colours at the places a check will look at, to be taken before the steps. */
   async was(plan: Plan): Promise<Array<number[] | null>> { const c = plan.check, way = this.way(plan.steps), p = await this.paper(); if (!p.paper || !way.length || !("ink" in c)) return []; const w = wanted(c.ink, way, c.filled === true); return (await this.paper([...w.ink, ...w.bare].map(s => this.spot(p, s)))).at; }
+  /** What its check has to know of before. */
+  async notes({ check: c }: Plan): Promise<Omit<Start, "texts">> {
+    const out: Omit<Start, "texts"> = {};
+    if ("value" in c) { out.number = await this.numberOf(c.value); out.numbers = await this.numbers(c.value); }
+    if ("size" in c) out.size = (await this.paper()).paper ?? undefined;
+    if ("changes" in c || "opens" in c) { out.there = await this.look(); if ("changes" in c) { const x = this.nowOf(out.there, this.thing(c.changes)); if (x) out.told = sayingOf(x); } }
+    return out;
+  }
+  /** Its own window comes back to the front, after another program was at work. */
+  async front(): Promise<void> { await this.send({ type: "focus_app", app: this.app, window: this.window }); await this.settled(); }
+  /** The number that stands there, as the program writes it; `like`: how it has to begin. */
+  async reads(like: string, k?: string): Promise<string | null> {
+    const all = await this.look(), first = k ? this.nowOf(all, this.thing(k)) : undefined, plain = (t: string) => t.replace(/(\d)[,\u00a0\u202f ](?=\d{3})/g, "$1");
+    for (const t of [...first ? [first] : [], ...all]) for (const m of `${t.value ?? ""} ${t.name}`.matchAll(/-?\d+(?:[,\u00a0\u202f ]\d{3})*(?:\.\d+)?(?:e[+-]?\d+)?/gi)) if (plain(m[0]).startsWith(like)) return m[0];
+    return null;
+  }
   /** Whether it is so now, and in words what was read. */
   async is(plan: Plan, start: { size?: number[]; /** How wide the same line is without what is new. */ width?: number; number?: number; numbers?: Map<string, number>; /** All that was there, and what one control said. */ there?: Thing[]; told?: string; texts: string[]; /** What `was(plan)` said before the steps: in a task there is other ink already, and only what changed counts. */ was?: Array<number[] | null> }): Promise<{ yes: boolean; saw: string; measured?: Record<string, unknown> }> {
     const c = plan.check;
@@ -707,8 +723,7 @@ export class Stage {
     let before = "", saw = "", note = "";
     try {
       for (const s of plan.before ?? []) await this.step(s);
-      if ("value" in c) { start.number = await this.numberOf(c.value); start.numbers = await this.numbers(c.value); }
-      if ("changes" in c || "opens" in c) { start.there = await this.look(); if ("changes" in c) { const x = this.nowOf(start.there, this.thing(c.changes)); if (x) start.told = sayingOf(x); } }
+      Object.assign(start, await this.notes(plan));
       if (!draws) { const b = await this.is(plan, start); before = b.saw; if (b.yes) return done({ verdict: "partly", say: { is: "before" }, why: "it was so before anything was done, so nothing is proven", saw: b.saw, before, back: await this.back(plan, start) }); }
       if ("width" in c) {
         // The same line without what is new, once: wider than what?

@@ -698,7 +698,9 @@ impl Run<'_, '_> {
                 let found = self.desktop.find_windows(app);
                 // Title words find windows here but do not decide: a limited task takes the first one inside its limit.
                 let inside = found.iter().find(|(_, w)| policy::outside(w, self.ctx.only).is_none());
-                let Some((window, info)) = inside.or(found.first()) else {
+                // Among several of one program the one that is meant.
+                let named = found.iter().find(|(id, w)| a["window"].as_i64() == Some(*id as i64) && policy::outside(w, self.ctx.only).is_none());
+                let Some((window, info)) = named.or(inside).or(found.first()) else {
                     return Err(Halt::Failed(format!("no open window of {app}")));
                 };
                 self.window_ok(info)?;

@@ -37,6 +37,7 @@ import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
 import { meant as manualMeant, opened } from "./auto.js";
+import type { Other } from "./split.js";
 import { Loop } from "./loop.js";
 import { attempts, dropRuns, fromTask, keepRun as keepLearned, putBack as putAttemptBack, sessions as learnRuns, undoable } from "./attempts.js";
 import { copyOf, Explorer, modes, type Mode, type Session } from "./explore.js";
@@ -425,14 +426,14 @@ export function createPlugin(options: Options = {}) {
     void (async () => {
       try {
         // A program whose manual has proven functions: they are taken first, from wherever the task comes. The rest goes on as in any task.
-        const byManual = (app: string, here: boolean) => new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal: goal.goal, limits: { nano: Math.min(s.maxCredits, goal.most?.credits ?? Infinity) * 1e9, minutes: s.workMinutes }, auto: { here } }, lang);
+        const byManual = (app: string, here: boolean, others: Other[] = []) => new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal: goal.goal, limits: { nano: Math.min(s.maxCredits, goal.most?.credits ?? Infinity) * 1e9, minutes: s.workMinutes }, auto: { here }, others }, lang);
         const works = async (loop: Loop): Promise<boolean> => {
           const rest = await (working = loop).run();
           if (rest === null || task.final) return true;
           if (rest) task.record.context = [task.record.context, rest].filter(Boolean).join("\n");
           return false;
         };
-        const his = !who || fromChat, meansIt = async () => { const app = await manualMeant(ctx, task.record); return app ? byManual(app, false) : null; };
+        const his = !who || fromChat, meansIt = async () => { const m = await manualMeant(ctx, task.record); return m ? byManual(m.app, false, m.others) : null; };
         // His own words: what will be done is worked out first, so that the card can say it. For anybody else nothing is spent before he allows it.
         let loop = his ? await meansIt() : null;
         if (loop) {
@@ -1400,7 +1401,8 @@ export default createPlugin();
 
 export { panel, result, PanelSender } from "./panel.js";
 export { meant as meantProgram, search as findPrograms } from "./programs.js";
-export { forgotten, promised } from "./split.js";
+export { digitsOf, follows, forgotten, promised, shaky } from "./split.js";
+export { filled, shownAs, worked } from "./sums.js";
 export { clauses, fitting, runHis } from "./his.js";
 export { counts, Trail } from "./trail.js";
 export { stepsOf as trailSteps, summary, withHow } from "./bar.js";
