@@ -6,14 +6,16 @@ import { set, shown } from "./support/page.mjs";
 
 const AT = 1798654800000, item = (area, name, zh, state, more = {}) => ({ id: `${area.toLowerCase()}/${name.toLowerCase().replace(/ /g, "-")}`, name, zh, area, expect: name, state, tries: 1, ...more });
 const FN = (area, name, zh, state, more = {}) => ({ id: `${area.toLowerCase()}/${name.toLowerCase().replace(/ /g, "-")}`, name, labels: [zh], area, state, sentence: "", steps: ["Press **Pencil** (button)", "Drag on the paper"], check: "a line between both ends", cautions: [], unknown: [], sources: [], by: "pkm", at: AT, ...more });
-const PAINT = { app: "mspaint", name: "Paint", match: [], at: AT, about: "", cautions: [], data: { elements: [{ role: "button", name: "Pencil", k: "k1", group: "Tools" }, { role: "button", name: "Bucket", k: "k2", group: "Tools" }, { role: "button", name: "Mirror", k: "k3", group: "Turn" }] },
+const PAINT = { app: "mspaint", name: "Paint", match: [], at: AT, about: "", cautions: [], data: { purpose: { what: { en: "Draws pictures", zh: "画图" }, goals: [{ en: "draw", zh: "画线", with: [] }, { en: "fill", zh: "填色", with: [] }, { en: "turn", zh: "旋转", with: [] }] }, elements: [{ role: "button", name: "Pencil", k: "k1", group: "Tools" }, { role: "button", name: "Bucket", k: "k2", group: "Tools" }, { role: "button", name: "Mirror", k: "k3", group: "Turn" }] },
   functions: [FN("Tools", "Draw a line", "画线", "partly", { machine: { elements: [{ name: "Pencil" }], back: "Ctrl+Z, 1 time" }, cautions: [{ kind: "final", text: "gone <b>for good</b>" }] })] };
 const RUN = { id: "s", app: "mspaint.exe", title: "Paint", mode: "own", state: "tries", startedAt: AT, taskId: "t", limit: 100, spent: 0.53, calls: 1, things: 60, log: [], items: [item("Tools", "Draw a line", "画线", "partly", { why: "it comes out all the same with “Fill”: this is not what makes it" }), item("Colors", "Draw in red", "用红色画", "trying"), item("Shapes", "Draw a box", "画方框", "expected")] };
-const tree = (m, run) => ({ ...known.knownTree("mspaint", "Paint", m, null, run), tried: 1, learned: 1, at: AT, app: "mspaint", names: [], mine: !!m, told: false });
+let LANG = "en";
+const tree = (m, run) => ({ ...known.knownTree("mspaint", "Paint", m, null, run, LANG), tried: 1, learned: 1, at: AT, app: "mspaint", names: [], mine: !!m, told: false });
 const list = run => attempts({ sessions: [{ ...run, spent: run.spent * 1e9 }], recordings: [], tasks: [{ id: "t9", goal: "Write the report", state: "done", createdAt: AT - 2e8, endedAt: AT - 2e8 + 5000, steps: [], usage: {} }], name: () => undefined });
 const one = (run, m) => ({ "learn:s": { live: !run.endedAt, session: { ...run, ...(run.why ? { say: known.sayOf(run.why) } : {}) }, tree: tree(m, run) } });
 
 for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) test(`learn a program (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
+  LANG = lang;
   const e = await shown(t, { lang, width, before: `window.learn = { possible: true, modes: ["own"], session: null, manuals: [] };` }), { view, page } = e, en = lang === "en", app = view.locator("#app");
   await e.tab("apps");
   await view.locator("#learn-app").waitFor();
@@ -40,6 +42,16 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   await view.locator("[role=tooltip]").waitFor({ state: "detached" });
   assert.equal(await app.locator(".dc-node.now .dc-n").innerText(), en ? "Draw in red" : "用红色画");
   await e.picture("learn-2-runs"); await e.fits();
+  // What it is for, in one line: his own words go in its place.
+  const purpose = app.locator(".dc-purpose");
+  assert.equal(await purpose.innerText(), en ? "Draws pictures · draw, fill, turn" : "画图 · 画线、填色、旋转");
+  await purpose.click();
+  await view.locator(".pkm-dialog input").fill("Draws plans · box, line"); await e.picture("learn-2-purpose"); await page.keyboard.press("Enter");
+  assert.match((await e.calls("learn\\.purpose", 1))[0], /"line":"Draws plans · box, line"/);
+  await page.evaluate(([b, c]) => { window.tries = b; window.runsOf = c; event("desktop.learn.changed"); }, [list({ ...RUN, changed: true }), one({ ...RUN, changed: true }, PAINT)]);
+  await app.getByRole("button", { name: en ? "Copy my text" : "复制我的原文" }).click();
+  assert.match((await e.calls("learn\\.his", 1))[0], /"id":"s"/);
+  await e.picture("learn-2-copy"); await e.fits();
   // Something only he can clear: the question stands here, too, as in the bar.
   await page.evaluate(([b, c]) => { window.tries = b; window.runsOf = c; event("desktop.learn.changed"); }, (r => [list(r), one(r, PAINT)])({ ...RUN, asks: { id: "q", text: "Notepad shows your text. I need an empty one.", buttons: [{ id: "opened", label: "I opened one", main: true }, { id: "use", label: "Use this one" }, { id: "stop", label: "Stop" }] } }));
   await app.getByRole("button", { name: "Use this one" }).waitFor();
@@ -71,9 +83,10 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   assert.match(await app.locator(".dc-can").innerText(), en ? /^Can: Plus, Minus, .*Backspace and 2 more$/ : /^会： Plus（中）、.*等 10 个$/);
   await e.picture("learn-2-done"); await e.fits();
   // Through with three levels: one line whether there is more below, and one button to go there.
-  await page.evaluate(([b, c, n]) => { c["learn:s"].can = n; window.tries = b; window.runsOf = c; event("desktop.learn.changed"); }, [list(done), one({ ...done, depth: { of: 3, at: 3, deeper: 7, next: 5, closed: ["Fonts"] } }, PAINT), over1["learn:s"].can]);
+  await page.evaluate(([b, c, n]) => { c["learn:s"].can = n; window.tries = b; window.runsOf = c; event("desktop.learn.changed"); }, [list(done), one({ ...done, depth: { of: 3, at: 3, deeper: 7, next: 5, closed: ["Fonts"], next1: { controls: 40, ms: 240_000, nano: 1.2e9 } } }, PAINT), over1["learn:s"].can]);
   await app.getByText(en ? "3 levels are learned. 7 more things open below." : "3 层学完了，下面还有 7 处可以打开。").hover();
   assert.match(await view.locator("[role=tooltip]").innerText(), /10.*Fonts/);
+  await app.getByText(en ? "about 4 min and 1.2 credits or more" : "大约 4 分钟、1.2 credits 起").waitFor();
   await e.picture("depth-2-deeper"); await e.fits();
   await page.evaluate(() => { window.started = { attempt: "learn:s" }; });
   await app.getByRole("button", { name: en ? "Go deeper" : "继续往下学" }).click();

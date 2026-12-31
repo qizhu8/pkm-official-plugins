@@ -28,11 +28,11 @@ export function namesOf(app: string, use: Thing[], paper: Paper, first: boolean,
     { role: "user", content: `Program: ${app}${about.product && about.product !== app ? ` (${about.product})` : ""}\n${first && about.others?.length ? `Also in its window: ${about.others.slice(0, 80).join(", ")}\n` : ""}Controls (number, kind, name, [state], #id, in what is opened first):\n${lines(use)}
 
 Name the functions these controls have for a user, the most used first. Every control belongs to exactly one function. Only the digits are ONE function together, and only the plain colours are. Every other control is a function of its own, also when they belong together: + and − are two, each shape, each dialog, each menu entry is one.
-Answer with JSON only: {${first ? `"about": "one sentence: what this program is for", "example": {"en": "a small everyday task for it in a few words, with values", "zh": the same in Chinese}, "goals": [3 to 6 of {"en": what people open this program for, one or two words like "turn", "measure", "zh": the same in Chinese, "with": [names of the controls for it, exactly as they are written here]}, the most used first], ` : ""}"functions": [{"name": short English name, "zh": the same in Chinese, "area": group, "says": one short sentence what it does, "kind": one of now|mode|steps|later|yours|outside, "of": {"k12": what it does, "k13": ...}}]}
+Answer with JSON only: {${first ? `"about": "one sentence: what this program is for", "example": {"en": "a small everyday task for it in a few words, with values", "zh": the same in Chinese}, "what": {"en": what it is for in 2 to 5 words, a verb first, like "Looks at 3D models", without its name, "zh": the same in Chinese}, "goals": [3 to 6 of {"en": what people open this program for, one or two words like "turn", "measure", "zh": the same in Chinese, "with": [names of the controls for it, exactly as they are written here]}, the most used first], ` : ""}"functions": [{"name": short English name, "zh": the same in Chinese, "area": group, "says": one short sentence what it does, "kind": one of now|mode|steps|later|yours|outside, "of": {"k12": what it does, "k13": ...}}]}
 kind: now = one press shows it at once · mode = a setting that shows only in what is done next · steps = shows only after several inputs (a dialog, a formula) · later = takes long · yours = needs a password, a sign-in, a payment · outside = sends, buys, shares, deletes for good, changes Windows.
 In "of", for each control: ${SAYS[paper]} For all others: "switch" (its own name or state changes, or another control's), "opens" (more controls appear), "zoom" or "?" when nobody can say.` }];
 }
-export function readNames(text: string): { about: string; example?: { en: string; zh?: string }; goals: Goal[]; functions: Named[] } {
+export function readNames(text: string): { about: string; what?: { en: string; zh?: string }; example?: { en: string; zh?: string }; goals: Goal[]; functions: Named[] } {
   const from = text.indexOf("{"), to = text.lastIndexOf("}");
   let v: any;
   try { v = JSON.parse(text.slice(from, to + 1)); } catch { v = { functions: pieces(text) }; }
@@ -42,7 +42,8 @@ export function readNames(text: string): { about: string; example?: { en: string
   });
   const goals = (Array.isArray(v?.goals) ? v.goals : []).flatMap((g: any): Goal[] => { const en = clean(g?.en, 40); return en ? [{ en, ...(clean(g.zh, 30) ? { zh: clean(g.zh, 30) } : {}), with: (Array.isArray(g.with) ? g.with : []).map((w: unknown) => clean(w, 80)).filter(Boolean).slice(0, 12) }] : []; }).slice(0, 6);
   const en = clean(v?.example?.en, 100), zh = clean(v?.example?.zh, 100);
-  return { about: clean(v?.about, 300), goals, ...(en ? { example: { en, ...(zh ? { zh } : {}) } } : {}), functions };
+  const what = clean(v?.what?.en, 80), whatZh = clean(v?.what?.zh, 60);
+  return { about: clean(v?.about, 300), goals, ...(what ? { what: { en: what, ...(whatZh ? { zh: whatZh } : {}) } } : {}), ...(en ? { example: { en, ...(zh ? { zh } : {}) } } : {}), functions };
 }
 /** An answer that was cut off: what is whole in it. */
 function pieces(text: string): unknown[] {

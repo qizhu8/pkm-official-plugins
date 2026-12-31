@@ -508,7 +508,8 @@ PKM.i18n.register("zh-hans", {
   "dc.tree.say.mayHarm": "没有试：可能会保存、关闭或发送内容。",
   "dc.tree.say.notThere": "这个版本里没找到。",
   "dc.tree.say.notEmpty": "新窗口不是空的，所以 PKM 什么都没做。",
-  "dc.tree.say.paused": "等了你 10 分钟。", "dc.learn.left": "你的文字里可能还留着 PKM 输入的内容，在那里按 Ctrl+Z 就能撤销。",
+  "dc.tree.say.paused": "等了你 10 分钟。", "dc.learn.left": "你的文字和之前不一样了，PKM 还留着一份原文。", "dc.learn.his": "复制我的原文",
+  "dc.exam.passed": "考题通过", "dc.exam.failed": "考题没通过", "dc.exam.right": "考题通过：{task} → {got}", "dc.exam.wrong": "考题没通过：{task} 正确答案：{want}，做出来是：{got}。", "dc.exam.wrong1": "考题没通过：{task} PKM 没找到做法。", "dc.exam.none": "没有考题：结果没法用程序检查。", "dc.exam.unclear": "没有结果：{task}", "dc.exam.sum": "{of} 个页面中 {n} 个通过了考题。", "dc.exam.all1": "考题通过。", "dc.exam.none1": "考题没通过。", "dc.exam.both": "正确答案是 {want}，做出来是 {got}。", "dc.exam.again": "考一考",
   "dc.learn.can": "会：", "dc.learn.used": "{of} 个按钮用过 {n} 个", "dc.learn.same": "没有新的", "dc.learn.now": "现在会 {n} 个", "dc.learn.open": "还有 {n} 个按钮没试", "dc.learn.open1": "还有 1 个按钮没试", "dc.learn.comma": "、", "dc.learn.all": "按钮都试过了", "dc.learn.more": "等 {all} 个", "dc.learn.try": "试一下：{what}",
   "dc.tree.say.openAlready": "它已经开着。请先关掉：PKM 只在自己打开的窗口里试。",
   "dc.tree.say.noWindow": "这个程序没有打开窗口。",
@@ -518,7 +519,7 @@ PKM.i18n.register("zh-hans", {
   "dc.tree.say.noPlan": "PKM 没找到可以试的功能。",
   "dc.tree.say.other": "没有成功。",
   "dc.tree.twice": "连续两次。",
-  "dc.depth.3": "3 层", "dc.depth.5": "5 层", "dc.depth.0": "全部", "dc.depth.which": "学多深", "dc.depth.tip": "按钮打开的内容算一层。多数程序 3 层就够，之后还可以继续往下学。", "dc.depth.level": "第 {n} / {of} 层", "dc.depth.levelAll": "第 {n} 层", "dc.depth.only": "只学 {name}", "dc.depth.end": "下面没有更深的了。", "dc.depth.below": "{of} 层学完了，下面还有 {n} 处可以打开。", "dc.depth.below1": "{of} 层学完了，下面还有 1 处可以打开。", "dc.depth.go": "继续往下学", "dc.depth.all": "把这里全部学完", "dc.depth.closed": "连试 10 次没有新发现，先不学：{names}",
+  "dc.depth.3": "3 层", "dc.depth.5": "5 层", "dc.depth.0": "全部", "dc.depth.which": "学多深", "dc.depth.tip": "按钮打开的内容算一层。多数程序 3 层就够，之后还可以继续往下学。", "dc.depth.level": "第 {n} / {of} 层", "dc.depth.levelAll": "第 {n} 层", "dc.depth.only": "只学 {name}", "dc.depth.end": "下面没有更深的了。", "dc.depth.below": "{of} 层学完了，下面还有 {n} 处可以打开。", "dc.depth.below1": "{of} 层学完了，下面还有 1 处可以打开。", "dc.depth.go": "继续往下学", "dc.depth.costs": "大约 {time}、{n} credits 起", "dc.depth.all": "把这里全部学完", "dc.depth.closed": "连试 10 次没有新发现，先不学：{names}",
   "dc.learn.title": "学习一个程序", "dc.learn.text": "PKM 自己试，你看着。", "dc.learn.with.text": "你做一次，PKM 学会。", "dc.learn.own": "Agent 探索", "dc.learn.with": "我来示范", "dc.learn.which": "程序名，或 .exe 的路径", "dc.learn.most": "最多", "dc.learn.limit": "最多 {n} credits", "dc.learn.stop": "停止", "dc.learn.copy": "复制结果", "dc.learn.asks": "{app}：等你允许。", "dc.learn.opens": "正在打开 {app} 的新窗口。", "dc.learn.looks": "正在看 {app} 里有什么。", "dc.learn.thinks": "正在计划怎么试 {app}。", "dc.learn.tries": "正在试 {app}。动一下鼠标就由你接手。", "dc.learn.done": "{app}：完成。", "dc.learn.stopped": "{app}：已停止。{why}", "dc.learn.failed": "{app}：没有成功。{why}", "dc.learn.atLimit": "已到上限。", "dc.learn.count": "{of} 个功能里试了 {tried} 个，验证了 {proven} 个。", "dc.learn.spent": "用了 {n} / {of} credits。", "dc.learn.manual": "使用说明书：{name}", "dc.learn.proven": "{of} 个里验证了 {n} 个", "dc.learn.forget": "删除“{name}”的使用说明书？", "dc.learn.s.expected": "待试", "dc.learn.s.trying": "正在试", "dc.learn.s.proven": "已验证", "dc.learn.s.partly": "没看到效果", "dc.learn.s.absent": "没有这个功能", "dc.learn.seen": "找到 {n} 个控件", "dc.learn.places": "东西在哪：{n} 个控件，{of} 组", "dc.learn.behind": "“{name}”里面：", "dc.learn.inWindow": "窗口里：", "dc.learn.s.blocked": "没能操作", "dc.learn.s.not-tried": "没有试",
   "dc.tab.tasks": "任务",
   "dc.tab.room": "展示厅",
@@ -554,5 +555,6 @@ PKM.i18n.register("zh-hans", {
   "dc.what.own": "在屏幕上随便截一张图，PKM 在原图旁边把它画出来：打点、先描边再填色，或者铅笔素描。关掉窗口图就没了，除非你点“存到 PKM”。",
   "dc.what.pops": "图形一闪而过，越来越短，一直到 PKM 有一半以上打不中为止。",
   "dc.what.packet": "消息不断进来。红包一出现，PKM 马上点开，别的都不碰。",
+  "dc.purpose.none": "它是做什么的？", "dc.purpose.edit": "编辑", "dc.purpose.tip": "先写它是做什么的，再写最常用的：“画图 · 画、填色、旋转”。排在前面的先试。", "dc.purpose.ask": "你用 {name} 做什么？",
   "dc.loop.none": "不用说明书", "dc.loop.with": "说明书：{name}", "dc.loop.app": "使用说明书", "dc.loop.credits": "{n} 额度"
 });

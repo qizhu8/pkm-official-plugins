@@ -21,6 +21,10 @@ pub struct Input {
     per: usize,
     /// Keys that mean nothing on this keyboard, the one borrowed longest ago first.
     free: Vec<u8>,
+    /// Where the pointer was sent last.
+    at: std::cell::Cell<Point>,
+    fault: Option<String>,
+    typed: usize,
 }
 
 /// The X name of a character.
@@ -77,7 +81,7 @@ impl Input {
         let per = r.keysyms_per_keycode as usize;
         let map: Vec<[u32; 2]> = r.keysyms.chunks(per).map(|k| [k[0], k.get(1).copied().unwrap_or(0)]).collect();
         let free = r.keysyms.chunks(per).enumerate().filter(|(_, k)| k.iter().all(|s| *s == 0)).map(|(i, _)| first + i as u8).collect();
-        Ok(Input { root, first, map, per, free })
+        Ok(Input { root, first, map, per, free, at: Default::default(), fault: std::env::var("PKM_X11_FAULT").ok(), typed: 0 })
     }
 
     fn send(&self, x: &RustConnection, kind: u8, detail: u8, at: Point) {
@@ -132,8 +136,33 @@ impl Input {
         x.sync().map_err(|e| e.to_string())
     }
 
+    /// A fault to be put in once, for the test of who notices it (bench/detect.mjs): between the helper and the program, where it really happens.
+    fn fault(&mut self, name: &str) -> bool {
+        let is = self.fault.as_deref() == Some(name);
+        if is {
+            self.fault = None;
+            self.mark(name);
+        }
+        is
+    }
+    fn mark(&self, name: &str) -> bool {
+        if let Ok(dir) = std::env::var("PKM_X11_RUN") {
+            let _ = std::fs::write(format!("{dir}/fault"), name);
+        }
+        true
+    }
+
     pub fn text(&mut self, x: &RustConnection, text: &str) {
-        let all: Vec<char> = text.chars().filter(|c| *c != '\r').collect();
+        let mut all: Vec<char> = text.chars().filter(|c| *c != '\r').collect();
+        // Typed letter by letter or at once: the third one is lost, or the first eleven.
+        all.retain(|_| {
+            self.typed += 1;
+            !match self.fault.as_deref() {
+                Some("letter") => self.typed == 3 && self.fault("letter"),
+                Some("nothing") => self.typed < 11 && self.mark("nothing") || self.typed == 11 && self.fault("nothing"),
+                _ => false,
+            }
+        });
         let mut rest = &all[..];
         while !rest.is_empty() {
             let n = self.lend(x, rest);
@@ -158,11 +187,15 @@ impl Input {
     }
 
     pub fn move_to(&self, x: &RustConnection, p: Point) {
+        self.at.set(p);
         self.send(x, MOTION_NOTIFY_EVENT, 0, p);
         let _ = x.sync();
     }
 
-    pub fn button(&self, x: &RustConnection, b: Button, down: bool) {
+    pub fn button(&mut self, x: &RustConnection, b: Button, down: bool) {
+        if down && self.fault("spot") {
+            self.send(x, MOTION_NOTIFY_EVENT, 0, Point { x: self.at.get().x, y: self.at.get().y + 45 });
+        }
         let n = match b { Button::Left => 1, Button::Middle => 2, Button::Right => 3 };
         self.send(x, if down { BUTTON_PRESS_EVENT } else { BUTTON_RELEASE_EVENT }, n, Point::default());
         let _ = x.sync();
