@@ -15,7 +15,7 @@ import { clean } from "./request.js";
 import { complete, follows, HOW, forgotten, MANY, measured, promised, type Other, type Part, planOf, readParts, shaky, signs, splitQuestion } from "./split.js";
 import { Enough, type Way } from "./enough.js";
 import { given, type Given, waysToGive } from "./give.js";
-import { drawPicture, type Drawn, WAYS } from "./picture.js";
+import { drawPicture, type Drawn, keepWidths, WAYS } from "./picture.js";
 import { fitting, runHis, type HisRun } from "./his.js";
 import { like, remap } from "./goon.js";
 import { ran } from "./made.js";
@@ -261,6 +261,7 @@ export class Loop {
         }
         const tools = { ...got.tools, ...(pen && !got.tools.pen ? { pen } : {}) }, draws = (seconds: number, goesOn: boolean) => this.task.timed("act", drawPicture(this.task, { picture: this.file!, way, tools, manual: true, seconds, goesOn, ...(i && !goesOn ? { fresh: true } : {}) }, this.m));
         r = await draws(this.task.timing.drawS ?? DRAW_S, false);
+        if (r.ok && r.widths?.length) { await keepWidths(this.ctx, this.o.app, this.m, tools, r).catch(() => undefined); this.m = this.take(await manual(this.ctx, this.o.app) ?? this.m); }
         if (r.ok && r.like !== undefined && r.like < (r.most ?? 100) * .8 && !this.task.final) r = await draws(this.task.timing.drawS ?? MORE_S, true);
       } catch (error) { if (this.task.final || error instanceof Limit) throw error; r = { ok: false, way, why: (error as Error).message }; }
       this.note("picture", { ...r });
