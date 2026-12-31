@@ -24,9 +24,9 @@ export function simHelper() {
 /** The process of a program on the fake desktop (core/sim.rs). */
 export const pidOf = app => [...app.toLowerCase()].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 1_000_003, 1000) + 1000;
 
-/** A HelperLink over a child process's stdio. `args`: `--teams <chat>` for the fake Teams. */
-export function stdioLink(bin, args = []) {
-  const child = spawn(bin, ["--backend", "sim", ...args], { stdio: ["pipe", "pipe", "inherit"] });
+/** A HelperLink over a child process's stdio. `args`: `--teams <chat>` for the fake Teams; `backend` and `env`: real programs (x11.mjs). */
+export function stdioLink(bin, args = [], { backend = "sim", env = process.env } = {}) {
+  const child = spawn(bin, ["--backend", backend, ...args], { stdio: ["pipe", "pipe", "inherit"], env });
   // Each write reports its own failure; the task may still say goodbye after the test ended the helper.
   child.stdin.on("error", () => {});
   const wire = new Wire(line => new Promise((resolve, reject) => child.stdin.write(line, e => (e ? reject(e) : resolve()))));
