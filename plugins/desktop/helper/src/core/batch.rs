@@ -69,7 +69,8 @@ fn tend(b: &mut dyn Bench, k: &mut Known, did: &mut [Did], open: &mut Vec<Open>,
     if did[n].after.as_ref().is_none_or(|l| changed(l, &now) > 0) {
         did[n].after = Some(now);
         open[at].at = b.now();
-        k.learn(kind, None, b.now() - first, false);
+        // After the next input it may be that one's work: the frame around a shape goes when something else is pressed.
+        if n + 1 == did.len() { k.learn(kind, None, b.now() - first, false); }
         return false;
     }
     let still = k.over(kind, first, since, b.now());
@@ -320,6 +321,25 @@ mod tests {
         let white = |r: [i32; 4]| json!({ "white": r });
         let r = run(&mut f, &[framed, json!({ "id": "b", "see": cell(2), "do": [white([c[0] + 10, c[1] + 10, 70, 10]), white([c[0] + 10, c[1] + 60, 70, 10]), white([c[0] + 10, c[1] + 10, 10, 60]), white([c[0] + 70, c[1] + 10, 10, 60]), { "paints": [cell(2)[0] + 5, 20, 30, 30] }] })]).0;
         assert_eq!((&r["steps"][0]["ink"]["box"], r["steps"][0].get("touched")), (&json!([c[0] + 20, c[1] + 20, 50, 40]), None), "{r}");
+    }
+    #[test]
+    fn a_frame_that_goes_with_the_next_step_makes_nobody_wait_longer() {
+        let (mut f, mut k, mut waits) = (Fake::new(), Known::default(), Vec::new());
+        for round in 0..8 {
+            // Each shape has a frame around it, which the next one takes away.
+            let steps: Vec<_> = (0..5).map(|n| {
+                let (c, mut all) = (cell(n), Vec::new());
+                if n > 0 { let q = cell(n - 1); all.push(json!({ "white": [q[0] + 10, q[1] + 10, 70, 8] })); }
+                all.extend([json!({ "paints": [c[0] + 10, c[1] + 10, 70, 8] }), json!({ "paints": [c[0] + 20, c[1] + 20, 50, 40] })]);
+                json!({ "id": format!("{round}{n}"), "see": c, "do": all })
+            }).collect();
+            let r = super::run(&mut f, &mut k, &steps).0;
+            waits.push(r["ms"]["waited"].as_u64().unwrap());
+            f.act(&[json!({ "white": [0, 0, 400, 300] })]);
+            f.now += 100;
+            k.unwatched();
+        }
+        assert!(waits[3..].iter().all(|w| *w < 400), "{waits:?}");
     }
     #[test]
     fn at_one_place_for_all_a_late_change_is_nobodys() {

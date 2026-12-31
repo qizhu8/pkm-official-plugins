@@ -140,6 +140,8 @@ impl Known {
         if t.len() <= 40 { for r in places(&t).into_iter().filter(|r| caret(a, b, at, *r)).collect::<Vec<_>>() { t.retain(|t| !r.contains(Point { x: t.0 * TILE, y: t.1 * TILE })); } }
         t
     }
+    /// PKM did something that nobody watched: what has changed by the next look is its own work, and no late answer to the input before it.
+    pub fn unwatched(&mut self) { self.last = None; }
     /// Before the input. A window that is new to PKM is watched for a moment first: what moves in it does so by itself. `area`: only this part counts.
     pub fn before(&mut self, b: &mut dyn Bench, area: Option<Rect>) -> Result<Before, String> {
         let whole = b.window().ok_or("no window is in front")?;
@@ -317,6 +319,19 @@ pub mod tests {
                 waits.push(v["stillMs"].as_u64().unwrap() - delay);
             }
             assert!(waits[4..].iter().all(|w| *w < 90), "{delay}: {waits:?}");
+        }
+    }
+    #[test]
+    fn what_pkm_did_itself_between_two_looks_is_no_late_answer() {
+        let (mut f, mut k) = (Fake::new(), Known::default());
+        for n in 0..12 {
+            let v = step(&mut f, &mut k, paints(n, json!({})), "picture");
+            assert!(v.get("since").is_none(), "{v}");
+            if n > 3 { assert!(v["stillMs"].as_u64().unwrap() < 130, "step {n} waits as long as the program needs: {v}"); }
+            // It takes it back, as after each try; nobody looks how.
+            f.act(&[json!({ "white": [0, 0, 400, 300] })]);
+            f.now += 500;
+            k.unwatched();
         }
     }
     #[test]

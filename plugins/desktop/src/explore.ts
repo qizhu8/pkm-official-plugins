@@ -380,7 +380,7 @@ export class Explorer {
       this.note("group", { controls: use.map(c => c.name) });
       // In small companies side by side: the answer to a long question is waited for as long as it is.
       const parts = Array.from({ length: Math.ceil(use.length / 5) }, (_, i) => use.slice(i * 5, i * 5 + 5));
-      const came = await Promise.allSettled(parts.map(part => this.batch(line, forControls(s.title, all(), paper, part, { tools: tools(now), have: now.map(f => f.name), about: this.about }), [], s.round ? new Set(part.map(c => c.k)) : undefined)));
+      const came = await Promise.allSettled(parts.map(part => this.batch(line, forControls(s.title, all(), paper, part, { tools: tools(now), have: now.map(f => f.name), about: this.about }), [], s.round ? new Set(part.map(c => c.k)) : undefined, now)));
       // What the others brought is in the line before the limit ends the asking.
       for (const c of came) if (c.status === "rejected") throw c.reason;
     }
@@ -397,8 +397,8 @@ export class Explorer {
   /** Asked for, and nothing came back. */
   private readonly unsaid = new Set<Fn>();
   /** One question; each plan goes into the line as soon as it is written. */
-  private async batch(line: Line<Plan>, messages: ChatMessage[], some: Fn[] = [], /** Only what uses one of these: the rest is known. */ about?: Set<string>): Promise<void> {
-    const s = this.session, names = new Set([...(await manual(this.ctx, s.app))?.functions ?? []].filter(f => !some.some(x => x.id === f.id)).map(f => f.name.toLowerCase())), had = new Set<string>(), reading = new Reading();
+  private async batch(line: Line<Plan>, messages: ChatMessage[], some: Fn[] = [], /** Only what uses one of these: the rest is known. */ about?: Set<string>, /** Read already: then the questions go out in their order, and the limit ends the last of them. */ have?: Fn[]): Promise<void> {
+    const s = this.session, names = new Set([...have ?? (await manual(this.ctx, s.app))?.functions ?? []].filter(f => !some.some(x => x.id === f.id)).map(f => f.name.toLowerCase())), had = new Set<string>(), reading = new Reading();
     const of = (p: { name: string }) => some.find(f => f.name.toLowerCase() === p.name.toLowerCase());
     let turn: Promise<void> = Promise.resolve();
     const put = async (e: Expected) => {
