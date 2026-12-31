@@ -73,7 +73,7 @@ Chinese, and a change inside the sentence would sound like two people.
   repository) in plain JavaScript, 0.6 MB with the plugin, 0.7 ms for 32 ms of sound, no native library. 99 % of its answers are those of sherpa-onnx (120 clips, half with noise).
 - While he speaks the growing sentence is read there about once a second. At the pause it is read once more and put right. It works with beta.12 on the other computer.
 - Real models, 14 sentences spoken in real time (`bench/alone.mjs`): the text comes 0.54 s after the last word (p90 0.63 s), with a round trip of 0 or 60 ms. The first words show 2.1 s after he begins.
-  The very first sentence waits for the models: 6 to 9 s.
+  The very first sentence waits for the models: 5 to 9 s; after a rest, or with the page opened 5 s before, 0.6 to 4 s.
 - A sentence waits up to 25 s for that computer. After that it is lost, and PKM says so.
 
 ## Measured
