@@ -1,0 +1,478 @@
+//! What is in the windows of a Linux program, by AT-SPI2, told in the words the plugin gets on Windows.
+
+use crate::core::{tree, Element, Node, Point, Rect};
+use futures_util::future::join_all;
+use std::time::{Duration, Instant};
+use zbus::{block_on, connection::Builder, Connection, Message, OwnedObjectPath, OwnedVariant, Variant};
+
+const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
+const ACTION: &str = "org.a11y.atspi.Action";
+const COMPONENT: &str = "org.a11y.atspi.Component";
+const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+const TEXT: &str = "org.a11y.atspi.Text";
+const VALUE: &str = "org.a11y.atspi.Value";
+/// A program that does not answer (it computes, or a dialog of its own holds it) must not hold the helper.
+const PATIENCE: Duration = Duration::from_millis(2000);
+/// A whole window. What was read until then is used.
+const WINDOW: Duration = Duration::from_millis(6000);
+/// Lists that make their rows only when asked (a sheet has a million) are not asked for all of them.
+const ROWS: i32 = 600;
+const MOST: usize = 4000;
+
+mod role {
+    pub const CHECK_BOX: u32 = 7;
+    pub const CHECK_MENU_ITEM: u32 = 8;
+    pub const COMBO_BOX: u32 = 11;
+    pub const LIST: u32 = 31;
+    pub const MENU: u32 = 33;
+    pub const MENU_BAR: u32 = 34;
+    pub const MENU_ITEM: u32 = 35;
+    pub const PAGE_TAB: u32 = 37;
+    pub const PASSWORD: u32 = 40;
+    pub const POPUP_MENU: u32 = 41;
+    pub const PUSH_BUTTON: u32 = 43;
+    pub const RADIO_BUTTON: u32 = 44;
+    pub const RADIO_MENU_ITEM: u32 = 45;
+    pub const SCROLL_PANE: u32 = 49;
+    pub const TABLE: u32 = 55;
+    pub const TOGGLE_BUTTON: u32 = 62;
+    pub const TREE: u32 = 65;
+    pub const TREE_TABLE: u32 = 66;
+    pub const VIEWPORT: u32 = 68;
+    pub const LIST_BOX: u32 = 98;
+}
+mod state {
+    pub const CHECKED: u32 = 4;
+    pub const EDITABLE: u32 = 7;
+    pub const ENABLED: u32 = 8;
+    pub const EXPANDABLE: u32 = 9;
+    pub const EXPANDED: u32 = 10;
+    pub const FOCUSED: u32 = 12;
+    pub const MULTI_LINE: u32 = 17;
+    pub const PRESSED: u32 = 20;
+    pub const SELECTED: u32 = 23;
+    pub const SENSITIVE: u32 = 24;
+    pub const SHOWING: u32 = 25;
+    pub const MANAGES_DESCENDANTS: u32 = 31;
+    pub const INDETERMINATE: u32 = 32;
+    pub const HAS_POPUP: u32 = 42;
+}
+
+/// Whose it is on the bus, and its path there.
+pub type Ref = (String, OwnedObjectPath);
+
+#[derive(Debug, Clone)]
+pub struct Acc {
+    pub at: Ref,
+    pub name: String,
+    pub rect: Rect,
+    role: u32,
+    states: u64,
+    parent: Option<usize>,
+    /// Its place among its parent's children; -1: not known.
+    index: i32,
+    value: Option<String>,
+}
+
+impl Acc {
+    fn is(&self, s: u32) -> bool {
+        self.states >> s & 1 == 1
+    }
+}
+
+/// How much of a window is read.
+#[derive(Clone, Copy, PartialEq)]
+enum What {
+    All,
+    /// Only what lies at a point, with what it stands in.
+    At(Point),
+    /// Kinds and states only: to find what has the keyboard.
+    Focus,
+}
+
+struct Ask<'a>(&'a Ref, &'static str, &'static str, Body<'a>);
+enum Body<'a> {
+    Nothing,
+    Property(&'static str, &'static str),
+    Number(i32),
+    Extent(u32),
+    Range(i32, i32),
+    Place(Point),
+    Words(&'a str),
+    Set(&'static str, &'static str, f64),
+}
+fn property<'a>(r: &'a Ref, interface: &'static str, name: &'static str) -> Ask<'a> {
+    Ask(r, PROPERTIES, "Get", Body::Property(interface, name))
+}
+
+/// How much of both together they share.
+pub fn covers(a: Rect, b: Rect) -> f64 {
+    let area = |r: Rect| r.width as f64 * r.height as f64;
+    let both = a.intersect(b).map_or(0.0, area);
+    both / (area(a) + area(b) - both).max(1.0)
+}
+
+fn text(m: Option<&Message>) -> String {
+    m.and_then(|m| m.body().deserialize::<OwnedVariant>().ok()).and_then(|v| String::try_from(v).ok()).unwrap_or_default()
+}
+fn number(m: Option<&Message>) -> Option<f64> {
+    let v = m?.body().deserialize::<OwnedVariant>().ok()?;
+    f64::try_from(&v).ok().or_else(|| i32::try_from(&v).ok().map(f64::from))
+}
+fn rect(m: Option<&Message>) -> Option<Rect> {
+    let ((x, y, width, height),) = m?.body().deserialize::<((i32, i32, i32, i32),)>().ok()?;
+    // What is not on the screen says the smallest number there is.
+    (x > -30_000 && y > -30_000 && width >= 0 && height >= 0).then_some(Rect { x, y, width, height })
+}
+fn refs(m: Option<&Message>) -> Vec<Ref> {
+    m.and_then(|m| m.body().deserialize::<Vec<Ref>>().ok()).unwrap_or_default()
+}
+fn yes(m: Option<&Message>) -> bool {
+    m.is_some_and(|m| m.body().deserialize::<bool>().unwrap_or(false))
+}
+
+pub struct Bus(Connection);
+
+impl Bus {
+    /// The bus of the accessible programs, which this session's own bus names.
+    pub fn open() -> Result<Bus, String> {
+        let said = |e: zbus::Error| format!("no accessibility bus: {e}");
+        block_on(async {
+            let session = Connection::session().await.map_err(said)?;
+            let m = session.call_method(Some("org.a11y.Bus"), "/org/a11y/bus", Some("org.a11y.Bus"), "GetAddress", &()).await.map_err(said)?;
+            let address: String = m.body().deserialize().map_err(said)?;
+            Builder::address(address.as_str()).method_timeout(PATIENCE).build().await.map(Bus).map_err(said)
+        })
+    }
+
+    async fn one(&self, a: &Ask<'_>) -> zbus::Result<Message> {
+        let Ask((bus, path), interface, method, body) = a;
+        let (c, bus, path, i, m) = (&self.0, Some(bus.as_str()), path.as_str(), Some(*interface), *method);
+        match body {
+            Body::Nothing => c.call_method(bus, path, i, m, &()).await,
+            Body::Property(of, name) => c.call_method(bus, path, i, m, &(*of, *name)).await,
+            Body::Number(n) => c.call_method(bus, path, i, m, &(*n,)).await,
+            Body::Extent(n) => c.call_method(bus, path, i, m, &(*n,)).await,
+            Body::Range(from, to) => c.call_method(bus, path, i, m, &(*from, *to)).await,
+            Body::Place(p) => c.call_method(bus, path, i, m, &(p.x, p.y, 0u32)).await,
+            Body::Words(t) => c.call_method(bus, path, i, m, &(*t,)).await,
+            Body::Set(of, name, v) => c.call_method(bus, path, i, m, &(*of, *name, Variant::from(*v))).await,
+        }
+    }
+    /// All at once: none waits for the answer to the one before.
+    fn all(&self, asks: &[Ask]) -> Vec<Option<Message>> {
+        asks.chunks(400).flat_map(|c| block_on(join_all(c.iter().map(|a| async move { self.one(a).await.ok() })))).collect()
+    }
+    fn ask(&self, a: Ask) -> Option<Message> {
+        block_on(self.one(&a)).ok()
+    }
+
+    /// The windows a program says it shows. Whose process it is, the bus knows.
+    pub fn frames(&self, pid: u32) -> Vec<Acc> {
+        let known = |bus: &str, path: &str| -> Ref { (bus.into(), OwnedObjectPath::try_from(path).expect("a path")) };
+        let registry = known("org.a11y.atspi.Registry", "/org/a11y/atspi/accessible/root");
+        let bus = known("org.freedesktop.DBus", "/org/freedesktop/DBus");
+        let programs = self.children(&registry);
+        let pids = self.all(&programs.iter().map(|p| Ask(&bus, "org.freedesktop.DBus", "GetConnectionUnixProcessID", Body::Words(&p.0))).collect::<Vec<_>>());
+        let mine = programs.iter().zip(&pids).filter(|(_, m)| m.as_ref().and_then(|m| m.body().deserialize::<u32>().ok()) == Some(pid));
+        mine.flat_map(|(p, _)| self.level(self.children(p).into_iter().enumerate().map(|(i, r)| (r, None, i as i32)).collect(), true)).filter(|a| a.is(state::SHOWING)).collect()
+    }
+
+    fn children(&self, r: &Ref) -> Vec<Ref> {
+        refs(self.ask(Ask(r, ACCESSIBLE, "GetChildren", Body::Nothing)).as_ref())
+    }
+
+    /// `whole`: with their names and places.
+    fn level(&self, all: Vec<(Ref, Option<usize>, i32)>, whole: bool) -> Vec<Acc> {
+        let each = if whole { 4 } else { 2 };
+        let mut asks = Vec::with_capacity(all.len() * each);
+        for (r, ..) in &all {
+            asks.push(Ask(r, ACCESSIBLE, "GetRole", Body::Nothing));
+            asks.push(Ask(r, ACCESSIBLE, "GetState", Body::Nothing));
+            if whole {
+                asks.push(Ask(r, COMPONENT, "GetExtents", Body::Extent(0)));
+                asks.push(property(r, ACCESSIBLE, "Name"));
+            }
+        }
+        let got = self.all(&asks);
+        drop(asks);
+        all.into_iter().zip(got.chunks(each)).filter_map(|((at, parent, index), m)| {
+            let role = m[0].as_ref()?.body().deserialize::<u32>().ok()?;
+            let states = m[1].as_ref()?.body().deserialize::<Vec<u32>>().ok()?;
+            let half = |i: usize| states.get(i).copied().unwrap_or(0) as u64;
+            let of = |i: usize| m.get(i).and_then(Option::as_ref);
+            Some(Acc { at, role, states: half(0) | half(1) << 32, rect: rect(of(2)).unwrap_or_default(), name: text(of(3)), parent, index, value: None })
+        }).collect()
+    }
+
+    /// The showing elements of a window, each after its parent. `by`: so far its places are from those on the screen.
+    fn read(&self, root: &Acc, what: What, by: Point) -> Vec<Acc> {
+        let until = Instant::now() + WINDOW;
+        let shift = |mut a: Acc| { a.rect.x += by.x; a.rect.y += by.y; a };
+        let mut out = vec![shift(Acc { parent: None, ..root.clone() })];
+        let mut clip: Vec<Option<Rect>> = vec![None];
+        let mut level = vec![0usize];
+        while !level.is_empty() && out.len() < MOST && Instant::now() < until {
+            let long: Vec<usize> = level.iter().copied().filter(|i| out[*i].is(state::MANAGES_DESCENDANTS) || matches!(out[*i].role, role::TABLE | role::TREE_TABLE | role::TREE | role::LIST)).collect();
+            let counts = self.all(&long.iter().map(|i| property(&out[*i].at, ACCESSIBLE, "ChildCount")).collect::<Vec<_>>());
+            let many: Vec<usize> = long.into_iter().zip(&counts).filter(|(_, m)| number(m.as_ref()).unwrap_or(0.0) as i32 > ROWS).map(|(i, _)| i).collect();
+            let few: Vec<usize> = level.iter().copied().filter(|i| !many.contains(i)).collect();
+            let kids = self.all(&few.iter().map(|i| Ask(&out[*i].at, ACCESSIBLE, "GetChildren", Body::Nothing)).collect::<Vec<_>>());
+            let mut next: Vec<(Ref, Option<usize>, i32)> = Vec::new();
+            for (i, m) in few.iter().zip(&kids) {
+                next.extend(refs(m.as_ref()).into_iter().enumerate().map(|(n, r)| (r, Some(*i), n as i32)));
+            }
+            for i in many {
+                next.extend(self.on_screen(&out[i], by).into_iter().map(|r| (r, Some(i), -1)));
+            }
+            next.truncate(MOST);
+            level.clear();
+            for a in self.level(next, what != What::Focus) {
+                if !a.is(state::SHOWING) {
+                    continue;
+                }
+                // Qt says of a closed list that it shows, somewhere at the corner of the screen.
+                let closed = |c: &Acc| c.role == role::COMBO_BOX && !c.is(state::EXPANDED);
+                if a.role == role::LIST && a.parent.is_some_and(|p| closed(&out[p])) {
+                    continue;
+                }
+                let menu = matches!(a.role, role::MENU | role::POPUP_MENU);
+                let a = shift(a);
+                let above = clip[a.parent.unwrap_or(0)];
+                let seen = a.rect.width > 0 && a.rect.height > 0;
+                // Scrolled away: many programs still say that it shows.
+                if seen && !menu && above.is_some_and(|c| c.intersect(a.rect).is_none()) {
+                    continue;
+                }
+                // An open menu and an open list lie outside of what they belong to.
+                let frees = menu || matches!(a.role, role::COMBO_BOX | role::MENU_BAR | role::MENU_ITEM);
+                if let What::At(p) = what {
+                    if seen && !frees && !a.rect.contains(p) {
+                        continue;
+                    }
+                }
+                let shows = if seen && matches!(a.role, role::SCROLL_PANE | role::VIEWPORT) { above.map_or(Some(a.rect), |c| c.intersect(a.rect)) } else { above };
+                clip.push(if frees { None } else { shows });
+                level.push(out.len());
+                out.push(a);
+            }
+        }
+        out
+    }
+
+    /// The cells of a long list that can be seen: asked at places on it.
+    fn on_screen(&self, a: &Acc, by: Point) -> Vec<Ref> {
+        let r = a.rect;
+        let mut asks = Vec::new();
+        for y in (r.y + 4..r.y + r.height.min(2000)).step_by(14) {
+            for x in (r.x + 6..r.x + r.width.min(4000)).step_by(60) {
+                asks.push(Ask(&a.at, COMPONENT, "GetAccessibleAtPoint", Body::Place(Point { x: x - by.x, y: y - by.y })));
+            }
+        }
+        let mut out: Vec<Ref> = Vec::new();
+        for m in self.all(&asks).into_iter().flatten() {
+            let Ok((r,)) = m.body().deserialize::<(Ref,)>() else { continue };
+            if !r.1.as_str().ends_with("/null") && r != a.at && !out.contains(&r) {
+                out.push(r);
+            }
+        }
+        out
+    }
+
+    /// The elements of a window as the plugin gets them.
+    pub fn tree(&self, root: &Acc, by: Point, max: usize, depth: usize) -> Vec<Node> {
+        let mut all = self.read(root, What::All, by);
+        self.fill(&mut all, 40);
+        let mut kids: Vec<Vec<usize>> = vec![Vec::new(); all.len()];
+        for (i, a) in all.iter().enumerate() {
+            if let Some(p) = a.parent {
+                kids[p].push(i);
+            }
+        }
+        tree::pick(0usize, max, depth, |i| kids[*i].clone(), |i| told(&all, *i))
+    }
+
+    /// The values of what can have one, and the names of fields that only have a label beside them.
+    fn fill(&self, all: &mut [Acc], most: usize) {
+        let asked: Vec<(usize, &'static str)> = (0..all.len()).map(|i| (i, word(all, i))).filter(|(i, w)| matches!(*w, "edit" | "combo box" | "document" | "slider" | "spinner" | "progress bar") && all[*i].role != role::PASSWORD).take(most).collect();
+        for (i, word) in asked {
+            let a = &all[i];
+            let counts = matches!(word, "slider" | "spinner" | "progress bar");
+            let written = if counts && word != "spinner" { None } else { self.ask(Ask(&a.at, TEXT, "GetText", Body::Range(0, 200))).and_then(|m| m.body().deserialize::<String>().ok()).filter(|t| !t.is_empty()) };
+            let value = written.or_else(|| if counts { number(self.ask(property(&a.at, VALUE, "CurrentValue")).as_ref()).map(|v| format!("{}", (v * 100.0).round() / 100.0)) } else { None })
+                .or_else(|| (a.role == role::COMBO_BOX && !a.name.is_empty()).then(|| a.name.clone()));
+            let name = if a.name.is_empty() {
+                let relations = self.ask(Ask(&a.at, ACCESSIBLE, "GetRelationSet", Body::Nothing)).and_then(|m| m.body().deserialize::<Vec<(u32, Vec<Ref>)>>().ok()).unwrap_or_default();
+                // 2: labelled by.
+                relations.into_iter().find(|(kind, _)| *kind == 2).and_then(|(_, r)| r.into_iter().next()).map(|label| text(self.ask(property(&label, ACCESSIBLE, "Name")).as_ref()))
+            } else { None };
+            all[i].value = value.map(|v| v.chars().take(200).collect());
+            if let Some(n) = name {
+                all[i].name = n;
+            }
+        }
+    }
+
+    /// What is at a point of this window, from the inside to the outside. `over`: only what is in this part of the screen, an open menu
+    /// or list, which the program tells as a part of its window.
+    pub fn at(&self, root: &Acc, by: Point, p: Point, over: Option<Rect>) -> Vec<(Acc, Element)> {
+        let mut all = self.read(root, What::At(p), by);
+        let mut kids: Vec<Vec<usize>> = vec![Vec::new(); all.len()];
+        // What the point is in, and what has more to say there than that it is an area.
+        let mut there: Vec<(bool, bool)> = all.iter().enumerate().map(|(i, a)| { let is = a.rect.contains(p); (is, is && !matches!(word(&all, i), "pane" | "group" | "window")) }).collect();
+        for i in (1..all.len()).rev() {
+            let up = all[i].parent.unwrap_or(0);
+            there[up] = (there[up].0 || there[i].0, there[up].1 || there[i].1);
+            kids[up].insert(0, i);
+        }
+        let from = match over {
+            None => 0,
+            Some(r) => match (1..all.len()).rev().find(|i| there[*i].0 && matches!(word(&all, *i), "menu" | "list" | "tool tip" | "window") && covers(all[*i].rect, r) > 0.8) { Some(i) => i, None => return Vec::new() },
+        };
+        // Of things that lie over each other the later one is on top.
+        let mut at = from;
+        while let Some(next) = kids[at].iter().rev().find(|k| there[**k].1).or_else(|| kids[at].iter().rev().find(|k| there[**k].0)) {
+            at = *next;
+        }
+        if !all[at].rect.contains(p) {
+            return Vec::new();
+        }
+        let mut chain = vec![at];
+        while let Some(p) = all[chain[chain.len() - 1]].parent {
+            chain.push(p);
+        }
+        self.fill(&mut all, 3);
+        chain.into_iter().map(|i| (all[i].clone(), told(&all, i))).collect()
+    }
+
+    pub fn focused(&self, root: &Acc, by: Point) -> Option<(Acc, Element)> {
+        let all = self.read(root, What::Focus, by);
+        let found = all.iter().rev().find(|a| a.is(state::FOCUSED) && a.parent.is_some())?;
+        let parent = Acc { parent: None, ..all[found.parent?].clone() };
+        let mut a = self.level(vec![(found.at.clone(), Some(0), found.index)], true).pop()?;
+        a.rect.x += by.x;
+        a.rect.y += by.y;
+        let mut pair = vec![parent, a];
+        self.fill(&mut pair, 2);
+        let e = told(&pair, 1);
+        pair.pop().map(|a| (a, e))
+    }
+
+    /// All that stands in a field.
+    pub fn whole_text(&self, a: &Acc) -> Option<String> {
+        if a.role == role::PASSWORD {
+            return None;
+        }
+        self.ask(Ask(&a.at, TEXT, "GetText", Body::Range(0, -1)))?.body().deserialize().ok()
+    }
+
+    /// Finds one by its kind and its name.
+    pub fn find(&self, root: &Acc, by: Point, kind: &str, name: &str) -> Option<(Acc, Element)> {
+        let all = self.read(root, What::All, by);
+        (0..all.len()).map(|i| (i, told(&all, i))).find(|(_, e)| e.role == kind && e.name == name).map(|(i, e)| (all[i].clone(), e))
+    }
+
+    /// Uses it by its own interface, without the pointer.
+    pub fn press(&self, a: &Acc) -> Result<(), String> {
+        // One by one: asked for all of them, programs with an older GTK end themselves.
+        let n = number(self.ask(property(&a.at, ACTION, "NActions")).as_ref()).unwrap_or(0.0) as i32;
+        let actions: Vec<String> = self.all(&(0..n.min(12)).map(|i| Ask(&a.at, ACTION, "GetName", Body::Number(i))).collect::<Vec<_>>()).iter().map(|m| m.as_ref().and_then(|m| m.body().deserialize().ok()).unwrap_or_default()).collect();
+        let named = |n: &str| actions.iter().position(|x| x.eq_ignore_ascii_case(n));
+        let opens = matches!(a.role, role::COMBO_BOX | role::MENU | role::MENU_ITEM);
+        if let Some(i) = ["click", "press", "toggle", "activate", "jump"].iter().find_map(|n| named(n)).or_else(|| if opens { named("ShowMenu") } else { None }) {
+            return match block_on(self.one(&Ask(&a.at, ACTION, "DoAction", Body::Number(i as i32)))) {
+                Ok(m) if m.body().deserialize::<bool>().unwrap_or(true) => Ok(()),
+                Ok(_) => Err("the program did not do it".into()),
+                // It opened a dialog that waits for its answer: done all the same.
+                Err(zbus::Error::InputOutput(e)) if e.kind() == std::io::ErrorKind::TimedOut => Ok(()),
+                Err(e) => Err(e.to_string()),
+            };
+        }
+        let parent = self.ask(property(&a.at, ACCESSIBLE, "Parent")).and_then(|m| m.body().deserialize::<OwnedVariant>().ok()).and_then(|v| Ref::try_from(v).ok());
+        match parent.filter(|_| a.index >= 0) {
+            Some(p) if yes(self.ask(Ask(&p, "org.a11y.atspi.Selection", "SelectChild", Body::Number(a.index))).as_ref()) => Ok(()),
+            _ => Err("the program knows no way to use it by its name".into()),
+        }
+    }
+
+    /// Writes into it; what stands there then. None: it is nothing to write in.
+    pub fn write(&self, a: &Acc, words: &str) -> Option<Result<Option<String>, String>> {
+        if let Some(m) = self.ask(Ask(&a.at, "org.a11y.atspi.EditableText", "SetTextContents", Body::Words(words))) {
+            return Some(if yes(Some(&m)) { Ok(self.whole_text(a)) } else { Err("this field takes no text".into()) });
+        }
+        let now = || number(self.ask(property(&a.at, VALUE, "CurrentValue")).as_ref());
+        now()?;
+        let Ok(v) = words.trim().parse::<f64>() else { return Some(Err("this takes a number".into())) };
+        self.ask(Ask(&a.at, PROPERTIES, "Set", Body::Set(VALUE, "CurrentValue", v)));
+        Some(Ok(now().map(|v| format!("{v}"))))
+    }
+}
+
+/// The kind of an element in the words of Windows.
+fn word(all: &[Acc], i: usize) -> &'static str {
+    let a = &all[i];
+    let parent = a.parent.map_or(0, |p| all[p].role);
+    match a.role {
+        role::PUSH_BUTTON | role::TOGGLE_BUTTON => "button",
+        role::CHECK_BOX => "check box",
+        role::RADIO_BUTTON => "radio button",
+        role::COMBO_BOX => "combo box",
+        role::MENU if matches!(parent, role::MENU_BAR | role::MENU | role::POPUP_MENU) => "menu item",
+        role::MENU | role::POPUP_MENU => "menu",
+        role::MENU_BAR => "menu bar",
+        role::MENU_ITEM | role::CHECK_MENU_ITEM | role::RADIO_MENU_ITEM | 59 => "menu item",
+        role::PAGE_TAB => "tab item",
+        38 => "tab",
+        role::PASSWORD | 76 | 77 | 79 => "edit",
+        60 => "document",
+        61 if a.is(state::MULTI_LINE) => "document",
+        61 => if a.is(state::EDITABLE) || !matches!(parent, role::TABLE | role::TREE_TABLE) { "edit" } else { "text" },
+        82 | 92..=96 => "document",
+        1 | 29 | 73 | 81 | 83 | 113 | 116 => "text",
+        13 | 26 | 27 => "image",
+        15 | 51 => "slider",
+        52 => "spinner",
+        42 | 103 => "progress bar",
+        48 => "scroll bar",
+        50 => "separator",
+        54 => "status bar",
+        63 => "tool bar",
+        64 => "tool tip",
+        role::LIST | role::LIST_BOX => "list",
+        32 => "list item",
+        role::TREE | role::TREE_TABLE => "tree",
+        91 => "tree item",
+        role::TABLE => "table",
+        56 if matches!(parent, role::TREE | role::TREE_TABLE) => "tree item",
+        56 | 90 => "data item",
+        10 | 47 | 57 | 58 => "header item",
+        71 => "header",
+        88 => "hyperlink",
+        2 | 9 | 16 | 19 | 22 | 23 | 28 | 69 => "window",
+        104 => "title bar",
+        5 | 12 => "calendar",
+        6 | 18 => "custom",
+        36 | 87 | 99 => "group",
+        _ => "pane",
+    }
+}
+
+fn told(all: &[Acc], i: usize) -> Element {
+    let a = &all[i];
+    let role = word(all, i);
+    let submenu = a.role == role::MENU && role == "menu item";
+    let expands = a.is(state::EXPANDABLE) || a.role == role::COMBO_BOX || submenu;
+    let state = match a.role {
+        role::CHECK_BOX if a.is(state::INDETERMINATE) => Some("mixed"),
+        role::CHECK_BOX | role::CHECK_MENU_ITEM | role::TOGGLE_BUTTON => Some(if a.is(state::CHECKED) || a.is(state::PRESSED) { "on" } else { "off" }),
+        role::RADIO_BUTTON | role::RADIO_MENU_ITEM if a.is(state::CHECKED) => Some("selected"),
+        role::PUSH_BUTTON | role::MENU_ITEM if a.is(state::CHECKED) => Some("on"),
+        _ if a.is(state::SELECTED) && !matches!(role, "menu item" | "menu") => Some("selected"),
+        _ if expands => Some(if a.is(state::EXPANDED) || submenu && a.is(state::SELECTED) { "expanded" } else { "collapsed" }),
+        _ => None,
+    };
+    Element {
+        role: role.into(), name: a.name.chars().take(200).collect(), rect: a.rect, enabled: a.is(state::SENSITIVE) || a.is(state::ENABLED), focused: a.is(state::FOCUSED),
+        password: a.role == role::PASSWORD, value: a.value.clone(), state, automation_id: None, opens: expands || a.is(state::HAS_POPUP),
+    }
+}
