@@ -1537,6 +1537,18 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "tries.after" => tries::after(shared, p),
         "tries.back" => tries::back(shared, p),
         "pictures.copy" => tries::copy(shared, p),
+        // Every field and text of the program in front, whole: for PKM itself, to know whether something of his is in it, and whether it is as it was.
+        "texts" => (|| {
+            let desktop = lock(&shared.desktop);
+            let info = desktop.foreground();
+            let s = lock(&shared.session);
+            if let Some(why) = policy::refusal(&info, &s.blocked, &s.allowed).or_else(|| policy::outside(&info, &s.only)) {
+                return Err(why);
+            }
+            drop(s);
+            let window = desktop.front().map(|f| f.rect).unwrap_or_default();
+            Ok(json!({ "window": [window.x, window.y, window.width, window.height], "texts": desktop.texts().map(|all| all.into_iter().map(|t| json!({ "role": t.role, "name": t.name, "rect": [t.rect.x, t.rect.y, t.rect.width, t.rect.height], "text": t.text, "look": t.look })).collect::<Vec<_>>()) }))
+        })(),
         // Where the paper of the drawing program in front is, and the colours at places of the screen.
         "paper" => (|| {
             let mut desktop = lock(&shared.desktop);
@@ -1559,13 +1571,15 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             let colour = |x: i64, y: i64| (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (dx, dy))).filter_map(|(dx, dy)| one(x + dx, y + dy)).max_by_key(|c| c.iter().zip(paper).map(|(a, b)| a.abs_diff(b) as u32).sum::<u32>());
             // `keep`: this is how it looks before something is drawn; `figures`: what is on it, `new`: since then.
             let crop = found.map(|(r, _)| crate::core::frame::Bgra { width: r.width as usize, height: r.height as usize, data: (0..r.height as usize).flat_map(|y| { let i = ((r.y as usize + y) * shot.width + r.x as usize) * 4; shot.data[i..i + r.width as usize * 4].iter().copied() }).collect() });
+            // Exactly how many points of it are not the paper's colour; its edge is not asked.
+            let ink = crop.as_ref().filter(|_| p["ink"] == true).map(|c| (6..c.height.saturating_sub(6)).flat_map(|y| (6..c.width.saturating_sub(6)).map(move |x| (y * c.width + x) * 4)).filter(|i| [c.data[i + 2], c.data[i + 1], c.data[*i]].iter().zip(paper).map(|(a, b)| a.abs_diff(b) as u32).sum::<u32>() > 60).count());
             let mut kept = lock(&shared.paper);
             let figures = p["figures"].as_str().and_then(|what| crop.as_ref().map(|c| crate::core::figures::figures(c, if what == "new" { kept.as_ref() } else { None }, paper)));
             if p["keep"] == true {
                 *kept = crop;
             }
             drop(kept);
-            Ok(json!({ "figures": figures, "window": n(front.rect), "app": info.app, "scale": screen.map(|m| m.scale), "paper": found.map(|(r, _)| n(Rect { x: r.x + area.x, y: r.y + area.y, ..r })), "colour": found.map(|f| f.1),
+            Ok(json!({ "ink": ink, "figures": figures, "window": n(front.rect), "app": info.app, "scale": screen.map(|m| m.scale), "paper": found.map(|(r, _)| n(Rect { x: r.x + area.x, y: r.y + area.y, ..r })), "colour": found.map(|f| f.1),
                 "at": p["points"].as_array().into_iter().flatten().map(|q| colour(q[0].as_i64().unwrap_or(-1), q[1].as_i64().unwrap_or(-1))).collect::<Vec<_>>() }))
         })(),
         "tries.tip" => tries::tip(shared),

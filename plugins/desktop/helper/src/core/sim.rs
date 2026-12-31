@@ -355,6 +355,8 @@ impl SimDesktop {
         for e in w.elements.iter().take(if silent { 0 } else { w.shown.unwrap_or(usize::MAX) }) {
             let mut e = e.clone();
             e.focused = focused.as_ref().is_some_and(|(t, n)| *t == w.title && *n == e.name);
+            // As on Windows: a list of everything has only the beginning of a long text.
+            if matches!(e.role.as_str(), "edit" | "document") { e.value = e.value.filter(|_| !self.basics.as_ref().is_some_and(|b| b.mute)).map(|v| v.chars().take(200).collect()) }
             if e.password {
                 e.value = None;
             }
@@ -735,6 +737,12 @@ impl Desktop for SimDesktop {
         self.focused().filter(|e| !e.password && matches!(e.role.as_str(), "edit" | "document")).map(|e| { let v = e.value.unwrap_or_default(); let waits = self.queue.map_or(0, |q| self.free_at.saturating_sub(self.now()) / q.1) as usize; v.chars().take(v.chars().count().saturating_sub(waits)).collect() })
     }
 
+    fn texts(&self) -> Option<Vec<super::Text>> {
+        let w = self.windows.first().filter(|w| self.ask(w))?;
+        let mute = self.basics.as_ref().is_some_and(|b| b.mute);
+        Some(w.elements.iter().filter(|e| matches!(e.role.as_str(), "edit" | "document") && !e.password).map(|e| super::Text { role: e.role.clone(), name: e.name.clone(), rect: e.rect, text: (!mute).then(|| e.value.clone().unwrap_or_default()), look: Some("plain".into()) }).collect())
+    }
+
     fn ui_tree(&self, max_nodes: usize, _depth: usize) -> Option<Vec<Node>> {
         self.looks.set(self.looks.get() + 1);
         let Some(w) = self.windows.first() else { return Some(Vec::new()) };
@@ -763,6 +771,8 @@ impl Desktop for SimDesktop {
     fn folder(&self, path: &str) -> Option<Vec<super::portable::Exe>> { self.folders.iter().find(|(f, _)| f.eq_ignore_ascii_case(path)).map(|(_, all)| all.clone()) }
     fn clipboard_picture(&self) -> Option<Vec<u8>> { self.clipboard.clone() }
     fn program_file(&self) -> Option<super::programs::Program> { self.programs.iter().find(|p| p.id.starts_with("C:")).cloned() }
+    /// The version stands in the name of its folder here: `FreeCAD_26.3`.
+    fn about_file(&self, path: &str) -> Option<Value> { let v = path.split('_').nth(1)?.split(['-', '\\']).next()?; Some(json!({ "path": path, "version": format!("{v}.0.0"), "maker": "Nobody" })) }
     fn about(&self, pid: u32) -> Option<Value> {
         let w = self.windows.iter().find(|w| Self::pid(&w.app) == pid)?;
         Some(json!({ "exe": w.app, "product": w.app.trim_end_matches(".exe"), "version": if self.version.is_empty() { "4.2.0.1" } else { self.version.as_str() }, "maker": "Nobody" }))

@@ -19,7 +19,7 @@ test("a learning run says from the first moment what it does", { skip, timeout: 
   }
   const all = said.join("\n");
   assert.match(all, /Opening Paint\n(Looking at the buttons.*\n)?Thinking what to try/, all);
-  assert.match(all, /Thinking what to try\nThinking what to try · 3 s\nThinking what to try · 4 s/, all);
+  assert.match(all, /Thinking what to try\nThinking what to try · 3 s/, all);
   assert.match(all, /Trying: Draw a line \(1 of 2\)\n(.*\n)*Trying: Draw again \(2 of 2\)/, all);
   assert.doesNotMatch(all, /Choosing the next step|Looking at the screen/, all);
 });

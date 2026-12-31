@@ -43,6 +43,8 @@ pub fn glide(distance: f64, most: Option<u64>) -> u64 {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Act {
+    /// What it goes to press: a frame around it, until the ring of the press.
+    Aim(Rect),
     Click { button: Button, count: u32 },
     /// Where it goes along.
     Drag(Vec<Point>),
@@ -64,6 +66,7 @@ impl Act {
     }
     pub fn name(&self) -> &'static str {
         match self {
+            Act::Aim(_) => "aim",
             Act::Click { button: Button::Right, .. } => "right-click",
             Act::Click { button: Button::Middle, .. } => "middle-click",
             Act::Click { count: 1, .. } => "click",
@@ -127,6 +130,12 @@ impl Mark {
                 if let Some((icon, text)) = says {
                     self.says(&mut out, &mut all, screen, None, icon, text, wide(text), alpha);
                 }
+            }
+            Act::Aim(r) => {
+                let (a, b) = (units(Point { x: r.x, y: r.y }), units(Point { x: r.x + r.width, y: r.y + r.height }));
+                let (x, y, right, low) = (a.0 - 3, a.1 - 3, b.0 + 3, b.1 + 3);
+                out.push(Ink::Path { points: vec![(x, y), (right, y), (right, low), (x, low), (x, y)], color: COLOR, alpha, head: false });
+                all = join(all, Rect { x: x - 6, y: y - 6, width: right - x + 12, height: low - y + 12 });
             }
             Act::Drag(path) => {
                 let path: Vec<(i32, i32)> = path.iter().map(|p| units(*p)).collect();

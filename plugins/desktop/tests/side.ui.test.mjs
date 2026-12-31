@@ -138,3 +138,37 @@ test("a pasted path: the program of the folder with its icon; one that is known 
   assert.match((await e.calls("learn\\.start", 1))[0], /freecad\.exe/);
   assert.deepEqual(e.errors, []);
 });
+
+test("a program let go over the dock: by its path from the list of files; with only a name he is told what to do", { timeout: 60_000 }, async t => {
+  const e = await shown(t, { width: 900, before: before + ` window.programs = (m, a) => m === "programs.mine" ? real : m === "programs.icon" ? { data: null } : m === "programs.find" ? { programs: a.q.includes("freecad") ? [{ id: a.q, name: "freecad", exe: "freecad.exe", path: a.q }] : [], more: 0, path: a.q } : {};` }), { view } = e;
+  await e.tab("apps");
+  const drop = data => view.locator("#dock").evaluate((bar, data) => { const d = new DataTransfer(); for (const [k, v] of Object.entries(data)) if (k === "file") d.items.add(new File(["MZ"], v)); else d.setData(k, v); for (const kind of ["dragover", "drop"]) bar.dispatchEvent(new DragEvent(kind, { dataTransfer: d, bubbles: true, cancelable: true })); return bar.classList.contains("drop"); }, data);
+  assert.equal(await drop({ "text/uri-list": "file:///c%3A/T/Free%20CAD/bin/freecad.exe" }), false);
+  await view.locator("#which-0").getByText("freecad").waitFor();
+  assert.equal(await view.locator("#learn-app").inputValue(), "c:\\T\\Free CAD\\bin\\freecad.exe");
+  await drop({ file: "viewer.exe" });
+  await view.getByText(/does not say where “viewer\.exe” is/).waitFor();
+  assert.deepEqual(e.errors, []);
+});
+
+const FN = (id, name, state, machine = {}, more = {}) => ({ id, name, area: "File", labels: [], sentence: "", state, steps: [], check: "", cautions: [], unknown: [], sources: [], by: "pkm", at: AT, machine, ...more });
+const APART = { app: "p0", name: "Paint", match: ["p0.exe"], at: AT, about: "", cautions: [], data: {}, functions: [
+  FN("file/line", "Draw a line", "proven", { tries: [{ steps: "a" }, { steps: "b" }] }), FN("file/new", "New", "new"), FN("file/send", "Send by mail", "new", { refused: true }), FN("file/sign-in", "Sign in", "new", {}, { kind: "yours", area: "Account" }),
+  FN("file/crop", "Crop", "partly", { tries: [{ steps: "a" }, { steps: "b" }] }, { why: "Tried, not seen" }), FN("file/once", "Tried once", "partly", { tries: [{ steps: "a" }] }, { why: "Tried, not seen" })] };
+test("what exploring does not learn: one folded line at the end, in no figure, each with the way to show it; while a run goes on nothing moves", { timeout: 60_000 }, async t => {
+  const run = { items: [{ id: "file/crop", name: "Crop", area: "File", state: "partly" }], startedAt: AT }, areas = r => r.children.map(a => [a.name, a.children.map(c => c.name)]);
+  const tree = known.knownTree("p0", "Paint", APART, null), live = known.knownTree("p0", "Paint", APART, null, run);
+  assert.deepEqual([areas(tree), tree.done], [[["File", ["Draw a line", "New", "Tried once"]], ["Not by exploring", ["Send by mail", "Sign in", "Crop"]]], { proven: 0, of: 3 }]);
+  assert.deepEqual([areas(live).map(a => a[0]), live.done.of], [["File", "Account"], 6]);
+  const e = await shown(t, { width: 900, before: before + ` trees[0] = ${JSON.stringify({ ...tree, tried: 0, learned: 0, at: AT, app: "p0.exe", names: [], program: { id: "i0", exe: "p0.exe", name: "Paint" }, mine: true, told: false })}; window.shows = []; window.record = (m, a) => { if (m === "left.show") shows.push(a); return m === "state" ? { possible: true, recording: null, asked: [] } : m === "list" ? { recordings: [] } : {}; };` }), { view, page } = e;
+  await e.tab("apps"); await view.locator('#dock [data-key="p0"]').click();
+  const line = view.locator("#app .dc-node", { hasText: "Not by exploring · 3" });
+  await line.waitFor(); assert.equal(await view.locator("#app").getByText("Sign in").count(), 0, "folded");
+  await line.click();
+  const row = view.locator("#app .dc-node", { hasText: "Sign in" });
+  await row.hover(); await view.locator("#dc-tip").getByText("You do this yourself.").waitFor(); await e.picture("apart"); await e.fits();
+  await row.getByRole("button", { name: "I'll show it" }).click();
+  await page.waitForFunction(() => shows.length);
+  assert.deepEqual(await page.evaluate(() => [shows[0].app, shows[0].ids]), ["p0.exe", ["file/sign-in"]]);
+  assert.deepEqual(e.errors, []);
+});

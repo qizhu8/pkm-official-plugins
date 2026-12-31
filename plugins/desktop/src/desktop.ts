@@ -159,8 +159,12 @@ export interface TaskRecord {
   request?: UserRequest | null;
   step: number;
   steps: StepRecord[];
+  /** What he started meanwhile, in its order (line.ts). */
+  line?: string[];
   /** What it does now, when no step says it (bar.ts). */
   doing?: Doing;
+  /** It was done from the User manual and can be repeated without a model; `kept`: as this Recipe in Automation. */
+  keeps?: true; kept?: string;
   /** It works out the parts; he was not asked yet. */
   thinks?: true;
   /** What was done and how: the bar and the page show it (trail.ts). */
@@ -222,7 +226,7 @@ export interface Glance { what: "none" | "window" | "screen" | "area"; /** `area
 
 /** Timing knobs (tests shorten them). */
 export interface Timing {
-  /** How long a picture he gave is drawn. */ drawS?: number;
+  /** How long a picture he gave is drawn. */ drawS?: number; /** So long he is asked to show a part. */ showMs?: number; /** Before the next one that waits begins. */ lineMs?: number;
   grantTimeoutMs: number; approveTimeoutMs?: number; /** They answered so short a time ago: no sound for the next question. */ thereMs?: number;
   /** A request that waits: shown again once after `remindMs`; the task ends after `waitMs` (default: the setting). */
   remindMs?: number; waitMs?: number;
@@ -370,7 +374,7 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
       ...(right ? [text(fill(w.web.right, { right }))] : []), ...web, note(learn ? w.web.learns : w.web.noModel), ...(learn ? [note(fill(w.grantModel, { model: ask.model })), ...(ask.direct ? [note(w.grantDirect)] : [])] : []), ...(ask.job.save ? [text(w.save.card)] : learn || steps?.some(s => s.do === "submit") ? [note(w.web.reviews)] : []), note(w.web.stop)] };
   }
   // What will be done says the most; the rest in two lines. What the caller limits or whom it comes from needs all of it.
-  if (ask.ahead && !ask.who && !ask.web && !ask.ways && !ask.job) return { ...base, caption: words(lang).ask.feature, title: w.grantTitle, rows: [{ style: "task", text: ask.goal }, ...parts.slice(0, 12).map((p, i) => text(`${i + 1}. ${p}`)), ...(parts.length > 12 ? [text("…")] : []), ...(doubt ? [text(doubt.text)] : []), apps, ...reads, ...screens,
+  if (ask.ahead && !ask.who && !ask.web && !ask.ways && !ask.job) return { ...base, caption: words(lang).ask.feature, title: w.grantTitle, rows: [{ style: "task", text: ask.goal }, ...parts.slice(0, 12).map((p, i) => text(`${i + 1}. ${p}`)), ...(parts.length > 12 ? [text("…")] : []), ...(doubt ? [text(doubt.text)] : []), ...(ask.ahead.note ? [note(ask.ahead.note)] : []), apps, ...reads, ...screens,
     note(fill(w.grantShort, { model: ask.model })), ...(ask.direct ? [note(w.grantDirect)] : []), note(fill(w.grantShortEnds, { minutes: settings.workMinutes, credits: Math.min(settings.maxCredits ?? DEFAULTS.maxCredits, ask.most?.credits ?? Infinity) }))] };
   return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [
     { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...parts.slice(0, 12).map((p, i) => text(`${i + 1}. ${p}`)), ...(doubt ? [text(doubt.text)] : []), ...web, ...(ask.ways ? [text(fill(w.ways.card, { ways: ask.ways.map(o => w.ways.names[o]).join(w.ways.and) }))] : []), apps, ...reads, ...screens, ...(ask.hands ? [note(w.ownCard), note(w.ownEnds)] : [note(fill(w.grantModel, { model: ask.model })), ...(ask.direct ? [note(w.grantDirect)] : []),
@@ -585,6 +589,7 @@ export class DesktopTask {
   /** What will be done, when it is known before he is asked; and his word on what is doubtful, before the work begins. */
   ahead: Ahead | null = null;
   chose?: (word: string) => Promise<void>;
+  waits(line: string[]) { if (this.final || String(this.record.line ?? []) === String(line)) return; if (line.length) this.record.line = line; else delete this.record.line; this.changed(); }
   /** Working out the parts, before he is asked. */
   thinks(on: boolean) { if (on) this.record.thinks = true; else delete this.record.thinks; this.changed(); }
 
@@ -1999,6 +2004,7 @@ export class DesktopTask {
 
   web?: Web;
   get showPage() { return this.settings.showPage !== "tab"; }
+  get screens(): Display[] { return this.around.displays ?? []; }
   get oneScreen() { return (this.around.displays?.length ?? 1) < 2; }
   /** What the user sees of a job in a page (watch.ts). */
   watch: Watch | null = null;

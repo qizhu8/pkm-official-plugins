@@ -15,8 +15,8 @@ const PIECES: usize = 8;
 /// Windows gives silence, not an error, when its settings keep programs from the microphone.
 const SILENT: usize = 40;
 
-struct On { off: Arc<AtomicBool>, thread: Option<std::thread::JoinHandle<()>> }
-impl Mic for On { fn device(&self) -> String { device() } }
+struct On { name: String, off: Arc<AtomicBool>, thread: Option<std::thread::JoinHandle<()>> }
+impl Mic for On { fn device(&self) -> String { if self.name.is_empty() { device() } else { self.name.clone() } } }
 impl Drop for On {
     fn drop(&mut self) {
         self.off.store(true, Ordering::SeqCst);
@@ -38,14 +38,25 @@ pub fn device() -> String {
     }
 }
 
-pub fn open(shared: Arc<Shared>) -> Result<Box<dyn Mic>, String> {
+fn name_of(id: usize) -> Option<String> {
+    let mut caps = WAVEINCAPSW::default();
+    if unsafe { waveInGetDevCapsW(id, &mut caps, std::mem::size_of::<WAVEINCAPSW>() as u32) } != 0 { return None; }
+    let name = unsafe { std::ptr::read_unaligned(std::ptr::addr_of!(caps.szPname)) };
+    Some(String::from_utf16_lossy(&name[..name.iter().position(|c| *c == 0).unwrap_or(name.len())]))
+}
+pub fn all() -> Vec<String> { (0..unsafe { waveInGetNumDevs() } as usize).filter_map(name_of).collect() }
+
+/// `wanted`: one of them by its name; gone, or empty: the one Windows takes.
+pub fn open(shared: Arc<Shared>, wanted: &str) -> Result<Box<dyn Mic>, String> {
+    let which = all().iter().position(|n| n == wanted);
+    let (id, name) = which.map_or((WAVE_MAPPER, String::new()), |i| (i as u32, wanted.to_string()));
     let off = Arc::new(AtomicBool::new(false));
     let (ready, is) = mpsc::channel();
     let over = off.clone();
     let thread = std::thread::spawn(move || unsafe {
         let format = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: 16_000, nAvgBytesPerSec: 32_000, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
         let mut device = HWAVEIN::default();
-        let r = waveInOpen(Some(&mut device), WAVE_MAPPER, &format, None, None, CALLBACK_NULL);
+        let r = waveInOpen(Some(&mut device), id, &format, None, None, CALLBACK_NULL);
         if r != 0 {
             // 2: no such device; 6: no driver.
             let _ = ready.send(Err(if matches!(r, 2 | 6) { "no-microphone".to_string() } else { format!("Windows does not open the microphone ({r})") }));
@@ -82,5 +93,5 @@ pub fn open(shared: Arc<Shared>) -> Result<Box<dyn Mic>, String> {
         data.iter_mut().for_each(|d| d.fill(0));
     });
     is.recv().map_err(|_| "the microphone ended".to_string())??;
-    Ok(Box::new(On { off, thread: Some(thread) }))
+    Ok(Box::new(On { name, off, thread: Some(thread) }))
 }

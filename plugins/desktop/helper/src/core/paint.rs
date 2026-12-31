@@ -507,6 +507,10 @@ impl Painting<'_> {
         if let (Some(h), true) = (&has, r["like"].is_number()) {
             r["most"] = json!(best(pic, &h.colours.iter().map(|c| c.0).collect::<Vec<_>>()));
         }
+        // Which of its pens drew, by where they are chosen, and how broad.
+        if let Some(h) = &has {
+            r["widths"] = h.pens.iter().filter_map(|(w, c)| c.last().map(|c| json!([c.at.x, c.at.y, w]))).collect();
+        }
         for (k, v) in [("strokes", json!(count)), ("seconds", json!((took * 10.0).round() / 10.0)), ("wanted", json!(seconds)), ("perSecond", json!(rate.round())), ("gapUs", json!(takes.gaps()))] {
             r[k] = v;
         }

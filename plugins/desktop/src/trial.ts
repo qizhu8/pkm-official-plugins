@@ -25,10 +25,13 @@ export interface Tried { verdict: Verdict; say?: Say; saw: string; why?: string;
 interface Paper { window: number[]; app: string; scale: number; paper: number[] | null; colour: number[] | null; at: Array<number[] | null>; figures?: Fresh[] | null }
 export class Halt extends Error {}
 /** Something is in the way that he can clear: he is asked, and it waits (explore.ts). */
-export type Need = "text" | "paper" | "none" | "closed" | "stuck" | "further";
+export type Need = "text" | "paper" | "none" | "closed" | "stuck" | "further" | "unsure";
 export class Lost extends Halt { constructor(readonly need: Need, message: string) { super(message); } }
 const TEXT = "there is text in it already", DRAWN = "there is something on the paper already";
-export const needOf = (full: string): Need => full === TEXT ? "text" : "paper";
+const UNSURE = "it does not say whether something is in it";
+export const needOf = (full: string): Need => full === TEXT ? "text" : full === UNSURE ? "unsure" : "paper";
+/** A field or a text of the window in front, whole; `text` absent: it does not tell. */
+interface Text { role: string; name: string; rect: number[]; text?: string | null; look?: string | null }
 
 /** On paper of its own much may be done that would be too much elsewhere (cut, format, clear). Never what goes out of the program, saves, opens, deletes, costs something, or changes settings. */
 const NEVER = /\b(save|export|import|print|scan|open|new|load|recent|close|exit|quit|log(ged)? ?(in|out|on|off)|sign(ed)? ?(in|out)|accounts?|profile|share|send|e-?mail|publish|upload|download|sync|connect|buy|order|upgrade|update|install|activate|licen[cs]e|restart|delete|remove|web ?site|online|store|feedback|rate|run|execute|macro|settings?|options|preferences|desktop background|wallpaper|copilot|cocreator|image creator|generative|generate|record|camera|microphone|minimi[sz]e|maximi[sz]e|restore|full ?screen|(keep|always) on top)s?\b|保存|另存|导出|导入|打印|扫描|打开|新建|加载|最近|关闭|退出|登录|注销|账户|帐户|分享|共享|发送|邮件|发布|上传|下载|同步|连接|购买|升级|更新|安装|激活|许可|重启|删除|移除|网站|在线|商店|反馈|运行|执行|宏|设置|选项|首选项|桌面背景|壁纸|生成|录制|相机|麦克风|最小化|最大化|还原|全屏|置顶|始终在最前/i;
@@ -97,6 +100,8 @@ export class Stage {
     // His other texts stand in the same window: nothing is typed or pressed while one of them is in front.
     if (this.tab && !this.toTab && actions.some(a => a.type !== "move" && a.type !== "wait") && /^(away|gone)$/.test(await this.inTab())) throw new Error("another tab is in front");
     if (this.docs !== undefined && !this.tab && !this.toTab && actions.some(a => a.type !== "move" && a.type !== "wait")) throw new Lost("text", "a text of yours is in front");
+    // Before the first thing that changes something, the program itself has proven that its page is empty, or he has said so. Not known is not empty.
+    if (this.guarded && !this.proven && !this.toTab && actions.some(a => !/^(move|wait|open)$/.test(String(a.type)))) throw new Lost("unsure", UNSURE);
     if (this.last) this.last.old = true;
     if (this.his !== null) for (const a of actions) if (a.type === "type") this.typed.push(String(a.text ?? ""));
     const r = await this.ask<{ status: string; reason?: string; results?: Array<{ error?: string }> }>("act", { actions, speed: "fast" }, 60_000);
@@ -193,7 +198,7 @@ export class Stage {
         if (row.length > 1 && at >= 0) { this.docs = row[0].row; this.tab = { at, his: row.filter((_, i) => i !== at).map(t => t.name), row: row[0].row }; }
         this.firstSize = null; this.last = null;
         await this.settled(3000);
-        if (fresh || !(await this.isEmpty(true))) { this.say("found one", { window: w.window }); return true; }
+        if (fresh || !(await this.prove())) { this.say("found one", { window: w.window }); return true; }
       }
     } catch (error) { if (this.task.final) throw error; }
     [this.window, this.app, this.tab, this.docs] = was; this.last = null;
@@ -201,22 +206,69 @@ export class Stage {
   }
   /** Its window is not there any more. */
   gone = async () => !(await this.own());
+  /** For a run that tries things out: nothing is changed before `prove`. */
+  guarded = false;
+  private proven = false;
+  /** He said that it is empty. */
+  heSays() { this.proven = true; this.say("empty", { by: "you" }); }
+  private async texts(): Promise<{ window: number[]; texts: Text[] | null }> { return this.ask<{ window: number[]; texts: Text[] | null }>("texts").catch(e => { if (this.task.final) throw e; return { window: [], texts: null }; }); }
+  /**
+   * That nothing is in the window yet, by what the program itself says: every text of it is read whole, every point of its paper is compared, and an area that says
+   * nothing of itself is not known. Null: proven. No model is asked, and no word of it leaves this function.
+   */
+  async prove(): Promise<string | null> {
+    this.proven = false;
+    // Many programs draw their tool under the pointer.
+    await this.aside(true).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; });
+    const full = await this.isEmpty(true), { window, texts } = await this.texts(), own = !this.before.has(this.window);
+    const all = ((await this.ask<{ uiTree?: { nodes: Array<{ id: string; parent?: string; role: string; on?: { width: number; height: number } }> } }>("observe", { quick: true, uiTree: { maxNodes: 900, depth: 25, places: true } }).catch(() => ({ uiTree: undefined }))).uiTree?.nodes ?? []);
+    const area = (r: number[]) => r[2] * r[3], whole = window.length ? area(window) : 0, editor = (t: Text) => t.role === "document" || t.rect[3] > 60 && area(t.rect) > whole * .15;
+    const why = await (async (): Promise<string | null> => {
+      if (full) return full;
+      if (!texts || !whole || all.filter(n => PRESSABLE.test(n.role)).length < 3) return UNSURE;
+      const editors = texts.filter(editor), left = texts.filter(t => !editor(t) && t.text?.trim());
+      if (editors.some(t => t.text?.trim())) return TEXT;
+      if (editors.some(t => typeof t.text !== "string")) return UNSURE;
+      // A small field of a new window has what the program itself put there (a font, a size); in one that was there before it may be his.
+      if (!own && left.length) return TEXT;
+      if (!this.flat) {
+        const p = await this.ask<Paper & { ink?: number | null }>("paper", { points: [], ink: true }).catch(() => null);
+        if (p?.paper) { this.say("paper", { ink: p.ink }); return typeof p.ink === "number" ? p.ink ? DRAWN : null : UNSURE; }
+      }
+      const parents = new Set(all.map(n => n.parent)), dumb = all.filter(n => /^(pane|custom|image|group)$/.test(n.role) && !parents.has(n.id) && !!n.on && n.on.width * n.on.height > whole * .25);
+      return dumb.length || !own && !editors.length ? UNSURE : null;
+    })();
+    this.proven = why === null;
+    this.say(why ? "not empty" : "empty", { ...(why ? { why } : {}), own, texts: texts?.length ?? null, flat: this.flat });
+    return why;
+  }
   windowsNow = async () => new Set((await this.windows().catch(() => [])).map(w => w.window));
   /** Which program was asked for. */
   private asked = "";
   /** He said: use this one. His words stay here: the look tells only what PKM typed, and whether his are as they were. */
   private his: string | null = null;
+  private hisLook = "";
   private typed: string[] = [];
   private title = "";
-  async use() {
-    this.his = (await this.task.elements()).find(n => n.role === "document" && n.value?.trim())?.value ?? null;
-    this.title = ((await this.windows()).find(w => w.window === this.window)?.title ?? "").split(/ [-–—] /)[0].replace(/^[*●•\s]+/, "").trim();
-    this.last = null; this.docs = undefined; this.tab = null;
-    await this.isPaper();
+  /** The one text of his in this window, when it can be known afterwards whether it is as it was: read to its end, and all of it looks the same. */
+  private async theOne(): Promise<{ text: string; look: string } | null> {
+    const full = ((await this.texts()).texts ?? []).filter(t => t.role === "document" && t.text !== ""), one = full.length === 1 ? full[0] : null;
+    return one && typeof one.text === "string" && one.text.trim() && typeof one.look === "string" ? { text: one.text, look: one.look } : null;
   }
-  private hide(v: string): string {
+  usable = async () => !!(await this.theOne().catch(() => null));
+  async use(): Promise<boolean> {
+    const one = await this.theOne();
+    if (!one) return false;
+    [this.his, this.hisLook] = [one.text, one.look];
+    this.title = ((await this.windows()).find(w => w.window === this.window)?.title ?? "").split(/ [-–—] /)[0].replace(/^[*●•\s]+/, "").trim();
+    this.last = null; this.docs = undefined; this.tab = null; this.proven = true;
+    this.say("empty", { by: "you", use: true });
+    await this.isPaper();
+    return true;
+  }
+  private hide(v: string, look?: string | null): string {
     const his = this.his!;
-    if (v === his) return "";
+    if (v === his) return look === this.hisLook ? "" : "(it looks different)";
     let a = 0, b = 0;
     while (a < his.length && a < v.length && his[a] === v[a]) a++;
     while (b < his.length - a && b < v.length - a && his[his.length - 1 - b] === v[v.length - 1 - b]) b++;
@@ -225,10 +277,10 @@ export class Stage {
   }
   /** Whether a name tells something of his: his document's name, or a piece of its text. */
   private tells = (name: string) => { const n = name.trim(); return this.title.length > 2 && n.includes(this.title) || n.length > 3 && this.his!.includes(n) && /\s|\d{3}|@/.test(n) || n.length > 11 && n.split(/[\n]/).some(l => l.length > 11 && this.his!.includes(l)); };
-  /** At the end his text has to be as it was; when it is not, that is said. */
+  /** At the end his text has to be as it was, every letter and how it looks; when it is not, that is said. */
   async putBack(): Promise<boolean> {
     if (this.his === null) return true;
-    const is = async () => (await this.task.elements()).some(n => n.role === "document" && n.value === this.his);
+    const is = async () => { const one = await this.theOne(); return one?.text === this.his && one?.look === this.hisLook; };
     for (let n = 0; n < 40 && !(await is()); n++) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await new Promise(r => setTimeout(r, 120)); }
     return is();
   }
@@ -265,7 +317,7 @@ export class Stage {
 
   /** A new window of the program, else an empty tab of its own, or why there is none: a document of his that is open is never touched. */
   async open(app: string, ms = 15_000): Promise<void> {
-    this.tab = null; this.docs = undefined; this.asked = app; this.his = null;
+    this.tab = null; this.docs = undefined; this.asked = app; this.his = null; this.proven = false;
     const all = await this.windows(), before = this.before = new Set(all.map(w => w.window)), his = all.filter(w => w.app.toLowerCase() === app.toLowerCase()), tabbed = Date.now() + 2500;
     let asked = false;
     await this.send({ type: "open", app });
@@ -284,7 +336,7 @@ export class Stage {
     }
   }
   /** Until the window stands still: its picture is there before it says what is in it, and what is judged then is judged wrongly. */
-  private async settled(ms = 8000) {
+  async settled(ms = 8000) {
     await new Promise(r => setTimeout(r, 150));
     let was = -1, same = 0;
     for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 150))) {
@@ -366,10 +418,10 @@ export class Stage {
   private last: { at: number; things: Thing[]; /** Something was done since. */ old: boolean } | null = null;
   private async see(): Promise<Thing[]> {
     // The names of his other tabs are his: they are no part of the program.
-    const row = this.docs, seen = await this.task.elements(), near = (n: (typeof seen)[number]) => row !== undefined && n.role === "tab item" && !!n.at && Math.abs(Math.round(n.at.y / 12) - row) <= 1;
+    const row = this.docs, seen = await this.task.elements(), mine = this.his !== null ? (await this.texts()).texts?.find(t => t.role === "document") : undefined, near = (n: (typeof seen)[number]) => row !== undefined && n.role === "tab item" && !!n.at && Math.abs(Math.round(n.at.y / 12) - row) <= 1;
     // While another tab is in front, what stands there is his: that it is so is known, its words are not read.
     const tabs = seen.filter(near).sort((a, b) => a.at!.x - b.at!.x), his = row !== undefined && tabs.length > 0 && (!this.tab || (tabs[this.tab.at] as { state?: string } | undefined)?.state !== "selected");
-    const nodes = seen.filter(n => !near(n) && !(his && n.role === "text") && !(this.his !== null && this.tells(n.name ?? ""))).map(n => his && n.value !== undefined ? { ...n, value: undefined } : this.his !== null && n.value && /^(document|edit)$/.test(n.role) ? { ...n, value: this.hide(n.value) } : n), byId = new Map(nodes.map(n => [n.id, n]));
+    const nodes = seen.filter(n => !near(n) && !(his && n.role === "text") && !(this.his !== null && this.tells(n.name ?? ""))).map(n => his && n.value !== undefined ? { ...n, value: undefined } : this.his !== null && n.role === "document" ? { ...n, value: typeof mine?.text === "string" ? this.hide(mine.text, mine.look) : "(not read)" } : n), byId = new Map(nodes.map(n => [n.id, n]));
     const groupOf = (n: (typeof nodes)[number]) => { for (let p = n.parent ? byId.get(n.parent) : undefined, i = 0; p && i < 12; p = p.parent ? byId.get(p.parent) : undefined, i++) if (/^(group|tool bar|menu bar|tab|list|tree)$/.test(p.role) && p.name.trim()) return { group: clean(p.name, 60) }; return {}; };
     return nodes.filter(n => n.at && (n.name || n.value)).map(n => ({ k: "", ...groupOf(n), role: n.role, name: clean(n.name, 80), ...((n as { automationId?: string }).automationId ? { id: (n as { automationId?: string }).automationId } : {}), ...((n as { state?: string }).state ? { state: (n as { state?: string }).state } : {}), ...((n as { opens?: boolean }).opens ? { opens: true as const } : {}), ...((n as { size?: [number, number] }).size ? { size: (n as { size?: [number, number] }).size } : {}), ...(n.value !== undefined ? { value: String(n.value).slice(0, 400) } : {}), at: [n.at!.x, n.at!.y], rect: rectOf(n) }));
   }
@@ -618,6 +670,24 @@ export class Stage {
   way(steps: Step[]): Spot[] { const s = steps.findLast(x => "drag" in x || "point" in x); return !s ? [] : "drag" in s ? s.drag : "point" in s ? [s.point] : []; }
   /** The colours at the places a check will look at, to be taken before the steps. */
   async was(plan: Plan): Promise<Array<number[] | null>> { const c = plan.check, way = this.way(plan.steps), p = await this.paper(); if (!p.paper || !way.length || !("ink" in c)) return []; const w = wanted(c.ink, way, c.filled === true); return (await this.paper([...w.ink, ...w.bare].map(s => this.spot(p, s)))).at; }
+  /** What its check has to know of before. */
+  async notes({ check: c }: Plan): Promise<Omit<Start, "texts">> {
+    const out: Omit<Start, "texts"> = {};
+    if ("value" in c) { out.number = await this.numberOf(c.value); out.numbers = await this.numbers(c.value); }
+    if ("size" in c) out.size = (await this.paper()).paper ?? undefined;
+    if ("changes" in c || "opens" in c) { out.there = await this.look(); if ("changes" in c) { const x = this.nowOf(out.there, this.thing(c.changes)); if (x) out.told = sayingOf(x); } }
+    return out;
+  }
+  /** The colours at any places of the screen, inside of the window in front. */
+  async colours(points: number[][]): Promise<Array<number[] | null>> { return (await this.ask<Paper>("paper", { points }, 20_000)).at; }
+  /** Its own window comes back to the front, after another program was at work. */
+  async front(): Promise<void> { await this.send({ type: "focus_app", app: this.app, window: this.window }); await this.settled(); }
+  /** The number that stands there, as the program writes it; `like`: how it has to begin. */
+  async reads(like: string, k?: string): Promise<string | null> {
+    const all = await this.look(), first = k ? this.nowOf(all, this.thing(k)) : undefined, plain = (t: string) => t.replace(/(\d)[,\u00a0\u202f ](?=\d{3})/g, "$1");
+    for (const t of [...first ? [first] : [], ...all]) for (const m of `${t.value ?? ""} ${t.name}`.matchAll(/-?\d+(?:[,\u00a0\u202f ]\d{3})*(?:\.\d+)?(?:e[+-]?\d+)?/gi)) if (plain(m[0]).startsWith(like)) return m[0];
+    return null;
+  }
   /** Whether it is so now, and in words what was read. */
   async is(plan: Plan, start: { size?: number[]; /** How wide the same line is without what is new. */ width?: number; number?: number; numbers?: Map<string, number>; /** All that was there, and what one control said. */ there?: Thing[]; told?: string; texts: string[]; /** What `was(plan)` said before the steps: in a task there is other ink already, and only what changed counts. */ was?: Array<number[] | null> }): Promise<{ yes: boolean; saw: string; measured?: Record<string, unknown> }> {
     const c = plan.check;
@@ -687,7 +757,11 @@ export class Stage {
   private renamed(b: Thing, x: Thing) { let i = 0; while (i < b.name.length && b.name[i] === x.name[i]) i++; return b.role === x.role && i > 3 && b.rect.length > 0 && Math.abs(b.at[0] - x.at[0]) + Math.abs(b.at[1] - x.at[1]) < 6; }
   private readonly used = new Set<string>();
   private appeared(by: string, now: Thing[]) { for (const x of now) if (PRESSABLE.test(x.role) && x.name && !this.covers(x, x) && !this.things.some(b => this.same(b, x) || !b.via && (this.like(b, x) || this.renamed(b, x)))) this.things.push({ ...x, k: this.number(), via: by }); }
-  private nowOf(now: Thing[], t: Thing): Thing | undefined { return now.find(y => this.same(y, t)) ?? now.find(y => this.like(y, t)) ?? now.find(y => y.role === t.role && t.rect.length > 0 && Math.abs(y.at[0] - t.at[0]) + Math.abs(y.at[1] - t.at[1]) < 8); }
+  private nowOf(now: Thing[], t: Thing): Thing | undefined {
+    // "0 characters" is "7 characters" by now: a line that counts is the same line.
+    const bare = (s: string) => s.replace(/\d+(?:[.,:]\d+)*/g, "#"), counts = /\d/.test(t.name) ? now.filter(y => y.role === t.role && bare(y.name) === bare(t.name)) : [];
+    return now.find(y => this.same(y, t)) ?? now.find(y => this.like(y, t)) ?? now.find(y => y.role === t.role && t.rect.length > 0 && Math.abs(y.at[0] - t.at[0]) + Math.abs(y.at[1] - t.at[1]) < 8) ?? (counts.length === 1 ? counts[0] : undefined);
+  }
 
   /** What is different now; what was not there before gets a number, and stands behind what was pressed last. */
   private learnt(plan: Plan, now: Thing[]) {
@@ -789,8 +863,7 @@ export class Stage {
     try {
       await this.into([...plan.before ?? [], ...plan.steps][0]);
       for (const s of plan.before ?? []) await this.step(s);
-      if ("value" in c) { start.number = await this.numberOf(c.value); start.numbers = await this.numbers(c.value); }
-      if ("changes" in c || "opens" in c) { start.there = await this.look(); if ("changes" in c) { const x = this.nowOf(start.there, this.thing(c.changes)); if (x) start.told = sayingOf(x); } }
+      Object.assign(start, await this.notes(plan));
       if (!draws) { const b = await this.is(plan, start); before = b.saw; if (b.yes) return done({ verdict: "partly", say: { is: "before" }, why: "it was so before anything was done, so nothing is proven", saw: b.saw, before, back: await this.back(plan, start) }); }
       if ("width" in c) {
         // The same line without what is new, once: wider than what?

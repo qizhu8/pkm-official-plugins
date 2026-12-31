@@ -2,7 +2,7 @@
 import type { PluginContext } from "@pkm/sdk";
 import { type Manual, manual, manuals } from "./store.js";
 import { namesOf } from "./programs.js";
-import { planOf } from "./split.js";
+import { type Other, planOf } from "./split.js";
 import type { TaskRecord } from "./desktop.js";
 
 export const usable = (m: Manual | null): m is Manual => !!m && m.functions.some(f => f.state === "proven" && planOf(f));
@@ -17,12 +17,20 @@ const says = (goal: string, name: string) => /[\u3400-\u9fff]/.test(name) ? goal
 const exe = (m: Manual) => m.match.find(x => /\.exe$/i.test(x)) ?? m.app;
 /** Only an ordinary task: no table, no page, no way that was asked for. */
 export const ordinary = (r: TaskRecord) => r.kind === "task" && !r.job && !r.web && !r.hands && !r.ways && !THERE.test(r.goal);
-/** The program that is named, in the task or as its only one; null: none, or more than one. */
-export async function meant(ctx: PluginContext, r: TaskRecord): Promise<string | null> {
+/** The program that is named, in the task or as its only one, and the others with a manual that may do a part of it; null: none is. */
+export async function meant(ctx: PluginContext, r: TaskRecord): Promise<{ app: string; others: Other[] } | null> {
   if (!ordinary(r)) return null;
   const all = await manuals(ctx).catch(() => []), goal = r.goal.normalize("NFKC"), apps = r.apps?.map(bare);
   const hits = all.filter(m => names(m).some(n => says(goal, n)) || !!apps?.length && names(m).some(n => apps.includes(n)));
-  return hits.length === 1 && usable(hits[0]) && (!apps?.length || names(hits[0]).some(n => apps.includes(n))) ? exe(hits[0]) : null;
+  const may = (m: Manual) => usable(m) && (!apps?.length || names(m).some(n => apps.includes(n))), [main] = hits;
+  // One he named that has nothing proven is looked at with eyes, and all of it with it.
+  if (!main || !hits.every(may)) return null;
+  return { app: exe(main), others: all.filter(m => m !== main && may(m)).slice(0, 6).map(m => ({ app: exe(m), name: m.name, about: m.about })) };
+}
+/** The installed program he names and of which nothing is known yet: the longest name that stands in his words. */
+export function named(goal: string, all: Array<{ name: string; names?: string[]; exe: string; never?: unknown }>): { name: string; exe: string } | null {
+  const text = goal.normalize("NFKC"), hits = all.filter(p => !p.never).flatMap(p => [p.name, ...p.names ?? []].map(bare).filter(n => n.length > 2 && says(text, n)).map(n => ({ p, n: n.length }))).sort((a, b) => b.n - a.n);
+  return hits.length && new Set(hits.filter(h => h.n === hits[0].n).map(h => h.p.exe.toLowerCase())).size === 1 ? { name: hits[0].p.names?.[0] ?? hits[0].p.name, exe: hits[0].p.exe } : null;
 }
 /** One that was just opened. */
 export const opened = async (ctx: PluginContext, r: TaskRecord, app: string): Promise<boolean> => ordinary(r) && usable(await manual(ctx, app).catch(() => null));
