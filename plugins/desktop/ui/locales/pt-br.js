@@ -124,6 +124,7 @@ PKM.i18n.register("pt-br", {
   "dc.hands.w.dots": "Em pontos",
   "dc.hands.w.outlines": "Contornos, depois preenchidos",
   "dc.hands.w.sketch": "Esboço a lápis",
+  "dc.hands.w.close": "O mais parecido possível",
   "dc.hands.result": "Resultado",
   "dc.jobs.text": "Depois de um trabalho com tabela, o PKM lembra como se faz uma linha: os nomes dos passos, botões e campos, nunca a sua tabela. A próxima tabela do mesmo tipo não precisa de modelo. Isso fica só neste computador.",
   "dc.jobs.step": "{step}: {sign}",

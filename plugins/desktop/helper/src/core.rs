@@ -23,11 +23,16 @@ pub mod note11;
 #[cfg(any(test, feature = "fake"))]
 pub mod paint11;
 #[cfg(any(test, feature = "fake"))]
+pub mod cad;
+#[cfg(any(test, feature = "fake"))]
 pub mod canvas;
 pub mod console;
 pub mod cover;
 pub mod drawings;
 pub mod easel;
+pub mod four;
+pub mod parts;
+pub mod turns;
 pub mod fingers;
 pub mod engine;
 pub mod figures;

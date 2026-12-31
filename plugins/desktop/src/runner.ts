@@ -27,6 +27,7 @@ import { type MoreSpec, ABOUT, canSay, clean, DO_KINDS, readHandoff, readQuestio
 import { kindOf } from "./safety.js";
 import { Talk } from "./talk.js";
 import { answerWithout } from "./seen.js";
+import { again as repeats, goesOnAt, change as changeRoute, keepRoute, forget as forgetRoute, type Route, type Went as Replayed } from "./route.js";
 import { inWords as checksInWords, open as openChecks } from "./checks.js";
 import { canvases } from "./canvas.js";
 import { drawPicture, keepWidths, pictureText, toolsOf, WAYS } from "./picture.js";
@@ -146,9 +147,9 @@ Call exactly one tool each turn:
 - done: the goal is reached or cannot be reached; say in the user's language what you did. A size or number only as the program showed it; not measured: say so.
 - ask_user: only the user knows or decides it. seen: the one value on the screen it is about.
 - handoff: only the user can do it: sign-in, password, code, captcha, admin prompt, a permission, or a step in a blocked app the task really needs. steps: exactly what to do.
-Start programs, files (whole path) and https addresses with the action open, whatever window is active; go to an open window with focus_app. Both bring the window to your screen by themselves: never drag it there. A blocked window in front (often PKM itself in VS Code) does not matter: do nothing in it.
-Use the program's buttons, menus and fields; a console or macro in it only when nothing else does it: the user is asked.
-Ask before you guess an account, a user name or a recipient. Never ask for, write or type a password or code. Never get around a block, an admin prompt or a refusal. Say in the intent when a step sends, posts, pays, deletes or installs: the user reviews those. Do not repeat a failed step unchanged. "Nothing was sent": it did not happen, do it when the screen is right. "May have been sent": never again; look whether it happened, and if you cannot tell, done check. The user may use the computer in between; that is no reason to end. Stop as soon as the goal is reached.`;
+Start programs, files (whole path) and https addresses with the action open, whatever window is active; go to an open window with focus_app. Both bring the window to your screen: never drag it there. A blocked window in front does not matter: do nothing in it.
+Use the program's buttons, menus and fields. Sizes are typed into fields; no console or macro unless nothing else does it, and never ask for one.
+Ask before you guess an account, a user name or a recipient; a file's name and folder you choose, and say. Never ask for, write or type a password or code. Never get around a block, an admin prompt or a refusal. Say in the intent when a step sends, posts, pays, deletes or installs: the user reviews those. Do not repeat a failed step unchanged. "Nothing was sent": it did not happen, do it when the screen is right. "May have been sent": never again; look whether it happened, and if you cannot tell, done check. The user may use the computer in between: no reason to end. Stop as soon as the goal is reached.`;
 
 const N = { type: "number" }, S = { type: "string" };
 const ACTION_SCHEMA = {
@@ -207,6 +208,8 @@ const WINDOW: Glance = { what: "window", maxEdge: 1024 };
 const LARGER: Glance = { what: "window", maxEdge: 1366 };
 
 /** Offered only in a program that tells no names and that nobody knows yet: elsewhere they would cost each call a little. */
+/** A page is another one each time. */
+const BROWSERS = /^(chrome|msedge|firefox|brave|opera|vivaldi|iexplore|arc)(\.exe)?$/i;
 const SURVEY_TOOL: ToolDefinition = { name: "survey", description: "PKM tries all buttons of this window itself and tells what each is and does. Far cheaper than one by one.", parameters: { type: "object", properties: {} } };
 const NAME_TOOL: ToolDefinition = { name: "name_buttons", description: "What the numbered buttons in the picture are called: the word at it, else what its icon means. PKM then presses the harmless ones and tells what they do.", parameters: { type: "object", properties: { names: { type: "object", additionalProperties: S, description: '{"5": "Measure"}' } }, required: ["names"] } };
 const DRAWN = { type: "array", items: { type: "object", properties: { shape: { enum: ["circle", "square", "rectangle", "triangle", "oval"] }, fill: { type: "string", description: "colour inside, or none" }, colour: { type: "string", description: "outline" }, where: { enum: ["left", "right", "top", "bottom"] } } } };
@@ -225,6 +228,7 @@ const PICTURE_TOOL: ToolDefinition = { name: "draw_picture", description: "Draws
   tools: { type: "object", description: "names of controls in this window, when you see them: the pen or brush, its sizes (buttons or one slider), the bucket", properties: { pen: S, sizes: { type: "array", items: S }, fill: S } }, goes_on: { type: "boolean", description: "true: keep what is there and draw only what is missing" } }, required: ["intent", "picture"] } };
 /** In a program without names each message has a picture, which is gone after it: what was read in it is written down at once. */
 const SEEN = { type: "string", description: "what here answers the goal (point 2 of it: \"2: …\")" };
+const GOES_ON = "The user said: keep going. You may use the same amount once more; finish the whole goal.";
 /** Only in a program whose manual is too long to be told whole. */
 const MANUAL_TOOL: ToolDefinition = { name: "manual", description: "Read a page of this program's manual.", parameters: { type: "object", properties: { page: { type: "string", description: "its id, or area:<name>" } }, required: ["page"] } };
 const withSeen = (tools: ToolDefinition[]) => tools.map(t => t.name === "act" || t.name === "look" ? { ...t, parameters: { ...t.parameters as object, properties: { seen: SEEN, ...(t.parameters as { properties: object }).properties } } } as ToolDefinition : t);
@@ -270,7 +274,7 @@ async function seePage(task: DesktopTask): Promise<Page | null> {
 
 /** Run a granted task until it ends. Never throws: failures end the task. */
 export async function runTask(ctx: PluginContext, task: DesktopTask, choice: ModelChoice, lang: "en" | "zh-hans" = "en", kept: { way: Way | null; keep: (way: Way) => void } = { way: null, keep: () => undefined },
-  /** Once, when a program was opened and nothing is done in it yet: true, somebody else did the task. */ taken?: (app: string) => Promise<boolean>): Promise<void> {
+  /** Once, when a program was opened and nothing is done in it yet: true, somebody else did the task. */ taken?: (app: string) => Promise<boolean>, /** The same task was done before: this led to it. */ route: Route | null = null): Promise<void> {
   /** A table: rows are repeated as the first one was done. */
   const lesson = task.record.job?.learn ? new Lesson(task, task.web ?? null, lang, kept.way, kept.keep) : null;
   const asker = task.record.asker;
@@ -545,7 +549,10 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             return "next";
           }
           if (args.status === "done") await writeDown(found).catch(error => ctx.log.warn(`the manual: ${(error as Error).message}`));
+          // All of it was done as before, and it is not what he wanted.
+          if (route && !unfinished && args.status === "failed") await forgetRoute(ctx, route).catch(() => undefined);
           if (args.status === "check") { await task.end("failed", "not sure whether it worked; please check", String(args.summary ?? "")); return "ended"; }
+          if (args.status === "done" && task.trace && !inPage) await routed().catch(error => ctx.log.warn(`the way it went: ${(error as Error).message}`));
           await task.end(args.status === "failed" ? "failed" : "done", args.status === "failed" ? "the agent could not reach the goal" : "done", String(args.summary ?? ""));
           return "ended";
         }
@@ -576,19 +583,57 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
     }
     return outcome;
   };
+  let whole = false;
+  /** The same steps as the last time, without a model; what came of them, for the model that looks at the end. */
+  let sawEnd = false;
+  let unfinished: Replayed | null = null, bridged = 0;
+  const goesAgain = async (r: Route, from = 0): Promise<string> => {
+    const look = async () => {
+      const f = await task.observe({ uiTree: true, settleMs: 0, image: { what: "none" } }), nodes = f.uiTree?.nodes ?? [];
+      task.trace?.saw(nodes, f.foreground.title);
+      return { nodes, title: f.foreground.title, window: (await task.link.request<{ window: number[] } | null>("front", {}, 5000).catch(() => null))?.window ?? [] };
+    };
+    const act = (actions: Array<Record<string, unknown> & { type: string }>, intent: string) => task.act(actions as never, intent, undefined, undefined, true);
+    if (!from) {
+      if (!r.steps[0]?.do.some(d => d.type === "open")) {
+        await look(); await task.program?.(r.app);
+        const o = await act([{ type: "open", app: r.app }], fill(textOf(lang).opens, { app: r.app.replace(/\.exe$/i, "") }));
+        if (o.status !== "completed") return `PKM tried to begin as the last time, but: ${o.reason ?? o.status}.`;
+      }
+      if (task.final) return "";
+    }
+    const went = await task.timed("act", repeats(r, { get final() { return task.final; }, look, act, note: (what, more) => ctx.log.info(`the known way: ${what} ${JSON.stringify(more ?? {})}`) }, from));
+    unfinished = went.why ? went : null;
+    whole = !went.why && !bridged;
+    if (!from || !went.why) { if (!from) r.went.of++; if (!went.why) r.went.ok++; await changeRoute(ctx, r).catch(() => undefined); }
+    const list = (a: number, b: number) => went.steps.slice(a, b).map((s, i) => `${a + i + 1}. ${s}`).join("\n") || "(none)";
+    return !went.why ? `PKM has just repeated by itself ${bridged ? "the rest of the" : `all ${went.of}`} steps that reached this very goal the last time:\n${list(0, went.of)}\nThey were the right ones then. Look at the picture and the elements: when the goal is reached, call done and say what you see there. Only if something is plainly missing or wrong, put that right first.`
+      : `This very goal was reached once before in ${went.of} steps. PKM has just repeated the first ${went.done} of them by itself:\n${list(0, went.done)}\nThen it ended: ${went.why}. Still to do, as it went the last time:\n${list(went.done, went.of)}\nDo step ${went.done + 1} now from what you see, with the same values; do not begin again. PKM then does as many of the rest by itself as it can; what it leaves, you do. Call done only when the whole goal is reached.`;
+  };
+  /** It worked: the way is kept for the next time. One that was repeated as a whole is known already. */
+  const routed = async () => {
+    if (whole || task.record.job || task.web) return;
+    const app = [...task.record.steps].reverse().find(s => s.app)?.app ?? program;
+    if (app && !BROWSERS.test(app)) await keepRoute(ctx, task.trace!, { goal: task.record.goal, app: app.toLowerCase(), name: programName(app), ms: Date.now() - task.record.createdAt, nano: task.record.usage.copilotNanoAiu ?? 0 });
+  };
   try {
     await task.toItsApp().catch(error => ctx.log.warn(`bringing the task's program to the front: ${(error as Error).message}`));
     if (task.final) return;
     const first = await nextFor();
     if (!first) return;
     talk = first;
+    if (route && !lesson && !task.web) {
+      const went = await goesAgain(route);
+      if (task.final) return;
+      told.push(went); want = { why: "review", glance: WINDOW };
+    }
     for (let turn = 0; !task.final; turn++) {
       // Wait while it is not ours to act. The user may have changed anything meanwhile.
       // After they only used the mouse for a moment a picture is needed only if something looks different.
       while (!task.final && task.state !== "running") { want ??= { why: task.waitsForUser ? "went-wrong" : "user", glance: WINDOW }; await task.waitChange(1000); }
       if (task.final) return;
       const more = task.reached();
-      if (more) { if (!more.hard) { if (await task.askMore(more)) continue; return; } await lastWord(more); return; }
+      if (more) { if (!more.hard) { if (await task.askMore(more)) { told.push(GOES_ON); continue; } return; } await lastWord(more); return; }
       const steering = task.takeSteering();
       for (const s of steering) said.push(`“${clean(s, 2000)}”`);
       let frame: Frame, lines: Line[];
@@ -597,7 +642,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         if (task.final) return;
         if (page) {
           lesson?.looked(page);
-          const look = pageLook(page, task.web!.plan.browser, words, [...told, ...(steering.length ? [`The user says: ${steering.map(s => `“${s}”`).join(" ")}`] : []), ...(task.nearLimit() ? ["You have used 80 % of the tokens this task may use. Finish what matters most."] : [])]);
+          const look = pageLook(page, task.web!.plan.browser, words, [...told, ...(steering.length ? [`The user says: ${steering.map(s => `“${s}”`).join(" ")}`] : [])]);
           [told, words] = [[], false];
           const messages = talk.look(look);
           task.setPanelPhase("choosing");
@@ -642,6 +687,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         if (want && want.why !== "went-wrong") { const ok = await may(want); if (ok === null) return; if (!ok) want = null; }
         frame = await task.timed("look", task.observe({ uiTree: true, settleMs, image: want && want.why !== "went-wrong" ? { ...want.glance, ...(want.why === "asked" ? {} : { own: true }) } : { what: "none" }, screen: want?.screen }));
         lines = tree.update(frame.uiTree, frame.foreground.app);
+        task.trace?.saw(frame.uiTree?.nodes ?? [], frame.foreground.title);
         // A program it has not been in: what is known of it, and its learned buttons are in the list from now on.
         if (frame.foreground.app && frame.foreground.app !== program && !frame.foreground.refused && !frame.unread && !frame.elsewhere) {
           if (await knows(frame.foreground.app)) { frame = await task.timed("look", task.observe({ uiTree: "same", image: { what: "none" } })); lines = tree.update(frame.uiTree, frame.foreground.app); }
@@ -675,6 +721,10 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         throw error;
       }
       if (task.final) return;
+      if (route && unfinished && acted && bridged < 8) {
+        const at = goesOnAt(route, unfinished, frame.uiTree?.nodes ?? []);
+        if (at !== null) { bridged++; await task.releaseFrame(); told.push(await goesAgain(route, at)); if (task.final) return; acted = false; want = { why: "review", glance: WINDOW }; continue; }
+      }
       const cut = !!frame.ref && !!want?.glance.at;
       [quiet, part] = [false, null];
       told.push(...task.prove(), ...task.corrected());
@@ -744,6 +794,12 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       looks = call.name === "look" ? looks + 1 : 0;
       switch (call.name) {
         case "done": case "handoff": case "ask_user": case "manual": {
+          // "Please look yourself", without having looked: it looks first.
+          if (call.name === "done" && args.status === "check" && !picture && !sawEnd && !lesson && !task.record.job && !w.refused && task.record.steps.length) {
+            sawEnd = true; want = { why: "asked", glance: WINDOW };
+            outcome = "not ended yet: look at it yourself first; the next message has the picture. Then call done: status done when the goal is reached there, check only for what no picture can show";
+            break;
+          }
           const over = await common(call.name, args);
           if (over === "ended") return;
           if (over === "next") continue;

@@ -16,6 +16,8 @@ export async function copilot() {
   const at = locateRuntime({ sdkPath: "", cliPath: "" }, { home: os.homedir(), pathDirs: (process.env.PATH ?? "").split(path.delimiter), execPath: process.execPath, platform: process.platform, arch: process.arch, moduleUrl: null });
   if (!at) throw new Error("the Copilot CLI is not on this computer (npm install -g @github/copilot)");
   const sdk = await load(at.sdk), home = fs.mkdtempSync(path.join(os.tmpdir(), "cp-"));
+  // The program beside the SDK would start a newer one it has loaded by itself, which may speak another protocol than this SDK.
+  process.env.COPILOT_AUTO_UPDATE = "false";
   const client = new sdk.CopilotClient({ mode: "empty", useLoggedInUser: true, logLevel: "error", baseDirectory: home, workingDirectory: home, ...(at.cli && sdk.RuntimeConnection ? { connection: sdk.RuntimeConnection.forStdio({ path: at.cli }) } : {}) });
   const dispose = async () => { await client.stop().catch(() => undefined); fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 }); };
   try {
