@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0-beta.16
+
+- **What you say while you record stands at the right step, also when the computer was busy.** When it stood still for more than one and a half seconds, a sentence could land at the next step.
+- **A file that never comes no longer holds up the next row.** While a page waited for its server, it answered nothing, and the next step could end with “the page is different here”. PKM now stops the old load first.
+
 ## 0.10.0-beta.15
 
 - **Test your microphone in the bar of a recording** (Voice 0.4.0-beta.14). *Test*, say one sentence, and see how loud you are and what PKM hears. If something is wrong, the bar says what: the microphone, the
