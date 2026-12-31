@@ -32,7 +32,7 @@ const EN = {
   panelPaused: "Paused. Click Resume to go on",
   panelYourTurn: "Your turn",
   /** Between a step and what came of it. */
-  seesOnly: "Sees only: {app}", trying: "Trying the buttons of this program: {n} of {of}", tried: "Tried the buttons of this program: {n} of {of} are known now", onlyLooks: "I stopped: I looked again and again and found nothing I could do.", circles: "I stopped because the same step led to the same place again and again: {what}", seesAll: "Sees the whole screen, as you allowed", panelBefore: "{n} earlier steps", wholeAsk: "May PKM look at your whole screen for this task?", wholeWhy: "Until now it only sees the window it works in. On the whole screen the model also sees your other windows.", wholeYes: "Yes, for this task", wholeNo: "No, only the window",
+  unchecked: "Not checked: {what}.", seesOnly: "Sees only: {app}", trying: "Trying the buttons of this program: {n} of {of}", tried: "Tried the buttons of this program: {n} of {of} are known now", onlyLooks: "I stopped: I looked again and again and found nothing I could do.", circles: "I stopped because the same step led to the same place again and again: {what}", seesAll: "Sees the whole screen, as you allowed", panelBefore: "{n} earlier steps", wholeAsk: "May PKM look at your whole screen for this task?", wholeWhy: "Until now it only sees the window it works in. On the whole screen the model also sees your other windows.", wholeYes: "Yes, for this task", wholeNo: "No, only the window",
   panelResult: ": ", panelCheck: "please check", panelNotDone: "not done",
   working: "PKM is working",
   paused: "PKM is paused",
@@ -264,7 +264,7 @@ const ZH: typeof EN = {
   panelDecision: "等待你决定",
   panelPaused: "已暂停，点“继续”接着做",
   panelYourTurn: "该你了",
-  seesOnly: "只看：{app}", trying: "正在试这个程序的按钮：{n} / {of}", tried: "试过了这个程序的按钮：{of} 个里认识了 {n} 个", onlyLooks: "我看了好几次，还是没找到能做的事，所以停下了。", circles: "同一步反复回到同一个画面，所以我停下了：{what}", seesAll: "看整个屏幕（你已允许）", panelBefore: "前面 {n} 步", wholeAsk: "这个任务可以看你的整个屏幕吗？", wholeWhy: "到现在为止，它只看正在操作的窗口。看整个屏幕时，模型也会看到你的其他窗口。", wholeYes: "可以，仅限这个任务", wholeNo: "不行，只看窗口",
+  unchecked: "没有核对：{what}。", seesOnly: "只看：{app}", trying: "正在试这个程序的按钮：{n} / {of}", tried: "试过了这个程序的按钮：{of} 个里认识了 {n} 个", onlyLooks: "我看了好几次，还是没找到能做的事，所以停下了。", circles: "同一步反复回到同一个画面，所以我停下了：{what}", seesAll: "看整个屏幕（你已允许）", panelBefore: "前面 {n} 步", wholeAsk: "这个任务可以看你的整个屏幕吗？", wholeWhy: "到现在为止，它只看正在操作的窗口。看整个屏幕时，模型也会看到你的其他窗口。", wholeYes: "可以，仅限这个任务", wholeNo: "不行，只看窗口",
   panelResult: "：", panelCheck: "请检查", panelNotDone: "没有完成",
   working: "PKM 正在操作",
   paused: "PKM 已暂停",

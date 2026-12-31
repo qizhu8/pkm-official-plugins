@@ -37,7 +37,8 @@ import { addTo, type Guide, guideOf, keyOf } from "./guide.js";
 import { index as manualFor, learned, lookUp, readLearned, seen as versionSeen } from "./manual.js";
 import { surveyText, Tries } from "./tries.js";
 import { fill, words as textOf } from "./text.js";
-import { tidyActions } from "./tidy.js";
+import { misplaced, tidyActions } from "./tidy.js";
+import { claims, unread } from "./claims.js";
 import { help, toolsFor } from "./ways.js";
 import { TreeView, type Line } from "./tree.js";
 import { callUsage, estimateInput, type Source } from "./usage.js";
@@ -387,6 +388,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       if (wanted.length && !p.all && args.then?.length) return [...out, "so then was not done"].join(". ");
     }
     if (Array.isArray(args.then) && args.then.length) {
+      const no = misplaced(args.then);
+      if (no) return [...out, `then: failed: ${no}`].join(". ");
       const actions = tidyActions(args.then) as unknown as Raw[], early = wanted.length ? null : task.closing(actions as unknown as Action[], view);
       // What this window had to prove is proven; the other checks are about other windows.
       if (early) return [...out, early].join(". ");
@@ -491,10 +494,15 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
     }
   };
   /** What is the same on the screen and in a page. Its outcome for the model; `next`: another item begins; `ended`. */
+  let asksRead = false, seenSince = false;
+  /** What each step was for, also of one that was refused. */
+  const aims: string[] = [];
   const common = async (name: string, args: any): Promise<string | "ended" | "next"> => {
     let outcome = "";
     switch (name) {
-        case "done":
+        case "done": {
+          // The model's own words, before what PKM proved is written below them.
+          const answered = String(args.summary ?? "");
           await task.tellWays();
           if (args.cannot === true && task.record.ways) { task.record.ways.cannot = true; args.status = "failed"; }
           if (lesson) {
@@ -519,6 +527,16 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             if (why === "check" || why === "failed") Object.assign(args, { status: why, summary: textOf(lang).web[why === "check" ? "unseen" : "notSent"] });
             else if (why) { words = true; return why; }
           }
+          // What it set and nobody has read since is no fact: it looks once, then he is told that it was not checked.
+          if (args.status === "done" && !inPage && !lesson && !task.record.job) {
+            const c = claims(answered, { intents: aims, typed: task.entered, stood: task.stood, now: tree.full() }), all = [...c.said, ...c.typed];
+            if (all.length && !asksRead) {
+              asksRead = true; want = { why: "asked", glance: WINDOW };
+              return `not ended yet: ${all.join(", ")}: nobody has read this since it was set. The next message has the picture: name only values that stand there or in the elements (open the field or the properties if you need them); for any other say “I set …; not checked”`;
+            }
+            const open = [...c.said, ...(seenSince ? [] : c.typed)];
+            if (open.length && !/not checked|没有核对|未核对/i.test(String(args.summary))) args.summary = `${String(args.summary).trim()}\n${fill(textOf(lang).unchecked, { what: open.join(", ") })}`;
+          }
           // Of a job only this item is over; the next one starts afresh.
           if (task.record.job && task.record.job.only === undefined) {
             if (!(await task.itemEnds(args.status === "failed" ? "failed" : args.status === "check" ? "check" : "done", args.status === "done" ? "" : String(args.summary ?? "")))) return "ended";
@@ -530,6 +548,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           if (args.status === "check") { await task.end("failed", "not sure whether it worked; please check", String(args.summary ?? "")); return "ended"; }
           await task.end(args.status === "failed" ? "failed" : "done", args.status === "failed" ? "the agent could not reach the goal" : "done", String(args.summary ?? ""));
           return "ended";
+        }
         case "manual":
           outcome = await lookUp(ctx, program, String(args.page ?? ""));
           break;
@@ -658,7 +677,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       if (task.final) return;
       const cut = !!frame.ref && !!want?.glance.at;
       [quiet, part] = [false, null];
-      told.push(...task.prove());
+      told.push(...task.prove(), ...task.corrected());
       if (want?.why === "asked" && !frame.ref) told.push("No picture: no window of the task is in front. Open or focus one.");
       if (!task.present()) { await task.idlePause(); continue; }
       wasThere = shown = frame.foreground.app;
@@ -693,6 +712,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       });
       want = null;
       told = [];
+      if (picture && !ids) seenSince = true;
       task.setPanelPhase("choosing");
       let result: ChatResult;
       const jpeg = ids ? ids.jpeg : picture ? task.jpeg : undefined;
@@ -801,6 +821,10 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         }
         case "act": {
           note(args.seen);
+          aims.push(String(args.intent ?? ""));
+          const no = misplaced(args.actions);
+          if (no) { outcome = `failed: ${no}`; break; }
+          seenSince = false;
           const actions = (tidyActions(args.actions) as unknown as Raw[]).map(a => a.type === "open" && PAGES.has(String(a.target)) ? { ...a, title: PAGES.get(String(a.target)) } : a), intent = String(args.intent || `Do: ${actions.map(a => a?.type).join(", ")}`).slice(0, 300);
           if (lesson && actions.length) {
             if (typeof args.next === "string") task.record.next = clean(args.next, 200);
