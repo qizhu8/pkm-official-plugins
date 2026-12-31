@@ -1273,6 +1273,14 @@ fn digest_of(file: &std::path::Path) -> Option<String> {
     Some(format!("{size:x}-{:016x}{:016x}", a.finish(), b.finish()))
 }
 
+/// The icons that this shows are there before it is drawn. Gives back the one of the bar.
+fn icons_of(shared: &Arc<Shared>, p: &Value) -> Value {
+    let rows = p["rows"].as_array().into_iter().flatten();
+    let all: Vec<String> = [&p["icon"]].into_iter().chain(rows.flat_map(|r| r["icons"].as_array().into_iter().flatten().chain(r["items"].as_array().into_iter().flatten().map(|i| &i["icon"])))).filter_map(|v| v.as_str().map(str::to_string)).collect();
+    if !all.is_empty() { core::icons::load(&all, |id| shared.desktop.try_lock().ok().map(|d| d.program_icon(id))); }
+    p["icon"].clone()
+}
+
 fn open_program(shared: &Arc<Shared>, p: &Value) -> Result<Value, String> {
     let (id, blocked, allowed) = (p["entry"].as_str().unwrap_or(""), strings(&p["blocked"]), strings(&p["allowed"]));
     let mut desktop = lock(&shared.desktop);
@@ -1349,7 +1357,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         // After `off` a late one must not bring the panel back.
         "panel" if !shared.shown.load(Ordering::SeqCst) => Err("the panel belongs to a session, and none is shown now".into()),
-        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "sees": p["sees"], "steps": p["steps"], "tools": p["tools"], "part": p["part"], "short": p["short"], "copy": p["copy"], "trail": p["trail"] })).map(|()| json!({ "shown": true })),
+        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "sees": p["sees"], "steps": p["steps"], "tools": p["tools"], "part": p["part"], "short": p["short"], "copy": p["copy"], "trail": p["trail"], "icon": icons_of(shared, p) })).map(|()| json!({ "shown": true })),
         // What the page looks like now, for the list on this screen; it is kept nowhere.
         "panel.picture" if !shared.shown.load(Ordering::SeqCst) => Err("the list belongs to a session, and none is shown now".into()),
         "panel.picture" => match p["data"].as_str() {
@@ -1365,6 +1373,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             if let Ok(desktop) = shared.desktop.try_lock() {
                 shared.arrange(desktop.as_ref());
             }
+            icons_of(shared, p);
             shared.overlay.card(p).map(|()| json!({ "shown": true }))
         }
         "check" => shared.overlay.check(p).map(|()| json!({ "drawn": true })),
@@ -1499,6 +1508,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         "paint.read" => paint::read(shared, p),
         "paint.canvas" => paint::canvas(shared),
+        "paint.again" => paint::again(shared, p),
         "paint.tools" => paint::tools(shared, p),
         "paint.compare" => paint::compare(shared, p),
         "paint.draw" => {
@@ -1594,7 +1604,29 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             Ok(json!({ "app": window.app, "title": if refused.is_some() { "" } else { window.title.as_str() }, "own": window.own, "refused": refused, "front": front, "scale": screen, "chain": chain }))
         }
         // The user chooses a program (ui/programs.js). The shell takes its time: nothing else waits for it.
-        "programs.list" => { let all = lock(&shared.desktop).programs(); let (b, a) = (strings(&p["blocked"]), strings(&p["allowed"])); Ok(json!({ "programs": all.iter().map(|x| core::programs::told(x, &b, &a)).collect::<Vec<_>>() })) }
+        "programs.list" => {
+            let desktop = lock(&shared.desktop);
+            let mut all = desktop.programs();
+            // Programs without an entry that he picked as a file once: those that are still at their place.
+            for id in strings(&p["files"]) {
+                if core::open::is_program(&id) && !all.iter().any(|x| x.path.eq_ignore_ascii_case(&id) || x.id.eq_ignore_ascii_case(&id)) && desktop.is_folder(&id) == Some(false) {
+                    let exe = id.rsplit(['\\', '/']).next().unwrap_or("").to_string();
+                    all.push(core::programs::Program { name: exe[..exe.len() - 4].to_string(), exe, path: id.clone(), id, store: false });
+                }
+            }
+            let (b, a) = (strings(&p["blocked"]), strings(&p["allowed"])); Ok(json!({ "programs": all.iter().map(|x| core::programs::told(x, &b, &a)).collect::<Vec<_>>() })) }
+        // What he typed or pasted is a path: the program there, or those of the folder.
+        "programs.at" => {
+            let Some(path) = core::portable::path_of(p["path"].as_str().unwrap_or(""), |n| std::env::var(n).ok()) else { return Some(Ok(json!({ "path": null, "programs": [] }))) };
+            let desktop = lock(&shared.desktop);
+            let all = match desktop.folder(&path) {
+                Some(all) => core::portable::choose(&path, all),
+                None if core::open::is_program(&path) && desktop.is_folder(&path) == Some(false) => { let exe = path.rsplit('\\').next().unwrap_or("").to_string(); vec![core::programs::Program { id: path.clone(), name: exe[..exe.len() - 4].into(), exe, path: path.clone(), store: false }] }
+                None => Vec::new(),
+            };
+            let (b, a) = (strings(&p["blocked"]), strings(&p["allowed"]));
+            Ok(json!({ "path": path, "programs": all.iter().map(|x| { let mut v = core::programs::told(x, &b, &a); v["inside"] = json!(x.path.strip_prefix(&path).unwrap_or("").trim_start_matches('\\')); v }).collect::<Vec<_>>() }))
+        }
         "programs.use" => { crate::core::open::choose(&p["programs"], true); Ok(json!({})) }
         "programs.icon" => Ok(lock(&shared.desktop).program_icon(p["entry"].as_str().unwrap_or("")).and_then(|i| png_of(&i)).map_or(Value::Null, |d| json!({ "data": d }))),
         // He takes his time: what else is asked, Stop too, does not wait for it.

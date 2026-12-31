@@ -10,7 +10,7 @@ import type { Manual } from "./store.js";
 export const WAYS = ["dots", "outlines", "sketch"] as const;
 /** Names of the program's own controls. `sizes`: buttons, or one slider. */
 export interface Tools { pen?: string; sizes?: string[]; fill?: string }
-export interface Wish { /** A file on this computer (png, jpeg). */ picture: string; way?: typeof WAYS[number]; seconds?: number; tools?: Tools; /** What is on the paper stays; only what is missing is drawn. */ goesOn?: boolean; seed?: number }
+export interface Wish { /** A file on this computer (png, jpeg), or one that the helper of this task has already. */ picture: string | { kept: number }; way?: typeof WAYS[number]; seconds?: number; tools?: Tools; /** What is on the paper stays; only what is missing is drawn. */ goesOn?: boolean; seed?: number }
 export interface Drawn { ok: boolean; why?: string; /** Of 100; a sketch has its brightness and its contours instead. */ like?: number; /** The most that this program's colours allow. */ most?: number; bright?: number; lines?: number; /** Places that stayed bare. */ bare?: number; strokes?: number; seconds?: number; way?: string; colours?: number; pens?: number; app?: string; /** The user took the mouse so often. */ taken?: number }
 
 /** What its manual says: the proven functions that draw, choose a size and fill, by their role, never by their names. */
@@ -28,20 +28,23 @@ type Clicks = number[][];
 interface Has { colours: Array<{ rgb: number[]; clicks: Clicks }>; pens?: Array<{ width?: number; clicks: Clicks }>; fill?: Clicks }
 export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual | null = null): Promise<Drawn> {
   const { link } = task, seconds = Math.min(3600, Math.max(5, Math.round(wish.seconds ?? 30))), way = wish.way ?? "dots", tools = { ...toolsOf(manual), ...wish.tools };
-  let app: string | undefined, taken = 0;
+  let app: string | undefined, taken = 0, again = 0;
   try {
     if (!(WAYS as readonly string[]).includes(way)) throw new Error(`way: ${WAYS.join(", ")}`);
-    const { picture } = await link.request<{ picture: number }>("paint.read", { path: wish.picture }, 30_000);
+    const picture = typeof wish.picture === "string" ? (await link.request<{ picture: number }>("paint.read", { path: wish.picture }, 30_000)).picture : wish.picture.kept;
     if (!(await task.myTurn())) throw new Error("the task is over");
     const place = await link.request<{ canvas: number[]; app: string }>("paint.canvas", {}, 20_000), has = await link.request<Has>("paint.tools", { canvas: place.canvas }, 20_000);
     app = place.app;
     if (!has.colours.length) throw new Error("no palette is seen in this window: small fields in different colours beside the paper");
-    const all = tools.pen || tools.sizes?.length || tools.fill ? (await task.elements()).filter(n => n.name && n.at) : [];
-    const find = (name: string) => { const n = all.find(e => e.name.trim().toLowerCase() === name.trim().toLowerCase()); if (!n) throw new Error(`nothing called “${name}” is in this window. It has: ${all.map(e => e.name.trim()).filter(Boolean).slice(0, 60).join(", ")}`); return n; };
-    const spot = (name: string, part = .5): Clicks => { const n = find(name), at = n.at!, [w, h] = (n as { size?: [number, number] }).size ?? [0, 0], c = w >= h ? { x: at.x + w * (part - .5), y: at.y } : { x: at.x, y: at.y - h * (part - .5) }; return [[Math.round(c.x), Math.round(c.y), 150]]; };
-    const pen = tools.pen ? spot(tools.pen) : [], sizes = (tools.sizes ?? []).flatMap(s => find(s).role === "slider" ? [.04, .15, .35, .7].map(p => spot(s, p)) : [spot(s)]);
-    if (sizes.length || pen.length) has.pens = sizes.length ? sizes.map(s => ({ clicks: [...pen, ...s] })) : [{ clicks: pen }];
-    if (tools.fill) has.fill = spot(tools.fill);
+    /** Pens and bucket where they are now. */
+    const others = async (): Promise<Pick<Has, "pens" | "fill">> => {
+      const all = tools.pen || tools.sizes?.length || tools.fill ? (await task.elements()).filter(n => n.name && n.at) : [];
+      const find = (name: string) => { const n = all.find(e => e.name.trim().toLowerCase() === name.trim().toLowerCase()); if (!n) throw new Error(`nothing called “${name}” is in this window. It has: ${all.map(e => e.name.trim()).filter(Boolean).slice(0, 60).join(", ")}`); return n; };
+      const spot = (name: string, part = .5): Clicks => { const n = find(name), at = n.at!, [w, h] = (n as { size?: [number, number] }).size ?? [0, 0], c = w >= h ? { x: at.x + w * (part - .5), y: at.y } : { x: at.x, y: at.y - h * (part - .5) }; return [[Math.round(c.x), Math.round(c.y), 150]]; };
+      const pen = tools.pen ? spot(tools.pen) : [], sizes = (tools.sizes ?? []).flatMap(s => find(s).role === "slider" ? [.04, .15, .35, .7].map(p => spot(s, p)) : [spot(s)]);
+      return { ...(sizes.length || pen.length ? { pens: sizes.length ? sizes.map(s => ({ clicks: [...pen, ...s] })) : [{ clicks: pen }] } : {}), ...(tools.fill ? { fill: spot(tools.fill) } : {}) };
+    };
+    Object.assign(has, await others());
     const end = Date.now() + seconds * 1000;
     for (let goesOn = wish.goesOn === true; ;) {
       const left = Math.max(5, Math.round((end - Date.now()) / 1000)), r = await link.request<Record<string, any>>("paint.draw", { picture, canvas: place.canvas, way, seconds: left, tools: has, seed: wish.seed ?? 1, goesOn }, (left + 90) * 1000);
@@ -53,6 +56,17 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
         if (now && now.canvas.some((v, i) => Math.abs(v - place.canvas[i]) > 3) && !goesOn && taken === 1) place.canvas = now.canvas;
         goesOn = true;
         continue;
+      }
+      // Its bars went to another place, or the paper did: a look where all of it is now, and on with what is missing.
+      if (r.status === "failed" && /no longer seen/.test(String(r.why)) && again < 3 && Date.now() < end - 3000) {
+        again++;
+        const now = await link.request<{ canvas: number[] }>("paint.again", { canvas: place.canvas }, 20_000).catch(() => null), there = now && await link.request<Has>("paint.tools", { canvas: now.canvas }, 20_000).catch(() => null);
+        if (now && there?.colours.length) {
+          place.canvas = now.canvas; has.colours = there.colours;
+          Object.assign(has, await others());
+          goesOn = true;
+          continue;
+        }
       }
       if (r.status !== "done") throw new Error(r.why ?? r.status);
       const { like, most, bright, lines, bare, strokes, seconds: took } = r;

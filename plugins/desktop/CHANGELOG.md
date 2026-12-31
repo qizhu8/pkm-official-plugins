@@ -7,9 +7,19 @@
   opened from there in the last version; now it can.
 - **Your programs as a dock**, with their icons. The ring shows how much is proven, a dot that the program is open now. Drag them into your order, right-click to rename or take one out,
   **+** to learn a new one.
+- **One manual, one real program.** A manual belongs to the program at its place on your computer, not to a file name. If it was moved or removed, the dock shows a sign and asks once which
+  program it is now; PKM never takes another one by itself.
 - **One box for a task.** Name a program that PKM has a User manual of, or click it in the dock, and it is used; × leaves it out.
 - **Draw a picture in any drawing program**: a task that names a picture file draws it stroke by stroke with the mouse and compares the result with the file. PKM finds paper and colours by
   looking and measures the pens on the paper. It says how alike the result is, and how alike it could be at most with the colours of that program. If you take the mouse, it goes on afterwards.
+- **What came of everything can be read from elsewhere.** The tool `desktop_results` lists the newest attempts (programs learned, what you showed, tasks, Showroom runs) and gives the *Copy
+  result* text of one. It only reads; accounts, mail addresses, paths, file names and typed text are taken out, and there are no pictures. Another computer needs your permission in Portal
+  Connections, once.
+- **Copy link**: right-click an attempt or a task, a program or a function (or ⋯). The link says only which computer and which one, no name and no text. Clicked on this computer it opens that
+  run or that page; on another of your computers (both marked as yours, both with this version) it shows its text, read there. An agent takes the pasted link as it is.
+- *Copy result* is in the same menu for every kind of attempt, without accounts, paths, file names and typed text.
+- **A start that fails is no longer lost**: it is in that list with its reason, also when PKM ended before anything was written.
+- *Copy result* of something you showed no longer holds the title of the program's window.
 
 ## 0.7.0-beta.22
 

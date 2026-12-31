@@ -53,6 +53,17 @@ test("he takes the mouse in the middle: it stops at once, and goes on afterwards
   assert.ok(r.off < 30, `${r.off} of 255 from the picture`);
 });
 
+test("its bars go to another place in the middle: PKM looks where paper and colours are now, and goes on with what is missing", { skip, timeout: 60_000 }, async t => {
+  const r = await asked(t, 14, [(at, names) => draws(at, { seconds: 9, tools: { sizes: names.slice(0, -1) } }), done], async env => {
+    await env.until(env.taskId, x => x.steps.some(s => s.intent === "Draw the hills"));
+    await new Promise(r => setTimeout(r, 3500));
+    await env.helper().request("sim.scene", { show: "rearranged", dx: 0, dy: 48 });
+  });
+  assert.equal(r.task.state, "done", r.task.reason);
+  assert.match(r.heard[1], /done, the whole picture is there/);
+  assert.ok(r.off < 30, `${r.off} of 255 from the picture`);
+});
+
 test("a file that is no picture, or a window without colours, is said and nothing is drawn", { skip, timeout: 60_000 }, async t => {
   const r = await asked(t, 13, [() => draws("/nowhere/x.png"), (at, _n, said) => { assert.match(said, /the picture cannot be read/); return { name: "done", arguments: { status: "failed", summary: "The file is not there." } }; }]);
   assert.equal(r.task.state, "failed");

@@ -4,7 +4,7 @@
 pub const TILE: usize = 32;
 
 /// A top-down BGRA image.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Bgra {
     pub width: usize,
     pub height: usize,

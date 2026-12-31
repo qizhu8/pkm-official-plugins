@@ -89,6 +89,16 @@
       }
     }
   },
+  "permissions": {
+    "network": {
+      "allow": [
+        "*.wikipedia.org",
+        "commons.wikimedia.org",
+        "upload.wikimedia.org",
+        "thumb.wikimedia.org"
+      ]
+    }
+  },
   "privileges": [
     "process",
     "desktop",
@@ -1028,6 +1038,40 @@
           "required": []
         },
         "readOnly": true
+      },
+      {
+        "name": "desktop_results",
+        "description": "What came of everything Desktop Control did on this computer: programs it learned, what the user showed it, tasks, Showroom runs, and starts that failed. Without arguments the newest 20, each {id, kind, program, result, at, version}; since: only those that began later; id: everything about that one, the same text as its Copy result; it also takes a link the user pastes (pkm://desktop/<computer>/…), of an attempt or a place in the User manuals. If you are not on the computer in the link, call this tool there: Portal's mcp_call with that <computer> as context_id. Accounts, mail addresses, paths, file names and typed text are taken out; no pictures.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "One id from the list, or a link pkm://desktop/… as it is"
+            },
+            "since": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "description": "A time such as 2026-01-31T18:00:00Z, or milliseconds"
+            }
+          },
+          "required": []
+        },
+        "readOnly": true
+      }
+    ],
+    "links": [
+      {
+        "authority": "desktop",
+        "title": "A run of Desktop Control, or a place in its User manuals",
+        "pattern": "pkm://desktop/<computer>/<kind>/<id>",
+        "invalidateOn": [
+          "desktop.learn.changed",
+          "desktop.show.changed",
+          "desktop.task.ended"
+        ]
       }
     ],
     "views": [
@@ -1670,16 +1714,17 @@
   },
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
-    "bin/win32-x64/pkm-desktop-helper.exe": "149bde222a76aa64c2559103ea0d0e5e4f2a4d47f37da4cf3347bc9ed2cc8666",
-    "dist/index.js": "11b003f3e98a2c0c5ea3b27f5e095f4098b1fd2cb9fb2446c276bf038bd0ad32",
-    "ui/app.js": "6f6383c33a6ab3e062cc26a744b7a0aff6efb672ef65bb6b22aebac02c67df0d",
-    "ui/dock.js": "43a3654683a4aafce3e5d6260a5ee03493bc7b41887a84a8dc7414f507625f7a",
-    "ui/index.html": "adf1d1d10ee399233b3f4d4178c40ac375145348f3fc92c50956fe33851043c9",
-    "ui/known.js": "9329398376c186d50b4606abf72fa829f1e9069f492f39e8fde741f99f4a4cc4",
+    "bin/win32-x64/pkm-desktop-helper.exe": "66e4f127fd0b6d2490caf3606552d0aa406a615ea4152f1450e3e9ef5c93e634",
+    "dist/index.js": "6498d221cb401f5e0499e5793a8ac6a69a629e37abf919cdd191ba8774438f09",
+    "ui/app.js": "776d7d83f7c90616126c7c375a462f0cd9c05ac1046a83e333db38ca4d28224d",
+    "ui/dock.js": "b0fb806760484a8a7d48c8b8fd8129d2d20e19ad5ae8589ec2ee13452156c6cd",
+    "ui/index.html": "33446c98aaba44b7fdf43e4c5f251bc3e794dc929b6de1409c932279f4195355",
+    "ui/known.js": "253f9ceb26bfe7a9a99c05892f8a87d31d6a2bd9906ecf334fc362a42d091387",
     "ui/learn.js": "d01d7f0724bd34ea24a5dad6d7ff18ea14924e9c0d52ecf8f9c2adb00a7a7c5e",
+    "ui/links.js": "21dd304ce1137cc94bd05369f392fee7da1cb6650de896bffc53d08177227d5b",
     "ui/locales/ar.js": "008fcc9a3b1ef84fa7e03023ab893e70f4182d275c94bc64db78d9cbceb99523",
     "ui/locales/de.js": "e5868359279c5fda7e19be6f8e45e12525d9451a8edc22011d1244f3a44d0d02",
-    "ui/locales/en.js": "48da02287b28e823394ec56c4b56f8d1262c1f6cb9ff8823a90977d0175a2526",
+    "ui/locales/en.js": "4c226eca50333c7f2f50ea39a9216c6e344889bd1630999a0654643a1024c908",
     "ui/locales/es.js": "95c3b7e24d6ed153142226c87f719168b962ed6dae175142ddb53d9b01f4807a",
     "ui/locales/fr.js": "615ee806045ddcd89095ea54d2d693252c099b28e0be266bd30e8d00241eb565",
     "ui/locales/it.js": "9b5c2210cfcee093be72e6322901da6e8f9f0edad221c0f7dd79c0313900e914",
@@ -1687,17 +1732,17 @@
     "ui/locales/ko.js": "20922c4a5c78666f276beebf0d294775146ddb14c5003db1a3e8f2e5888528ab",
     "ui/locales/pt-br.js": "5ef62b5685597daafeab6cbc332a6288b9db0bd37cb64700d1cda5f9ae910a1e",
     "ui/locales/ru.js": "dcaddd69047e8cce2de0864e73673c2a84860bc6187c9151a4a647f7c0429c51",
-    "ui/locales/zh-hans.js": "d996c406d98df8fa0b029860b6fe957571ef9ce80b0f93d45680a96ded5dc672",
+    "ui/locales/zh-hans.js": "59cf8525957417f89dfaf4b3b1c4fa9fe6ce105c68641593d08244f908a4acaf",
     "ui/loop.js": "04920ef89d98024f58d325d89344e564d118246ffb837dbee492aeca91411cb3",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",
     "ui/pkm-ui/pkm-ui.js": "f5c79f2e64bccd5e8cc5978050f0c17785af82ebc0031b4b1a153a9e2f9e58dc",
-    "ui/programs.js": "c445bf2390be7f9a46eeea2d21d73c9fa23e35f9323b8978c855a2ab0c992318",
+    "ui/programs.js": "a26a702db572d14ccb4d4af8aacf1372f1d600ddf126817ee5961a9f2dd8efc4",
     "ui/room.js": "2e435b7e66f0707b7a4c47c1978b8d9f0c2209c934351fd3fc88605e3b21032f",
     "ui/seen.js": "8066821794cc29aa65418a32d04c771c7caad95169e4db00e605ebdcf8718aae",
-    "ui/show.js": "2df5e8acdfca1096df7fea79298ab7541465dbce9187687faccceaa56bc8441f",
+    "ui/show.js": "08772c4329fe193ec7948d4120250ab13dfd4437411e26eb9bf6b2e4a37c5056",
     "ui/tip.js": "77acb9b0d2901829ee9073b905d088caaba3513ec5b6264896831a20894cd081",
-    "ui/tree.js": "1c32cad413de350706d6c1bd1126030b334d265297d39c7baf50e24977f1a2bb"
+    "ui/tree.js": "eb78df3555fded6245c5fa45a2996057c414f77839fbfd75062eabf14689acb7"
   }
 }

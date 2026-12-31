@@ -253,7 +253,7 @@ fn join(a: Rect, b: Rect) -> Rect {
 
 fn shift(step: &mut Ink, dx: i32, dy: i32) {
     match step {
-        Ink::Round { rect, .. } | Ink::Icon { rect, .. } | Ink::Line { rect, .. } | Ink::Picture { rect, .. } => (rect.x, rect.y) = (rect.x + dx, rect.y + dy),
+        Ink::Round { rect, .. } | Ink::Logo { rect, .. } | Ink::Icon { rect, .. } | Ink::Line { rect, .. } | Ink::Picture { rect, .. } => (rect.x, rect.y) = (rect.x + dx, rect.y + dy),
         Ink::Arrow { x, y, .. } | Ink::Ring { x, y, .. } => (*x, *y) = (*x + dx, *y + dy),
         Ink::Path { points, .. } => points.iter_mut().for_each(|p| *p = (p.0 + dx, p.1 + dy)),
     }

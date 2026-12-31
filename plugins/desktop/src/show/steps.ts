@@ -421,7 +421,7 @@ export interface Param { key: string; was: string; ask: boolean; example: string
 export interface Recording {
   schema: "pkm.desktop.record/v1"; /** His own from the first moment. */ privacy: "private"; id: string; title: string; clock: "epoch-ms"; /** His language then: what PKM calls things until he does. */ lang?: "en" | "zh";
   program: { exe: string; product?: string; version?: string; maker?: string; window: string };
-  startedAt: number; endedAt?: number; ended?: string; pauses: Array<{ from: number; to?: number; why: Why }>;
+  /** The version of Desktop Control. */ plugin?: string; startedAt: number; endedAt?: number; ended?: string; pauses: Array<{ from: number; to?: number; why: Why }>;
   steps: Step[]; notes: Note[];
   /** Where a new function begins: the ids of those steps, as he left it; and what each is called, by its first step. */ cuts?: string[]; names?: Record<string, string>;
   inputs?: Record<string, { name?: string; ask?: boolean }>;

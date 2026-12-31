@@ -1,6 +1,7 @@
 /** Whether a task is one for a program whose manual has proven functions: then they are taken by themselves, wherever the task comes from. */
 import type { PluginContext } from "@pkm/sdk";
 import { type Manual, manual, manuals } from "./store.js";
+import { namesOf } from "./programs.js";
 import { planOf } from "./split.js";
 import type { TaskRecord } from "./desktop.js";
 
@@ -8,8 +9,8 @@ export const usable = (m: Manual | null): m is Manual => !!m && m.functions.some
 const bare = (s: string) => s.toLowerCase().normalize("NFKC").replace(/\.exe$/, "").trim();
 /** What stands in its own window already is meant: that is looked at with eyes, not begun on a new sheet. */
 const THERE = /\b(this|these|current(ly)?|existing|open(ed)?|already|selected|my) (picture|image|drawing|photo|document|file|text|note|window|tab)\b|(这|现在|当前|已有|打开的|选中的|我的)[^，。,.]{0,6}(图|画|照片|文档|文件|文字|窗口|标签)/i;
-/** Names of a program as whole words; Chinese has no spaces. */
-const names = (m: Manual) => [...new Set([m.name, m.app, ...m.match].map(bare).filter(n => n.length > 1))];
+/** Names of a program, his own too, as whole words; Chinese has no spaces. */
+const names = (m: Manual) => [...new Set([m.name, m.app, ...m.match, ...namesOf(m)].map(bare).filter(n => n.length > 1))];
 const says = (goal: string, name: string) => /[\u3400-\u9fff]/.test(name) ? goal.includes(name) : new RegExp(`(^|[^\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "iu").test(goal);
 
 /** As Windows starts it. */

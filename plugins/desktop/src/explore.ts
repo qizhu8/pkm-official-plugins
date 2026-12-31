@@ -21,7 +21,7 @@ import { callUsage, estimateInput } from "./usage.js";
 export type Mode = "own" | "with";
 export interface Item { id: string; name: string; zh?: string; area: string; expect: string; state: "expected" | "trying" | "proven" | "partly" | "absent" | "not-tried" | "blocked"; why?: string; saw?: string; ms?: number; tries: number; by?: By; /** The reason for a person; `why` is the technical one. */ say?: Say; /** What this run did to it: proven for the first time, or once more in a new version. */ is?: "new" | "confirmed" }
 export interface Session {
-  id: string; app: string; title: string; mode: Mode; state: "asks" | "opens" | "looks" | "reads" | "thinks" | "tries" | "done" | "stopped" | "failed"; why?: string; startedAt: number; endedAt?: number; taskId: string;
+  id: string; /** The version of Desktop Control. */ plugin?: string; app: string; title: string; mode: Mode; state: "asks" | "opens" | "looks" | "reads" | "thinks" | "tries" | "done" | "stopped" | "failed"; why?: string; startedAt: number; endedAt?: number; taskId: string;
   /** In nano credits, as everywhere. */ limit: number; spent: number; calls: number; /** The provider does not say what it cost. */ unpriced?: true; model?: string;
   things: number; /** Proven when it began, and what this run added; `known`: the look of the last time was good. */ before: number; fresh: number; confirmed: number; known?: true; look?: true; /** Credits for each function proven for the first time. */ each?: number; /** Of all harmless controls, how many a proven function uses, how many were tried at all, and which nobody used. */ cover?: Cover & { tried: number }; /** A small task to try it with. */ example?: { en: string; zh?: string }; /** Where nothing was tried yet, for him to choose. */ next?: string[]; /** Two ways did not work: only when he says so. */ given?: number;
   items: Item[]; /** What is needed to repair it: names, never pictures. */ log: Array<Record<string, unknown>>;
@@ -46,7 +46,7 @@ export class Explorer {
     this.stage.say = (what, more) => this.note(what, more);
     this.about = o.about ?? "";
     this.reader = new Reader(ctx, (what, more) => this.note(what, more), () => task.final, o.readMs);
-    this.session = { id: randomUUID(), app: o.app, title: o.title, mode: o.mode ?? "own", state: "asks", startedAt: Date.now(), taskId: task.id, limit: o.limit, spent: 0, calls: 0, things: 0, before: 0, fresh: 0, confirmed: 0, ...(o.look ? { look: true as const } : {}), items: [], log: [], model: model.label };
+    this.session = { id: randomUUID(), plugin: ctx.manifest.version, app: o.app, title: o.title, mode: o.mode ?? "own", state: "asks", startedAt: Date.now(), taskId: task.id, limit: o.limit, spent: 0, calls: 0, things: 0, before: 0, fresh: 0, confirmed: 0, ...(o.look ? { look: true as const } : {}), items: [], log: [], model: model.label };
   }
   private readonly about: string;
   private readonly reader: Reader;
@@ -97,7 +97,7 @@ export class Explorer {
       // Where everything is, is known now, whatever becomes of the trials.
       await learn(this.ctx, s.app, { name: s.title, match: [...new Set([s.app, this.stage.app])], ...v });
       await setData(this.ctx, s.app, { elements: this.stored(), looked: { at: Date.now(), ...v, lang: Intl.DateTimeFormat().resolvedOptions().locale } });
-      if (s.mode === "with" && other) await other.begin(s, this.stage, this.frame()); else if (!s.look) { await this.own(paper); if (!this.task.final) await this.stage.normal().catch(() => undefined); }
+      if (s.mode === "with" && other) await other.begin(s, this.stage, this.frame()); else if (!s.look) { await this.own(paper); if (!this.task.final) await this.stage.normal().catch(() => undefined); if (!this.task.final) await this.stage.leaveTab().catch(() => undefined); }
       await this.sum();
       const proven = s.items.filter(i => i.state === "proven").length;
       s.endedAt = Date.now();
@@ -374,6 +374,6 @@ class Limit extends Error { constructor() { super("limit"); } }
 export function copyOf(session: Session, plugin: string): string {
   const s = masked(session);
   const n = (state: Item["state"]) => s.items.filter(i => i.state === state).length;
-  return [`PKM Desktop Control ${plugin}: learn ${s.title} (${s.app})`, `${s.state}${s.why ? ` (${s.why})` : ""}. ${n("proven")} of ${s.items.length} proven, ${n("partly")} not seen, ${n("absent")} not there, ${n("not-tried")} not tried, ${n("blocked")} could not be done. New ${s.fresh}, confirmed ${s.confirmed}, before ${s.before}${s.cover ? `. ${s.cover.used} of ${s.cover.of} buttons used, ${s.cover.tried} tried; by level ${s.cover.levels.map(l => `${l.used}/${l.of}`).join(", ")}` : ""}${s.each !== undefined ? `, ${s.each.toFixed(3)} credits for each new one` : ""}. ${(s.spent / NANO).toFixed(3)} of ${s.limit / NANO} credits${s.unpriced ? " (the source does not tell all)" : ""}, ${s.calls} calls, ${Math.round(((s.endedAt ?? Date.now()) - s.startedAt) / 1000)} s, ${s.things} controls, ${s.model}`,
+  return [`PKM Desktop Control ${session.plugin ?? plugin}: learn ${s.title} (${s.app})`, `${s.state}${s.why ? ` (${s.why})` : ""}. ${n("proven")} of ${s.items.length} proven, ${n("partly")} not seen, ${n("absent")} not there, ${n("not-tried")} not tried, ${n("blocked")} could not be done. New ${s.fresh}, confirmed ${s.confirmed}, before ${s.before}${s.cover ? `. ${s.cover.used} of ${s.cover.of} buttons used, ${s.cover.tried} tried; by level ${s.cover.levels.map(l => `${l.used}/${l.of}`).join(", ")}` : ""}${s.each !== undefined ? `, ${s.each.toFixed(3)} credits for each new one` : ""}. ${(s.spent / NANO).toFixed(3)} of ${s.limit / NANO} credits${s.unpriced ? " (the source does not tell all)" : ""}, ${s.calls} calls, ${Math.round(((s.endedAt ?? Date.now()) - s.startedAt) / 1000)} s, ${s.things} controls, ${s.model}`,
     ...s.items.map(i => `- [${i.state}] ${i.area} › ${i.name}: ${i.saw ?? ""}${i.why && i.why !== i.saw ? ` | ${i.why}` : ""}${i.ms ? ` (${i.ms} ms, ${i.tries}×)` : ""}`), "", JSON.stringify(s)].join("\n");
 }

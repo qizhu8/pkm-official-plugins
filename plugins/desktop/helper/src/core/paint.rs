@@ -6,7 +6,7 @@ use super::art::{self, Pic, Plan, Stroke};
 use super::easel::{Ink, Rgb};
 use super::engine::Pace;
 use super::frame::Bgra;
-use super::hands::{End, Is};
+use super::hands::{Dice, End, Is};
 use super::{Desktop, Point, Rect};
 use serde_json::{json, Value};
 
@@ -81,6 +81,8 @@ pub struct Painting<'a> {
     pub seed: u64,
     /// The paper on the screen.
     pub at: Rect,
+    /// What was on it at the last look: by that it is found again when the window rearranged itself.
+    pub last: Option<Pic>,
 }
 struct Held {
     tools: Tools,
@@ -89,6 +91,8 @@ struct Held {
     /// How many movements go through in a second, as it was lately.
     rate: f64,
     takes: Takes,
+    /// How it takes strokes when nothing is in the way: slower for a while, never for good.
+    known: Takes,
     /// The last clicks on tools: the same one twice in a moment would be a double click, which often means something else.
     clicked: Vec<(Point, u64)>,
 }
@@ -117,7 +121,9 @@ impl Painting<'_> {
     pub fn paper(&mut self) -> Is<Pic> {
         // A window needs a moment to show what came.
         (self.sleep)(60);
-        self.look(self.at)
+        let seen = self.look(self.at)?;
+        self.last = Some(seen.clone());
+        Ok(seen)
     }
     fn look(&mut self, at: Rect) -> Is<Pic> {
         self.desktop.capture(at).map(|b| of_screen(&b)).map_err(End::Broken)
@@ -137,7 +143,7 @@ impl Painting<'_> {
         Ok((N as f64 * 1000.0 / ((self.now)() - from).max(1) as f64).clamp(100.0, 20_000.0))
     }
     fn hold(&self, tools: Tools, rate: f64, takes: Takes) -> Held {
-        Held { tools, colour: usize::MAX, pen: Some(usize::MAX), rate, takes, clicked: Vec::new() }
+        Held { tools, colour: usize::MAX, pen: Some(usize::MAX), rate, takes, known: takes, clicked: Vec::new() }
     }
     /// Which clicks take this colour and this pen.
     fn choose(&self, b: &mut Held, s: &Stroke) -> Vec<Click> {
@@ -230,7 +236,7 @@ impl Painting<'_> {
         let mut at = 0;
         let (all, mut gaps) = (b.takes.fits(all), b.takes.gaps());
         let (home, mut missed) = (self.desktop.root_at(self.at.center()), 0u32);
-        let mut row = 0;
+        let (mut row, mut fine, known) = (0, 0, b.known.gaps());
         while at < all.len() {
             let from = (self.now)();
             let time = until.saturating_sub(from) as f64 / 1000.0;
@@ -289,6 +295,13 @@ impl Painting<'_> {
                 (self.sleep)(5);
             }
             missed = if came { missed.saturating_sub(1) } else { missed + 2 };
+            fine = if came { fine + 1 } else { 0 };
+            if fine >= 8 {
+                // It was only a moment: back towards the pace that was measured.
+                fine = 0;
+                gaps = [0, 1, 2].map(|i| (gaps[i] * 2 / 3).max(known[i]));
+                b.takes.slower(gaps);
+            }
             row = if came { 0 } else { row + 1 };
             if row > 5 {
                 return Err(End::Broken("tools: what is drawn is no longer seen on the paper: it moved, or a tool is not where it was".into()));
@@ -416,6 +429,7 @@ impl Painting<'_> {
                 }
                 if studio.takes().is_none() {
                     b.takes = self.learns(&mut b, &p, pic)?;
+                    b.known = b.takes;
                     if !goes_on {
                         self.covers(&mut b, &p, pic)?;
                     }
@@ -443,6 +457,7 @@ impl Painting<'_> {
                 // It tries first, too, where the paper can be made white again. A pencil that nobody can take back begins slowly instead.
                 if studio.takes().is_none() && !goes_on && p.ink != Ink::Pencil && p.palette[white.ground].iter().all(|v| *v >= 246) {
                     b.takes = self.learns(&mut b, &white, pic)?;
+                    b.known = b.takes;
                     self.strokes(&mut b, &white.whole(pic, None), u64::MAX)?;
                     let seen = self.paper()?;
                     if seen.px.iter().filter(|c| c.iter().any(|v| *v < 240)).count() * 200 > seen.px.len() {
@@ -493,6 +508,42 @@ impl Painting<'_> {
         }
         Ok(r)
     }
+}
+
+/// Where this piece of a drawing is now, near where it was: by how many pixels it moved. `None`: it is not there any more.
+pub fn moved(was: &Pic, window: &Pic, at: (i32, i32), far: i32) -> Option<(i32, i32)> {
+    // Places all over it whose neighbours differ: an even field fits everywhere.
+    let mut dice = Dice::new(5);
+    let px = |p: &Pic, x: i32, y: i32| (x >= 0 && y >= 0 && x < p.w as i32 && y < p.h as i32).then(|| p.px[y as usize * p.w + x as usize]);
+    let apart = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).any(|(a, b)| a.abs_diff(b) > 12);
+    let mut spots = Vec::new();
+    for _ in 0..20_000 {
+        let (x, y) = (dice.next(was.w as i32), dice.next(was.h as i32));
+        let me = px(was, x, y)?;
+        if spots.len() < 240 && (spots.len() < 60 || px(was, x + 2, y).is_some_and(|n| apart(me, n)) || px(was, x, y + 2).is_some_and(|n| apart(me, n))) {
+            spots.push((x, y, me));
+        }
+    }
+    let fits = |dx: i32, dy: i32, most: usize| {
+        let mut wrong = 0;
+        for (x, y, c) in &spots {
+            if px(window, at.0 + x + dx, at.1 + y + dy).is_none_or(|n| apart(n, *c)) {
+                wrong += 1;
+                if wrong > most { break }
+            }
+        }
+        wrong
+    };
+    let mut best = (spots.len() * 2 / 5, None);
+    for dy in -far..=far {
+        for dx in -far..=far {
+            let wrong = fits(dx, dy, best.0);
+            if wrong < best.0 {
+                best = (wrong, Some((dx, dy)));
+            }
+        }
+    }
+    best.1
 }
 
 /// How like the picture what is on the paper is (of 100), and how many places are still bare. Of a sketch its brightness and its contours.

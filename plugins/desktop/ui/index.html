@@ -53,6 +53,11 @@
     .dc-large img { display: block; max-width: 100%; max-height: 78vh; margin: var(--pkm-gap-s) auto 0; }
     .dc-large p { margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .dc-large .dc-row { flex-wrap: nowrap; }
+    .dc-far { box-sizing: border-box; width: min(94vw, 860px); max-width: none; max-height: 92vh; padding: var(--pkm-gap-m); border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-l); background: var(--pkm-bg, Canvas); color: var(--pkm-fg); }
+    .dc-far::backdrop { background: var(--pkm-bg, Canvas); opacity: .7; }
+    .dc-far h3 { margin: 0; }
+    .dc-far-body { max-height: 66vh; overflow: auto; margin: var(--pkm-gap-s) 0; }
+    .dc-far pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--pkm-fs-s); }
     .dc-name { font-weight: 600; }
     .dc-goal { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
     .dc-measured { display: grid; grid-template-columns: minmax(8em, 14em) 1fr; gap: 6px var(--pkm-gap-m); margin: 0; overflow-wrap: anywhere; }
@@ -112,7 +117,7 @@
     .dc-which-box { position: absolute; z-index: 5; top: calc(100% + 2px); inset-inline: 0; min-width: min(420px, 90cqw); max-height: 340px; overflow: auto; background: var(--pkm-bg, Canvas); border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-m); }
     .dc-which { list-style: none; margin: 0; padding: 4px; } .dc-which > li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 5px 8px; border-radius: var(--pkm-radius-s); cursor: pointer; overflow-wrap: anywhere; }
     .dc-which > li.on, .dc-which > li[role]:hover { background: var(--pkm-hover); } .dc-which > li.on { outline: 1px solid var(--pkm-accent); outline-offset: -1px; } .dc-which > li.never { opacity: .55; cursor: default; }
-    .dc-which > .dc-say { display: block; cursor: default; color: var(--pkm-muted); font-size: var(--pkm-fs-s); } .dc-small { display: block; color: var(--pkm-muted); font-size: var(--pkm-fs-s); } .dc-icon > img { display: block; }
+    .dc-which > .dc-say { display: block; cursor: default; color: var(--pkm-muted); font-size: var(--pkm-fs-s); } .dc-small { display: block; color: var(--pkm-muted); font-size: var(--pkm-fs-s); } .dc-icon { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; } .dc-icon > img { display: block; width: 100%; height: 100%; object-fit: contain; } .dc-letter::before { content: attr(data-letter); } .dc-icon > .dc-letter { font-size: var(--pkm-fs-xs); line-height: 16px; } .dc-face > .dc-icon { width: 28px; height: 28px; } .dc-face .dc-letter { font-size: var(--pkm-fs-l); line-height: 28px; }
     /* He shows it. */
     .dc-show { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
     .dc-show > li { position: relative; padding: 4px 84px 4px 4px; border-radius: var(--pkm-radius-s); }
@@ -125,7 +130,7 @@
     .dc-word { display: flex; gap: 6px; align-items: flex-start; font-style: italic; margin-top: 2px; } .dc-word > .codicon { flex: none; margin-top: 2px; font-style: normal; }
     .dc-how { margin-top: 2px; } .dc-how > summary { cursor: pointer; color: var(--pkm-muted); font-size: var(--pkm-fs-s); width: fit-content; } .dc-how > p { margin: 4px 0; }
     .dc-fn { flex-wrap: nowrap; } .dc-came { display: inline-flex; gap: 6px; align-items: center; margin-inline-start: 6px; } .dc-show span:focus-visible, .dc-fn h3:focus-visible, .dc-seg:focus-visible, .dc-came:focus-visible { outline: 1px solid var(--pkm-accent); outline-offset: 2px; }
-    .dc-ticks { display: flex; flex-wrap: wrap; gap: 4px 14px; } .dc-ticks > label { display: inline-flex; gap: 6px; align-items: center; min-height: 26px; } .dc-lesson { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; } .dc-lesson > li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .dc-ticks { display: grid; gap: 2px; justify-items: start; } .dc-ticks > label { display: inline-flex; flex-wrap: wrap; gap: 0 8px; align-items: center; min-height: 26px; } .dc-lesson { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; } .dc-lesson > li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .dc-title { font-weight: 600; } .dc-cut { border: 1px solid var(--pkm-border); border-radius: var(--pkm-radius-s); max-width: 80px; max-height: 80px; }
     [hidden] { display: none !important; }
     /* The programs as a dock. */
@@ -133,11 +138,12 @@
     .dc-app { all: unset; box-sizing: border-box; position: relative; flex: none; width: 40px; height: 40px; padding: 2px; border-radius: 11px; cursor: pointer; background: conic-gradient(var(--pkm-ok) var(--part, 0%), var(--pkm-border) 0); transition: transform .12s ease-out; }
     .dc-app:hover { transform: scale(1.12); } .dc-app:focus-visible { outline: 2px solid var(--pkm-accent); outline-offset: 2px; } .dc-app.on { box-shadow: 0 0 0 2px var(--pkm-bg, Canvas), 0 0 0 4px var(--pkm-accent); }
     .dc-app.away { opacity: .8; z-index: 2; transition: none; touch-action: none; } .dc-app.before { box-shadow: -4px 0 0 -1px var(--pkm-accent); } .dc-app.after { box-shadow: 4px 0 0 -1px var(--pkm-accent); }
-    .dc-face { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 9px; background: var(--pkm-panel); overflow: hidden; } .dc-face img { width: 28px; height: 28px; object-fit: contain; } .dc-letter { font-weight: 600; font-size: var(--pkm-fs-l); color: var(--pkm-fg); }
+    .dc-face { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 9px; background: var(--pkm-panel); overflow: hidden; } .dc-letter { font-weight: 600; font-size: var(--pkm-fs-l); color: var(--pkm-fg); }
     .dc-plus { position: sticky; inset-inline-end: 0; background: var(--pkm-bg, Canvas); border: 1px dashed var(--pkm-border); } .dc-plus > .dc-face { background: none; color: var(--pkm-muted); }
     .dc-open { position: absolute; bottom: -6px; inset-inline-start: 18px; width: 4px; height: 4px; border-radius: 50%; background: var(--pkm-muted); }
     .dc-app > .codicon { position: absolute; top: -5px; inset-inline-end: -5px; color: var(--pkm-warn); background: var(--pkm-bg, Canvas); border-radius: 50%; }
     @media (prefers-reduced-motion: reduce) { .dc-app { transition: none; } .dc-app:hover { transform: none; } }
+    #learn-form.gone > :not(.dc-which-field) { display: none; }
     .dc-headline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pkm-gap-s) var(--pkm-gap-l); } #app-head { flex: 1 1 200px; min-width: 0; } #app-head:empty { display: none; } .dc-one { align-items: center; } .dc-one > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; } .dc-headline .dc-which-field { flex: 0 1 280px; } .dc-headline > form:has(.dc-which-field:not([hidden])) { flex: 1 1 100%; } #learn-form.idle { display: none; }
     .dc-chip { display: inline-flex; align-items: center; gap: 6px; } .dc-chip > button { all: unset; cursor: pointer; display: inline-flex; } .dc-chip > button:focus-visible { outline: 1px solid var(--pkm-accent); }
     /* The tree of a program. */
@@ -217,7 +223,7 @@
         <section class="dc-part" id="apps" data-part="apps" hidden>
         <section id="learn" class="dc-part">
           <div class="dc-headline"><div id="app-head"></div><form id="learn-form" class="dc-row">
-            <input id="learn-app" class="pkm-input" maxlength="80" autocomplete="off" dir="auto">
+            <input id="learn-app" class="pkm-input" maxlength="500" autocomplete="off" dir="auto">
             <label class="dc-row dc-credits"><input id="learn-limit" class="pkm-input" type="number" min="1" max="1000000" step="1" value="100" inputmode="numeric"><span class="pkm-muted" data-i18n="dc.tree.unit"></span></label>
             <button id="learn-own" class="pkm-btn primary" type="submit"></button><button id="with-me" class="pkm-btn" type="button" data-i18n="dc.learn.with" hidden></button>
           </form></div>
@@ -237,6 +243,7 @@
   <script src="hint.js"></script>
   <script src="show.js"></script>
   <script src="tip.js"></script>
+  <script src="links.js"></script>
   <script src="programs.js"></script>
   <script src="dock.js"></script>
   <script src="tree.js"></script>

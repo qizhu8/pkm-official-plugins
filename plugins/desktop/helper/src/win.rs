@@ -1216,6 +1216,9 @@ impl Desktop for WinDesktop {
     fn programs(&self) -> Vec<crate::core::programs::Program> { programs::list() }
     fn program_icon(&self, id: &str) -> Option<Bgra> { programs::icon(id) }
     fn picture_file(&self) -> Box<dyn FnOnce() -> Option<String> + Send> { Box::new(programs::picture) }
+    fn clipboard_picture(&self) -> Option<Vec<u8>> {
+        from_clipboard()
+    }
     fn program_file(&self) -> Option<crate::core::programs::Program> { programs::file() }
 
     fn root_at(&self, p: Point) -> isize {
@@ -2144,6 +2147,14 @@ fn draw(hdc: HDC, steps: &[Draw], scale: f64) {
                     FillRect(hdc, &to_rect(*r), brush);
                     drop(Gdi(brush.into()));
                 }
+                Draw::Logo(r, icon) => {
+                    let side = r.width.max(1);
+                    let c = crate::core::overlay::DARK;
+                    // COLORREF is red first, a bitmap blue first.
+                    let data = crate::core::icons::on(icon, side, [(c >> 16) as u8, (c >> 8) as u8, c as u8]);
+                    let info = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: side, biHeight: -side, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+                    SetDIBitsToDevice(hdc, r.x, r.y, side as u32, side as u32, 0, 0, 0, side as u32, data.as_ptr() as _, &info, DIB_RGB_COLORS);
+                }
                 Draw::Ellipse(r, c) => {
                     let brush = Gdi(CreateSolidBrush(COLORREF(*c)).into());
                     let old = SelectObject(hdc, brush.0);
@@ -2305,6 +2316,24 @@ fn copy(hwnd: HWND, text: &str) -> Result<(), String> {
     // 13: CF_UNICODETEXT.
     to_clipboard(Some(hwnd), 13, &text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>())
 }
+/// The picture that was copied last, after the user clicked that it shall be taken from there.
+fn from_clipboard() -> Option<Vec<u8>> {
+    use windows::Win32::System::DataExchange::GetClipboardData;
+    use windows::Win32::System::Memory::GlobalSize;
+    unsafe {
+        OpenClipboard(None).ok()?;
+        // 8: CF_DIB; Windows makes one of whatever picture is there.
+        let got = GetClipboardData(8).ok().and_then(|h| {
+            let memory = windows::Win32::Foundation::HGLOBAL(h.0);
+            let (from, n) = (GlobalLock(memory) as *const u8, GlobalSize(memory));
+            let bytes = (!from.is_null() && n < 500_000_000).then(|| std::slice::from_raw_parts(from, n).to_vec());
+            let _ = GlobalUnlock(memory);
+            bytes
+        });
+        let _ = CloseClipboard();
+        got
+    }
+}
 fn to_clipboard(hwnd: Option<HWND>, format: u32, bytes: &[u8]) -> Result<(), String> {
     unsafe {
         OpenClipboard(hwnd).map_err(|e| e.to_string())?;
@@ -2449,7 +2478,7 @@ fn about_program(pid: u32) -> Option<Value> {
         }
         // In the first language the file has.
         let lang = read("\\VarFileInfo\\Translation").filter(|(_, n)| *n >= 4).map(|(at, _)| { let l = std::slice::from_raw_parts(at as *const u16, 2); format!("{:04x}{:04x}", l[0], l[1]) }).unwrap_or("040904b0".into());
-        for (key, what) in [("product", "ProductName"), ("maker", "CompanyName")] {
+        for (key, what) in [("product", "ProductName"), ("says", "FileDescription"), ("maker", "CompanyName")] {
             if let Some((at, n)) = read(&format!("\\StringFileInfo\\{lang}\\{what}")) {
                 let t = String::from_utf16_lossy(std::slice::from_raw_parts(at as *const u16, n as usize));
                 let t = t.trim_end_matches('\0').trim();

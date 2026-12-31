@@ -12,9 +12,9 @@ const STORED = fs.readFileSync(new URL("./fixtures/paint-2026-12-30.json", impor
 /** As the real model answered on 2026-12-31: red and blue are said, but nothing chooses them. */
 const TWO = () => parts([{ name: "Red rectangle", do: "shapes/draw-a-rectangle-shape", at: [[[.25, .2], [.75, .5]]], colour: "red", shape: "rectangle" }, { name: "Blue line below the rectangle", do: "shapes/draw-a-straight-line", at: [[[.25, .7], [.75, .7]]], colour: "blue", shape: "line" }]);
 const RED = "237,28,36", BLUE = "63,72,204", PLACES = [[.5, .2], [.25, .35], [.75, .35], [.5, .5], [.4, .7], [.6, .7]];
-async function go(t, script, goal, { start = "page", scene = {}, answer = "allow", pick, during, ...more } = {}) {
+async function go(t, script, goal, { start = "page", scene = {}, answer = "allow", names, pick, during, ...more } = {}) {
   const env = await setup(t, script, { timing: { drawS: 12 } }), dir = path.join(env.host.dataDir("pkm.desktop"), "user-manuals/mspaint/_data");
-  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "desktop.json"), STORED);
+  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "desktop.json"), names ? JSON.stringify({ ...JSON.parse(STORED), data: { ...JSON.parse(STORED).data, names } }) : STORED);
   const call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER), taskId = start === "page" ? (await call("user.start", { goal, ...more })).taskId : (await env.start(goal, more)).taskId;
   await env.helper().request("sim.scene", { show: "basics", real: true, ...scene });
   if (pick) await env.helper().request("sim.scene", { show: "pick", path: pick });
@@ -40,6 +40,10 @@ describe("a program with proven functions", { concurrency: 14 }, () => {
     assert.deepEqual(tried.map(l => [l.yes, l.steps.map(name)]), [[true, ["Red", "Rectangle", "drag"]], [true, ["Indigo", "Line", "drag"]]]);
     assert.deepEqual(e.r.trail.steps.map(s => [s.how, s.name, s.state, s.turns]), [["action", "Draw a rectangle shape", "done", []], ["action", "Draw a straight line", "done", []]]);
   });
+  test("he calls the program by a name of his own", { skip, timeout: 60_000 }, async t => {
+    const e = await go(t, [TWO, () => assert.fail("a second question")], "In Bilder: draw a red rectangle and below it a blue line", { names: ["Bilder"] });
+    assert.deepEqual([e.r.state, await e.ink(), e.calls()], ["done", RIGHT, 1], e.r.result?.summary ?? e.r.reason);
+  });
   test("an agent's desktop_task and PKM Chat take the same way; no program is named, but the model opens it", { skip, timeout: 60_000 }, async t => {
     const e = await go(t, [() => act("Open Paint", [{ type: "open", app: "mspaint" }]), TWO, () => assert.fail("a third question")], "Draw a red rectangle and below it a blue line", { start: "agent" });
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
@@ -59,12 +63,12 @@ describe("a program with proven functions", { concurrency: 14 }, () => {
   test("a painting: said on the card before anything is done, with one question to the model; Cancel costs nothing more", { skip, timeout: 60_000 }, async t => {
     const e = await go(t, [() => ({ text: '{"needs": "picture", "subject": "Liberty Leading the People"}' }), () => assert.fail("a second question")], LIBERTY, { answer: "deny" });
     assert.match(JSON.stringify(e.card.rows), /“Liberty Leading the People” needs a picture to go by/);
-    assert.deepEqual(e.card.buttons.map(b => b.id), ["allow:picture", "allow:sketch", "deny"]);
+    assert.deepEqual(e.card.buttons.map(b => b.id), ["allow:give:find", "allow:own", "allow:sketch", "deny"]);
     assert.deepEqual([e.r.state, e.calls(), e.r.trail?.steps.length ?? 0], ["denied", 1, 0]);
     assert.equal(e.r.steps.length, 0);
   });
   test("he gives a picture: it is drawn from it, and what came of it is read from the paper", { skip, timeout: 60_000 }, async t => {
-    const e = await go(t, [() => ({ text: '{"needs": "picture", "subject": "Liberty"}' }), () => assert.fail("a second question")], LIBERTY, { answer: "allow:picture", pick: photo(t, 7) });
+    const e = await go(t, [() => ({ text: '{"needs": "picture", "subject": "Liberty"}' }), () => assert.fail("a second question")], LIBERTY, { answer: "allow:own", pick: photo(t, 7), during: async e => { const r = await e.until(e.taskId, x => x.trail?.asks || x.endedAt, 20_000); await e.call("trail.answer", { taskId: e.taskId, ask: r.trail.asks.id, button: "give:file" }); } });
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
     assert.match(e.r.result.summary, /^The picture is drawn: \d+ of \d+ % possible with the colours of Paint\.$/);
     assert.equal(e.calls(), 1);

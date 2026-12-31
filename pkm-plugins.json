@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 95,
+  "sequence": 96,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -854,6 +854,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.22",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "244f79778b638a7fb894ee60eb32fb25f7a1a4399491325de0ddaefe0027e3a8",
+            "size": 2212052,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.22.tgz"
+          },
+          "manifestSha256": "49258167c879c27c2f2ee56388719160a70ca734f73df44ae1487aa2e6f8910a",
+          "changelog": "- **Agent explores** and **I'll show it** are both always there, also while the Agent is at work and afterwards.\n- **You show what the Agent could not do**: after a run PKM asks once and lists those functions. Tick only what you can show. For each one: *Skip* or *I don't know either*; PKM does not ask you for\n  that one again. You show it once, PKM practises it once at another place and checks it: then it is learned.\n- **Programs by the names you use**: a program is looked up in Windows' own list, with its icon. If the name fits none or several, PKM asks once and keeps your name for it. No list of\n  program names is built in any more.\n- **A task with a User manual.** Choose *Manual: Paint* beside *Start* and say what you want. PKM divides it into parts you see, takes what the manual has proven, and a program checks each part\n  before the next one. A part that did not come out is taken back and tried another way, at most twice; then PKM asks you. A button with another name is found again and the manual is corrected.\n  At most 20 credits and 10 minutes, and nothing is saved, sent or deleted.\n- **What is proven is an Action.** Every proven function of a manual can be used again with other places, texts and colours without working it out anew. How often it worked is counted, and the better way comes first.\n- **Your own Actions and Recipes come first.** When one of them does a part, PKM runs it in *Automation*, with your permission and its record there. If it fails, it is not repeated: PKM asks you.\n- **The bar on your screen says how each step is done**: by an Action, from the manual, worked out, or shown by you; how far it is, and when a manual was corrected. Its one question is answered there.\n- **No program is known by its name for drawing any more.** PKM draws where it sees a paper with colours beside it, or where a manual says how. The tools come from the manual or from what the window calls them, a colour also by its look.\n- The page has one line for each step. A click shows the rest.\n- What you name in the task (a colour, a shape, a number, words in quotation marks) is what is checked. If a number of yours is in none of the parts, PKM says so and does not call it done.",
+          "publishedAt": "2026-12-31T00:01:37.252Z"
+        },
         {
           "version": "0.7.0-beta.21",
           "channel": "prerelease",
@@ -2311,6 +2329,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.22",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.22"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.22"
+        },
+        {
           "version": "1.1.0-beta.21",
           "channel": "prerelease",
           "plugins": {
@@ -2735,5 +2761,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T23:26:09.228Z"
+  "generatedAt": "2026-12-31T00:01:37.252Z"
 }

@@ -235,7 +235,9 @@ impl Desktop for SimBox {
     fn programs(&self) -> Vec<crate::core::programs::Program> { self.0.programs() }
     fn program_icon(&self, id: &str) -> Option<crate::core::frame::Bgra> { self.0.program_icon(id) }
     fn picture_file(&self) -> Box<dyn FnOnce() -> Option<String> + Send> { self.0.picture_file() }
+    fn clipboard_picture(&self) -> Option<Vec<u8>> { self.0.clipboard_picture() }
     fn program_file(&self) -> Option<crate::core::programs::Program> { self.0.program_file() }
+    fn folder(&self, path: &str) -> Option<Vec<crate::core::portable::Exe>> { self.0.folder(path) }
     fn about(&self, pid: u32) -> Option<Value> { self.0.about(pid) }
     fn pressed(&self) -> Vec<String> { self.0.pressed() }
     fn move_to(&mut self, p: Point) {
@@ -299,6 +301,8 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
                 sim.marked.push(p["app"].as_str().unwrap_or("chrome.exe").into());
             }
         }
+        "copied" => sim.clipboard = p["dib"].as_str().and_then(|d| base64::Engine::decode(&base64::engine::general_purpose::STANDARD, d).ok()),
+        "rearranged" => sim.atelier_moves(p["dx"].as_i64().unwrap_or(0) as i32, p["dy"].as_i64().unwrap_or(0) as i32),
         "atelier" => return Ok(json!({ "names": sim.show_atelier(p["seed"].as_u64().unwrap_or(1)) })),
         "over" => sim.show_over(),
         "viewer" => sim.show_viewer(p["part"].as_str().unwrap_or("")),
@@ -312,6 +316,8 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         }
         "pick" => sim.picture = p["path"].as_str().map(String::from),
         "nothing" => sim.windows.clear(),
+        // Folders of portable programs: { "C:\\x": [["bin\\x.exe", size, has windows]] }.
+        "folders" => sim.folders = p["folders"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.as_array().into_iter().flatten().map(|e| crate::core::portable::Exe { at: e[0].as_str().unwrap_or("").into(), size: e[1].as_u64().unwrap_or(0), windows: e[2] == true }).collect())).collect(),
         "programs" => {
             let t = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
             sim.programs = p["programs"].as_array().into_iter().flatten().map(|v| crate::core::programs::Program { id: t(v, "id"), name: t(v, "name"), exe: t(v, "exe"), path: t(v, "path"), store: v["store"] == true }).collect();
@@ -326,6 +332,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
                 sim.dumb = p["dumb"] == true;
                 b.real.iter_mut().for_each(|r| r.boxes = p["boxes"] == true);
             }
+            if let Some(b) = sim.basics.as_mut() { b.single = p["single"] == true; b.restores = p["restores"] == true }
             // His Notepad is not open.
             if p["alone"] == true { sim.windows.retain(|w| w.app != "Notepad.exe"); }
             if let (Some(b), true) = (sim.basics.as_mut(), p["calc"] == true) { b.calc = Some(crate::core::calc11::Calc::new());
@@ -543,6 +550,7 @@ impl Overlay for Recorded {
         let one = |win: Win| v.0.ink(win).map(|(at, inks, scale)| json!({ "at": [at.x, at.y, at.width, at.height], "scale": scale, "ink": inks.iter().map(|i| match i {
             Ink::Round { rect: r, radius, color, alpha } => json!({ "is": "round", "at": [r.x, r.y, r.width, r.height], "radius": radius, "color": color, "alpha": alpha }),
             Ink::Icon { icon, rect: r, color } => json!({ "is": "icon", "icon": format!("{icon:?}"), "at": [r.x, r.y, r.width, r.height], "color": color }),
+            Ink::Logo { rect: r, .. } => json!({ "is": "logo", "at": [r.x, r.y, r.width, r.height] }),
             Ink::Line { text, rect: r, size, bold, color, center, .. } => json!({ "is": "line", "text": text, "at": [r.x, r.y, r.width, r.height], "size": size, "bold": bold, "color": color, "center": center }),
             _ => Value::Null,
         }).collect::<Vec<_>>() }));
