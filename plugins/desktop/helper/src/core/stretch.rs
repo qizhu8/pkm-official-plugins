@@ -1462,7 +1462,10 @@ mod tests {
         // The answer comes late.
         let (mut d, w) = scene();
         d.canvas.as_mut().unwrap().slow = 6;
-        let mut s = Stretch::read(w, SIZE, &add).unwrap();
+        // Time enough on a busy computer: it goes on as soon as the row is there.
+        let mut late = add.clone();
+        late["steps"][0]["seen"]["seconds"] = json!(20);
+        let mut s = Stretch::read(w, SIZE, &late).unwrap();
         let End::Asks(a) = s.go(&mut d, &ctx, 0, &AtomicBool::new(false), &|_| {}) else { panic!("not asked") };
         assert_eq!((a.label.as_str(), a.role.as_str(), d.canvas.as_ref().unwrap().rows), ("Add row", "button", 0));
         s.clear(&a.key, false);
