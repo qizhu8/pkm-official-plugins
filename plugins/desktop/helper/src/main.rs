@@ -1701,6 +1701,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "paint.canvas" => paint::canvas(shared, p),
         "paint.again" => paint::again(shared),
         "paint.tools" => paint::tools(shared, p),
+        "paint.own" => paint::own(shared, p),
         "paint.tile" => paint::tile(shared, p),
         "paint.sheet" => paint::sheet(shared, p),
         "paint.compare" => paint::compare(shared, p),

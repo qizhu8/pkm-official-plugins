@@ -68,6 +68,7 @@ export { HandsTest };
 export * as manual from "./manual.js";
 export { fitDrag, offBy, placeDrag } from "./drag.js";
 export { drawPicture, toolsOf } from "./picture.js";
+export { fieldsOf, Mixer, mixOf } from "./mix.js";
 export { drawTogether, room as roomBeside } from "./four.js";
 export * as route from "./route.js";
 export { fetchPicture, findPictures, given, waysToGive, wikis } from "./give.js";
