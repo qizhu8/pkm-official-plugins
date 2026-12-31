@@ -414,7 +414,7 @@ export class Explorer {
       line.push(...plans);
       this.changed();
     };
-    const text = await this.think(messages, 8000, more => { const e = reading.feed(more); if (e.plans.length || e.bare.length) turn = turn.then(() => put(e)); }, true);
+    const text = await this.think(messages, about ? 2500 + 600 * about.size : 8000, more => { const e = reading.feed(more); if (e.plans.length || e.bare.length) turn = turn.then(() => put(e)); }, true);
     await turn;
     const said = read(text);
     if (said.about) this.says = said.about;
