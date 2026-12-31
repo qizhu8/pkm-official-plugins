@@ -16,8 +16,8 @@ use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-/// So many are kept in memory; the oldest goes first.
-const KEPT: usize = 6;
+/// So many are kept in memory; the oldest goes first. The original and four ways of drawing it, each in two rounds, are nine.
+const KEPT: usize = 10;
 /// Larger ones only cost time: no paper on a screen shows more.
 const LARGE: usize = 2000;
 
