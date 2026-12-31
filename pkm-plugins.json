@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 97,
+  "sequence": 98,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -1687,6 +1687,24 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.4.0-beta.13",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "71b261670b117eeee79182a01987edae5aabbb4902c943ed36f2ae6f372b3e14",
+            "size": 1549692,
+            "path": "artifacts/pkm.voice-0.4.0-beta.13.tgz"
+          },
+          "manifestSha256": "e58b04e5dca3b1463e9a226c3a4a64ce47faac2111bec1e0f695286c37bf72c5",
+          "changelog": "**Another computer of yours can listen for this one, with nothing downloaded here**\n- **Settings › Voice › Listen and speak with …** now also works when this computer has no model at all, for example because your administrator blocks the source. For dictation, calls, Talk, and beside a\n  recording. It finds the pauses here with a small part that comes with Voice, and shows the words while you speak.\n- Before you switch it on, PKM says where your voice goes. While it listens, the call page always shows it beside the microphone (“→ name”), and says at once when it changes. Details when you point at it.\n- When that computer is away, a sentence waits up to 25 seconds for it. If it does not come back, PKM says so.\n- If it is connected but cannot help yet, Settings says what is missing, for example that it is not marked Mine.\n- When a source is blocked, PKM says who can allow it, instead of “check the internet”.",
+          "publishedAt": "2026-12-31T00:56:29.307Z"
+        },
+        {
           "version": "0.4.0-beta.12",
           "channel": "prerelease",
           "minKernel": "0.1.0",
@@ -2636,6 +2654,14 @@
       "description": "PKM speaks and listens. It tells you when something needs you, when a Chat or a job finished or failed, and reads replies and notes aloud. And you can call a Chat or a Chatroom room and talk, on a page in your browser. Chinese and English, or with other models Japanese, Korean, French, Spanish, German and more. With the voices of Windows or macOS, or a downloaded one; listening is a download. Everything runs on your own machines, no cloud.",
       "versions": [
         {
+          "version": "1.3.0-beta.17",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.voice": "0.4.0-beta.13"
+          },
+          "changelog": "pkm.voice 0.4.0-beta.13"
+        },
+        {
           "version": "1.3.0-beta.16",
           "channel": "prerelease",
           "plugins": {
@@ -2787,5 +2813,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-31T00:16:08.048Z"
+  "generatedAt": "2026-12-31T00:56:29.307Z"
 }
