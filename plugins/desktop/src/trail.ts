@@ -60,6 +60,8 @@ export class Trail {
   }
   /** The step that runs now: what the hand does while it runs belongs to it. */
   get open(): string | undefined { return this.steps.findLast(s => s.state === "now" || s.state === "waits")?.id; }
+  /** What was planned and will not be done this way. */
+  drop() { for (let i = this.steps.length; i--;) if (this.steps[i].state === "next") this.steps.splice(i, 1); this.said({ type: "plan", steps: [] }); }
   /** A step begins; `planned`: the id `plan` gave it. */
   begin(b: Begin, planned?: string): string {
     const was = planned ? this.steps.find(s => s.id === planned) : undefined, made = this.made(b, "now"), step = was ? Object.assign(was, { ...made, id: was.id, turns: was.turns }) : made;

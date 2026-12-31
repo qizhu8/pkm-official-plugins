@@ -2,6 +2,7 @@
 import type { ChatMessage } from "@pkm/sdk/contracts/model";
 import { FORM, lines, read } from "./expect.js";
 import { clean } from "./request.js";
+import { colourOf } from "./figures.js";
 import type { His } from "./his.js";
 import { offer } from "./his.js";
 import { fit, offered, planFor, type Values } from "./made.js";
@@ -39,7 +40,7 @@ export function aimOf(check: Check, steps: Step[]): Step[] {
   const x = ends.map(p => p[0]), y = ends.map(p => p[1]);
   return [{ drag: [[Math.min(...x), Math.min(...y)], [Math.max(...x), Math.max(...y)]] }];
 }
-const LIKE: Array<[RegExp, string]> = [[/indigo|navy|azure|cyan|turquoise|靛|蓝/i, "blue"], [/crimson|scarlet|maroon|红/i, "red"], [/violet|lavender|magenta|紫/i, "purple"], [/lime|olive|teal|绿/i, "green"], [/gold|amber|黄/i, "yellow"], [/silver|gray|灰/i, "grey"], [/黑/, "black"], [/橙|橘/, "orange"], [/粉|rose/i, "pink"], [/棕|褐|tan/i, "brown"], [/白/, "white"]];
+const LIKE: Array<[RegExp, string]> = [[/\b(indigo|navy|azure|cyan|turquoise)\b|靛|蓝/i, "blue"], [/\b(crimson|scarlet|maroon)\b|红/i, "red"], [/\b(violet|lavender|magenta)\b|紫/i, "purple"], [/\b(lime|olive|teal)\b|绿/i, "green"], [/\b(gold|amber)\b|黄/i, "yellow"], [/\b(silver|gray)\b|灰/i, "grey"], [/黑/, "black"], [/橙|橘/, "orange"], [/\brose\b|粉/i, "pink"], [/\btan\b|棕|褐/i, "brown"], [/白/, "white"]];
 /** A colour a program can measure; one it cannot is no reason to call it wrong: then its numbers are said and nothing is claimed. */
 export function measured(c: Check): Check {
   if (!("ink" in c) || !c.colour || HUES[c.colour.toLowerCase()]) return c;
@@ -101,6 +102,26 @@ export function readParts(text: string, m: Manual, his: His[] = []): { parts: Pa
 function values(p: any): Values {
   const at = Array.isArray(p.at) ? p.at.length && typeof p.at[0]?.[0] === "number" ? [p.at] : p.at : undefined;
   return { ...(at ? { at } : {}), ...(p.text !== undefined ? { text: (Array.isArray(p.text) ? p.text : [p.text]).map(String) } : {}), ...(p.swap && typeof p.swap === "object" ? { swap: Object.fromEntries(Object.entries(p.swap).map(([a, b]) => [String(a), String(b)])) } : {}), ...(typeof p.colour === "string" ? { colour: p.colour } : {}), ...(typeof p.shape === "string" ? { shape: p.shape === "oval" || p.shape === "circle" ? "ellipse" : p.shape } : {}) };
+}
+
+/** The colour a control stands for, in the words a check has. */
+const hueOf = (name: string) => { if (/[\d:：]/.test(name) || name.trim().split(/\s+/).length > 3) return null; const c = colourOf(name) ?? LIKE.find(([re]) => re.test(name))?.[1]; return !c ? null : c === "gray" ? "grey" : HUES[c] ? c : LIKE.find(([re]) => re.test(c))?.[1] ?? null; };
+/**
+ * "A red rectangle" is two functions: a rectangle, and red. Where a part names a colour and presses nothing that gives it, the control of that colour is
+ * pressed first (one that a proven function pressed, before one that only is called so), or takes the place of another colour. No model is asked, nothing is tried.
+ */
+export function complete(parts: Part[], m: Manual, things: Thing[]): void {
+  const proven = new Set(m.functions.filter(f => f.state === "proven").flatMap(f => signs([...planOf(f)?.before ?? [], ...planOf(f)?.steps ?? []])).filter(s => s.startsWith("press ")).map(s => s.slice(6)));
+  const named = (k: string) => { const t = things.find(x => x.k === k); return t ? hueOf(t.name) : null; };
+  for (const p of parts) {
+    const want = "ink" in p.plan.check ? p.plan.check.colour?.toLowerCase() : undefined;
+    if (!want || p.his || p.plan.steps.some(s => "press" in s && named(s.press) === want)) continue;
+    const all = things.filter(t => !t.via && /button|item|radio|check/.test(t.role) && hueOf(t.name) === want), is = all.find(t => proven.has(t.k)) ?? all.find(t => t.name.toLowerCase() === want) ?? all.find(t => colourOf(t.name) === want) ?? all[0];
+    if (!is) continue;
+    const other = p.plan.steps.findIndex(s => "press" in s && !!named(s.press));
+    p.plan.steps = other < 0 ? [{ press: is.k }, ...p.plan.steps] : p.plan.steps.map((s, i) => i === other ? { press: is.k } : s);
+    p.use = [...new Set([...p.use, ...m.functions.filter(f => f.state === "proven" && planOf(f) && signs(planOf(f)!.steps).includes(`press ${is.k}`)).slice(0, 1).map(f => f.id)])];
+  }
 }
 
 /** The functions a part really follows: everything it presses stands in them. None: it was worked out. */
