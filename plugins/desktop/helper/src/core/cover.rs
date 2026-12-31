@@ -148,6 +148,16 @@ pub fn find(windows: &[Titled], nodes: &[Node], task: &str, hidden: &[String]) -
     out.names.dedup();
     out
 }
+/// What the titles of other windows name. One common word is left out: it would be missed on a button of the program that is learned.
+pub fn elsewhere(windows: &[Titled], task: &str) -> Vec<String> {
+    let task = low(task);
+    let telling = |p: &str| p.split_whitespace().count() > 1 || p.chars().filter(|c| *c as u32 > 0x3040).count() > 3;
+    let mut out: Vec<String> = windows.iter().flat_map(|w| { let (parts, sure) = open_in(&w.title, &w.app, &w.said); parts.into_iter().filter(move |p| file_like(p) || sure && telling(p)) })
+        .filter(|p| { let s = low(stem(p)); !plain(p) && !(s.chars().count() > 2 && task.contains(&s)) }).collect();
+    out.sort();
+    out.dedup();
+    out
+}
 /// The title of the window: beside its buttons and other things without a private name, all of it.
 fn strip(w: &Titled, nodes: &[Node], names: &[String], out: &mut Vec<Rect>) {
     let px = |n: f64| (n * w.scale) as i32;
@@ -210,6 +220,11 @@ mod tests {
     fn the_title_is_covered_beside_its_buttons() {
         let f = find(&win("Heron - Paint", "mspaint.exe"), &[root("Heron - Paint"), n("button", "Undo", [40, 4, 30, 24], 0)], "", &[]);
         assert_eq!(f.rects.iter().map(|r| (r.x, r.width)).collect::<Vec<_>>(), [(0, 40), (70, 690)]);
+    }
+    #[test]
+    fn titles_of_other_windows_are_known_by_what_they_name() {
+        let all: Vec<Titled> = [("Tax 2026.xlsx - Excel", "EXCEL.EXE"), ("Letter to Anna - Notepad", "notepad.exe"), ("给安娜的信 - 记事本", "notepad.exe"), ("Layers - Notepad", "notepad.exe"), ("Task Manager", "Taskmgr.exe"), ("Untitled - Paint", "mspaint.exe"), ("Trip plan - Word", "WINWORD.EXE")].iter().flat_map(|(t, a)| win(t, a)).collect();
+        assert_eq!(elsewhere(&all, "Print the trip plan"), ["Letter to Anna", "Tax 2026.xlsx", "给安娜的信"]);
     }
     #[test]
     fn a_packed_viewer_is_called_like_his_drawing() {

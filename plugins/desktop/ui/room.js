@@ -9,7 +9,7 @@ const Room = (() => {
   const n = value => Number(value).toLocaleString(language());
   const date = at => new Date(at).toLocaleString(language(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-  const BASIC = ["screens", "across", "text", "clicks", "basic", "signature", "slow", "quiet", "stop"];
+  const BASIC = ["screens", "across", "text", "clicks", "basic", "signature", "slow", "quiet", "fingers", "stop"];
   const GROUPS = [["basic", [["", BASIC]]], ["advanced", [["drawing", ["solids", "still", "own"]], ["shooting", ["pops"]], ["fast", ["packet"]]]]];
   const ADVANCED = GROUPS[1][1].flatMap(([, ids]) => ids).filter(id => id !== "own");
   /** These draw or show the same again when they get the number of that run. */
@@ -55,6 +55,10 @@ const Room = (() => {
       if (m.dies) add("dies", m.dies.isDown ? part("down", { names: "Shift" }) : part("free"));
     }
     if (id === "quiet") for (const q of m.quiet ?? []) add(q.way, !q.works ? part("no") : [part("yes"), q.movesPointer ? part("moves") : part("stays"), ...(q.takesFocus ? [part("focus")] : [])].join(" "));
+    if (id === "fingers" && m.fingers) {
+      for (const r of m.fingers.rows) rows.push([part("fingers-n", { n: n(r.n) }), r.error ? part("fingers-none", { why: r.error }) : [part("fingers-is", { whole: n(r.whole), n: n(r.n), rate: n(r.rate) }), ...(r.takesFocus ? [part("fingers-taken")] : []), ...(r.down ? [part("fingers-down", { n: n(r.down) })] : [])].join(" ")]);
+      if (m.fingers.stop) rows.push([part("fingers-stop"), m.fingers.stop.stopped && !m.fingers.stop.down ? part("fingers-up") : part("fingers-down", { n: n(m.fingers.stop.down) })]);
+    }
     return rows;
   }
   /** The one number that matters. */
@@ -69,6 +73,7 @@ const Room = (() => {
     if (id === "clicks") return m.kinds ? of(m.kinds.of - m.kinds.wrong.length, m.kinds.of) : "";
     if (id === "slow") return m.slow?.perSecond ? `${n(m.slow.perSecond)}/s` : "";
     if (id === "quiet") return m.quiet?.length ? of(m.quiet.filter(q => q.works).length, m.quiet.length) : "";
+    if (id === "fingers") { const r = m.fingers?.rows.at(-1); return r ? of(r.whole, r.n) : ""; }
     if (id === "stop") { const ms = m.stop?.mouse?.noticed ?? m.stop?.itself?.ms; return ms === undefined ? "" : `${n(ms)} ms`; }
     if (id === "pops") return m.pops ? m.pops.limit ? `${n(m.pops.limit)} ms` : of(m.pops.hit, m.pops.of) : "";
     if (id === "packet") return m.packet ? of(m.packet.opened, m.packet.of) : "";
