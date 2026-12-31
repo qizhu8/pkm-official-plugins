@@ -1852,7 +1852,8 @@
                 "enum": [
                   "dots",
                   "outlines",
-                  "sketch"
+                  "sketch",
+                  "close"
                 ],
                 "title": "Way of drawing",
                 "titles": {
@@ -1907,6 +1908,16 @@
               },
               "task": {
                 "type": "string"
+              },
+              "file": {
+                "type": "string",
+                "kind": "file",
+                "maxLength": 1000,
+                "title": "Keep the drawing as",
+                "titles": {
+                  "zh-hans": "画好后存为"
+                },
+                "description": "The whole path of a .png. Without it PKM keeps the drawing for a while."
               }
             }
           },
@@ -1948,6 +1959,11 @@
               },
               "summary": {
                 "type": "string"
+              },
+              "drawing": {
+                "type": "string",
+                "kind": "image",
+                "description": "What stands on the paper, as a png"
               }
             }
           },
@@ -2049,7 +2065,8 @@
                 "enum": [
                   "dots",
                   "outlines",
-                  "sketch"
+                  "sketch",
+                  "close"
                 ],
                 "title": "Way of drawing",
                 "titles": {
@@ -2074,6 +2091,16 @@
               },
               "task": {
                 "type": "string"
+              },
+              "file": {
+                "type": "string",
+                "kind": "file",
+                "maxLength": 1000,
+                "title": "Keep the drawing as",
+                "titles": {
+                  "zh-hans": "画好后存为"
+                },
+                "description": "The whole path of a .png. Without it PKM keeps the drawing for a while."
               }
             }
           },
@@ -2115,6 +2142,11 @@
               },
               "summary": {
                 "type": "string"
+              },
+              "drawing": {
+                "type": "string",
+                "kind": "image",
+                "description": "What stands on the paper, as a png"
               }
             }
           },
@@ -2273,8 +2305,8 @@
   },
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
-    "bin/win32-x64/pkm-desktop-helper.exe": "ec8467cc3ebefe4a12b53d79863e4a4544d09adaa0949881584758acc2e6e0b4",
-    "dist/index.js": "77a6428340e4f4f94cd006585623dcfd713cb87a8ab5d4d128816131010649e9",
+    "bin/win32-x64/pkm-desktop-helper.exe": "6039f0e53a93b2ee6110342aa77cddc276d929488ac10e81f4be13969a6448d1",
+    "dist/index.js": "1e8298bd7ab4933056285e2946dfdddc3a6cad04a6ba24f7eae5ff50ea5eb26f",
     "ui/app.js": "e28189986218a866799532f8bbf9b4c443065baf02ddb836ca8e4d8a36bdcd73",
     "ui/dock.js": "b0fb806760484a8a7d48c8b8fd8129d2d20e19ad5ae8589ec2ee13452156c6cd",
     "ui/exams.js": "cb7a4c2522acdd7e3548ad9f067a434dbb5e76187982292de7a4889ba8ac3062",
