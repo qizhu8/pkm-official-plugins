@@ -20,6 +20,10 @@ pub struct Keep {
     pub before: Vec<Page>,
     /// PKM may change them: they were empty when it came, or it was allowed. With their text after its last input.
     pub mine: Vec<(Page, Option<u64>)>,
+    /// Of these the ones that were not empty when PKM came: his own unsaved text can be in them.
+    pub shared: Vec<Page>,
+    /// Windows whose unsaved text may be thrown away.
+    pub drops: Vec<isize>,
     /// Files that may be written over.
     pub files: Vec<String>,
     /// The windows there were when PKM last did something: a window of its own that came since is what it asked for.
@@ -76,12 +80,18 @@ pub fn replaces(texts: &[String]) -> Option<String> {
     Some(quoted.filter(|q| super::cover::file_like(q)).map(str::to_string).or_else(named).or(quoted.map(str::to_string)).unwrap_or_default())
 }
 pub fn says_yes(name: &str) -> bool { let n = low(&name.replace(['&', '_'], "")); YES.iter().any(|y| n == *y || n.starts_with(&format!("{y} ")) || n.starts_with(y) && !y.is_ascii()) }
+const LOSES: [&str; 14] = ["don't save", "do not save", "without saving", "discard", "不保存", "放弃", "丢弃", "nicht speichern", "ohne speichern", "ohne zu speichern", "verwerfen", "ne pas enregistrer", "no guardar", "保存しない"];
+/// A button that closes and throws away what was not saved.
+pub fn discards(name: &str) -> bool { let n = low(&name.replace(['&', '_'], "").replace('’', "'")); n.len() < 80 && LOSES.iter().any(|w| n.contains(w)) }
+fn says_no(name: &str) -> bool { let n = low(&name.replace(['&', '_'], "")); ["no", "nein", "non", "否"].contains(&n.as_str()) || n.starts_with("否(") || n.starts_with("否（") }
+/// The question that belongs to a plain “No”.
+fn saves(text: &str) -> bool { let t = low(text); t.len() < 600 && ["save", "保存", "speicher", "enregistrer", "guardar"].iter().any(|w| t.contains(w)) }
 /// A button that changes the page it belongs to.
 const CHANGES: [&str; 26] = ["cut", "paste", "delete", "clear", "erase", "undo", "redo", "bold", "italic", "underline", "save", "replace all", "remove", "insert", "format", "剪切", "粘贴", "删除", "清除", "撤销", "重做", "加粗", "保存", "全部替换", "插入", "移除"];
 pub fn changes(e: &Element) -> bool { let n = low(&e.name.replace(['&', '_'], "")); matches!(e.role.as_str(), "button" | "menu item" | "check box" | "split button") && CHANGES.iter().any(|c| n == *c || n.starts_with(&format!("{c} ")) || !c.is_ascii() && n.starts_with(c)) }
 
 /// For what has rules of its own: a drawing in PKM's window, a try of the mouse.
-pub static OFF: std::sync::Mutex<Keep> = std::sync::Mutex::new(Keep { on: false, asks: false, before: Vec::new(), mine: Vec::new(), files: Vec::new(), last: Vec::new(), front: None });
+pub static OFF: std::sync::Mutex<Keep> = std::sync::Mutex::new(Keep { on: false, asks: false, before: Vec::new(), mine: Vec::new(), shared: Vec::new(), drops: Vec::new(), files: Vec::new(), last: Vec::new(), front: None });
 
 impl Keep {
     pub fn begin(&mut self, on: bool, asks: bool, d: &dyn Desktop) {
@@ -122,16 +132,106 @@ impl Keep {
     }
     /// He handed over the page that is in front.
     pub fn allow_front(&mut self, d: &dyn Desktop) { if let Some(f) = d.front() { let w = d.foreground(); self.allow(f.main, &document(&w.title, &w.app)) } }
-    pub fn allow(&mut self, window: isize, name: &str) { self.asks = false; self.mine.push((Page { window, name: name.into() }, None)) }
+    pub fn allow(&mut self, window: isize, name: &str) { self.asks = false; let page = Page { window, name: name.into() }; self.shared.push(page.clone()); self.mine.push((page, None)) }
+    /// Whether this press would throw away text of his that was never saved; `pressed` as in `overwrites`. A page that was empty when PKM came is PKM's.
+    pub fn loses(&self, d: &dyn Desktop, pressed: Option<&str>) -> Option<String> {
+        if !self.on { return None }
+        let w = d.foreground();
+        if w.own { return None }
+        let (main, dialog) = d.front().map(|f| (f.main, f.id != f.main))?;
+        if self.drops.contains(&main) || !self.before.iter().any(|b| b.window == main) || pressed.is_some_and(|n| !discards(n) && !says_no(n)) { return None }
+        if !pressed.is_some_and(discards) {
+            let nodes = d.ui_tree(400, 16)?;
+            let button = |n: &super::Node| matches!(n.element.role.as_str(), "button" | "menu item");
+            let asks = nodes.iter().any(|n| button(n) && discards(&n.element.name)) || (dialog || nodes.len() <= 200) && nodes.iter().any(|n| button(n) && says_no(&n.element.name)) && nodes.iter().any(|n| !button(n) && saves(&n.element.name));
+            if !asks { return None }
+        }
+        let title = d.windows().into_iter().find(|(id, ..)| *id == main).map_or(w.title.clone(), |(_, w, _)| w.title);
+        let page = Page { window: main, name: document(&title, &w.app) };
+        if self.mine.iter().any(|(p, _)| *p == page) && !self.shared.contains(&page) { return None }
+        Some(format!("HIS: {main}\t{}\t{}\tdrop", w.app, page.name))
+    }
     /// Whether this press would write over a file; `pressed`: the name of the button, none for Enter and a letter with Alt.
     pub fn overwrites(&self, d: &dyn Desktop, pressed: Option<&str>) -> Option<String> {
         if !self.on || pressed.is_some_and(|n| !says_yes(n)) { return None }
         let nodes = d.ui_tree(400, 16)?;
-        if pressed.is_none() && nodes.len() > 200 { return None }
+        if pressed.is_none() && nodes.len() > 200 && d.front().is_none_or(|f| f.id == f.main) { return None }
         let texts: Vec<String> = nodes.iter().filter(|n| matches!(n.element.role.as_str(), "text" | "window" | "pane" | "title bar" | "button" | "document" | "edit" | "group")).flat_map(|n| [Some(n.element.name.clone()), n.element.value.clone()]).flatten().filter(|t| !t.trim().is_empty()).collect();
         let file = replaces(&texts)?;
         let short = low(file.rsplit(['/', '\\']).next().unwrap_or(&file));
         if self.files.iter().any(|f| *f == short || f == "*") || self.mine.iter().any(|(p, _)| !p.name.is_empty() && low(&p.name) == short) { return None }
         Some(format!("REPLACE: {file}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::sim::{SimDesktop, SimWindow};
+    use super::super::{Owner, Rect};
+    use super::*;
+
+    fn key(names: &[&str]) -> Vec<Key> { names.iter().map(|n| keys::parse(n).unwrap()).collect() }
+    fn button(name: &str) -> Element { Element { role: "button".into(), name: name.into(), rect: Rect { x: 10, y: 10, width: 80, height: 24 }, enabled: true, ..Default::default() } }
+    /// Notepad alone in front, with this text in it.
+    fn notepad(title: &str, text: &str) -> SimDesktop {
+        let mut d = SimDesktop::scene();
+        d.windows.retain(|w| w.app.eq_ignore_ascii_case("notepad.exe"));
+        d.windows[0].title = title.into();
+        for e in d.windows[0].elements.iter_mut().filter(|e| e.role == "document" || e.role == "edit") { e.value = Some(text.into()) }
+        d.reads().begin(Vec::new(), &[]);
+        d
+    }
+    fn asks(d: &mut SimDesktop, question: &str, buttons: &[&str]) {
+        let main = &d.windows[0];
+        let mut elements = vec![Element { role: "text".into(), name: question.into(), rect: Rect { x: 10, y: 40, width: 300, height: 24 }, enabled: true, ..Default::default() }];
+        elements.extend(buttons.iter().map(|b| button(b)));
+        let w = SimWindow { id: 990, app: main.app.clone(), title: "Notepad".into(), rect: Rect { x: 200, y: 200, width: 400, height: 160 }, elevated: false, elements, color: [240, 240, 240], class: "#32770".into(), owner: Some(Owner { app: main.app.clone(), class: String::new() }), shown: None, normal: None, resizable: false, least: (0, 0) };
+        d.windows.insert(0, w);
+    }
+
+    #[test]
+    fn going_and_copying_is_quiet_and_changing_is_not() {
+        for k in [vec!["CTRL", "C"], vec!["CTRL", "A"], vec!["CTRL", "HOME"], vec!["ALT", "F4"], vec!["PAGEDOWN"], vec!["ESCAPE"]] { assert!(quiet(&key(&k), true), "{k:?}") }
+        for k in [vec!["DELETE"], vec!["BACKSPACE"], vec!["CTRL", "V"], vec!["CTRL", "S"], vec!["CTRL", "Z"], vec!["ENTER"]] { assert!(!quiet(&key(&k), true), "{k:?}") }
+        assert!(quiet(&key(&["ENTER"]), false));
+    }
+    #[test]
+    fn a_question_whether_to_replace_tells_the_file() {
+        let of = |t: &str| replaces(&[t.to_string()]);
+        assert_eq!(of("A file named “list.txt” already exists. Do you want to replace it?").as_deref(), Some("list.txt"));
+        assert_eq!(of("list.txt already exists.\nDo you want to replace it?").as_deref(), Some("list.txt"));
+        assert_eq!(of("list.txt 已存在。\n要替换它吗?").as_deref(), Some("list.txt"));
+        assert_eq!(of("Save changes to list.txt?"), None);
+        assert!(says_yes("&Yes") && says_yes("Replace") && says_yes("是(Y)") && !says_yes("No") && !says_yes("Cancel"));
+    }
+    #[test]
+    fn what_was_never_saved_is_not_thrown_away() {
+        for (question, no) in [("Do you want to save changes to Untitled?", "Don't save"), ("Save changes before closing?", "Close without Saving"), ("Do you want to save changes?", "&No"), ("你想将更改保存到 无标题 吗?", "不保存(&N)"), ("Änderungen speichern?", "Nicht speichern")] {
+            let mut d = notepad("*Untitled - Notepad", "his words");
+            let mut k = Keep::default();
+            k.begin(true, true, &d);
+            asks(&mut d, question, &[no, "Cancel"]);
+            assert!(k.loses(&d, Some(no)).is_some_and(|w| w.ends_with("\tdrop")), "{no}");
+            assert!(k.loses(&d, None).is_some(), "by a key: {no}");
+            assert_eq!(k.loses(&d, Some("Cancel")), None);
+            k.drops.push(d.windows[1].id);
+            assert_eq!(k.loses(&d, Some(no)), None, "he said yes");
+        }
+    }
+    #[test]
+    fn a_page_that_was_empty_is_pkms_and_one_he_let_it_use_is_not() {
+        let mut d = notepad("Untitled - Notepad", "");
+        let mut k = Keep::default();
+        k.begin(true, false, &d);
+        assert_eq!(k.refuses(&d), None);
+        asks(&mut d, "Do you want to save changes?", &["Don't save", "Cancel"]);
+        assert_eq!(k.loses(&d, Some("Don't save")), None);
+        let mut d = notepad("*list.txt - Notepad", "his words");
+        k.begin(true, false, &d);
+        assert!(k.refuses(&d).is_some_and(|w| w.ends_with("list.txt\tfull")));
+        k.allow_front(&d);
+        assert_eq!(k.refuses(&d), None);
+        asks(&mut d, "Do you want to save changes?", &["Don't save", "Cancel"]);
+        assert!(k.loses(&d, Some("Don't save")).is_some(), "his own unsaved words may be in it");
     }
 }
