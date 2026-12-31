@@ -2,6 +2,7 @@
 
 use crate::core::{tree, Element, Node, Point, Rect};
 use futures_util::future::join_all;
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use zbus::{block_on, connection::Builder, Connection, Message, OwnedObjectPath, OwnedVariant, Variant};
 
@@ -97,6 +98,8 @@ enum Body<'a> {
     Property(&'static str, &'static str),
     Number(i32),
     Extent(u32),
+    /// A place in a text, with what is the default there.
+    Run(i32),
     Range(i32, i32),
     Place(Point),
     Words(&'a str),
@@ -190,6 +193,7 @@ impl Bus {
             Body::Property(of, name) => c.call_method(bus, path, i, m, &(*of, *name)).await,
             Body::Number(n) => c.call_method(bus, path, i, m, &(*n,)).await,
             Body::Extent(n) => c.call_method(bus, path, i, m, &(*n,)).await,
+            Body::Run(at) => c.call_method(bus, path, i, m, &(*at, true)).await,
             Body::Range(from, to) => c.call_method(bus, path, i, m, &(*from, *to)).await,
             Body::Place(p) => c.call_method(bus, path, i, m, &(p.x, p.y, 0u32)).await,
             Body::Words(t) => c.call_method(bus, path, i, m, &(*t,)).await,
@@ -444,6 +448,44 @@ impl Bus {
         };
         let lines: Vec<String> = (0..all.len()).filter(|&i| matches!(all[i].role, 73 | 83) && inside(i)).filter_map(|i| self.whole_text(&all[i])).collect();
         (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+    /// The largest text piece by piece, each with how its letters look. Paragraphs are elements of their own there.
+    pub fn runs(&self, root: &Acc, by: Point) -> Option<Vec<crate::core::Run>> {
+        let all = self.read(root, What::All, by);
+        if eye::is(root) {
+            return None;
+        }
+        let area = |i: &usize| all[*i].rect.width as i64 * all[*i].rect.height as i64;
+        let page = (0..all.len()).filter(|i| word(&all, *i) == "document").max_by_key(area)?;
+        let inside = |mut i: usize| loop { match all[i].parent { Some(p) if p == page => break true, Some(p) => i = p, None => break false } };
+        let mut parts: Vec<usize> = (0..all.len()).filter(|i| matches!(all[*i].role, 73 | 83) && inside(*i)).collect();
+        if parts.is_empty() {
+            parts.push(page);
+        }
+        let mut out = Vec::new();
+        for i in parts {
+            let a = &all[i];
+            let own: HashMap<String, String> = self.ask(Ask(&a.at, ACCESSIBLE, "GetAttributes", Body::Nothing)).and_then(|m| m.body().deserialize().ok()).unwrap_or_default();
+            let text: Vec<char> = self.whole_text(a)?.chars().collect();
+            let list = text.first().is_some_and(|c| "•●◦▪–\u{f0b7}\u{f0a7}\u{2023}".contains(*c)) || own.keys().any(|k| k.contains("list"));
+            let mut at = 0usize;
+            while at < text.len() && out.len() < 2000 {
+                let (looks, _, end): (HashMap<String, String>, i32, i32) = self.ask(Ask(&a.at, TEXT, "GetAttributeRun", Body::Run(at as i32)))?.body().deserialize().ok()?;
+                let to = (end.max(at as i32 + 1) as usize).min(text.len());
+                let number = |k: &str| looks.get(k).and_then(|v| v.trim_end_matches(|c: char| c.is_alphabetic()).parse::<f64>().ok());
+                out.push(crate::core::Run {
+                    text: text[at..to].iter().collect(),
+                    size: number("size"),
+                    bold: Some(number("weight").is_some_and(|w| w >= 600.0)),
+                    italic: Some(looks.get("style").is_some_and(|s| s == "italic" || s == "oblique")),
+                    style: if a.role == 83 { Some("heading".into()) } else { list.then(|| "item".into()) },
+                });
+                if std::env::var("PKM_X11_LOOKS").is_ok() { eprintln!("{own:?} {looks:?} {:?}", out.last()); }
+                at = to;
+            }
+            out.push(crate::core::Run { text: "\n".into(), ..Default::default() });
+        }
+        Some(out)
     }
     pub fn whole_text(&self, a: &Acc) -> Option<String> {
         if a.role == role::PASSWORD {
