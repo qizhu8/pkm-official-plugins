@@ -14,6 +14,7 @@
 - **I'll show it** says how long to wait before you talk, lets you choose between several microphones, and has *Test* in its bar as well. Nothing of a test is recorded or kept.
 - **What exploring cannot learn stands in one line** at the end of a program: *Not by exploring · 6*. In it: what only you can do, such as signing in, what reaches outside of the program, and what PKM found
   no way for. You can show each of them; PKM never tries the first two by itself, not even to practise.
+- **A button that is only an icon** has the name its tip says, where the program tells it.
 - **A program in a new version**: when its manual goes with it to another folder, what was proven in the version before is marked *check again* at once.
 - **Drop a program on the dock** from the file list of VS Code, or as a path. Windows does not tell PKM where a file from its own Explorer is: then paste its path.
 - **Drawing is three Actions now**: *Get a picture* (its name, a file, the clipboard), *Draw a picture*, and *Compare a drawing, and mend it*. Use them in any Recipe; agents and tasks use the same
