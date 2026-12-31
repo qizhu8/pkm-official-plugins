@@ -401,7 +401,8 @@ impl Painting<'_> {
             let is = self.look(strip)?;
             let mut wide: Vec<i32> = [3, 4, 5].iter().map(|k| { let x = is.w * k / 8; (0..is.h).filter(|y| is.px[y * is.w + x].iter().zip(was.px[y * is.w + x]).any(|(a, b)| a.abs_diff(b) > 60)).count() as i32 }).collect();
             wide.sort_unstable();
-            if wide[1] > 0 && !has.pens.iter().any(|p| p.0 == wide[1]) {
+            // As broad as the strip or more: nobody knows how broad, and too much for this paper.
+            if wide[1] > 0 && (wide[1] < strip.height - 2 || has.pens.is_empty()) && !has.pens.iter().any(|p| p.0 == wide[1]) {
                 has.pens.push((wide[1], clicks));
             }
         }
@@ -505,9 +506,11 @@ impl Painting<'_> {
         let seen = self.paper()?;
         let mut r = compare(way, pic, &seen);
         if let (Some(h), true) = (&has, r["like"].is_number()) {
-            // The best that these colours allow, were every point painted in the nearest one.
-            let all: Vec<Rgb> = h.colours.iter().map(|c| c.0).collect();
-            r["most"] = json!(art::likeness(pic, &Pic::new(pic.w, pic.h, pic.px.iter().map(|c| all[art::nearest(&all, *c)]).collect())).round());
+            r["most"] = json!(best(pic, &h.colours.iter().map(|c| c.0).collect::<Vec<_>>()));
+        }
+        // Which of its pens drew, by where they are chosen, and how broad.
+        if let Some(h) = &has {
+            r["widths"] = h.pens.iter().filter_map(|(w, c)| c.last().map(|c| json!([c.at.x, c.at.y, w]))).collect();
         }
         for (k, v) in [("strokes", json!(count)), ("seconds", json!((took * 10.0).round() / 10.0)), ("wanted", json!(seconds)), ("perSecond", json!(rate.round())), ("gapUs", json!(takes.gaps()))] {
             r[k] = v;
@@ -567,6 +570,11 @@ pub fn compare(way: &str, pic: &Pic, seen: &Pic) -> Value {
         r["bare"] = json!(art::bare(pic, seen));
     }
     r
+}
+
+/// The best that these colours allow, were every point painted in the nearest one.
+pub fn best(pic: &Pic, all: &[Rgb]) -> f64 {
+    art::likeness(pic, &Pic::new(pic.w, pic.h, pic.px.iter().map(|c| all[art::nearest(all, *c)]).collect())).round() as f64
 }
 
 /// A plan with what the program has: for each lead and each pen the one that is nearest.

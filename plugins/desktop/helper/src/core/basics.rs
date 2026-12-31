@@ -17,6 +17,10 @@ pub struct Basics {
     pub restores: bool,
     /// Its keys make no new tab, only the button beside the last one does.
     pub nokeys: bool,
+    /// Its texts do not say what is in them.
+    pub mute: bool,
+    pub inked: bool,
+    pub blank: bool,
     /// Paint with the control tree of the real one (core/paint11.rs).
     pub real: Option<super::paint11::Real>,
     /// Calculator as Windows 11 has it (core/calc11.rs).
@@ -30,7 +34,9 @@ pub struct Basics {
     tab: usize,
     asks: bool,
     pub paper: Vec<[u8; 3]>,
-    history: Vec<Vec<[u8; 3]>>,
+    /// The papers of the windows of Paint that were there before the one in front.
+    pub papers: Vec<Vec<[u8; 3]>>,
+    pub history: Vec<Vec<[u8; 3]>>,
     pub tool: String,
     pub colour: [u8; 3],
     last: Option<Point>,
@@ -55,7 +61,7 @@ impl SimDesktop {
     /// VS Code is in front, his Notepad is open; the others are started.
     pub fn show_basics(&mut self, loses: Option<char>, nameless: bool) {
         self.windows.clear();
-        self.basics = Some(Basics { single: false, restores: false, nokeys: false, real: None, calc: None, note: None, sum: Default::default(), fresh: true, display: "0".into(), tabs: vec![("mine.txt".into(), "my own words".into())], tab: 0, asks: false, paper: vec![[255; 3]; (PAPER.width * PAPER.height) as usize],
+        self.basics = Some(Basics { single: false, restores: false, nokeys: false, mute: false, inked: false, blank: false, papers: Vec::new(), real: None, calc: None, note: None, sum: Default::default(), fresh: true, display: "0".into(), tabs: vec![("mine.txt".into(), "my own words".into())], tab: 0, asks: false, paper: vec![[255; 3]; (PAPER.width * PAPER.height) as usize],
             history: Vec::new(), tool: "Brushes".into(), colour: [0; 3], last: None, menu: false, loses, nameless, future: Vec::new(), notes: Default::default(), typing: false, renamed: None, tip: None, from: None });
         self.windows.push(win("Code.exe", "work - Visual Studio Code", Rect { x: 0, y: 0, width: 1280, height: 780 }, [30, 30, 30], Vec::new()));
         self.windows.push(win(NOTE, "mine.txt - Notepad", Rect { x: 60, y: 40, width: 700, height: 480 }, [250, 250, 250], Vec::new()));
@@ -110,7 +116,14 @@ impl SimDesktop {
             }
             _ => return false,
         };
+        if let Some(b) = self.basics.as_mut().filter(|_| app == PAINT && self.windows.iter().any(|w| w.app == PAINT)) {
+            let clean = vec![[255; 3]; b.paper.len()];
+            b.papers.push(std::mem::replace(&mut b.paper, clean));
+            (b.history, b.future, b.last, b.from, b.menu) = (Vec::new(), Vec::new(), None, None, false);
+        }
         self.windows.insert(0, win(app, title, at, colour, Vec::new()));
+        // A few points only: no sample of the paper falls on them.
+        if let Some(b) = self.basics.as_mut().filter(|b| b.inked && app == PAINT) { for q in 0..9 { b.paper[((41 + q / 3) * PAPER.width + 37 + q % 3) as usize] = [0; 3] } }
         self.basics.iter_mut().filter(|_| app == CALC).filter_map(|b| b.calc.as_mut()).for_each(|c| c.since = Some(std::time::Instant::now()));
         self.basics_draw();
         true
@@ -139,13 +152,17 @@ impl SimDesktop {
         }
     }
 
-    fn basics_draw(&mut self) {
+    pub fn basics_draw(&mut self) {
         let cursor = self.cursor;
+        if let Some(s) = self.basics.as_mut().and_then(|b| b.calc.as_mut()).and_then(|c| c.sci.as_mut()) { s.catch_up() }
         let Some(b) = self.basics.as_ref() else { return };
         for w in &mut self.windows {
             let (x, y) = (w.rect.x, w.rect.y);
             match w.app.as_str() {
-                CALC if b.calc.is_some() => w.elements = b.calc.as_ref().map(|c| c.elements(w.rect)).unwrap_or_default(),
+                CALC if b.calc.is_some() => {
+                    w.elements = b.calc.as_ref().map(|c| c.elements(w.rect)).unwrap_or_default();
+                    if b.blank && !w.elements.is_empty() { w.elements.push(el("pane", "", x, y, w.rect.width, w.rect.height / 2)) }
+                }
                 CALC => {
                     w.elements = vec![el("text", &format!("Display is {}", b.display), x + 10, y + 60, 300, 50), el("button", "Equals", x + 250, y + 460, 70, 40)];
                     for (i, n) in ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Multiply by"].iter().enumerate() {
@@ -206,6 +223,7 @@ impl SimDesktop {
             match n.click(name) {
                 "NEVER" => self.log.push(format!("NEVER {name}")),
                 "undo" => if let Some(t) = b.notes.0.pop() { b.notes.1.push(std::mem::replace(&mut b.tabs[b.tab].1, t)) },
+                "cut" => if self.selected { b.notes.0.push(b.tabs[b.tab].1.clone()); b.tabs[b.tab].1.clear() }
                 "time" => { b.notes.0.push(b.tabs[b.tab].1.clone()); b.tabs[b.tab].1 += "3:07 PM 12/30/2026" }
                 _ => {}
             }
@@ -346,7 +364,7 @@ impl SimDesktop {
             return;
         }
         // A shape that is still chosen: a click beside it only lets it go.
-        if b.real.as_mut().is_some_and(|r| r.picked.take().is_some_and(|p| !p.contains(q))) && matches!(b.tool.as_str(), "Line" | "Oval" | "Rectangle") {
+        if b.real.as_mut().is_some_and(|r| r.picked.take().is_some_and(|p| !p.contains(q))) && (matches!(b.tool.as_str(), "Line" | "Oval" | "Rectangle") || super::paint11::SHAPES.iter().any(|s| s.0 == b.tool)) {
             return;
         }
         b.history.push(b.paper.clone());
@@ -368,6 +386,7 @@ impl SimDesktop {
             "Text" => b.real.iter_mut().for_each(|r| r.text_box()),
             "Eraser" if b.real.is_some() => { b.last = Some(q); b.dot(q) }
             "Line" | "Oval" | "Rectangle" => { b.from = Some(q); b.last = Some(q) }
+            t if super::paint11::SHAPES.iter().any(|s| s.0 == t) => { b.from = Some(q); b.last = Some(q) }
             _ => {}
         }
     }
@@ -394,6 +413,13 @@ impl SimDesktop {
                     match b.tool.as_str() {
                         "Line" => b.dot(mix(t, t)),
                         "Oval" => b.dot(mix(0.5 + 0.5 * (t * std::f64::consts::TAU).cos(), 0.5 + 0.5 * (t * std::f64::consts::TAU).sin())),
+                        n if super::paint11::SHAPES.iter().any(|s| s.0 == n) => {
+                            let c = super::paint11::SHAPES.iter().find(|s| s.0 == n).map_or(&[][..], |s| s.1);
+                            let at = t * c.len() as f64;
+                            let (i, part) = (at as usize % c.len(), at.fract());
+                            let (p, q) = (c[i], c[(i + 1) % c.len()]);
+                            b.dot(mix((p.0 as f64 + (q.0 - p.0) as f64 * part) / 100.0, (p.1 as f64 + (q.1 - p.1) as f64 * part) / 100.0));
+                        }
                         _ => [mix(t, 0.0), mix(t, 1.0), mix(0.0, t), mix(1.0, t)].into_iter().for_each(|p| b.dot(p)),
                     }
                 }
@@ -403,6 +429,7 @@ impl SimDesktop {
     }
     pub(super) fn paper_paint(&self, app: &str, home: Rect, paint: &mut dyn FnMut(Rect, [u8; 3])) {
         if let Some(c) = self.basics.as_ref().filter(|_| app == CALC).and_then(|b| b.calc.as_ref()) { return c.paint(home, paint) }
+        if let Some((n, t)) = self.basics.as_ref().filter(|_| app == NOTE).and_then(|b| b.note.as_ref().zip(b.tabs.get(b.tab))) { return n.paint(home, &t.1, paint) }
         let Some(b) = self.basics.as_ref().filter(|_| app == PAINT) else { return };
         paint(Rect { x: home.x, y: home.y + 150, width: home.width, height: home.height - 190 }, [205, 214, 226]);
         for y in 0..PAPER.height {

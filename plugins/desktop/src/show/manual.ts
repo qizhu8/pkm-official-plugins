@@ -14,6 +14,8 @@ const fail = (code: string, words: string) => Object.assign(new Error(words), { 
 
 /** The manual of this program, when there is one. */
 export const manualOf = async (ctx: PluginContext, exe: string): Promise<Manual | null> => (await manuals(ctx)).find(m => m.match.some(x => x.toLowerCase() === exe.toLowerCase())) ?? await manualBy(ctx, exe);
+/** What its manual is kept under. */
+export const keyOf = (r: { program: { exe: string; book?: string } }) => r.program.book ? `${r.program.book}.exe` : r.program.exe;
 const named = (name: string) => (f: Fn) => [f.name, ...f.labels].some(n => n.trim().toLowerCase() === name.trim().toLowerCase());
 
 /** `Label Maker` of `Label Maker - sample.lbl`, when the program itself does not say what it is called. */
@@ -33,7 +35,7 @@ function there(m: Manual | null, p: Part): { text: string; digest: string; state
 }
 /** What would be written, and what stands there now. */
 export async function preview(ctx: PluginContext, showing: Showing, id: unknown, first: unknown, lang: Tongue) {
-  const r = showing.get(id), p = partOf(r, first), m = await manualOf(ctx, r.program.exe);
+  const r = showing.get(id), p = partOf(r, first), m = await manualOf(ctx, keyOf(r));
   return { program: m?.name ?? programName(r), manual: m?.app ?? null, name: p.name, text: markdown(r, p, lang), there: there(m, p) };
 }
 function partOf(r: Derived, first: unknown): Part {
@@ -51,17 +53,17 @@ const unknown = (was: string[], r: Derived, p: Part, lang: Tongue) => [...was.fi
 export async function keep(ctx: PluginContext, showing: Showing, id: unknown, first: unknown, o: { lang: Tongue; replace?: unknown; area?: unknown; over?: boolean }): Promise<{ kept: Kept; recording: Derived }> {
   const r = showing.get(id), p = partOf(r, first);
   if (!p.name) throw fail("NO_NAME", "give it a name first: what does one do with it?");
-  const m = await manualOf(ctx, r.program.exe), old = there(m, p), replace = old && o.over && old.by === "pkm" ? old.digest : o.replace;
+  const m = await manualOf(ctx, keyOf(r)), old = there(m, p), replace = old && o.over && old.by === "pkm" ? old.digest : o.replace;
   if (old && replace !== old.digest) throw fail("EXISTS", "the manual says something else about it: look at both first");
   const f = m?.functions.find(named(p.name)), its = parts(r, p, o.lang), area = f?.area ?? (typeof o.area === "string" ? o.area.trim() : ""), name = f?.name ?? p.name;
   const cautions = r.warns.filter(w => w.taken && p.steps.includes(r.notes.find(n => n.id === w.note)?.step ?? "")).map(w => ({ ...(w.kind ? { kind: w.kind } : {}), text: w.text }));
-  const now = await learn(ctx, m?.app ?? r.program.exe, { ...(m ? {} : { name: programName(r) }), match: [r.program.exe], ...(r.program.version ? { version: r.program.version } : {}),
+  const now = await learn(ctx, m?.app ?? keyOf(r), { ...(m ? {} : { name: programName(r) }), match: [keyOf(r)], ...(r.program.version ? { version: r.program.version } : {}),
     functions: [{ name, area, steps: its.steps, check: its.check, by: "you", state: "partly", machine: machineOf(r, p, o.lang, area), unknown: unknown(f?.unknown ?? [], r, p, o.lang), sources: [...new Set([...f?.sources ?? [], `shown ${new Date(r.startedAt).toISOString().slice(0, 10)}`])],
       cautions: [...f?.cautions ?? [], ...cautions.filter(c => !f?.cautions.some(x => x.text === c.text))], ...(typeof replace === "string" ? { replace } : p.kept ? { replace: p.kept.digest } : {}) }] });
   const it = now.functions.find(named(name)), kept: Kept = { manual: now.app, function: it?.id ?? `${idOf(area) || "other"}/${idOf(name)}`, digest: digestOf(its.steps, its.check), at: Date.now(), state: it?.state ?? "partly" };
   const recording = showing.edit(id, x => { (x.kept ??= {})[p.first] = kept; }, false);
   if (r.asked && recording.parts.every(x => x.kept || x.folded)) showing.answered(r.asked.id);
-  void ctx.publish("desktop.shown", { ...(r.asked ? { asked: r.asked.id } : {}), recording: r.id, program: r.program.exe, functions: recording.parts.flatMap(x => x.kept ? [{ manual: x.kept.manual, function: x.kept.function }] : []) }, { durable: false }).catch(() => undefined);
+  void ctx.publish("desktop.shown", { ...(r.asked ? { asked: r.asked.id } : {}), recording: r.id, program: keyOf(r), functions: recording.parts.flatMap(x => x.kept ? [{ manual: x.kept.manual, function: x.kept.function }] : []) }, { durable: false }).catch(() => undefined);
   void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
   return { kept, recording };
 }

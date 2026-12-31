@@ -10,24 +10,39 @@ const [MODEL = "claude-haiku-5.5", most = "10", tasks = "6", seed0 = "1", old] =
 async function there(context, ref) {
   const bytes = await context.blobs.bytes(ref), { upload } = await rpc("blobs.create", { memory: true, ttlMs: 60_000 }); for (let i = 0; i < bytes.length; i += 512 * 1024) await rpc("blobs.append", { upload, base64: Buffer.from(bytes.subarray(i, i + 512 * 1024)).toString("base64") }); const r = await rpc("blobs.commit", { upload }); return { $blob: r.$blob ?? r.blob?.$blob ?? r.blob ?? r.id ?? r, size: bytes.length, memory: true };
 }
+/** Every question to a model as it went out, for others to be asked the same later: files/desktop-loop/runs/<RUN>/<n>.jsonl, one line each; the last says what the program knew in the end. */
+const asked = [], decision = m => { const s = JSON.stringify(m); return /You sort a task/.test(s) ? "sort-task" : /drawing tools of a program/.test(s) ? "find-tools" : /divided? into parts|into parts/i.test(s) ? "plan-set" : /How does/i.test(s) ? "plan-steps" : "other"; };
+function kept(log, x) {
+  if (!process.env.RUN) return;
+  const dir = process.env.RUN; fs.mkdirSync(dir, { recursive: true });
+  const n = fs.readdirSync(dir).filter(f => f.endsWith(".jsonl")).length + 1, tools = log.filter(l => l.what === "enough").at(-1)?.tools, tried = log.filter(l => l.what === "tried").map(l => ({ name: l.name, verdict: l.verdict })), ok = x.state === "done";
+  const truth = asked.map(l => l.decision === "find-tools" ? { tools, tried, widths: log.find(l => l.widths?.length)?.widths } : l.decision === "sort-task" ? { goal: x.goal, given: log.find(l => l.what === "given" || l.what === "met") } : { end: x.result?.summary ?? x.reason });
+  fs.writeFileSync(`${dir}/${n}.jsonl`, [...asked.map(l => JSON.stringify({ ...l, outcome: { ok, why: x.result?.summary ?? x.reason ?? "", by: "program" } })), JSON.stringify({ v: 1, truth: Object.fromEntries(truth.map((t, i) => [i + 1, t])) })].join("\n") + "\n");
+  asked.length = 0;
+}
 const model = { manifest: { schema: "pkm.plugin/v3", id: "test.model", name: "Real", description: "real", version: "1.0.0", apiVersion: 3, runtime: "node", entry: "index.js", provides: { capabilities: { "pkm.model": { major: 1, multi: true } } }, requires: { capabilities: { "pkm.desktop": 1 } }, files: {} },
   definition: { capabilities: { "pkm.model": { describe: () => ({ kind: "copilot", label: "Real", configured: true, auth: "ok", embeddings: false }), models: () => ({ models: [{ id: MODEL, label: MODEL, contextWindow: 128000, maxOutputTokens: 8000, status: "active", capabilities: { tools: true, vision: true, reasoning: null }, pricing: { tier: "included" } }] }),
     chat: async (p, context) => {
+      const at = Date.now(), line = { v: 1, at, decision: decision(p.messages), params: p, model: MODEL };
+      asked.push(line);
+      try { const v = await chat(p, context); Object.assign(line, { ms: Date.now() - at, answer: { text: v.text, toolCalls: v.toolCalls }, model: v.model ?? MODEL, usage: v.usage }); return v; } catch (e) { Object.assign(line, { ms: Date.now() - at, error: e.message }); throw e; }
+    } } } } };
+const chat = async (p, context) => {
       if (nano + dearest > Number(most) * 1e9) throw new Error("the credits of this test are used up");
       const messages = await Promise.all(p.messages.map(async m => ({ ...m, content: Array.isArray(m.content) ? await Promise.all(m.content.map(async c => c.type === "image" ? { ...c, image: await there(context, c.image) } : c)) : m.content })));
-      const r = await rpc("capabilities.call", { capability: "pkm.model", provider: "pkm.model-copilot", method: "chat", params: { ...p, messages, model: MODEL } }), v = r.value ?? r.result ?? r, n = v.usage?.copilotNanoAiu ?? 0; nano += n; dearest = Math.max(dearest, n); calls++; return v; } } } } };
+      const r = await rpc("capabilities.call", { capability: "pkm.model", provider: "pkm.model-copilot", method: "chat", params: { ...p, messages, model: MODEL } }), v = r.value ?? r.result ?? r, n = v.usage?.copilotNanoAiu ?? 0; nano += n; dearest = Math.max(dearest, n); calls++; return v; };
 // A stand-in for Automation with three of his: one that fits some tasks, two that never do. It answers per part, as the real one (his.e2e.test.mjs).
 const ran = [], OWN = [["backup_folder", "Back up a folder", "A folder has to be backed up before something is changed.", { folder: "string" }, /back ?up/i], ["rename_photos", "Rename photos by date", "Photos of a camera get their date as name.", { folder: "string" }, /rename|photos?/i], ["weekly_report", "Weekly report", "The report of the week is wanted.", { week: "string" }, /report/i]];
 const automation = { "automations.find": ({ task }) => ({ found: task.length > 70 ? [] : OWN.filter(o => o[4].test(task)).map(([name, , when, p]) => ({ name, when, state: "ready", inputs: { type: "object", required: Object.keys(p), properties: Object.fromEntries(Object.entries(p).map(([k, type]) => [k, { type }])) } })) }),
   "automations.cards": ({ names }) => ({ cards: names.map(name => ({ name, kind: "action", card: { title: { en: OWN.find(o => o[0] === name)[1] } } })) }), "automations.call": p => { ran.push(p); return { status: "done", run: `run_${ran.length}`, summary: "Done." }; } };
 const host = await createTestHost([{ manifest, definition: createPlugin({ lang: "en", timing: { grantTimeoutMs: 5000, noticeMs: 0 }, link: async () => { const l = stdioLink(bin); links.push(l); await l.ready; return l; } }) }, model], { "pkm.workflows": automation, "pkm.settings": { values: () => ({ values: { model: `test.model/${MODEL}` } }) } });
 const call = (m, a = {}) => host.call("pkm.desktop", m, a, undefined, USER), wait = ms => new Promise(r => setTimeout(r, ms)), link = () => links.at(-1);
-const begin = async scene => { await link().request("sim.scene", { show: "basics", ...(process.env.REAL ? { real: true } : {}), ...scene }); };
+const begin = async scene => { await link().request("sim.scene", { show: "basics", ...(process.env.REAL ? { real: true, calc: true, note: true } : {}), ...scene }); };
 const allow = () => link().request("sim.physical", { kind: "card", card: "grant", button: "allow" });
 
 // MANUALS=<folder>: what was learned once is used again.
 const store = path.join(host.dataDir("pkm.desktop"), "user-manuals"), keep = process.env.MANUALS;
-if (process.env.BOX) { /* his */ } else if (keep && fs.existsSync(keep)) { fs.mkdirSync(path.dirname(store), { recursive: true }); fs.cpSync(keep, store, { recursive: true }); } else for (const app of ["Paint", "Notepad"]) {
+if (process.env.BOX) { /* his */ } else if (keep && fs.existsSync(keep)) { fs.mkdirSync(path.dirname(store), { recursive: true }); fs.cpSync(keep, store, { recursive: true }); } else for (const app of (process.env.APPS ?? "Paint,Notepad").split(",")) {
   const from = Date.now(), n = nano;
   await call("learn.start", { app, limit: 100 }); await begin({ alone: true }); await allow();
   let s; do { await wait(200); s = (await call("learn.get")).session; } while (!["done", "failed", "stopped"].includes(s.state));
@@ -94,6 +109,32 @@ const rows = [];
 if (process.env.SAY) {
   // BOX=<a stored manual>: as he types it in the one box, with his own functions. CARD=<his click on the card>, ASK=<his answers after it, by ,>, PICK=<the picture he picks>.
   if (process.env.BOX) { fs.mkdirSync(path.join(store, "mspaint/_data"), { recursive: true }); fs.copyFileSync(process.env.BOX, path.join(store, "mspaint/_data/desktop.json")); }
+  // MANUALS without Paint: his box, and what stands in Calculator and Notepad afterwards.
+  if (!fs.existsSync(path.join(store, "mspaint/_data/desktop.json"))) {
+    for (const goal of process.env.SAY.split("|")) {
+      const from = Date.now(), n = nano, c0 = calls, { taskId: id } = await call("user.start", { goal });
+      await begin({ alone: true });
+      if (process.env.PICK) await link().request("sim.scene", { show: "pick", path: process.env.PICK });
+      let c; for (const end = Date.now() + 60_000; Date.now() < end && (c = (await link().request("sim.state")).overlay?.card)?.card !== "grant";) await wait(100);
+      console.log(`“${goal}”\n  card after ${((Date.now() - from) / 1000).toFixed(1)} s: ${c?.rows.map(r => r.text).filter(Boolean).slice(1, -3).join(" · ")} ${c?.buttons.map(b => `[${b.label}]`).join(" ")}`);
+      await link().request("sim.physical", { kind: "card", card: "grant", button: c?.buttons.find(b => b.id === process.env.CARD)?.id ?? c?.buttons[0].id });
+      const clicked = Date.now();
+      let x, told = ""; const answers = (process.env.ASK ?? "stop").split(",");
+      do { await wait(150); x = (await call("tasks.get", { taskId: id })).task; const now = (x.trail?.steps ?? []).filter(s => s.state !== "next").map(s => `${s.state} ${s.words} ${s.turns.at(-1) ?? ""}`).at(-1) ?? ""; if (process.env.WATCH && now !== told) console.log(`  ${((Date.now() - from) / 1000).toFixed(0)} s ${told = now}`);
+        if (x.trail?.asks) { console.log(`  asked: ${x.trail.asks.text} ${x.trail.asks.buttons.map(b => `[${b.label}]`).join(" ")}`); await call("trail.answer", { taskId: id, ask: x.trail.asks.id, button: answers.length > 1 ? answers.shift() : answers[0] }); } } while (!["done", "failed", "stopped", "denied"].includes(x.state) && Date.now() - from < 900_000);
+      const log = JSON.parse((await call("loop.copy").catch(() => ({ text: "[]" }))).text), after = t => t ? `${((t - clicked) / 1000).toFixed(1)} s` : "-";
+      kept(log, x);
+      if (log.some(l => l.what === "picture")) {
+        console.log(`  after his click: first step ${after(x.trail?.steps[0]?.at)} · ${log.filter(l => l.what === "enough").map(l => `learned for ${l.way} ${l.learned.join("+") || "nothing"} ${l.seconds.toFixed(1)} s`).join(" · ")}\n${log.filter(l => l.what === "picture").map((l, i) => `  ${l.way}: from ${after(x.trail.steps[i]?.at)}, ${l.seconds} s, ${l.strokes} strokes, ${l.like !== undefined ? `${l.like} of ${l.most} %` : `brightness ${l.bright} %, contours ${l.lines} %`} ${l.why ?? ""} widths ${l.widths?.map(w => w.px)}`).join("\n")}`);
+        const { looks } = await call("seen.list", { taskId: id });
+        for (const l of looks.filter(l => l.picture)) fs.writeFileSync(`${process.env.COPY}-${l.n}.jpg`, Buffer.from((await call("seen.picture", { taskId: id, n: l.n })).data, "base64"));
+      }
+      const s = await link().request("sim.state");
+      console.log(`  ${x.state}: ${x.result?.summary ?? x.reason} · ${((nano - n) / 1e9).toFixed(3)} credits, ${calls - c0} calls · ${((Date.now() - from) / 1000).toFixed(0)} s\n${(x.shown?.en ?? []).map(s => `    ${s.state} ${s.text} [${s.how?.text}] ${(s.under ?? []).map(u => u.text).join(" / ")}`).join("\n")}\n  Calculator: ${s.display ?? "-"} · Notepad: ${JSON.stringify(s.tabs)}`);
+      if (process.env.COPY) fs.writeFileSync(`${process.env.COPY}-say-${goal.length}.json`, (await call("loop.copy").catch(() => ({ text: "[]" }))).text);
+    }
+    for (const l of links) await l.kill(); process.exit();
+  }
   const file = path.join(store, "mspaint/_data/desktop.json"), m = JSON.parse(fs.readFileSync(file, "utf8")), n = m.data.elements.length, next = k => `k${Number(k.slice(1)) % n + 1}`;
   if (!process.env.BOX) m.data.elements = m.data.elements.map(x => ({ ...x, k: next(x.k), ...(x.via ? { via: next(x.via) } : {}) })); fs.writeFileSync(file, JSON.stringify(m));
   for (const goal of process.env.SAY.split("|")) {
@@ -109,7 +150,7 @@ if (process.env.SAY) {
     console.log(`“${goal}”: ${x.state}, ${x.result?.summary ?? x.reason} · ${((nano - n) / 1e9).toFixed(3)} credits · ${((Date.now() - from) / 1000).toFixed(0)} s\n${(x.shown?.en ?? []).map(s => `  ${s.state} ${s.text} [${s.how?.text}] ${(s.under ?? []).map(u => u.text).join(" / ")}`).join("\n")}`);
     for (let y = 0; y < h; y++) console.log(`  ${got.slice(y * w, y * w + w).map(([r, g, b]) => Math.min(r, g, b) > 200 ? "." : r > 150 && b < 100 ? "r" : b > 150 ? "b" : "#").join("")}`);
     if (process.env.COPY) { const [w, h] = [480, 256], got = await link().request("sim.paper", { near: 0, at: Array.from({ length: w * h }, (_, i) => [(i % w + .5) / w, (Math.floor(i / w) + .5) / h]) }); fs.writeFileSync(`${process.env.COPY}-say-${goal.length}.ppm`, Buffer.concat([Buffer.from(`P6 ${w} ${h} 255\n`), Buffer.from(got.flat())])); }
-    if (process.env.COPY) fs.writeFileSync(`${process.env.COPY}-say-${goal.length}.json`, (await call("loop.copy")).text);
+    if (process.env.COPY) fs.writeFileSync(`${process.env.COPY}-say-${goal.length}.json`, (await call("loop.copy")).text);    kept(JSON.parse((await call("loop.copy")).text), x);
   }
   for (const l of links) await l.kill(); process.exit();
 }

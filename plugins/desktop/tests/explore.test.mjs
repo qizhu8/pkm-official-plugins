@@ -37,6 +37,10 @@ test("a drawing program: what works is proven by its ink, what does nothing or s
   // Private, and with all that is needed to repair it, but no picture.
   assert.equal(fs.statSync(path.join(dir, "mspaint/_data/desktop.json")).mode & 0o77, 0);
   const { text: copied } = await env.call("learn.copy");
+  const { time } = env.s, parts = ["model", "waits", "elements", "pictures", "hands", "idle"].reduce((n, k) => n + time[k], 0);
+  assert.ok(Math.abs(parts - time.all) < 1, `every second is in one part: ${JSON.stringify(time)}`);
+  assert.ok(time.by.do.hands[1] > 0 && time.judging > 0 && time.cleaning > 0, JSON.stringify(time.by));
+  assert.match(copied, /^Time [\d.]+ s: model alone /m);
   for (const want of ["Pencil", "Choose blue", '"steps"', '"ms"', " calls, ", "not blue"]) assert.ok(copied.includes(want), want);
   assert.ok(!/data:image|mine\.txt|my own words/.test(copied), "nothing of his other windows");
   assert.equal(env.model.state.images.length, 0);
@@ -52,7 +56,7 @@ test("a drawing program: what works is proven by its ink, what does nothing or s
   assert.deepEqual(fn("draw/draw-a-free-line").stages.map(s => [s.stage, s.state]), [["where", "proven"], ["use", "proven"], ["result", "proven"], ["undo", "proven"]], "it was taken back when it was tried, and that was seen");
   assert.deepEqual([fn("draw/draw-a-free-line").run.is, fn("file/save-it").run.say.is, fn("draw/draw-text").run.is], ["added", "mayHarm", "next"]);
   assert.deepEqual([stage(fn("colour/choose-blue"), "where"), stage(fn("colour/choose-blue"), "use")], ["proven", "said"]);
-  const buttons = tree.children.at(-1);
+  const buttons = tree.children.find(c => c.id === "mspaint/#seen");
   assert.ok(buttons.id === "mspaint/#seen" && buttons.children.flatMap(c => c.also).includes("Eraser") && !buttons.children.flatMap(c => c.also).includes("Pencil"), "seen, and part of no function yet");
 
   // His own caution stands first in the function and in its text, as his; changed and taken away by him only.

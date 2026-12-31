@@ -32,7 +32,7 @@
     found = r.programs;
     list.replaceChildren(...(r.path && !found.length ? [el("li", { className: "dc-say", textContent: t("dc.which.path", { path: r.path }), dir: "auto" })] : []), ...(r.nearest ? [el("li", { className: "dc-say", textContent: found.length ? t("dc.which.nearest", { name: input.value }) : t("dc.which.none", { name: input.value }) })] : []), ...found.flatMap((p, i) => {
       const more = [p.never ? t(`dc.which.never.${p.never}`) : "", p.manual?.of ? t("dc.which.known", p.manual) : "", p.window !== undefined ? p.title || t("dc.which.open.head") : "", p.maker ?? "", p.store ? t("dc.which.store") : "", p.path || p.exe].filter(Boolean).join("\n");
-      const li = el("li", { id: `which-${i}`, className: `${p.never ? "never" : ""}${p.window !== undefined ? " open" : ""}` }, face(p), el("span", {}, el("strong", { textContent: called(p), dir: "auto" }), p.inside ? el("span", { className: "dc-small", textContent: p.inside, dir: "auto" }) : twice(p) ? el("span", { className: "dc-small", textContent: p.path.split(/[\\/]/).at(-2) || p.exe, dir: "auto" }) : null), p.never ? mark("circle-slash") : p.manual?.of ? el("span", { className: "dc-small", textContent: `${p.manual.proven}/${p.manual.of}` }) : null);
+      const li = el("li", { id: `which-${i}`, className: `${p.never ? "never" : ""}${p.window !== undefined ? " open" : ""}` }, face(p), el("span", {}, el("strong", { textContent: called(p), dir: "auto" }), p.packed ? el("span", { className: "dc-small", textContent: t("dc.which.packed") }) : p.inside ? el("span", { className: "dc-small", textContent: p.inside, dir: "auto" }) : twice(p) ? el("span", { className: "dc-small", textContent: p.path.split(/[\\/]/).at(-2) || p.exe, dir: "auto" }) : null), p.never ? mark("circle-slash") : p.manual?.of ? el("span", { className: "dc-small", textContent: `${p.manual.proven}/${p.manual.of}` }) : null);
       Tip.set(li, more);
       li.setAttribute("role", "option"); li.setAttribute("aria-disabled", String(!!p.never));
       li.onpointerdown = e => { e.preventDefault(); pick(p); };
@@ -141,5 +141,20 @@
     if (missing?.app === app) return;
     missing = { app, then }; chosen = null; input.value = ""; say(t("dc.which.gone", { name }));
   }
-  window.Chooser = { mount, lost, face, sure, names, called, icon, take, get chosen() { return chosen; }, get id() { return chosen && (chosen.id ? { id: chosen.id } : { window: chosen.window }); } };
+  /** A program that is let go over the dock. Its place is only told by VS Code's own list of files, or as text; of a file of Windows' Explorer a page learns only the name. */
+  function drops(bar, begin) {
+    const has = e => [...e.dataTransfer?.types ?? []].some(x => /^(Files|text\/uri-list|text\/plain|application\/vnd\.code\.uri-list)$/i.test(x));
+    bar.ondragover = e => { if (!has(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; bar.classList.add("drop"); };
+    bar.ondragleave = e => { if (!bar.contains(e.relatedTarget)) bar.classList.remove("drop"); };
+    bar.ondrop = e => {
+      if (!has(e)) return;
+      e.preventDefault(); bar.classList.remove("drop");
+      const of = kind => e.dataTransfer.getData(kind).split(/[\r\n]+/).map(x => x.trim()).find(x => x && !x.startsWith("#")) ?? "", uri = of("application/vnd.code.uri-list") || of("text/uri-list"), text = of("text/plain");
+      const path = /^file:/i.test(uri) ? decodeURIComponent(new URL(uri).pathname).replace(/^\/(?=[A-Za-z]:)/, "").replaceAll("/", "\\") : /^"?[A-Za-z]:[\\/]/.test(text) ? text : "", name = e.dataTransfer.files?.[0]?.name ?? "";
+      if (!path && !name) return;
+      begin();
+      if (path) { input.value = path; void ask(); } else say(t("dc.which.dropped", { name }));
+    };
+  }
+  window.Chooser = { mount, drops, lost, face, sure, names, called, icon, take, get chosen() { return chosen; }, get id() { return chosen && (chosen.id ? { id: chosen.id } : { window: chosen.window }); } };
 })();

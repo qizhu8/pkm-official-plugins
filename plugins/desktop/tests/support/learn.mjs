@@ -15,8 +15,8 @@ export function patient(script) {
     try { const a = await script[at](m); at++; return a; } catch (e) { if (!/ is in the list$/.test(e.message)) throw e; if (process.env.SHOW) console.log("waits:", e.message); return { text: '{"functions":[]}' }; }
   });
 }
-export async function learn(t, app, script, { limit = 10, usage, scene = {}, during, plugins, more = {}, ms = 60_000 } = {}) {
-  const env = await setup(t, patient(script), { usage, ...(plugins ? { plugins } : {}), ...more }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
+export async function learn(t, app, script, { limit = 10, usage, scene = {}, during, plugins, more = {}, ms = 60_000, /** With the quick round before the closer look. */ quick = false } = {}) {
+  const env = await setup(t, patient(script), { usage, ...(plugins ? { plugins } : {}), ...more, timing: { quick, ...more.timing } }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
   const { taskId } = await call("learn.start", { app, limit });
   await env.helper().request("sim.scene", { show: "basics", ...scene });
   await env.click("grant", "allow");
@@ -24,4 +24,15 @@ export async function learn(t, app, script, { limit = 10, usage, scene = {}, dur
   const end = Date.now() + ms;
   for (;;) { const s = (await call("learn.get")).session; if (["done", "failed", "stopped"].includes(s.state)) return { ...env, call, taskId, s, of: Object.fromEntries(s.items.map(i => [i.name, i.state])), basics: (await env.helper().request("sim.state")).basics }; if (Date.now() > end) throw new Error(JSON.stringify(s)); await new Promise(r => setTimeout(r, 50)); }
 }
+/** For `more`: the mouse jumps. Whether it glides is nothing a test of the order of a run needs; hands.test.mjs looks at that. */
+export const JUMPS = { wrap: l => new Proxy(l, { get: (at, k) => k !== "request" ? typeof at[k] === "function" ? at[k].bind(at) : at[k] : (op, p, ms) => at.request(op, op === "act" ? { ...p, speed: "instant" } : p, ms) }) };
 export const DRAG = { drag: [[.2, .3], [.5, .6]] };
+/** The naming question of the quick round, answered from a table: { "Square root": "sqrt(x)" }; `of`: several controls in one function. Everything else learns nothing. */
+export const names = (table, of = {}) => Array.from({ length: 60 }, () => m => {
+  const said = m.map(x => x.content).join("\n");
+  if (!/You name what the controls/.test(said)) return { text: '{"functions":[]}' };
+  const at = new Map([...said.matchAll(/^(k\d+) [a-z ]+ "([^"]+)"/gm)].map(x => [x[2], x[1]])), many = new Set(Object.values(of).flat());
+  const functions = [...Object.entries(table).filter(([n]) => at.has(n) && !many.has(n)).map(([n, c]) => ({ name: n, area: "Keys", says: n, kind: "now", of: { [at.get(n)]: c } })),
+    ...Object.entries(of).filter(([, ns]) => ns.some(n => at.has(n))).map(([name, ns]) => ({ name, area: "Keys", says: name, kind: "now", of: Object.fromEntries(ns.filter(n => at.has(n)).map(n => [at.get(n), table[n]])) }))];
+  return { text: JSON.stringify({ about: "It calculates.", functions }) };
+});

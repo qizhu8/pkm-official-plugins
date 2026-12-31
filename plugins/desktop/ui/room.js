@@ -125,7 +125,7 @@ const Room = (() => {
   }
   function more(id, { m, past, run: whole }, one, seed) {
     const rows = one ? about(id, m) : [], best = [one?.seconds && state?.budget?.[id] ? t("dc.room.took", { s: n(one.seconds), of: n(state.budget[id]) }) : "", past ? "" : trend(id, one)].filter(Boolean).join(" · "), shot = one?.shot && (past ? whole.id : one.run);
-    const extra = past || state?.running ? [] : [...(one && seed !== undefined && SEEDED.includes(id) ? [button(t("dc.hands.same", { n: seed }), b => run(b, { tests: [id], seed }))] : []), ...(id === "slow" ? [button(t("dc.hands.limits"), b => run(b, { tests: ["basic", "slow"], limits: true }))] : [])];
+    const extra = past || state?.running ? [] : [...(one && seed !== undefined && SEEDED.includes(id) ? [button(t("dc.hands.same", { n: seed }), b => run(b, { tests: [id], seed }))] : []), ...(id === "own" ? [Tip.set(button(t("dc.room.recipe"), async b => { const restore = PKM.busy(b); try { const { name } = await call("picture.recipe"); parent.postMessage({ type: "pkm.open", url: `pkm://automation/${name}` }, "*"); } catch (error) { failed(error); } finally { restore(); } }), t("dc.room.recipe"), t("dc.room.recipe.tip"))] : []), ...(id === "slow" ? [button(t("dc.hands.limits"), b => run(b, { tests: ["basic", "slow"], limits: true }))] : [])];
     return el("div", { className: "dc-more" }, el("p", { className: "pkm-muted", textContent: t(`dc.what.${id}`) }),
       rows.length ? el("dl", { className: "dc-measured" }, ...rows.flatMap(([what, text]) => [el("dt", { textContent: what }), el("dd", { textContent: text, dir: "auto" })])) : null,
       id === "quiet" && rows.length ? el("p", { className: "pkm-muted", textContent: t("dc.hands.honest") }) : null,

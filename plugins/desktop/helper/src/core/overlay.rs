@@ -798,7 +798,8 @@ impl View {
                     self.arrow.acted = now + ms;
                     let field = if let Act::Type { field, .. } = &act { *field } else { None };
                     let low = self.screen.work;
-                    let at = field.map(|f| Point { x: f.x, y: f.y + f.height }).or(self.arrow.at.map(|_| self.arrow.to))
+                    let aim = if let Act::Aim(r) = &act { Some(r.center()) } else { None };
+                    let at = aim.or(field.map(|f| Point { x: f.x, y: f.y + f.height })).or(self.arrow.at.map(|_| self.arrow.to))
                         .unwrap_or(Point { x: low.x + low.width / 2, y: low.y + low.height - px(80) });
                     self.mark = Some(mark::Mark { act, at, since: now, until: now + ms, motion: self.motion });
                     ops.extend([Op::Layer(Win::Mark), Op::Timer(Win::Mark, if self.motion { 20 } else { 100 })]);

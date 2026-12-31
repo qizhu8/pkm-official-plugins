@@ -72,7 +72,7 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
   // How each step is done. A task in parts shows them all from the start; else it is the list as it was, each step worked out.
   const t = trailPanel(record, lang, ms, line(now) || w.panelChoosing, asks), parts = record.trail.steps.length > 0, list = parts ? [...forBar(record, lang), ...(asks ? [{ state: "waits" as const, text: line(now) }] : [])] : steps, question = record.trail.asks;
   return { ...base, trail: t, // What the top says is not said again below; only what belongs to it.
-    steps: list.filter(s => s.state !== "now" || s.text !== t.now || "goal" in t),
+    steps: list.filter(s => s.state !== "now" || s.text !== t.now || "goal" in t).concat((record.line ?? []).slice(0, 4).map(title => ({ state: "next" as const, text: line(fill(w.lineThen, { title })) }))),
     tools: [...base.tools ?? [], ...(question?.buttons ?? []).map(b => ({ id: `ask:${b.id}`, label: b.label })), ...(record.teaches && !question ? [{ id: "teach", label: w.trail.teach }] : [])] };
 }
 

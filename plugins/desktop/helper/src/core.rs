@@ -2,12 +2,14 @@
 //! backend trait and the action engine. Unit-tested on every platform; the Windows backend (`win`) and the scripted
 //! fake desktop (`sim`) implement `Desktop`.
 
+pub mod rows;
 pub mod apart;
 pub mod art;
 #[cfg(any(test, feature = "fake"))]
 pub mod atelier;
 #[cfg(any(test, feature = "fake"))]
 pub mod basics;
+pub mod batch;
 #[cfg(any(test, feature = "fake"))]
 pub mod calc11;
 #[cfg(any(test, feature = "fake"))]
@@ -61,6 +63,7 @@ pub mod screens;
 pub mod show;
 #[cfg(any(test, feature = "fake"))]
 pub mod sim;
+pub mod still;
 pub mod stretch;
 pub mod survey;
 pub mod teams;
@@ -183,6 +186,18 @@ pub fn is_decor(role: &str) -> bool {
     matches!(role, "image" | "text" | "group" | "pane" | "custom" | "")
 }
 
+/// What stands in a field or a text, for PKM itself.
+#[derive(Debug, Clone)]
+pub struct Text {
+    pub role: String,
+    pub name: String,
+    pub rect: Rect,
+    /// None: it does not tell what is in it.
+    pub text: Option<String>,
+    /// How its letters look, when all of them look the same; None: they differ, or it does not tell.
+    pub look: Option<String>,
+}
+
 /// One node of a UI tree snapshot: an element and its parent's index.
 #[derive(Debug, Clone, Serialize)]
 pub struct Node {
@@ -277,6 +292,10 @@ pub trait Desktop: Send + open::Shell {
     fn focused(&self) -> Option<Element>;
     /// All that stands in the field that gets the keys. None: a password, or it does not tell.
     fn field_text(&self) -> Option<String>;
+    /// Every field and text of the window in front, whole. None: not asked, or nobody can say.
+    fn texts(&self) -> Option<Vec<Text>> {
+        None
+    }
     /// None: the window in front is no window of the task and was not asked.
     fn ui_tree(&self, max_nodes: usize, depth: usize) -> Option<Vec<Node>>;
     /// What is in these windows, the first one first (core/show.rs). Only those that may be asked.
@@ -284,6 +303,9 @@ pub trait Desktop: Send + open::Shell {
         Vec::new()
     }
     /// What a program says of itself: `{exe, product, version, maker}`.
+    /// Whether this process is what that program file started to show itself: a file that packs a viewer with a model.
+    fn kin(&self, _file: &str, _pid: u32) -> bool { false }
+    fn about_file(&self, _path: &str) -> Option<serde_json::Value> { None }
     fn about(&self, _pid: u32) -> Option<serde_json::Value> {
         None
     }
@@ -295,6 +317,10 @@ pub trait Desktop: Send + open::Shell {
     /// What asks him, to be called when nothing is locked: he takes his time.
     fn picture_file(&self) -> Box<dyn FnOnce() -> Option<String> + Send> { Box::new(|| None) }
     /// The picture he copied last, as the clipboard has it (CF_DIB). Only after he clicked that it shall be taken from there.
+    /// The program in front shows that it works (the busy pointer over its window), or does not answer.
+    fn at_work(&self) -> bool { false }
+    /// Rises with every change of the clipboard; what is in it is not read.
+    fn clips(&self) -> u64 { 0 }
     fn clipboard_picture(&self) -> Option<Vec<u8>> { None }
     /// He picks one as a file, in a window of Windows.
     fn program_file(&self) -> Option<programs::Program> { None }

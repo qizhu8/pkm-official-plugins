@@ -69,6 +69,8 @@ pub struct Context<'a> {
     pub home: Option<Rect>,
     /// `open` starts this program now; the windows there are before.
     pub opening: &'a dyn Fn(&str, Vec<isize>),
+    /// What that program started shows its window (see `Desktop::kin`): it belongs to the task from now on.
+    pub kin: &'a dyn Fn(&str),
     /// The task opened this window or needs it: it comes to its screen, before it comes to the front.
     pub bring: &'a dyn Fn(&mut dyn Desktop, isize),
     /// A window came to the front: work on the screen it is on.
@@ -121,6 +123,8 @@ enum Halt {
 }
 
 struct Run<'a, 'd> {
+    /// Programs that one of this task started to show itself (`Desktop::kin`).
+    kin: Vec<String>,
     desktop: &'d mut dyn Desktop,
     ctx: &'a Context<'a>,
     held_keys: Vec<Key>,
@@ -168,6 +172,7 @@ impl Run<'_, '_> {
         if let Some(reason) = policy::refusal(w, self.ctx.blocked, self.ctx.allowed) {
             return Err(if policy::prompt(w) { Halt::Handoff("elevated".into(), reason, Some(w.clone())) } else { Halt::Blocked(reason, w.clone()) });
         }
+        if self.kin.iter().any(|k| k.eq_ignore_ascii_case(&w.app)) { return Ok(()); }
         policy::outside(w, self.ctx.only).map_or(Ok(()), |reason| Err(Halt::Outside(reason)))
     }
 
@@ -229,6 +234,7 @@ impl Run<'_, '_> {
             let is = |e: &super::Element| name.is_empty() || e.name.to_lowercase().contains(&name) || name.contains(&e.name.to_lowercase()) && !e.name.is_empty() || !id.is_empty() && e.automation_id.as_deref() == Some(id);
             // Many buttons have a picture or a text on them, and layers without a name between: outwards, until something else that has a name takes the press.
             let on = self.desktop.element_at(p);
+            let mut aim = on.as_ref().map(|e| e.rect);
             if !on.as_ref().is_some_and(is) {
                 let above = self.desktop.above(p);
                 let first = above.iter().position(|e| is(e) || !e.name.trim().is_empty() && !super::is_decor(&e.role));
@@ -236,7 +242,10 @@ impl Run<'_, '_> {
                     let there: Vec<String> = above.iter().take(8).map(|e| format!("{} “{}”{}", e.role, e.name.chars().take(40).collect::<String>(), e.automation_id.as_ref().map_or(String::new(), |i| format!(" #{i}")))).collect();
                     return Err(Halt::Failed(format!("stale-target: {} is no longer there (there: {})", expected["name"].as_str().unwrap_or("the element"), if there.is_empty() { on.map_or("nothing that says what it is".into(), |e| format!("{} “{}”", e.role, e.name)) } else { there.join(" < ") })));
                 }
+                aim = first.map(|i| above[i].rect);
             }
+            // He sees what it goes to press. A whole page or list is no button.
+            if let Some(r) = aim.filter(|r| r.width > 0 && r.width < 700 && r.height < 300) { (self.ctx.on_act)(Act::Aim(r), 0) }
         }
         Ok(p)
     }
@@ -554,7 +563,8 @@ impl Run<'_, '_> {
                 self.sent = true;
                 let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
                 self.desktop.press_element(p, &s("role"), &s("name"), &s("id")).map_err(Halt::Failed)?;
-                self.wait(150)
+                // Whoever looks whether it was taken needs no time for it (batch.rs).
+                self.wait(a["waitMs"].as_u64().unwrap_or(150).min(5000))
             }
             "press_name" | "fill_name" => {
                 let p = self.target(a)?;
@@ -668,7 +678,7 @@ impl Run<'_, '_> {
                     self.desktop.key(*k, false).map_err(Halt::Failed)?;
                     self.held_keys.retain(|x| x != k);
                 }
-                self.wait(30)?;
+                self.wait(a["waitMs"].as_u64().unwrap_or(30).min(5000))?;
                 self.desktop.letters_end();
                 Ok(())
             }
@@ -698,7 +708,9 @@ impl Run<'_, '_> {
                 let found = self.desktop.find_windows(app);
                 // Title words find windows here but do not decide: a limited task takes the first one inside its limit.
                 let inside = found.iter().find(|(_, w)| policy::outside(w, self.ctx.only).is_none());
-                let Some((window, info)) = inside.or(found.first()) else {
+                // Among several of one program the one that is meant.
+                let named = found.iter().find(|(id, w)| a["window"].as_i64() == Some(*id as i64) && policy::outside(w, self.ctx.only).is_none());
+                let Some((window, info)) = named.or(inside).or(found.first()) else {
                     return Err(Halt::Failed(format!("no open window of {app}")));
                 };
                 self.window_ok(info)?;
@@ -814,6 +826,16 @@ impl Run<'_, '_> {
             self.wait(50)?;
             let (now, active) = (self.desktop.windows(), self.desktop.front().map(|f| f.id));
             let may = |w: &WindowInfo| self.window_ok(w).is_ok() && !policy::everywhere(w);
+            // A file the user chose himself that only unpacks and starts another program: its window belongs to the task, too.
+            if self.kin.is_empty() && !self.ctx.only.is_empty() {
+                let other = now.iter().find(|(id, w, _)| !before.iter().any(|(old, ..)| old == id) && !w.own && !w.app.is_empty() && policy::refusal(w, self.ctx.blocked, self.ctx.allowed).is_none() && policy::outside(w, self.ctx.only).is_some());
+                if let Some((_, w, _)) = other.filter(|_| open::is_program(&what.file)).filter(|(_, w, _)| self.desktop.kin(&what.file, w.pid)) {
+                    let app = w.app.to_lowercase();
+                    (self.ctx.kin)(&app);
+                    self.kin.push(app);
+                    continue;
+                }
+            }
             let new = now.iter().find(|(id, w, _)| may(w) && !before.iter().any(|(old, ..)| old == id));
             let same = |w: &WindowInfo| !what.app.is_empty() && w.app.eq_ignore_ascii_case(&what.app);
             let another_page = |id: &isize, w: &WindowInfo| before.iter().any(|(old, was, _)| old == id && was.title != w.title);
@@ -858,7 +880,7 @@ pub fn point_of(map: &Mapping, a: &Value) -> Option<Point> {
 }
 
 pub fn run(desktop: &mut dyn Desktop, actions: &[Value], ctx: &Context) -> Outcome {
-    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false, found: false, unseen: None, typed: None, at: 0 };
+    let mut run = Run { desktop, ctx, held_keys: Vec::new(), held_buttons: Vec::new(), sent: false, found: false, kin: Vec::new(), unseen: None, typed: None, at: 0 };
     let mut results = Vec::new();
     for (index, a) in actions.iter().enumerate() {
         let kind = a["type"].as_str().unwrap_or("?").to_string();
@@ -966,7 +988,7 @@ mod tests {
     fn ctx<'a>(interrupt: &'a Interrupt, blocked: &'a [String]) -> Context<'a> {
         static ONE: std::sync::OnceLock<Vec<Monitor>> = std::sync::OnceLock::new();
         Context { speed: Speed::Fast, pace: Pace::default(), pause: &|_| {}, blocked, allowed: &[], only: &[], interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
-            point: &|_| 0, on_drag: &|_| {}, on_act: &|_, _| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
+            point: &|_| 0, on_drag: &|_| {}, on_act: &|_, _| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, kin: &|_| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
     }
 
     #[test]
@@ -1273,6 +1295,15 @@ mod tests {
         run(&mut d, &[json!({ "type": "click", "x": 300, "y": 300, "button": "right" }), json!({ "type": "double_click", "x": 300, "y": 300 }), json!({ "type": "scroll", "x": 300, "y": 300, "dy": 200 }),
             json!({ "type": "type", "text": "C:\\work\\list.csv" }), json!({ "type": "type", "text": "hello" }), json!({ "type": "keypress", "keys": ["CTRL", "S"] })], &c);
         assert_eq!(log.borrow().join(" "), "to 300,300 right-click to 300,300 double-click to 300,300 scroll file type keys", "each kind says what it is, a double click once");
+        log.borrow_mut().clear();
+        d.show_basics(None, false);
+        d.basics.as_mut().unwrap().real = Some(crate::core::paint11::Real::new());
+        d.start("mspaint.exe", None).unwrap();
+        let w = d.windows[0].rect;
+        for (name, said) in [("Eraser", ""), ("Pencil", "aim to ")] {
+            run(&mut d, &[json!({ "type": "click", "x": w.x + 37, "y": w.y + 77, "space": "screen", "verify": { "name": name } })], &c);
+            assert!(log.borrow().join(" ").starts_with(said) && (said.is_empty() == log.borrow().is_empty()), "a frame around the button before the pointer goes there, none when another is there: {}", log.borrow().join(" "));
+        }
     }
 
     #[test]

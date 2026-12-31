@@ -2,14 +2,17 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { findPrograms as search, meantProgram as meant } from "../dist/index.js";
+import { akin, findPrograms as search, meantProgram as meant } from "../dist/index.js";
 import { show } from "./support/show.mjs";
 import { setup, skip } from "./support/session.mjs";
+import { DRAG, key, patient, text } from "./support/learn.mjs";
 
 const p = (name, exe, more = {}) => ({ id: more.path || `${name}!App`, name, exe, path: "", store: true, ...more });
 const FEW = [p("画图", "mspaint.exe", { id: "Microsoft.Paint_8wekyb3d8bbwe!App" }), p("计算器", "CalculatorApp.exe", { id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" }), p("Visual Studio Code", "Code.exe", { never: "blocked" }), p("Label Maker", "labels.exe", { path: "C:\\Labels\\labels.exe", store: false, window: 7, title: "Label Maker - sample.lbl" }),
   p("Label Maker", "labels.exe", { id: "old", path: "D:\\old\\labels.exe", store: false }), p("Photos", "Photos.exe", { manual: { app: "photos", proven: 9, of: 34 }, names: ["Bilder"] })];
+const digest = (steps, check) => createHash("sha256").update([...steps, check].join("\n").replace(/\s+/g, " ").trim()).digest("base64url").slice(0, 16);
 const names = l => l.map(x => `${x.name}|${x.exe}`), MANY = [...FEW, ...Array.from({ length: 200 }, (_, i) => p(`Tool ${i}`, `tool${i}.exe`))];
 
 test("found by any of its names, also with a slip of the finger; open ones first, then what has a manual", () => {
@@ -131,14 +134,51 @@ test("a portable program by its path or its folder: the one with windows and the
   // One he learned in the older folder: the new one is asked about, never taken by itself.
   const old = "C:\\T\\FreeCAD_1.0.2\\bin\\freecad.exe", now = "C:\\T\\FreeCAD_26.3-Windows-x86_64\\bin\\freecad.exe", dir = path.join(e.host.dataDir("pkm.desktop"), "user-manuals/freecad/_data"), kept = () => JSON.parse(fs.readFileSync(path.join(dir, "desktop.json"), "utf8")).data;
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "desktop.json"), JSON.stringify({ app: "freecad", name: "FreeCAD", match: ["freecad.exe"], at: 1, about: "", cautions: [], functions: [], data: { program: { id: old, exe: "freecad.exe", path: old }, names: ["CAD"] } }));
+  fs.writeFileSync(path.join(dir, "desktop.json"), JSON.stringify({ app: "freecad", name: "FreeCAD", match: ["freecad.exe"], at: 1, about: "", cautions: [], version: "1.0.2.0", functions: [{ id: "part/pad", name: "Pad", area: "Part", labels: [], sentence: "", steps: ["Press Pad"], check: "", cautions: [], unknown: [], sources: [], by: "pkm", at: 1, state: "proven", proof: { at: 1, version: "1.0.2.0", way: "desktop", saw: "a pad", digest: digest(["Press Pad"], "") } }], data: { program: { id: old, exe: "freecad.exe", path: old }, names: ["CAD"] } }));
+  const pad = async () => { const find = n => n.id === "freecad/part/pad" ? n : n.children.map(find).find(Boolean); return find((await call("known.list")).trees.find(r => r.id === "freecad")); };
+  assert.equal((await pad()).again, undefined, "proven in this version");
   assert.deepEqual((await find(now)).programs, [["freecad", "", old]]);
   await assert.rejects(call("learn.start", { program: { id: now }, limit: 10 }), /belongs to/);
   await call("programs.bind", { program: { id: now } });
-  assert.deepEqual([kept().program.path, kept().names], [now, ["CAD"]]);
+  assert.deepEqual([kept().program.path, kept().names, (await pad()).again], [now, ["CAD"], true], "the version is another one: to be checked again");
   assert.deepEqual((await find(now)).programs, [["freecad", "", ""]]);
   // It is in the list from now on, by his name; and nobody else may say so.
   await call("programs.fresh");
   assert.equal((await call("programs.find", { q: "CAD" })).programs[0].path, now);
   await assert.rejects(e.host.call("pkm.desktop", "programs.find", { q: "C:\\T" }, undefined, { actor: "mcp:external/copilot:1" }), /only/);
+});
+
+test("whether a file is called like the program it is", () => {
+  for (const [file, ...says] of [["WINWORD.EXE", "Microsoft Word"], ["7zFM.exe", "7-Zip File Manager"], ["FreeCAD_1.1.exe", "FreeCAD"], ["eDrawings.exe", "eDrawings Viewer"], ["putty-x64.exe", "SSH client", "PuTTY suite"], ["Code.exe", "Visual Studio Code"]]) assert.ok(akin(file, ...says), file);
+  for (const file of ["Blue House 7.exe", "my viewer.exe", "Pump_v3.exe"]) assert.ok(!akin(file, "eDrawings Viewer", "eDrawings"), file);
+});
+// A file that packs a viewer with one of his models: what it is called is his.
+const PACK = "D:\\Drawings\\Blue Heron 7.exe", SECRET = /blue[\s_.-]*heron/i;
+test("a packed viewer is shown as the viewer, uses the manual that is there, and its file name goes to no model, no search and into no manual", { skip, timeout: 60_000 }, async t => {
+  const told = [], script = [m => text([{ name: "Turn", area: "View", role: "draw", expect: "Draws where the pointer goes.", steps: [{ press: key(m, "Pencil") }, DRAG], check: { ink: "line" } }])()].map(f => m => { told.push(JSON.stringify(m)); return f(m); });
+  const e = await setup(t, patient(script)), call = (m, a = {}) => e.host.call("pkm.desktop", m, a, undefined, USER), packs = { show: "packs", file: "Blue Heron 7.exe", app: "mspaint.exe", says: "eDrawings Viewer" };
+  await call("programs.find", { q: "" });
+  await e.helper().request("sim.scene", packs);
+  await e.helper().request("sim.scene", { show: "folders", folders: { "D:\\Drawings": [["Blue Heron 7.exe", 9_000_000, true]] } });
+  const books = path.join(e.host.dataDir("pkm.desktop"), "user-manuals"), dir = path.join(books, "edrawings/_data"); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "desktop.json"), JSON.stringify({ app: "edrawings", name: "eDrawings Viewer", match: ["edrawings.exe"], at: 1, about: "", cautions: [], version: "", functions: [], data: {} }));
+  const [p] = (await call("programs.find", { q: PACK })).programs;
+  assert.deepEqual([p.name, p.packed, p.book], ["eDrawings Viewer", true, "edrawings"]);
+  const old = e.helper(), started = call("learn.start", { program: { id: p.id }, limit: 5 });
+  while (e.helper() === old) await new Promise(r => setTimeout(r, 20));
+  const { taskId } = await started;
+  await e.helper().request("sim.scene", { show: "basics" }); await e.helper().request("sim.scene", packs);
+  await e.click("grant", "allow");
+  let s; for (const end = Date.now() + 40_000; Date.now() < end;) { s = (await call("learn.get")).session; if (["done", "failed", "stopped"].includes(s.state)) break; await new Promise(r => setTimeout(r, 50)); }
+  const log = (await e.helper().request("sim.state")).log ?? [];
+  if (process.env.SHOW) console.log(s.state, s.why, log.slice(0, 12), JSON.stringify(s.items.map(i => [i.name, i.state, i.saw])));
+  assert.equal(s.state, "done", s.why);
+  assert.equal(s.items[0]?.state, "proven", "its window is worked in, though another file shows it");
+  assert.ok(told.length && !told.some(m => SECRET.test(m)), "no model hears the name");
+  assert.ok(told[0].includes("eDrawings Viewer"));
+  assert.ok(!SECRET.test((await call("learn.copy")).text), "nor who gets the copy");
+  const files = fs.readdirSync(books, { recursive: true }).map(String);
+  assert.deepEqual(fs.readdirSync(books), ["edrawings"]);
+  assert.ok(!files.some(f => SECRET.test(f) || /\.(json|md)$/.test(f) && SECRET.test(fs.readFileSync(path.join(books, f), "utf8"))), "nor the manual");
+  assert.equal((await e.task(taskId)).state, "done");
 });

@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.7.0-beta.26
+
+- **A quick round first when the Agent explores**: everything that shows at once is pressed straight on and measured by the program, without a question to the model for each. A calculator gets telling numbers (never 0), a paint program gets every tool, shape and colour in a cell of its own on one paper, a text program a sample text in PKM's own page. Settings are set back. What shows nothing is not a failure: it gets a closer look afterwards.
+- Copy result says where the time went.
+- **One sentence, three drawings**: *Draw “Liberty leads people”*. PKM finds the program that draws, asks which picture, and draws it as a pencil sketch, in colour and as filled outlines, each in a window of its own that stays. On the page
+  the original and the three stand beside each other with how alike they are. *As a pencil sketch* draws only that one.
+- **A program PKM has never seen draws at once**: it learns only what this drawing needs (one stroke, what makes it thicker, what fills), in a few seconds, and keeps it in the manual.
+- **How thick a line is, in words or px**: “a thick red line, below it a thinner one”, “3 px”. PKM measures once for each tool what its slider makes of a line, sets it, and looks whether it became that.
+- **Two programs in one task**: “Work out 18 % of 2,450 and write it in Notepad with today's date”.
+- **What fails you can show**: *Let me show you* at that part, and it goes on from there. *Keep in Automation* makes an Action of a task that went well. What you start meanwhile waits in line.
+- **PKM knows a program by what it is, not by its file's name.** A file that packs a viewer with one of your models is shown as that viewer ("eDrawings Viewer · opens your file") and uses the manual that is there. The file's own name goes to no model, to no web search, into no manual and into no Copy result; what it unpacks and starts is worked in, too.
+- **A learning run says what came of it**: "+1 · now 10 · 21 buttons not tried yet" with a bar for how much of the program was used, what it can do now in plain words, and *Try it* with a small task on the spot. A frame shows the button that is pressed next.
+- **Agent explores proves first that its page is empty**, by what the program itself says, before the first key or click that changes something: every text is read to its end, every point of the paper is compared. When a program does not tell, that counts as not empty, and PKM asks. "Use this one" is offered only for a text that PKM can put back exactly, and long texts are checked to their end.
+- **I'll show it** says how long to wait before you talk, lets you choose between several microphones, and has *Test* in its bar as well. Nothing of a test is recorded or kept.
+- **What exploring cannot learn stands in one line** at the end of a program: *Not by exploring · 6*. In it: what only you can do, such as signing in, what reaches outside of the program, and what PKM found
+  no way for. You can show each of them; PKM never tries the first two by itself, not even to practise.
+- **A button that is only an icon** has the name its tip says, where the program tells it.
+- **A program in a new version**: when its manual goes with it to another folder, what was proven in the version before is marked *check again* at once.
+- **Drop a program on the dock** from the file list of VS Code, or as a path. Windows does not tell PKM where a file from its own Explorer is: then paste its path.
+- **Drawing is three Actions now**: *Get a picture* (its name, a file, the clipboard), *Draw a picture*, and *Compare a drawing, and mend it*. Use them in any Recipe; agents and tasks use the same
+  ones. They say how far they are, stop at the next stroke, and go on with what is missing, also after PKM was closed in the middle.
+- **A Recipe of the three**: Showroom › Your own picture › *As a Recipe*. It asks your permission once for all its steps and is yours to change.
+- A paper with something on it is not drawn over: PKM says so, and you choose.
+- *Go on* and *compare* could take an even part of a drawing, such as the sky, for the paper. They find the real one again now.
+
 ## 0.7.0-beta.25
 
 - **Never into your text**: when a program came up with your text and gave no empty page, beta.24 could take the window for empty and work in it. PKM now types and presses nothing until an empty page is proven.
@@ -47,6 +72,11 @@
   that one again. You show it once, PKM practises it once at another place and checks it: then it is learned.
 - **Programs by the names you use**: a program is looked up in Windows' own list, with its icon. If the name fits none or several, PKM asks once and keeps your name for it. No list of
   program names is built in any more.
+- **A task across programs.** "Work out 18 % of 2,450 and write it in Notepad with today's date": each part is done in its program, from its manual. A sum is worked out by PKM as well and compared
+  with the display; the number is read from the program, the date is the day's. The same words again need no model.
+- **Let me show you.** A part of your own task that PKM cannot do: show it once, it is written into the manual, and the task goes on. Without an answer PKM looks for a way itself after a minute.
+- **Keep in Automation.** A task that was done from the manual can become a Recipe of yours with one click, for a schedule or as a step; new Action *Do a task in a program*.
+- **What you start meanwhile waits its turn**, on the page and in the bar, one line each. Stop holds the rest until you say so.
 - **It says beforehand what it cannot do.** The card shows the parts of the task before anything is done. A painting needs a picture to go by: PKM finds it by its name (free pictures on Wikimedia,
   only after your click), takes yours, or draws a simple sketch; after two parts of a sketch it looks once and asks if it goes wrong. How good a picture became is measured on the paper.
 - **The bar never is silent.** Opening, *Looking at the buttons · 91 buttons found*, *Thinking what to try · 6 s*, *Trying: Square root (3 of 12)*: also while it learns a program. No line is there twice; with

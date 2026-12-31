@@ -128,8 +128,22 @@ export class OwnHands {
       await this.ready();
       const { windows } = await this.task.link.request<{ windows: Array<{ window?: number; app: string; title?: string }> }>("own.windows", {}, 15_000), low = (s: unknown) => String(s ?? "").toLowerCase().replace(/\.exe$/, "");
       if (!target && windows.some(w => w.window !== undefined && (low(w.app) === low(app) || low(w.title).includes(low(app))))) return;
+      await this.seen();
       const r = await this.task.act([{ type: "open", app, ...(target ? { target } : {}) } as never], `Open ${app}`);
       if (r.status !== "completed") throw new Refusal("different", `${app} did not open: ${r.results.map(x => (x as { error?: string }).error).find(Boolean) ?? r.reason ?? r.status}. If it has to be open, ask the user to open it`);
+    });
+  }
+
+  /** What is done next is checked against what was in front before; no picture is kept. */
+  private async seen() { if (!this.task.lastFrame) await this.task.observe({ uiTree: false }); }
+  /** This program is open and in front. */
+  async front(app: string) {
+    await this.open(app);
+    return this.inTurn(async () => {
+      await this.ready();
+      await this.seen();
+      const r = await this.task.act([{ type: "focus_app", app }] as never, `Bring ${app} to the front`);
+      if (r.status !== "completed") throw new Refusal("covered", `${app} did not come to the front: ${r.results.map(x => (x as { error?: string }).error).find(Boolean) ?? r.reason ?? r.status}`);
     });
   }
 

@@ -8,7 +8,7 @@ import { credits } from "./usage.js";
 export interface Badge { kind: How; text: string }
 export interface HowShown { how?: Badge; right?: string; under?: Array<{ is: "note" | "wrote" | "gone" | "came"; text: string }> }
 /** What it does when no step says it: he never looks at a bar that says nothing. `at`: since when. */
-export interface Doing { kind: "open" | "look" | "think" | "try"; /** The program, the function; for `think`: what about; for `look`: the menu it opens. */ what?: string; n?: number; of?: number; at: number }
+export interface Doing { kind: "open" | "look" | "think" | "try" | "quick" | "learn"; /** The program, the function; for `think`: what about; for `look`: the menu it opens. */ what?: string; n?: number; of?: number; at: number }
 /** So long nothing is said of the time. */
 const SOON_S = 3;
 export const waited = (since: number, w: W) => { const s = Math.floor((Date.now() - since) / 1000); return s < SOON_S ? "" : ` · ${fill(w.secs, { n: s })}`; };
@@ -17,6 +17,8 @@ export function doingLine(d: Doing, w: W): string {
   // In one state for long: what exactly.
   if (d.kind === "look") return waited(d.at, w) && d.what ? fill(t.menu, { what: clean(d.what, 60) }) : `${t.look}${waited(d.at, w)}`;
   if (d.kind === "think") return `${d.what === "split" ? t.split : d.what === "other" ? t.other : t.think}${waited(d.at, w)}`;
+  if (d.kind === "quick") return `${t.quick}${d.of ? fill(t.sofar, { n: d.n ?? 1, of: d.of }) : ""}`;
+  if (d.kind === "learn") return `${t.learn}${d.of && d.of > 1 ? fill(t.of, { n: d.n ?? 1, of: d.of }) : ""}`;
   return fill(d.kind === "open" ? t.open : t.try, { what: clean(d.what, 120) }) + (d.kind === "try" ? d.of ? fill(t.of, { n: d.n ?? 1, of: d.of }) : "" : waited(d.at, w));
 }
 export interface TrailPanel { now: string; /** While the steps are open. */ goal?: string; how?: Badge; sum: string; news?: true; mouse?: true; keys?: true; asks?: string }
@@ -65,7 +67,7 @@ export function forBar(r: TaskRecord, lang: Lang): Shown[] {
 export function trailPanel(r: TaskRecord, lang: Lang, ms: number, now: string, his: boolean): TrailPanel {
   const w = words(lang).trail, all = stepsOf(r).filter(s => !s.under), at = all.findLast(s => s.state === "now" || s.state === "waits"), over = all.filter(s => s.state === "done" || s.state === "failed").length, planned = !!r.trail?.steps.some(s => !s.under) && all.length > 1;
   const n = over + (at ? 1 : 0), news = r.trail?.manual.at(-1), wrote = r.trail?.manual.filter(c => !c.proposed && !c.undone).length ?? 0, u = r.usage;
-  const found = r.doing?.kind === "look" && r.doing.n ? fill(w.doing.found, { n: r.doing.n }) : "", sum = [found || (r.doing ? "" : n ? planned ? fill(w.of, { n, all: all.length }) : fill(w.step, { n }) : ""), clock(ms), u.creditCalls ? cost(u.copilotNanoAiu ?? 0, w, lang) : "", wrote ? fill(w.manuals, { n: wrote }) : ""].filter(Boolean).join(" · ");
+  const found = r.doing?.kind === "look" && r.doing.n ? fill(w.doing.found, { n: r.doing.n }) : "", sum = [found || (r.doing ? "" : n ? planned ? fill(w.of, { n, all: all.length }) : fill(w.step, { n }) : ""), clock(ms), u.creditCalls ? cost(u.copilotNanoAiu ?? 0, w, lang) : "", wrote ? fill(w.manuals, { n: wrote }) : "", r.line?.length ? fill(w.waits, { n: r.line.length }) : ""].filter(Boolean).join(" · ");
   const fresh = news && Date.now() - news.at < NEWS_MS, works = r.state === "running" && !his && !r.waiting && !!at;
   return { now: works && !r.doing && !at.id.startsWith("hand:") ? clean(at.words, 300) : now, ...(works && !r.doing && !at.id.startsWith("hand:") ? { goal: clean(r.goal, 300) } : {}), ...(works && !r.doing ? { how: badge(at, w) } : {}), sum: fresh ? wroteLine(news, w) : sum, ...(fresh ? { news: true } : {}), ...(works && r.way !== "browser" ? { mouse: true } : {}), ...(r.way !== "browser" ? { keys: true } : {}), ...(r.trail?.asks ? { asks: r.trail.asks.text } : {}) };
 }

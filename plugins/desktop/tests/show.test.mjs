@@ -181,6 +181,7 @@ test("another computer of his listens after one Yes; the bar says where; the mic
   bad = false;
   const [says, over] = await test("I click Pencil");
   assert.deepEqual([says.say, says.verdict, over.device, over.on, over.verdict.text], ["I click Pencil and draw a line", undefined, "Test microphone", "A6000", "Heard you well · A6000 · 0.6 s"]);
+  assert.deepEqual([says.wait, over.wait, over.all], [5, undefined, ["Test microphone", "Headset"]], "how long he waits before he talks");
   await e.rec("mic.tested");
   assert.equal((await e.rec("state")).test, undefined);
   assert.equal((await e.rec("talk")).test, false, "this microphone and this way are known to work");
@@ -218,4 +219,22 @@ test("a Voice from before the test: it begins without one, and nothing is asked 
   await e.begin({ talk: true });
   await until(async () => (await e.rec("state")).recording.mic === "on");
   await e.stop();
+});
+
+test("the test in the bar: nothing of it is recorded, another microphone is one click, and with a ✓ it goes on with that one", { skip, timeout: 60_000 }, async t => {
+  const voice = fakeVoice(), e = await show(t, { plugins: [voice.plugin] }), bar = async () => (await e.helper().request("sim.stage")).at(-1).bar, does = async () => (await bar()).buttons.map(b => b.do), press = which => e.h("button", { which });
+  await e.begin({ talk: true }); await until(async () => (await e.rec("state")).recording.mic === "on");
+  await press("test");
+  await until(async () => /Say: “I click Pencil/.test((await bar()).more) && (await does()).includes("next"));
+  assert.deepEqual([await does(), (await bar()).buttons[1].title], [["level", "next", "end", "stop"], "Test microphone"]);
+  await press("next");
+  await until(async () => (await bar()).buttons[1]?.title === "Headset" && /Say:/.test((await bar()).more));
+  await e.say("only a test");
+  await until(async () => (await bar()).words === "✓");
+  assert.match((await bar()).more, /Heard you well/);
+  await until(async () => (await e.rec("state")).recording.mic === "on" && (await does())[0] === "mic");
+  await e.say("this is the label"); await e.h("click", { name: "Number" }); await e.wait(600);
+  assert.equal((await e.rec("state")).recording.device, "Headset", "the one that was heard");
+  const r = await e.rec("get", { id: await e.stop() });
+  assert.deepEqual(r.notes.map(n => n.text), ["this is the label"]);
 });

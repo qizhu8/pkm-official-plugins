@@ -9,7 +9,7 @@ const Loop = (() => {
   }
   function line(task, s, i) {
     const id = `${task.id}:${i}`, [time, cost] = (s.right ?? "").split(" · "), more = [];
-    if (s.ref?.function) { const b = el("button", { type: "button", className: "dc-how", textContent: s.how.text, dir: "auto" }); b.onclick = () => open(s.ref); more.push(b); } else if (s.how) more.push(el("span", { textContent: s.how.text, dir: "auto" }));
+    if (s.ref?.function) { const b = el("button", { type: "button", className: "dc-how", textContent: s.how.text, dir: "auto" }); b.onclick = () => open(s.ref); more.push(b); } else if (s.how && s.how.text !== s.word) more.push(el("span", { textContent: s.how.text, dir: "auto" }));
     more.push(...(s.under ?? []).map(u => el("span", { className: u.is === "note" ? "pkm-muted" : `dc-wrote ${u.is}`, textContent: u.text, dir: "auto" })));
     if (cost) more.push(el("span", { className: "pkm-muted", textContent: t("dc.loop.credits", { n: cost }) }));
     const wrote = s.under?.some(u => u.is === "wrote"), d = el("details", { open: opened.has(id) }, el("summary", {}, el("span", { className: `codicon codicon-${ICON[s.state]}${s.state === "done" ? " dc-ok" : s.state === "failed" ? " dc-bad" : ""}`, ariaHidden: "true" }), el("strong", { textContent: s.text, dir: "auto" }),

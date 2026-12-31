@@ -22,25 +22,29 @@ const WORDS = {
   en: { recording: "Recording", asked: (t: string) => `Show me: ${t}`, skip: ["Skip", "Not this one"], nobody: ["I don't know either", "PKM looks for it elsewhere and does not ask you again"], finished: ["Done", "That was it"], none: "Do it as usual. PKM watches and writes it down.", heard: (t: string) => `Heard: “${t}”`, quiet: (d: string) => d ? `No sound from ${d}. Right one?` : "I hear nothing. Is it the right microphone?", step: (n: number, t: string) => `Step ${n}: ${t}`, weak: (n: number) => `Step ${n}: PKM may not find this again`, unread: (n: number) => `Step ${n}: PKM could not read what you typed`, you: "Paused", locked: "Paused: the screen was locked", away: "Not recorded: another window",
     pause: ["Pause F8", "Record nothing until you go on (F8)"], resume: ["Go on F8", "Record again (F8)"], undo: ["Undo", "Take the last step out of the recording. The program stays as it is."], stop: ["Stop", "End the recording"],
     micOff: ["Mic off", "Turn the microphone on and talk while you work. Your words are written down beside the step, on your own computers. The sound is not kept."], micOn: ["Mic on", "Turn the microphone off"], starting: "Getting ready to listen…",
-    deaf: { none: "To talk here, install Voice: Plugins › Voice", setup: "Voice cannot listen yet: Settings › Voice", old: "To talk here, update Voice: Plugins", denied: "Windows does not let PKM use the microphone: Settings › Privacy › Microphone", "no-microphone": "No microphone was found", window: "This computer cannot listen", failed: "Listening stopped. Click the microphone to try again", gone: "Your other computer cannot be reached: listening stopped" }, use: ["Use it", ""], no: ["No", ""], settings: ["Windows settings", "Open the microphone in Windows' settings"], away2: "not reachable", here: "this computer", last: (s: string) => `Last sentence: ${s} s` },
+    deaf: { none: "To talk here, install Voice: Plugins › Voice", setup: "Voice cannot listen yet: Settings › Voice", old: "To talk here, update Voice: Plugins", denied: "Windows does not let PKM use the microphone: Settings › Privacy › Microphone", "no-microphone": "No microphone was found", window: "This computer cannot listen", failed: "Listening stopped. Click the microphone to try again", gone: "Your other computer cannot be reached: listening stopped" }, use: ["Use it", ""], no: ["No", ""], settings: ["Windows settings", "Open the microphone in Windows' settings"], away2: "not reachable", here: "this computer", last: (s: string) => `Last sentence: ${s} s`, wait: (s: number) => `Getting ready… ${s} s, then talk`, say: (x: string) => `Say: “${x}”`, test: ["Test", "Test the microphone"], next: ["Another microphone", ""], end: ["Skip", ""], close: ["Close", ""], again: ["Try again", ""] },
   zh: { recording: "正在记录", asked: (t: string) => `请演示：${t}`, skip: ["跳过", "这个先不演示"], nobody: ["我也不会", "PKM 会从别处找，不再问你"], finished: ["做完了", "就是这样"], none: "像平时一样做就行，PKM 会看着并记下来。", heard: (t: string) => `听到：“${t}”`, quiet: (d: string) => d ? `没有声音，选对了吗？${d}` : "没有听到声音。麦克风选对了吗？", step: (n: number, t: string) => `第 ${n} 步：${t}`, weak: (n: number) => `第 ${n} 步：PKM 下次可能找不到它`, unread: (n: number) => `第 ${n} 步：PKM 读不到你输入了什么`, you: "已暂停", locked: "已暂停：屏幕锁定过", away: "不记录：这是别的窗口",
     pause: ["暂停 F8", "暂停期间什么都不记录（F8）"], resume: ["继续 F8", "继续记录（F8）"], undo: ["撤销", "从记录里去掉最后一步，程序保持不变"], stop: ["结束", "结束记录"],
     micOff: ["麦克风已关", "打开麦克风，边做边说。你的话会写在对应步骤旁边，只在你自己的电脑上处理，声音不保存。"], micOn: ["麦克风已开", "关闭麦克风"], starting: "正在准备听你说话…",
-    deaf: { none: "要在这里说话，请先安装 Voice：插件 › Voice", setup: "Voice 还不能听：设置 › Voice", old: "要在这里说话，请更新 Voice：插件", denied: "Windows 不允许 PKM 使用麦克风：设置 › 隐私 › 麦克风", "no-microphone": "没有找到麦克风", window: "这台电脑不能听", failed: "已停止听你说话。点麦克风可以重试", gone: "连不上你的另一台电脑，已停止听写" }, use: ["使用", ""], no: ["不用", ""], settings: ["Windows 设置", "打开 Windows 设置里的麦克风"], away2: "连不上", here: "这台电脑", last: (s: string) => `上一句：${s} 秒` },
+    deaf: { none: "要在这里说话，请先安装 Voice：插件 › Voice", setup: "Voice 还不能听：设置 › Voice", old: "要在这里说话，请更新 Voice：插件", denied: "Windows 不允许 PKM 使用麦克风：设置 › 隐私 › 麦克风", "no-microphone": "没有找到麦克风", window: "这台电脑不能听", failed: "已停止听你说话。点麦克风可以重试", gone: "连不上你的另一台电脑，已停止听写" }, use: ["使用", ""], no: ["不用", ""], settings: ["Windows 设置", "打开 Windows 设置里的麦克风"], away2: "连不上", here: "这台电脑", last: (s: string) => `上一句：${s} 秒`, wait: (s: number) => `正在准备… ${s} 秒后再说`, say: (x: string) => `请说：“${x}”`, test: ["测试", "测试麦克风"], next: ["换一个麦克风", ""], end: ["跳过", ""], close: ["关闭", ""], again: ["再试一次", ""] },
 };
 
 export interface ShowHost {
   ctx(): PluginContext; /** Of this plugin. */ version: string;
   /** A helper that reaches the desktop. */ start(): Promise<HelperLink>;
+  /** The program and its manual, when the file of this window is called quite differently: a viewer packed with one of his files. */ book?(exe: string, about: Record<string, string> | null): Promise<{ name: string; book: string } | null>;
   /** Why it cannot begin now: a task of PKM has the desktop, or a test. */ busy(): string | null;
 }
 /** Somebody would like to see how something is done: the explorer, when it is stuck. */
 export interface Asked { id: string; program: string; function: string; why?: string; at: number; task?: string }
 
+/** What is known of his microphone: whether he was heard with it, on which way; `chosen`: not the one Windows takes. */
+interface MicIs { ok: boolean; device: string; on: string; chosen: string }
+
 interface Live {
   rec: Recording; link: HelperLink; steps: Steps; lang: Tongue; byUser: boolean; ended: boolean; off: () => void;
   /** The next step is left out, said then. */ skip: number | null; mic: boolean; talk: Talk | null; sound: ((pcm: Buffer) => void) | null;
-  notice: { why: Deaf; until: number } | null; /** Another computer of his would listen: he is asked. */ offer: Offer | null; writing: NodeJS.Timeout | null; cutting: Set<Promise<void>>; done(): Promise<void>; shown: string; traces: Trace[]; /** The last sentence, for a moment at the bar. */ heard: { text: string; until: number } | null; device: string; listened: { since: number; loudest: number; partials: number; sentences: number } | null;
+  notice: { why: Deaf; until: number } | null; /** What the offer was asked for. */ then?: "test"; /** Another computer of his would listen: he is asked. */ offer: Offer | null; writing: NodeJS.Timeout | null; cutting: Set<Promise<void>>; done(): Promise<void>; shown: string; traces: Trace[]; /** The last sentence, for a moment at the bar. */ heard: { text: string; until: number } | null; device: string; listened: { since: number; loudest: number; partials: number; sentences: number } | null;
 }
 
 export class Showing {
@@ -117,7 +121,8 @@ export class Showing {
       this.live = live;
       try {
         const r = await link.request<{ app: string; title: string; about: Record<string, string> | null; look: Look }>("show.begin", { window: p.window, bar: this.bar(live) }, 15_000);
-        rec.program = { exe: r.app, ...(r.about?.product ? { product: r.about.product } : {}), ...(r.about?.version ? { version: r.about.version } : {}), ...(r.about?.maker ? { maker: r.about.maker } : {}), window: r.title };
+        const other = await this.host.book?.(r.app, r.about).catch(() => null);
+        rec.program = { exe: r.app, ...(other ? { product: other.name, book: other.book } : r.about?.product ? { product: r.about.product } : {}), ...(r.about?.version ? { version: r.about.version } : {}), ...(r.about?.maker ? { maker: r.about.maker } : {}), window: r.title };
         steps.add(r.look);
         live.traces.push(trace(r.look, at));
       } catch (error) {
@@ -150,7 +155,7 @@ export class Showing {
     // What the last step did is looked at once more; nothing he does from here on counts.
     live.ended = true;
     // He talked and nothing was understood: the microphone is tested before the next one.
-    if (live.listened && !live.listened.sentences && Date.now() - live.listened.since > 8000) void this.micIs(false, live.device, "");
+    if (live.listened && !live.listened.sentences && Date.now() - live.listened.since > 8000) void this.micIs({ ok: false });
     this.listens(live);
     if (live.link.alive) await live.link.request("show.end", {}, 8000).catch(() => undefined);
     live.steps.rest();
@@ -223,6 +228,8 @@ export class Showing {
     else if (what === "undo") await this.undo();
     else if (what === "mic") await this.mic();
     else if (what === "use" || what === "no") await this.there(what === "use");
+    else if (what === "test" || what === "again" || what === "next") await this.tries({ next: what === "next" });
+    else if (what === "end" || what === "close") await this.tried();
     else if (what === "settings") await this.settings(live.notice?.why === "denied" ? "microphone" : "sound");
     else if (what === "stop") await this.stop();
   }
@@ -272,27 +279,40 @@ export class Showing {
     let v = await voice(ctx);
     if (yes === true && v.offer && await this.use(v.offer)) v = await voice(ctx);
     if (v.transcribe) warm(ctx);
-    const kept = (await ctx.store.get<{ ok: boolean; device: string; on: string }>("mic").catch(() => null))?.value, { device = "" } = v.transcribe ? await (this.ready?.link.alive ? this.ready.link : (await this.windows(), this.ready!.link)).request<{ device?: string }>("show.mic", { name: true }, 5000).catch(() => ({ device: "" })) : {};
-    return { ...(v.why ? { why: v.why } : {}), ...(v.offer ? { offer: v.offer } : {}), ...(v.on ? { on: v.on } : {}), test: v.transcribe && !(kept?.ok && kept.device === device && kept.on === (v.on ?? "")) };
+    const kept = await this.kept(), { device = "", all = [] } = v.transcribe ? await (this.ready?.link.alive ? this.ready.link : (await this.windows(), this.ready!.link)).request<{ device?: string; all?: string[] }>("show.mic", { name: true }, 5000).catch(() => ({ device: "", all: [] })) : {}, now = kept.chosen && all.includes(kept.chosen) ? kept.chosen : device;
+    return { ...(v.why ? { why: v.why } : {}), ...(v.offer ? { offer: v.offer } : {}), ...(v.on ? { on: v.on } : {}), test: v.transcribe && !(kept.ok && kept.device === now && kept.on === (v.on ?? "")) };
   }
-  /** Says at once that it began; how it goes stands in `state`. */
-  async tries(lang?: unknown) {
-    this.free();
-    if (this.test) return;
-    await this.windows();
-    const { link } = this.ready!, zh = /^zh/i.test(String(lang ?? ""));
-    let sound: ((pcm: Buffer) => void) | null = null, device = "", last = 0;
-    const off = link.onEvent(e => { if (e.event === "show.sound" && typeof e.data === "string") sound?.(Buffer.from(e.data, "base64")); });
-    const t = this.test = new Test(this.host.ctx(), zh, { device: () => device,
-      open: async s => { sound = s; try { device = String((await link.request<{ device?: string }>("show.mic", { on: true, test: true }, 8000)).device ?? ""); return "on"; } catch (e) { return WORDS[zh ? "zh" : "en"].deaf[/no-microphone/.test((e as Error).message) ? "no-microphone" : "failed"]; } },
-      close: async () => { sound = null; if (link.alive) await link.request("show.mic", { on: false, test: true }, 3000).catch(() => undefined); } }, () => { if (Date.now() - last > 150 || t.is.state === "over") { last = Date.now(); this.told(); } });
+  /** Says at once that it began; how it goes stands in `state`, and in the bar while something is recorded. `next`: another microphone; `name`: this one. */
+  async tries(a: { lang?: unknown; next?: boolean; name?: unknown } = {}) {
+    const live = this.live && !this.live.ended ? this.live : null, all = this.tested?.all ?? [], name = typeof a.name === "string" ? a.name : a.next && all.length > 1 ? all[(all.indexOf(this.tested!.device) + 1) % all.length] : null;
+    await this.closeTest();
+    if (name !== null) await this.micIs({ chosen: name, ok: false });
+    if (live) { const was = live.talk; live.mic = false; live.notice = null; live.offer = null; this.listens(live); await was?.closed; } else { this.free(); await this.windows(); }
+    const link = live?.link ?? this.ready!.link, zh = live ? live.lang === "zh" : /^zh/i.test(String(a.lang ?? "")), kept = await this.kept();
+    let sound: ((pcm: Buffer) => void) | null = null, device = "", names: string[] = [], last = 0;
+    const off = link.onEvent(e => { if (e.event === "show.sound" && typeof e.data === "string") sound?.(Buffer.from(e.data, "base64")); }), told = () => { if (live) this.show(live); this.told(); };
+    const t = this.test = new Test(this.host.ctx(), zh, { device: () => device, all: () => names,
+      open: async s => {
+        sound = s;
+        try {
+          names = (await link.request<{ all?: string[] }>("show.mic", { name: true }, 5000).catch(() => ({ all: [] }))).all ?? [];
+          device = String((await link.request<{ device?: string }>("show.mic", { on: true, test: true, device: kept.chosen }, 8000)).device ?? ""); return "on";
+        } catch (e) { return WORDS[zh ? "zh" : "en"].deaf[/no-microphone/.test((e as Error).message) ? "no-microphone" : "failed"]; }
+      },
+      close: async () => { sound = null; if (link.alive && (!live || !live.sound)) await link.request("show.mic", { on: false, test: true }, 3000).catch(() => undefined); } }, often => { if (!often || Date.now() - last > 150) { last = Date.now(); told(); } });
     this.tested = t.is;
     void t.run().then(async r => {
-      if (this.test === t && r.verdict) await this.micIs(r.verdict.ok, r.device, r.on ?? "");
-    }).finally(() => { off(); if (this.test === t) this.test = null; this.told(); });
+      if (this.test !== t) return;
+      if (r.verdict) await this.micIs({ ok: r.verdict.ok, device: r.device, on: r.on ?? "" });
+      this.test = null;
+      // While something is recorded, it goes on with the microphone that was heard.
+      if (live && this.live === live && !live.ended && (r.verdict?.ok || r.none)) { live.mic = true; this.listens(live); setTimeout(() => { if (this.tested === r) { this.tested = null; told(); } }, r.none ? 0 : 2500).unref?.(); }
+    }).finally(() => { off(); told(); });
   }
-  async tried() { const t = this.test; this.test = null; this.tested = null; await t?.end(); this.told(); }
-  private micIs = (ok: boolean, device: string, on: string) => this.host.ctx().store.commit({ changes: [{ key: "mic", value: { ok, device, on } }] }).then(() => undefined, () => undefined);
+  private async closeTest() { const t = this.test; this.test = null; this.tested = null; await t?.end(); }
+  async tried() { await this.closeTest(); if (this.live) this.show(this.live); this.told(); }
+  private async kept() { return { ok: false, device: "", on: "", chosen: "", ...(await this.host.ctx().store.get<Partial<MicIs>>("mic").catch(() => null))?.value } as MicIs; }
+  private async micIs(is: Partial<MicIs>) { const value = { ...await this.kept(), ...is }; await this.host.ctx().store.commit({ changes: [{ key: "mic", value }] }).catch(() => undefined); }
   /** Only these two pages of Windows' settings. */
   async settings(what?: unknown) { const l = this.live?.link ?? (await this.windows(), this.ready!.link); await l.request("show.settings", { page: what === "sound" ? "sound" : "microphone" }, 8000); }
   /** A line for "Copy result": whether he could talk, and why not. Never what he said. */
@@ -311,7 +331,7 @@ export class Showing {
           if (live.listened) live.listened.loudest = Math.max(live.listened.loudest, Math.round(talk.voiced.level * 100) / 100);
           if (pieces++ % 2 === 0 && live.talk === talk) this.show(live);
         };
-        try { live.device = String((await live.link.request<{ device?: string }>("show.mic", { on: true }, 8000)).device ?? ""); live.listened = { since: Date.now(), loudest: 0, partials: 0, sentences: 0 }; this.mics(live, "on", { device: live.device }); return "on"; } catch (e) { live.sound = null; return (e as Error).message; } },
+        try { live.device = String((await live.link.request<{ device?: string }>("show.mic", { on: true, device: (await this.kept()).chosen }, 8000)).device ?? ""); live.listened = { since: Date.now(), loudest: 0, partials: 0, sentences: 0 }; this.mics(live, "on", { device: live.device }); return "on"; } catch (e) { live.sound = null; return (e as Error).message; } },
       close: async () => { live.sound = null; if (live.link.alive) await live.link.request("show.mic", { on: false }, 3000).catch(() => undefined); },
     }, {
       heard: h => { if (live.listened) live.listened.sentences++; live.heard = { text: h.text, until: Date.now() + 5000 }; this.mics(live, "heard", { words: h.text.length, from: h.from - live.rec.startedAt }); this.heard(live, h); }, changed: () => { if (talk.words && live.listened) live.listened.partials++; if (this.live === live && live.talk === talk) this.show(live); },
@@ -366,16 +386,20 @@ export class Showing {
   private bar(live: Live) {
     const L = WORDS[live.lang], { rec } = live, s = rec.steps.at(-1), n = rec.steps.length, paused = live.byUser, talk = live.talk, words = talk?.words ?? "";
     const say = (x: Both) => live.lang === "zh" ? x["zh-hans"] : x.en, place = talk?.place, silent = talk?.silent;
-    const button = (what: "pause" | "resume" | "undo" | "stop" | "skip" | "nobody" | "use" | "no" | "settings") => ({ do: what, text: L[what][0], title: L[what][1] });
+    const button = (what: "pause" | "resume" | "undo" | "stop" | "skip" | "nobody" | "use" | "no" | "settings" | "test" | "next" | "end" | "close" | "again") => ({ do: what, text: L[what][0], title: L[what][1] });
     if (live.offer && !paused) return { state: "recording", words: L.recording, away: L.away, wide: false, more: "", below: [say(live.offer.text), ...live.offer.lines.map(say)].slice(0, 2), buttons: [{ ...button("use"), on: true }, button("no"), button("stop")] };
+    if (this.tested && !paused) {
+      const x = this.tested, v = x.verdict, short = (w: string) => w.length > 44 ? `…${w.slice(-43)}` : w, more = v ? v.text : x.wait ? L.wait(x.wait) : x.words ? `“${short(x.words)}”` : x.say ? L.say(x.say) : L.starting;
+      return { state: "recording", words: v ? v.ok ? "✓" : "✕" : L.test[1], away: L.away, wide: true, more, buttons: [...(v ? [] : [{ do: "level", text: x.on ? `→ ${x.on}` : "", title: x.device, on: true, level: Math.ceil(Math.sqrt(x.level) * 5) / 5 }]), ...(v && !v.ok ? [button("again")] : []), ...(x.all.length > 1 && !v?.ok ? [{ ...button("next"), title: x.device }] : []), ...(v?.broken === "microphone" ? [button("settings")] : []), button(v ? "close" : "end"), button("stop")] };
+    }
     const sign = place ? place.at === "server" ? ` → ${place.name}` : place.at === "nowhere" ? ` · ${place.name} ${L.away2}` : ` → ${L.here}` : "", about = place ? [...place.lines.map(say), place.ms ? L.last((place.ms / 1000).toFixed(1)) : ""].filter(Boolean).join("\n") : "";
     // No sound at all: Windows is the one to ask.
     const mute = !!silent || !!live.notice && live.notice.until > Date.now() && /^(denied|no-microphone)$/.test(live.notice.why);
-    const said = s ? sentence(s, live.lang, t => then(derive(rec).params)(t)) : "", notice = live.notice && live.notice.until > Date.now() ? L.deaf[live.notice.why] : talk?.state === "starting" ? L.starting : silent ? say(silent) : words ? `“${words.length > 34 ? `…${words.slice(-33)}` : words}”` : live.heard && live.heard.until > Date.now() ? L.heard(live.heard.text.length > 34 ? `${live.heard.text.slice(0, 33)}…` : live.heard.text)
+    const said = s ? sentence(s, live.lang, t => then(derive(rec).params)(t)) : "", notice = live.notice && live.notice.until > Date.now() ? L.deaf[live.notice.why] : talk?.state === "starting" ? L.starting : talk?.preparing ? L.wait(Math.ceil(talk.preparing / 1000)) : silent ? say(silent) : words ? `“${words.length > 34 ? `…${words.slice(-33)}` : words}”` : live.heard && live.heard.until > Date.now() ? L.heard(live.heard.text.length > 34 ? `${live.heard.text.slice(0, 33)}…` : live.heard.text)
       : talk?.state === "on" && live.listened && Date.now() - live.listened.since > QUIET_MS && !talk.voiced.parts.length && !live.listened.partials ? L.quiet(live.device) : "";
     return { state: paused ? "paused" : "recording", words: paused ? L[rec.pauses.at(-1)?.why ?? "you"] : rec.asked ? L.asked(rec.asked.function) : L.recording, away: L.away, wide: !!talk,
       more: notice || (s ? s.weak === "unread" ? L.unread(n) : s.weak ? L.weak(n) : L.step(n, said.length > 44 ? `${said.slice(0, 43)}…` : said) : paused ? "" : L.none),
-      buttons: [talk?.state === "on" ? { do: "mic", text: `${L.micOn[0]}${sign}`, title: about ? `${L.micOn[1]}\n${about}` : L.micOn[1], on: true, level: Math.ceil(Math.sqrt(talk.voiced.level) * 5) / 5 } : { do: "mic", text: L.micOff[0], title: L.micOff[1] }, ...(mute ? [button("settings")] : []), ...(rec.asked && !paused ? [] : [button(paused ? "resume" : "pause")]), ...(n ? [button("undo")] : rec.asked ? [button("skip"), button("nobody")] : []), { ...button("stop"), ...(rec.asked ? { text: L.finished[0], title: L.finished[1] } : {}) }] };
+      buttons: [talk?.state === "on" ? { do: "mic", text: `${L.micOn[0]}${sign}`, title: about ? `${L.micOn[1]}\n${about}` : L.micOn[1], on: true, level: Math.ceil(Math.sqrt(talk.voiced.level) * 5) / 5 } : { do: "mic", text: L.micOff[0], title: L.micOff[1] }, ...(mute ? [button("settings")] : []), ...(mute || !n && !rec.asked && !paused ? [button("test")] : []), ...(rec.asked && !paused ? [] : [button(paused ? "resume" : "pause")]), ...(n ? [button("undo")] : rec.asked ? [button("skip"), button("nobody")] : []), { ...button("stop"), ...(rec.asked ? { text: L.finished[0], title: L.finished[1] } : {}) }] };
   }
   private show(live: Live) {
     if (live.ended || this.live !== live) return;

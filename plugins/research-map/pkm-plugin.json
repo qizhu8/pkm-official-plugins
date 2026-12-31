@@ -75,7 +75,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "94e8d4562011971b074ef6291d38c9aee11c21408a86e4df0fe215f85a9ae44e",
+    "dist/index.js": "4ab6b7ef1cde96eb140066ba76ef9957c9c251347f7e18d7894680c17084888b",
     "ui/index.html": "03f214ff76534707b7648b5ceb542c6521e418ec6683702e209ad38839a7fe5c",
     "ui/locales/ar.js": "7223b2dc539855b9916362e4eeecaf9f16852116569194c3fe0bc9b37d6436ca",
     "ui/locales/de.js": "405d4985e7ce87a0ec7a9f9c456525e4d14d086113caedb6c2f9c59a21d777f7",
