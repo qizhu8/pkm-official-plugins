@@ -1,0 +1,91 @@
+// One list at the side for every tab, and the programs as a dock: only the right side changes; a click opens what it is in the tab where it belongs.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { known } from "../dist/index.js";
+import { shown } from "./support/page.mjs";
+
+const AT = 1798654800000, NAMES = ["Paint", "Word", "<b>Label</b>", "Photos"];
+const tree = (name, i) => ({ ...known.knownTree(`p${i}`, name, null, null), done: { proven: i, of: 4 }, tried: 0, learned: 0, at: AT + i, app: `p${i}.exe`, names: i === 1 ? ["Texte"] : [], program: { id: `i${i}`, exe: `p${i}.exe`, name }, mine: true, told: false });
+const TASK = { id: "t1", goal: "Crop the picture to 640 × 480", state: "done", createdAt: AT, endedAt: AT + 5000, steps: [], result: { summary: "It is 640 × 480." } };
+const before = `jobs = []; window.trees = ${JSON.stringify(NAMES.map(tree))}; window.dock = { order: ["p2", "p0", "p1", "p3"], gone: ["p3"] }; window.found = [{ window: 3, exe: "P1.exe" }];
+  window.tries = [{ id: "learn:s", kind: "own", app: "p0", program: "Paint", what: "Paint", state: "failed", at: ${AT} + 9e5, proven: 0, of: 3 }, { id: "task:t1", kind: "task", app: "", program: "", what: ${JSON.stringify(TASK.goal)}, state: "done", at: ${AT} }];
+  window.tasks = [${JSON.stringify(TASK)}]; window.learn = { possible: true, modes: ["own"], session: null, manuals: [] };
+  window.runsOf = { "task:t1": { task: ${JSON.stringify(TASK)} }, "learn:s": { live: false, session: { id: "s", app: "p0", title: "Paint", state: "failed", startedAt: 1, endedAt: 2, spent: 0, limit: 100, items: [] }, tree: null } };`;
+
+for (const [lang, width] of [["en", 1000], ["zh-hans", 320]]) test(`the same list in every tab, and each entry opens where it belongs (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
+  const e = await shown(t, { lang, width, before }), { view, page } = e, keys = () => view.locator("#known-list [data-key]").evaluateAll(a => a.map(x => x.dataset.key)), tab = () => view.locator('#parts [aria-selected="true"]').getAttribute("data-value");
+  await e.beside("t1");
+  const all = await keys(), en = lang === "en";
+  assert.deepEqual([await tab(), all.length, all[0], all.filter(k => k.startsWith("room:")).length], ["tasks", 7, "learn:s", 5]);
+  assert.match(await view.locator("#one").innerText(), /Crop the picture[\s\S]*It is 640 × 480\./);
+  for (const name of ["room", "apps", "tasks"]) {
+    await e.tab(name);
+    await page.waitForTimeout(150);
+    assert.deepEqual([await keys(), await view.locator("#known-list .active").getAttribute("data-key")], [all, "task:t1"], `${name}: the list and what is chosen stay`);
+    await e.fits();
+  }
+  assert.ok(await view.locator("#one").isVisible(), "and the task is still open in its tab");
+  await e.beside("now");
+  assert.ok(await view.locator("#ask").isVisible() && await view.locator("#one").isHidden(), "the tab once more: a new task");
+  await e.beside("r4");
+  assert.equal(await tab(), "room");
+  await view.locator("#top h3").waitFor();
+  await e.beside("learn:s");
+  assert.equal(await tab(), "apps");
+  await view.locator("#app .dc-state").waitFor();
+  // By right click: a task once more is only written into the box, he starts it himself.
+  if (!await view.locator("#known-pages").isVisible()) await view.locator(".pkm-divider > button").click();
+  await view.locator('#known-list [data-key="task:t1"]').click({ button: "right" });
+  assert.deepEqual((await view.locator(".pkm-context [role^=menuitem]").allInnerTexts()).map(x => x.trim()), en ? ["Open", "Copy result", "Again", "Delete"] : ["打开", "复制结果", "再来一次", "删除"]);
+  await view.locator(".pkm-context").getByText(en ? "Again" : "再来一次", { exact: true }).click();
+  await page.waitForTimeout(300);
+  assert.deepEqual([await tab(), await view.locator("#goal").inputValue(), (await e.calls("user\\.start")).length], ["tasks", "Crop the picture to 640 × 480", 0]);
+  assert.deepEqual(e.errors, []);
+});
+
+test("the dock: his order, names for a closer look, by keyboard, moved, taken out; a click is this program here, and in the box of a task", { timeout: 60_000 }, async t => {
+  const e = await shown(t, { width: 900, before }), { view, page } = e, apps = view.locator("#dock .dc-app"), names = () => apps.evaluateAll(a => a.map(x => x.getAttribute("aria-label")));
+  await e.tab("apps");
+  await page.waitForTimeout(400);
+  assert.deepEqual(await names(), ["<b>Label</b>, 2 of 4 functions proven", "Paint, 0 of 4 functions proven", "Word, 1 of 4 functions proven, open now", "Learn a new program"]);
+  assert.equal(await view.locator("#dock b").count(), 0, "text, never markup");
+  await apps.nth(1).click();
+  assert.match(await view.locator("#app-head").innerText(), /^Paint\s*0 of 4/);
+  await view.locator("#learn-own").click();
+  assert.match((await e.calls("learn\\.start", 1))[0], /"id":"i0"/, "the program itself, not a word");
+  await e.tab("apps");
+  await apps.nth(1).focus();
+  await page.keyboard.press("ArrowRight");
+  assert.match(await view.locator(":focus").getAttribute("aria-label"), /^Word/);
+  await page.evaluate(() => event("desktop.learn.changed"));
+  await page.waitForTimeout(1000);
+  await page.keyboard.press("Control+ArrowLeft");
+  assert.match((await e.calls("known\\.dock", 1))[0], /"order":\["p2","p1","p0"\]/);
+  const [from, to] = [await apps.nth(0).boundingBox(), await apps.nth(2).boundingBox()];
+  await page.mouse.move(from.x + 20, from.y + 20); await page.mouse.down(); await page.mouse.move(from.x + 40, from.y + 20, { steps: 4 }); await page.mouse.move(to.x + 34, to.y + 20, { steps: 8 }); await page.mouse.up();
+  assert.match((await e.calls("known\\.dock", 2))[1], /"order":\["p1","p0","p2"\]/);
+  await apps.nth(2).click({ button: "right" });
+  await view.locator(".pkm-context").getByText("Take out of the dock").click();
+  assert.match((await e.calls("known\\.dock", 3))[2], /"gone":\["p3","p2"\]/);
+  assert.equal(await apps.count(), 3);
+  // The last one: a program that is not there yet. Only now there is a field.
+  assert.ok(await view.locator("#learn-app").isHidden());
+  await apps.last().click();
+  assert.ok(await view.locator("#learn-app").isVisible());
+
+  await e.tab("tasks");
+  await view.locator("#goal").fill("Write a letter in texte, please");
+  assert.match(await view.locator("#ask-in").innerText(), /Word/, "by a name he gave it");
+  await view.locator("#goal").fill("Look at the context of this");
+  assert.doesNotMatch(await view.locator("#ask-in").innerText(), /Word/, "not inside of another word");
+  await apps.nth(1).click();
+  assert.match(await view.locator("#ask-in").innerText(), /Paint/);
+  await view.locator("#ask-most").fill("12");
+  await view.locator("#begin").click();
+  assert.match((await e.calls("user\\.start", 1))[0], /"goal":"Look at the context of this","app":"p0\.exe","credits":12/);
+  await view.locator("#goal").fill("Open Word");
+  await view.locator("#ask-in .dc-chip button").click();
+  await view.locator("#begin").click();
+  assert.doesNotMatch((await e.calls("user\\.start", 2))[1], /"app"/, "he took the manual out");
+  assert.deepEqual(e.errors, []);
+});

@@ -5,11 +5,11 @@
   const words = error => error?.message ?? String(error), show = (id, on) => { $(id).hidden = !on; }, OVER = ["done", "stopped", "failed"];
   let state = null;
   function render() {
-    show("learn", state?.possible);
+    show("learn-form", false);
     if (!state?.possible) return;
     const live = state.session && !OVER.includes(state.session.state);
     show("learn-form", !live);
-    $("learn-own").textContent = t("dc.learn.own"); Tip.set($("learn-own"), t("dc.learn.text"));
+    $("learn-own").textContent = t("dc.learn.own"); Tip.set($("learn-own"), t("dc.learn.text")); Tip.set($("with-me"), t("dc.learn.with.text"));
     $("learn-limit").setAttribute("aria-label", t("dc.learn.most")); Tip.set($("learn-limit"), t("dc.tree.most")); $("learn-app").placeholder = t("dc.learn.which"); $("learn-app").setAttribute("aria-label", t("dc.learn.which"));
   }
   async function refresh() { try { state = await call("learn.get"); } catch { state = null; } render(); }

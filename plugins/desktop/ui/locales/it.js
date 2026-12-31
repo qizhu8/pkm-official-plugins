@@ -1,6 +1,7 @@
 PKM.i18n.register("it", {
   "dc.answer": "Rispondi in «Serve a te»",
   "dc.ask.placeholder": "Che cosa devo fare su questo computer?",
+  "dc.ask.note": "PKM ti chiede prima il permesso.",
   "dc.ask.start": "Avvia",
     "dc.bad.screens": "Un clic o un punto non è arrivato esattamente dove doveva.",
   "dc.bad.across": "Qualcosa si è perso per strada.",

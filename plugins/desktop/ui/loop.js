@@ -1,13 +1,10 @@
 // How each step of a task was done: one line for each, the rest when it is opened. The words come from the plugin, the same as in the bar on his screen.
-// And the choice beside Start: with which User manual.
 const Loop = (() => {
   const $ = id => document.getElementById(id), t = (key, vars) => PKM.t(key, vars), call = (method, args = {}) => PKM.capability("pkm.desktop", method, args);
   const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
   const ICON = { done: "pass", failed: "error", now: "loading codicon-modifier-spin", next: "circle-outline", waits: "question" }, opened = new Set();
-  let manuals = [];
   /** To the function in its manual. */
   function open({ app, function: fn }) {
-    document.querySelector('#parts [data-value="apps"]').click();
     Known.open(app, fn);
   }
   function line(task, s, i) {
@@ -31,18 +28,5 @@ const Loop = (() => {
     if (!asks) return [];
     return [el("strong", { textContent: asks.text, dir: "auto" }), el("div", { className: "dc-row" }, ...asks.buttons.map(b => { const e = el("button", { type: "button", className: `pkm-btn${b.main ? " primary" : ""}`, textContent: b.label }); e.onclick = async () => { const restore = PKM.busy(e); try { await call("trail.answer", { taskId: task.id, ask: asks.id, button: b.id }); } catch (error) { PKM.toast(error?.message ?? String(error), { icon: "error" }); } finally { restore(); } }; return e; }))];
   }
-  function render() {
-    const s = $("with"), was = s.value;
-    s.hidden = !manuals.length;
-    s.replaceChildren(el("option", { value: "", textContent: t("dc.loop.none") }), ...manuals.map(m => el("option", { value: m.app, textContent: t("dc.loop.with", { name: m.name }) })));
-    if (manuals.some(m => m.app === was)) s.value = was;
-    s.setAttribute("aria-label", t("dc.loop.app"));
-  }
-  /** Whether it was started with a manual. */
-  async function start(goal) { const app = $("with").value; if (!app || $("with").hidden) return false; await call("loop.start", { app, goal }); return true; }
-  async function refresh() { try { manuals = (await call("learn.get")).manuals.filter(m => m.functions.some(f => f.state === "proven" || f.state === "partly")); } catch { manuals = []; } document.dispatchEvent(new Event("dc:changed")); }
-  PKM.events(["desktop.learn.changed"], () => void refresh());
-  PKM.onShow(() => void refresh());
-  void refresh();
-  return { render, steps, question, start };
+  return { steps, question };
 })();

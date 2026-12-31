@@ -4,10 +4,11 @@ import { cannot, type Reason } from "./again.js";
 import { keep, manualOf, preview, programName } from "./manual.js";
 import { Showing, type ShowHost } from "./recorder.js";
 import type { Tongue } from "./words.js";
+import type { Program } from "../programs.js";
 
 export const RECORD = "pkm.desktop.record";
 export { Showing } from "./recorder.js";
-interface Guards { /** Throws unless it is his click. */ user(info: CallInfo, args: any): unknown; /** Throws unless it is a page of PKM. */ page(info: CallInfo): void; possible(): boolean; /** What the Agent could not do and he may show, and the lesson that runs. */ lesson(): Promise<Record<string, unknown>>; show(a: { app: string; ids: string[]; lang: Tongue }): Promise<void>; now(lang: Tongue): Promise<void>; later(app: string, ids: string[]): Promise<void>; over(): Promise<void>; /** PKM does it once more (index.ts of the plugin). */ again(a: { id: string; first: string; only?: string; values: Record<string, string>; lang: Tongue }): Promise<void> }
+interface Guards { /** The one he chose. */ program(chosen: unknown): Promise<Program>; limits(): Promise<{ blocked: string[]; allowed: string[] }>; /** Throws unless it is his click. */ user(info: CallInfo, args: any): unknown; /** Throws unless it is a page of PKM. */ page(info: CallInfo): void; possible(): boolean; /** What the Agent could not do and he may show, and the lesson that runs. */ lesson(): Promise<Record<string, unknown>>; show(a: { app: string; ids: string[]; lang: Tongue }): Promise<void>; now(lang: Tongue): Promise<void>; later(app: string, ids: string[]): Promise<void>; over(): Promise<void>; /** PKM does it once more (index.ts of the plugin). */ again(a: { id: string; first: string; only?: string; values: Record<string, string>; lang: Tongue }): Promise<void> }
 
 export function showMethods(showing: Showing, host: ShowHost, guards: Guards) {
   const ctx = () => host.ctx(), tongue = (a: any): Tongue => /^zh/i.test(String(a?.lang ?? "")) ? "zh" : "en";
@@ -17,7 +18,7 @@ export function showMethods(showing: Showing, host: ShowHost, guards: Guards) {
   const seen = (a: any) => showing.view(a.id, tongue(a)), change = (work: (a: any) => unknown) => his(a => { work(a); return seen(a); });
   return {
     state: page(async () => ({ possible: guards.possible(), ...showing.status(), asked: showing.asks(), ...await guards.lesson() })),
-    windows: his(() => showing.windows()),
+    windows: his(() => showing.windows()), open: his(async a => { const p = await guards.program(a.program); return showing.open({ entry: p.id, exe: p.exe, name: p.name, ...await guards.limits() }); }),
     start: his(a => showing.start(a)), pause: his(() => showing.pause()), resume: his(() => showing.resume()), undo: his(() => showing.undo()), stop: his(() => showing.stop()), mic: his(a => showing.mic(a.on)),
     list: page(() => ({ recordings: showing.list() })), get: page(seen),
     picture: page(a => { const b = showing.picture(a.id, a.step); return b ? { data: b.toString("base64"), mime: "image/jpeg" } : null; }),
