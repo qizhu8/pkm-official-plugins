@@ -66,6 +66,8 @@ const Tree = (() => {
     return el("div", { className: "dc-in" }, n.run?.say ? el("p", { textContent: say(n.run.say) }) : null, cares, form, n.stages?.length || n.does.length ? el("ul", { className: "dc-stages" }, ...(n.stages ?? []).map(s => stage(s, n)), ...n.does.map(way)) : null, n.page ? o.page?.(n) : null);
   }
 
+  /** Something can open from it, so all of that can be learned. */
+  const whole1 = n => !n.page && !n.apart && (n.kind === "fn" && !n.absent || n.kind === "area" && !/\/#(apart|seen|window|other)$/.test(n.id) && (n.children.length > 0 || n.also?.length > 0));
   /** `size`: small or large · `current`: the one that is open on the right · `pick(node)`: small only · `run`: what a run did not touch stands back · `live`: PKM is at it. */
   function view(roots, o) {
     const large = o.size === "large", list = el("ul", { className: `dc-tree ${o.size}${o.run ? " run" : ""}` }), key = n => `${large ? "l" : "s"}:${o.of ?? ""}${n.id}`;
@@ -78,9 +80,9 @@ const Tree = (() => {
       if (o.only && !ran(n) && !busy(n)) return;
       const can = its(n), on = can && isOpen(n), name = nameOf(n), pale = o.run && !ran(n) && !busy(n);
       const twist = el("span", { className: `dc-twist codicon${can ? ` codicon-chevron-${on ? "down" : "right"}` : ""}`, ariaHidden: "true" });
-      const own = large && o.care && !n.page && (n.kind === "fn" && !n.absent || n.kind === "area" && !n.id.endsWith("/#apart") && n.children.some(c => c.kind === "fn")), text = figure(n), whole = large && o.all && !o.live && !n.page && !n.apart && (n.kind === "fn" && !n.absent || n.kind === "area" && !/\/#(apart|seen|window|other)$/.test(n.id) && (n.children.length > 0 || n.also?.length > 0));
+      const own = large && o.care && !n.page && (n.kind === "fn" && !n.absent || n.kind === "area" && !n.id.endsWith("/#apart") && n.children.some(c => c.kind === "fn")), text = figure(n), whole = large && o.menu && !o.live && whole1(n);
       const row = el("div", { className: `dc-node ${n.kind}${pale ? " pale" : ""}${o.current === n.id ? " active" : ""}${n.run?.state === "trying" ? " now" : ""}`, tabIndex: -1 }, twist, lead(n), el("span", { className: "dc-n", textContent: name, dir: "auto" }), bar(n), n.kind === "app" && n.done.of ? progress(n.done) : null, text ? el("span", { className: "dc-f pkm-muted", textContent: text }) : null, Exams.mark(n), warns(n),
-        own || whole ? el("span", { className: "dc-care-act" }, whole ? act("type-hierarchy-sub", "dc.depth.all", () => o.all(n)) : null, ...(!own ? [] : [ n.apart && !o.live && o.show ? act("record", "dc.learn.with", () => o.show(n)) : n.kind === "fn" && !o.live && o.learn ? act("play", "dc.tree.try", () => o.learn(n)) : null, act("comment", "dc.tree.care.add", () => { folds[key(n)] = true; o.edit(n); })])) : null);
+        own || whole ? el("span", { className: "dc-care-act" }, ...(!own ? [] : [ n.apart && !o.live && o.show ? act("record", "dc.learn.with", () => o.show(n)) : n.kind === "fn" && !o.live && o.learn ? act("play", "dc.tree.try", () => o.learn(n)) : null, act("comment", "dc.tree.care.add", () => { folds[key(n)] = true; o.edit(n); })]), whole ? Object.assign(act("ellipsis", "dc.tree.more", b => o.menu(b, n)), { ariaHasPopup: "menu", ariaLabel: `${t("dc.tree.more")}: ${name}` }) : null) : null);
       Tip.set(row, large ? "" : name, hint(n));
       row.style.setProperty("--d", d);
       row.dataset.key = n.id;
@@ -114,5 +116,5 @@ const Tree = (() => {
   /** Opens the way to this one. */
   function reveal(root, id, size = "s", of = "") { const walk = n => { if (n.id === id) return true; const is = n.children.some(walk); if (is) folds[`${size}:${of}${n.id}`] = true; return is; }; walk(root); }
   const open = (id, size = "l", of = "") => { folds[`${size}:${of}${id}`] = true; };
-  return { view, all, reveal, open, say, nameOf, progress, bar };
+  return { view, all, reveal, open, say, nameOf, progress, bar, whole: whole1 };
 })();
