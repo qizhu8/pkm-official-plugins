@@ -1852,7 +1852,8 @@
                 "enum": [
                   "dots",
                   "outlines",
-                  "sketch"
+                  "sketch",
+                  "close"
                 ],
                 "title": "Way of drawing",
                 "titles": {
@@ -2049,7 +2050,8 @@
                 "enum": [
                   "dots",
                   "outlines",
-                  "sketch"
+                  "sketch",
+                  "close"
                 ],
                 "title": "Way of drawing",
                 "titles": {
