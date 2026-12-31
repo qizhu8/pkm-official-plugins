@@ -46,7 +46,7 @@ import { knownTree, sayOf } from "./known.js";
 import { careIs, type Danger, forget as forgetLearned, functionText, groups, idOf, manuals as learnedManuals, restart, tidy as tidyLearned } from "./store.js";
 import { again, programName, proved, RECORD, Showing, showMethods } from "./show/index.js";
 import { handsOf } from "./show/hands.js";
-import { answered, left, Lesson, MOST, toPractise } from "./show/guide.js";
+import { named, answered, left, Lesson, MOST, toPractise } from "./show/guide.js";
 import { keepTask } from "./keep.js";
 import { Line } from "./line.js";
 import { doShown, showOne } from "./show/one.js";
@@ -650,7 +650,7 @@ export function createPlugin(options: Options = {}) {
     return { ...(lesson ? { lesson: lesson.guide } : {}), learning: !!s && !over, ...(over && !lesson ? { left: { app: s.app, title: s.title, ...await left(ctx, s.app, s).catch(() => ({ items: [], untried: 0 })), practise: (await toPractise(ctx, s.app).catch(() => [])).length } } : {}) };
   }
   async function showLeft(a: { app: string; ids: string[]; lang: Tongue }): Promise<void> {
-    const w = words(lang), s = learning?.session?.app === a.app ? learning.session : null, { items: all } = await left(ctx, a.app, s), show = all.filter(x => a.ids.includes(x.id)).slice(0, MOST), practise = a.ids.length ? [] : await toPractise(ctx, a.app);
+    const w = words(lang), s = learning?.session?.app === a.app ? learning.session : null, { items: all } = await left(ctx, a.app, s), show = [...all.filter(x => a.ids.includes(x.id)), ...await named(ctx, a.app, a.ids.filter(id => !all.some(x => x.id === id)))].slice(0, MOST), practise = a.ids.length ? [] : await toPractise(ctx, a.app);
     if (!show.length && !practise.length) throw new Error("nothing is left to show");
     const program = await programs.one({ exe: a.app });
     const title = program.names?.[0] ?? program.name, task = await open({ goal: fill(show.length ? w.lessonGoal : w.practiseGoal, { app: title, n: show.length || practise.length }), apps: [program.exe.toLowerCase()], hands: true }, await settings(), "", undefined, false, undefined, undefined, program);

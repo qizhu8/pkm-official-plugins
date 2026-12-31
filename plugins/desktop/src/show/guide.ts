@@ -7,7 +7,7 @@ import type { PluginContext } from "@pkm/sdk";
 import type { DesktopTask } from "../desktop.js";
 import type { Session } from "../explore.js";
 import { knownOf } from "../goon.js";
-import { sayOf, type Say } from "../known.js";
+import { apartOf, sayOf, type Say } from "../known.js";
 import { type Fn, manual, setData } from "../store.js";
 import { again, type Came } from "./again.js";
 import { handsOf } from "./hands.js";
@@ -19,7 +19,7 @@ import type { Tongue } from "./words.js";
 export const MOST = 5;
 /** What he said about functions he was asked for: not now, or he does not know it either. */
 interface Asks { later?: string[]; nobody?: string[] }
-export interface Open { id: string; name: string; zh?: string; area: string; expect: string; why: Say | null }
+export interface Open { id: string; name: string; zh?: string; area: string; expect: string; why: Say | null; /** He does it himself, or it reaches outside: PKM never practises it. */ alone?: true }
 const asksOf = (data: Record<string, unknown> | undefined): Asks => (data?.asks as Asks | undefined) ?? {};
 const shown = (f: Fn | undefined) => !!f && (f.state === "proven" || f.by !== "pkm" && f.steps.length > 0);
 
@@ -37,6 +37,10 @@ export async function left(ctx: PluginContext, app: string, run: Session | null)
     else if (!later.includes(i.id) && !nobody.includes(i.id)) items.push({ id: i.id, name: i.name, ...(i.zh ? { zh: i.zh } : {}), area: i.area, expect: i.expect, why: sayOf(i.why!) });
   }
   return { items, untried };
+}
+/** These, from the manual: he wants to show them although exploring does not learn them. */
+export async function named(ctx: PluginContext, app: string, ids: string[]): Promise<Open[]> {
+  return ((await manual(ctx, app))?.functions ?? []).filter(f => ids.includes(f.id)).map(f => ({ id: f.id, name: f.name, ...(f.labels[0] ? { zh: f.labels[0] } : {}), area: f.area, expect: f.sentence, why: null, ...(/^(you|outside)$/.test(apartOf(f)?.is ?? "") ? { alone: true as const } : {}) }));
 }
 export async function answered(ctx: PluginContext, app: string, kind: keyof Asks, ids: string[]): Promise<void> {
   const asks = asksOf((await manual(ctx, app))?.data);
@@ -70,7 +74,7 @@ export class Lesson {
     }
     guide.phase = "practises";
     await task.resume("lesson");
-    for (const i of guide.items) if (i.state === "shown" && !task.final) await this.practise(i);
+    for (const i of guide.items) if (i.state === "shown" && !task.final && !this.show.some(x => x.id === i.id && x.alone)) await this.practise(i);
     guide.phase = "over";
     this.o.changed();
   }

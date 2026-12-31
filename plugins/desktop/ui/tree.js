@@ -8,7 +8,7 @@ const Tree = (() => {
   let folds = {};
   try { folds = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { /* a sandboxed frame may have no storage */ }
   const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(Object.entries(folds).slice(-600)))); } catch { /* as above */ } };
-  const nameOf = n => n.id.endsWith("/#other") ? t("dc.manual.general") : n.id.endsWith("/#seen") ? t("dc.tree.found", { n: n.seen }) : n.id.endsWith("/#window") ? t("dc.tree.window") : zh() && n.zh ? n.zh : n.name;
+  const nameOf = n => n.id.endsWith("/#other") ? t("dc.manual.general") : n.id.endsWith("/#apart") ? t("dc.tree.apart", { n: n.children.length }) : n.id.endsWith("/#seen") ? t("dc.tree.found", { n: n.seen }) : n.id.endsWith("/#window") ? t("dc.tree.window") : zh() && n.zh ? n.zh : n.name;
   const plain = text => text.replace(/\*\*/g, "");
   /** In his words; the technical reason is only in "Copy result". */
   const say = s => { const key = `dc.tree.say.${s.is}`, one = s.name ? t(`${key}.name`, { name: s.name }) : t(key); return s.twice ? s.is === "covered" && s.name ? t(`${key}.twice`, { name: s.name }) : `${one} ${t("dc.tree.twice")}` : one; };
@@ -23,12 +23,12 @@ const Tree = (() => {
   function progress({ proven, of }) { const p = el("span", { className: "dc-prog", ariaHidden: "true" }, el("i")); p.firstChild.style.width = `${of ? Math.round(100 * proven / of) : 0}%`; return p; }
   const nextOpen = n => n.stages?.find(s => s.state !== "proven");
   /** Beside the name only where no bar says it. */
-  const figure = n => n.absent ? t("dc.tree.absent") : !n.stages && n.kind !== "app" && n.done?.of ? t("dc.tree.of", { n: n.done.proven, of: n.done.of }) : !n.stages && !n.children.length && n.also ? String(n.also.length) : "";
+  const figure = n => n.id.endsWith("/#apart") ? "" : n.absent ? t("dc.tree.absent") : !n.stages && n.kind !== "app" && n.done?.of ? t("dc.tree.of", { n: n.done.proven, of: n.done.of }) : !n.stages && !n.children.length && n.also ? String(n.also.length) : "";
   /** Everything else about it, for a closer look. */
   function hint(n) {
     const open = nextOpen(n), about = n.kind === "app" ? [n.done.of ? t("dc.tree.provenOf", { n: n.done.proven, of: n.done.of }) : "", !n.done.proven && n.learned ? t(n.learned === 1 ? "dc.tree.triedOnce" : "dc.tree.triedTimes", { n: n.learned }) : "", n.seen ? t("dc.tree.found", { n: n.seen }) : "", n.version ? t("dc.manual.version", { v: n.version }) : ""]
       : n.stages?.length ? [n.again ? t("dc.manual.is.again") : t("dc.tree.of", { n: n.done.proven, of: n.done.of }) + (open ? ` · ${t(open.state === "open" ? "dc.tree.open" : "dc.tree.toProve", { stage: t(`dc.tree.stage.${open.stage}`).toLowerCase() })}` : "")] : [];
-    return [...about, n.run?.say ? say(n.run.say) : "", n.autos ? t("dc.tree.autos", { n: n.autos }) : ""].filter(Boolean).join("\n");
+    return [...about, n.apart ? [t(`dc.tree.apart.${n.apart.is}`), n.apart.said ? `“${n.apart.said}”` : ""].filter(Boolean).join(" ") : "", n.run?.say ? say(n.run.say) : "", n.autos ? t("dc.tree.autos", { n: n.autos }) : ""].filter(Boolean).join("\n");
   }
   const RUN = { trying: ["loading codicon-modifier-spin", ""], added: ["add", "dc-ok"], changed: ["edit", "dc-ok"], tried: ["question", "dc-warn"], next: ["circle-outline", "pkm-muted"] };
   const lead = n => n.again ? icon("history", "dc-warn") : n.kind === "app" ? Chooser.face(Known.real(n.id), n.name) : n.run?.state === "trying" ? icon(...RUN.trying) : n.run ? icon(...RUN[n.run.is]) : n.kind === "part" ? icon("circle-small-filled") : null;
@@ -72,15 +72,15 @@ const Tree = (() => {
     list.setAttribute("role", "tree"); list.setAttribute("aria-label", o.label);
     const busy = n => n.run?.state === "trying" || n.children.some(busy), over = n => n.children.length > 0 && n.children.every(c => c.run && !["expected", "trying"].includes(c.run.state)), ran = n => !!n.run && n.run.is !== "next" || n.children.some(ran);
     const its = n => large ? !!n.children.length || n.kind !== "app" && (n.kind !== "area" || !!(n.also?.length || n.cautions.length)) : n.children.length > 0;
-    const isOpen = n => busy(n) && n.kind === "area" ? true : folds[key(n)] ?? (!large ? !!o.found : n.kind === "area" ? !!o.run && ran(n) && !(o.live && over(n)) : n.kind === "app" ? true : false);
+    const isOpen = n => busy(n) && n.kind === "area" ? true : folds[key(n)] ?? (n.id.endsWith("/#apart") ? false : !large ? !!o.found : n.kind === "area" ? !!o.run && ran(n) && !(o.live && over(n)) : n.kind === "app" ? true : false);
     const toggle = (n, on = !isOpen(n)) => { folds[key(n)] = on; keep(); o.changed(); };
     function rows(n, d, into) {
       if (o.only && !ran(n) && !busy(n)) return;
       const can = its(n), on = can && isOpen(n), name = nameOf(n), pale = o.run && !ran(n) && !busy(n);
       const twist = el("span", { className: `dc-twist codicon${can ? ` codicon-chevron-${on ? "down" : "right"}` : ""}`, ariaHidden: "true" });
-      const own = large && o.care && !n.page && (n.kind === "fn" && !n.absent || n.kind === "area" && n.children.some(c => c.kind === "fn")), text = figure(n);
+      const own = large && o.care && !n.page && (n.kind === "fn" && !n.absent || n.kind === "area" && !n.id.endsWith("/#apart") && n.children.some(c => c.kind === "fn")), text = figure(n);
       const row = el("div", { className: `dc-node ${n.kind}${pale ? " pale" : ""}${o.current === n.id ? " active" : ""}${n.run?.state === "trying" ? " now" : ""}`, tabIndex: -1 }, twist, lead(n), el("span", { className: "dc-n", textContent: name, dir: "auto" }), bar(n), n.kind === "app" && n.done.of ? progress(n.done) : null, text ? el("span", { className: "dc-f pkm-muted", textContent: text }) : null, warns(n),
-        own ? el("span", { className: "dc-care-act" }, n.kind === "fn" && !o.live && o.learn ? act("play", "dc.tree.try", () => o.learn(n)) : null, act("comment", "dc.tree.care.add", () => { folds[key(n)] = true; o.edit(n); })) : null);
+        own ? el("span", { className: "dc-care-act" }, n.apart && !o.live && o.show ? act("record", "dc.learn.with", () => o.show(n)) : n.kind === "fn" && !o.live && o.learn ? act("play", "dc.tree.try", () => o.learn(n)) : null, act("comment", "dc.tree.care.add", () => { folds[key(n)] = true; o.edit(n); })) : null);
       Tip.set(row, large ? "" : name, hint(n));
       row.style.setProperty("--d", d);
       row.dataset.key = n.id;
