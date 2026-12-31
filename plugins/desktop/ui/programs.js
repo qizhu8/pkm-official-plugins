@@ -11,11 +11,13 @@
     void icon(p.id).then(data => { if (data) at.replaceChildren(el("img", { src: `data:image/png;base64,${data}`, alt: "", width: 16, height: 16 })); });
     return at;
   };
-  let input = null, box = null, list = null, note = null, chosen = null, found = [], at = -1, asked = 0, soon = null, quiet = false, changed = () => undefined;
+  let input = null, box = null, list = null, note = null, chosen = null, found = [], at = -1, asked = 0, soon = null, quiet = false, missing = null, changed = () => undefined;
   const open = () => !box.hidden, close = () => { box.hidden = true; at = -1; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); };
   function pick(p) {
     if (p.never) return;
     chosen = p; input.value = called(p); note.hidden = true; close(); changed(p);
+    // The manual of a program that is not at its place any more: this is where it is now.
+    if (missing) { const m = missing; missing = null; void call("programs.bind", { app: m.app, program: p.id ? { id: p.id } : { window: p.window } }).then(m.then, error => { chosen = null; input.value = ""; missing = m; say(words(error)); }); }
   }
   function point(i) {
     const rows = [...list.querySelectorAll('[role="option"]')];
@@ -122,5 +124,11 @@
   }
   /** Chosen in another place (the dock): as if he had picked it here. One whose program is not known is looked up by its name. */
   const take = (p, name) => { chosen = p?.id ? p : null; input.value = chosen ? called(p) : name ?? ""; say(""); };
-  window.Chooser = { mount, sure, names, called, icon, take, get chosen() { return chosen; }, get id() { return chosen && (chosen.id ? { id: chosen.id } : { window: chosen.window }); } };
+  /** The program of this manual is gone from its place: which one it is now is asked in the field, `then` when he has said it. */
+  function lost(app, name, then) {
+    if (!app) { if (missing) { missing = null; say(""); } return; }
+    if (missing?.app === app) return;
+    missing = { app, then }; chosen = null; input.value = ""; say(t("dc.which.gone", { name }));
+  }
+  window.Chooser = { mount, lost, sure, names, called, icon, take, get chosen() { return chosen; }, get id() { return chosen && (chosen.id ? { id: chosen.id } : { window: chosen.window }); } };
 })();

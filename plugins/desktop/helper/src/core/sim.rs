@@ -355,7 +355,9 @@ impl SimDesktop {
             if e.password {
                 e.value = None;
             }
-            nodes.push(Node { element: e, parent: Some(0) });
+            // A named group holds what lies in it.
+            let parent = nodes.iter().rposition(|n| n.element.role == "group" && n.element.rect.height < 200 && n.element.rect.contains(e.rect.center()) && e.role == "button").or(Some(0));
+            nodes.push(Node { element: e, parent });
         }
         nodes.extend(self.littles_late(w).map(|element| Node { element, parent: Some(0) }));
         nodes

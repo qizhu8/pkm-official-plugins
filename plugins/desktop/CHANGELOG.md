@@ -7,6 +7,8 @@
   opened from there in the last version; now it can.
 - **Your programs as a dock**, with their icons. The ring shows how much is proven, a dot that the program is open now. Drag them into your order, right-click to rename or take one out,
   **+** to learn a new one.
+- **One manual, one real program.** A manual belongs to the program at its place on your computer, not to a file name. If it was moved or removed, the dock shows a sign and asks once which
+  program it is now; PKM never takes another one by itself.
 - **One box for a task.** Name a program that PKM has a User manual of, or click it in the dock, and it is used; × leaves it out.
 - **Draw a picture in any drawing program**: a task that names a picture file draws it stroke by stroke with the mouse and compares the result with the file. PKM finds paper and colours by
   looking and measures the pens on the paper. It says how alike the result is, and how alike it could be at most with the colours of that program. If you take the mouse, it goes on afterwards.

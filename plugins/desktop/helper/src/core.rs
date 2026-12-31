@@ -11,6 +11,8 @@ pub mod basics;
 #[cfg(any(test, feature = "fake"))]
 pub mod calc11;
 #[cfg(any(test, feature = "fake"))]
+pub mod calcsci;
+#[cfg(any(test, feature = "fake"))]
 pub mod note11;
 #[cfg(any(test, feature = "fake"))]
 pub mod paint11;
