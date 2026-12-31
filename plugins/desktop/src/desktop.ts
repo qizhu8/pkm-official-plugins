@@ -161,6 +161,8 @@ export interface TaskRecord {
   steps: StepRecord[];
   /** What it does now, when no step says it (bar.ts). */
   doing?: Doing;
+  /** It was done from the User manual and can be repeated without a model; `kept`: as this Recipe in Automation. */
+  keeps?: true; kept?: string;
   /** It works out the parts; he was not asked yet. */
   thinks?: true;
   /** What was done and how: the bar and the page show it (trail.ts). */

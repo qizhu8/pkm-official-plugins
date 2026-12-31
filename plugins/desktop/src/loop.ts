@@ -159,7 +159,7 @@ export class Loop {
       // What is left, or has to be proven in another way, is done as in any other task.
       if (this.o.auto && !this.sketch && !this.task.final && (open.length || this.missed.length || this.task.record.checks?.some(c => !c.proof))) return this.rest(parts.filter(p => this.did.includes(p) && !left.includes(p.plan.name)).map(p => p.plan.name), open);
       // With one of his own in it the same words may mean something new the next time.
-      if (!left.length && !this.missed.length && !this.sketch && !this.byHim && !parts.some(p => p.his || this.by.get(p)?.byHim)) await this.keepParts();
+      if (!left.length && !this.missed.length && !this.sketch && !this.byHim && !parts.some(p => p.his || this.by.get(p)?.byHim)) { await this.keepParts(); if (!this.o.auto?.inner) this.task.record.keeps = true; }
       const says = `${left.length ? fill(this.w.left, { done, all, left: left.join(", ") }) : fill(this.w.done, { all })}${this.missed.length ? ` ${fill(this.w.look, { what: this.missed.join(", ") })}` : ""}${this.sketch ? `${left.length ? "." : ""} ${this.w.bySketch}` : ""}`;
       if (!this.task.final) await this.task.end(left.length || this.missed.length ? "failed" : "done", says, says);
       return null;

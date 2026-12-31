@@ -46,6 +46,7 @@ import { careIs, type Danger, forget as forgetLearned, functionText, groups, idO
 import { again, programName, proved, RECORD, Showing, showMethods } from "./show/index.js";
 import { handsOf } from "./show/hands.js";
 import { answered, left, Lesson, MOST, toPractise } from "./show/guide.js";
+import { keepTask } from "./keep.js";
 import { doShown, showOne } from "./show/one.js";
 import { filled, type Tried } from "./show/steps.js";
 import { sentence, type Tongue } from "./show/words.js";
@@ -756,6 +757,31 @@ export function createPlugin(options: Options = {}) {
     return { $goesOn: true };
   }
 
+  /** A task of his that was kept in Automation, or a step of a Recipe: the same as in his box, and the run learns what came of it. */
+  async function keptRun(args: any): Promise<Record<string, unknown>> {
+    const { $run: run, task: goal, app, credits } = args as { $run?: { id: string; work: string; goesOn?: boolean }; task?: string; app?: string; credits?: number };
+    const words = clean(goal, 2000), failed = (code: string, message: string) => ({ $failed: { code, message } });
+    if (!words) return failed("input", "what is to be done?");
+    if (run) begunHere.add(run.work);
+    const flow = async (): Promise<Record<string, unknown>> => {
+      if (current && !current.final) return failed("busy", "another desktop task is at work");
+      const task = await startTask({ goal: words, ...(app ? { apps: [app] } : {}), most: { credits: Math.min(300, Math.max(0.01, Number(credits) || 20)) } }, false, { name: "PKM Automation", short: "Automation", kind: "plugin" });
+      if (run) await ctx.store.commit({ changes: [{ key: `${KEPT}${run.work}`, value: { run: run.id, at: Date.now() } }] }).catch(() => undefined);
+      while (!task.final) {
+        await task.waitChange(3000);
+        if (!run || task.final) continue;
+        const all = task.record.trail?.steps.filter(s => !s.under) ?? [], said = await ctx.call<{ stop?: boolean; gone?: boolean }>("pkm.workflows", "automations.progress", { run: run.id, done: all.filter(s => s.state === "done").length, of: all.length || 1, now: clean(all.findLast(s => s.state === "now")?.words, 200) }, { deadlineMs: 10_000 }).catch(() => null);
+        if (said?.stop) await task.end("stopped", "stopped in Automation");
+      }
+      if (run) await ctx.store.commit({ changes: [{ key: `${KEPT}${run.work}`, value: null }] }).catch(() => undefined);
+      const summary = clean(task.record.result?.summary ?? task.record.reason, 600);
+      return task.state === "done" ? { summary, $changed: [task.record.appNames ? Object.values(task.record.appNames)[0] : "window"] } : failed(task.state === "denied" ? "needs-ok" : task.state === "stopped" ? "stopped" : "not-done", summary);
+    };
+    if (!run) return flow().catch(error => failed("internal", (error as Error).message));
+    void flow().catch(error => failed("internal", (error as Error).message)).then(output => finished(run.id, output)).catch(error => ctx.log.warn(`do_in_program: ${(error as Error).message}`));
+    return { $goesOn: true };
+  }
+
   /** Work of PKM's Jobs (doer.ts): rows of the job's table, with its permission and its question in Needs You. */
   let doer_: Doer | undefined;
   const doer = (): Doer => doer_ ??= new Doer(ctx, {
@@ -1216,6 +1242,16 @@ export function createPlugin(options: Options = {}) {
         },
         /** `run_stretch` as an Action (the card is in the manifest). */
         stretch: (args: any, _c, info) => stretchRun(args ?? {}, info),
+        kept: (args: any) => keptRun(args ?? {}),
+        /** "Keep in Automation", on the page of a task that PKM can repeat by itself. */
+        "task.keep": async (args: any, _c, info) => {
+          needUser(info, args);
+          const r = await recordOf(String(args?.taskId));
+          if (!r?.keeps) throw new Error("only a task that was done from the User manual can be kept");
+          const { name } = r.kept ? { name: r.kept } : await keepTask(ctx, r.goal, r.apps?.[0]), live = tasks.get(r.id);
+          if (live) { live.record.kept = name; persist(live, true); } else await ctx.store.commit({ changes: [{ key: `task:${r.id}`, value: { ...r, kept: name } }] });
+          return { name };
+        },
         /** What the user typed on that page. Like every task it asks for permission before anything is done. */
         "user.start": async (args: any, _c, info) => {
           needUser(info, args);
@@ -1403,6 +1439,7 @@ export { panel, result, PanelSender } from "./panel.js";
 export { meant as meantProgram, search as findPrograms } from "./programs.js";
 export { digitsOf, follows, forgotten, promised, shaky } from "./split.js";
 export { filled, shownAs, worked } from "./sums.js";
+export { nameFor, recipeOf } from "./keep.js";
 export { clauses, fitting, runHis } from "./his.js";
 export { counts, Trail } from "./trail.js";
 export { stepsOf as trailSteps, summary, withHow } from "./bar.js";

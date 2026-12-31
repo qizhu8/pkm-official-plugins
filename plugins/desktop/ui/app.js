@@ -53,11 +53,22 @@
   }
   const bin = id => { const b = Tip.set(el("button", { type: "button", className: "pkm-btn icon" }, icon("trash")), t("dc.jobs.delete")); b.setAttribute("aria-label", t("dc.jobs.delete")); b.onclick = () => void Known.drop([`task:${id}`]); return b; };
   const link = id => { const b = Tip.set(el("button", { type: "button", className: "pkm-btn icon" }, icon("link")), t("dc.tree.link")); b.setAttribute("aria-label", t("dc.tree.link")); b.onclick = () => void Links.item(`task:${id}`).run(); return b; };
+  /** Only for what PKM can do again by itself. */
+  const keep = task => {
+    const b = Tip.set(el("button", { type: "button", className: "pkm-btn icon" }, icon(task.kept ? "pass" : "save")), t(task.kept ? "dc.kept" : "dc.keep"));
+    b.setAttribute("aria-label", t(task.kept ? "dc.kept" : "dc.keep"));
+    b.onclick = async () => {
+      if (task.kept) return open("pkm.workflows/automation");
+      const restore = PKM.busy(b);
+      try { await call("task.keep", { taskId: task.id }); PKM.toast(t("dc.kept"), { icon: "pass" }); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); await refresh(); }
+    };
+    return b;
+  };
   function one({ id, title, at, task }) {
     const steps = (task?.steps ?? []).filter(s => s.intent), said = task?.result?.summary || (!task || ["done", "denied"].includes(task.state) ? "" : task.reason ?? ""), pictures = Saw.view(id), run = runs.find(r => r.task === id);
     const trail = Loop.steps(task), list = trail ? trail : steps.length ? el("details", { className: "pkm-details" }, el("summary", { textContent: t("dc.steps", { n: steps.length }) }), el("ol", {}, ...steps.map(s => el("li", { textContent: s.intent })))) : null;
     return [
-      el("div", { className: "dc-head" }, el("div", {}, el("h3", { textContent: title, dir: "auto" }), el("span", { className: "pkm-muted", textContent: [task && stateText(task), task && rows(task), date(at), run && Saw.count(run)].filter(Boolean).join(" · ") })), ...(task && !task.job ? [(b => { b.onclick = () => again(task); return b; })(el("button", { type: "button", className: "pkm-btn", textContent: t("dc.tree.again") }))] : []), link(id), ...(Saw.buttons(id).length ? Saw.buttons(id) : [bin(id)])),
+      el("div", { className: "dc-head" }, el("div", {}, el("h3", { textContent: title, dir: "auto" }), el("span", { className: "pkm-muted", textContent: [task && stateText(task), task && rows(task), date(at), run && Saw.count(run)].filter(Boolean).join(" · ") })), ...(task && !task.job ? [(b => { b.onclick = () => again(task); return b; })(el("button", { type: "button", className: "pkm-btn", textContent: t("dc.tree.again") }))] : []), ...(task?.keeps ? [keep(task)] : []), link(id), ...(Saw.buttons(id).length ? Saw.buttons(id) : [bin(id)])),
       // With pictures the results stand above them, check by check.
       ...(said && !pictures ? [el("p", { className: "dc-said", textContent: said, dir: "auto" })] : []), ...(pictures ? [pictures] : []), ...(list ? [list] : []),
     ];
