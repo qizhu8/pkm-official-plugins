@@ -15,7 +15,7 @@ import { about as partOf, type Claim, claims, type Page, Reader, whatItCan } fro
 import { clean } from "./request.js";
 import { mask, masked } from "./mask.js";
 import { type Named, namesOf, type Paper, readNames } from "./names.js";
-import { quick, Sweep } from "./sweep.js";
+import { quick, Sweep, Text } from "./sweep.js";
 import { Strokes } from "./strokes.js";
 import { type By, change1, type Fn, idOf, learn, manual, prove, setData } from "./store.js";
 import { Halt, Lost, type Need, needOf, reasonOf, Interrupted, type Plan, type Say, Stage, type Thing, type Tried } from "./trial.js";
@@ -129,6 +129,7 @@ export class Explorer {
       if (error instanceof Ended && !this.task.final) { await this.leaves(); this.is("stopped", error.message); await this.task.end("stopped", error.said); return; }
       if (error instanceof Limit) { if (!this.task.final) await this.leaves(); this.is("stopped", "limit"); if (!this.task.final) await this.task.end("done", "the limit is reached", "The limit is reached. What was learned is kept."); return; }
       this.is(over ? "stopped" : "failed", over ? this.task.record.reason ?? "stopped" : clean((error as Error).message, 300));
+      if (!this.task.final) await this.leaves();
       if (!this.task.final) await this.task.end("failed", clean((error as Error).message, 300));
     }
   }
@@ -188,6 +189,8 @@ export class Explorer {
   /** Does it; when its window is lost, that is cleared first. */
   private async held<T>(act: () => Promise<T>): Promise<T> {
     for (let n = 0; ; n++) try { return await act(); } catch (error) {
+      // It led out of the program: noted, and back.
+      if (n < 4 && !this.task.final && /is not one of the apps allowed|did not bring .* to the front/.test((error as Error).message)) { this.note("led outside", { why: (error as Error).message }); await this.stage.comeBack(); continue; }
       if (n > 3 || this.task.final || error instanceof Interrupted || error instanceof Halt && !(error instanceof Lost) || error instanceof Limit) throw error;
       const need = error instanceof Lost ? error.need : await this.stage.gone() ? "closed" : null;
       if (!need) throw error;
@@ -256,8 +259,9 @@ export class Explorer {
    */
   private async quickly(paper: boolean) {
     const s = this.session, stage = this.stage, sweep = new Sweep(stage, (w, m) => this.note(w, m)), kind: Paper = await sweep.paper(paper, stage.things.some(t => t.role === "document")), had = new Set(this.asked);
-    if (kind !== "number" && kind !== "drawing") return;
-    const strokes = kind === "drawing" ? new Strokes(stage, (w, m) => this.note(w, m), n => { this.task.doing({ kind: "quick", n: done + n, of }); s.round = { n: 1, done: done + n, of }; this.changed(); }) : null, tool = strokes ?? sweep, hits = ( strokes ? strokes.marks : sweep.hits) as Map<string, unknown>;
+    const lines = kind === "text" ? new Text(stage, (w, m) => this.note(w, m)) : null;
+    if (kind === "none" || lines && !(await lines.fill())) return;
+    const strokes = kind === "drawing" ? new Strokes(stage, (w, m) => this.note(w, m), n => { this.task.doing({ kind: "quick", n: done + n, of }); s.round = { n: 1, done: done + n, of }; this.changed(); }) : null, tool = strokes ?? lines ?? sweep, hits = (strokes ? strokes.marks : lines ? lines.marks : sweep.hits) as Map<string, unknown>;
     const names: Named[] = [], by = new Map<string, Thing>(), asking: Array<Promise<void>> = [], from = Date.now();
     let failed: unknown, done = 0, of = 0, first = true;
     const settle = async (last = false) => {
@@ -266,6 +270,7 @@ export class Explorer {
         if (!last && (!ks.every(k => hits.has(k)) || Object.values(n.of).some(c => /^(keeps|recalls|forgets|bracket)/i.test(c)))) continue;
         names.splice(names.indexOf(n), 1);
         if (strokes) for (const k of ks) await this.held(() => strokes.tell(stage.things.find(t => t.k === k)!, n.of[k]));
+        else if (lines) for (const k of ks) await this.held(() => lines.tell(stage.things.find(t => t.k === k)!, n.of[k]));
         else for (const k of ks) await this.held(() => sweep.tell(stage.things.find(t => t.k === k)!, n.of[k], by));
         await this.settled(n, ks, tool);
         this.covered((await manual(this.ctx, s.app))?.functions ?? []);
@@ -290,12 +295,12 @@ export class Explorer {
         await this.held(() => strokes.makers(groups));
         done += made.size;
         await settle();
-        for (const t of todo.filter(t => !made.has(t))) { this.task.doing({ kind: "quick", n: ++done, of }); s.round = { n: 1, done, of }; await this.held(() => strokes.alone(t)); this.changed(); }
+        for (const t of todo.filter(t => !made.has(t))) { this.task.doing({ kind: "quick", n: ++done, of }); s.round = { n: 1, done, of }; await this.held(async () => { if (!strokes.marks.get(t.k)?.why) await strokes.alone(t); }); this.changed(); }
         await settle();
       } else for (const t of todo) {
         this.task.doing({ kind: "quick", n: ++done, of });
         s.round = { n: 1, done, of };
-        await this.held(async () => { for (let n = 0; ; n++) try { return void await sweep.number(t); } catch (e) { if (!(e instanceof Interrupted) || n > 4 || !(await this.task.myTurn())) throw e; } });
+        await this.held(async () => { if ((hits.get(t.k) as { why?: string } | undefined)?.why) return; for (let n = 0; ; n++) try { return void await (lines ? lines.alone(t) : sweep.number(t)); } catch (e) { if (!(e instanceof Interrupted) || n > 4 || !(await this.task.myTurn())) throw e; } });
         await settle();
         this.changed();
       }
@@ -306,14 +311,15 @@ export class Explorer {
     this.is("thinks");
     await Promise.all(asking);
     await settle(true);
+    if (lines) await this.held(() => lines.clean());
     if (strokes) { this.strokes = strokes; await this.held(() => strokes.clean().then(() => undefined)); }
     const now = await stage.look(), was = (stage.begin ?? []).filter(b => !/\d/.test(b.name)), other = was.filter(b => !now.some(x => x.role === b.role && x.name === b.name && x.state === b.state)).map(b => b.name);
     this.note("quick round", { ...(other.length ? { "not as it was": other.slice(0, 8) } : {}), seconds: Math.round((Date.now() - from) / 100) / 10, controls: done, proven: s.fresh, aside: ([...hits.values()] as Array<{ k: string; none?: true }>).filter(h => h.none).map(h => stage.things.find(t => t.k === h.k)?.name) });
     if (failed && !s.items.length) throw failed;
   }
   /** One function of the quick round: what each of its controls showed, against what is claimed. */
-  private async settled(n: Named, ks: string[], sweep: Sweep | Strokes) {
-    const things = this.stage.things, all = ks.map(k => ({ t: things.find(x => x.k === k)!, v: sweep.verdict(things.find(x => x.k === k)!, n.of[k]), h: (sweep instanceof Strokes ? sweep.marks : sweep.hits).get(k) as { ms: number } | undefined })), yes = all.filter(x => x.v.yes), no = all.filter(x => x.v.yes === false), best = yes[0];
+  private async settled(n: Named, ks: string[], sweep: Sweep | Strokes | Text) {
+    const things = this.stage.things, all = ks.map(k => ({ t: things.find(x => x.k === k)!, v: sweep.verdict(things.find(x => x.k === k)!, n.of[k]), h: (sweep instanceof Sweep ? sweep.hits : sweep.marks).get(k) as { ms: number } | undefined })), yes = all.filter(x => x.v.yes), no = all.filter(x => x.v.yes === false), best = yes[0];
     const i = this.item({ name: n.name, ...(n.zh ? { zh: n.zh } : {}), area: n.area, expect: n.sentence });
     if (n.kind === "yours" || n.kind === "outside") { i.state = "not-tried"; i.why = n.kind === "yours" ? "needs you" : "reaches outside of the program"; for (const k of ks) this.asked.add(k); await learn(this.ctx, this.session.app, { functions: [{ name: i.name, area: i.area, labels: i.zh ? [i.zh] : [], sentence: i.expect, state: "new", why: i.why, machine: { kind: n.kind, refused: true, elements: this.elementsOf(ks) } }] }); return; }
     i.tries++;
@@ -399,8 +405,9 @@ export class Explorer {
     const put = async (e: Expected) => {
       if (e.odd.length) this.note("odd", { odd: e.odd });
       const news = <T extends { name: string }>(l: T[]) => l.filter(p => !names.has(p.name.toLowerCase()) && !had.has(p.name.toLowerCase()));
-      const plans = news(e.plans).filter(p => !about || named(p).some(k => about.has(k))).map(p => { const f = of(p); return f ? { ...p, area: f.area, expect: p.expect || f.sentence, ...(f.role && !p.role ? { role: f.role } : {}) } : p; }), bare = news(e.bare);
+      const plans = news(e.plans).filter(p => (!about || named(p).some(k => about.has(k))) && (!!of(p) || !this.planned.has(p.name.toLowerCase()))).map(p => { const f = of(p); return f ? { ...p, area: f.area, expect: p.expect || f.sentence, ...(f.role && !p.role ? { role: f.role } : {}) } : p; }), bare = news(e.bare);
       if (!plans.length && !bare.length) return;
+      for (const p of plans) this.planned.add(p.name.toLowerCase());
       for (const p of [...plans, ...bare]) { had.add(p.name.toLowerCase()); this.item(p); }
       await this.keep(plans, bare);
       for (const b of bare.filter(b => b.absent)) { const i = this.item(b); if (i.state === "expected") { i.state = "partly"; i.why = `no way found yet: ${b.absent}`; await learn(this.ctx, s.app, { functions: [{ name: i.name, area: i.area, state: "partly", why: b.absent }] }); } }
@@ -447,6 +454,8 @@ export class Explorer {
     await setData(this.ctx, s.app, { read: { at: Date.now(), version: had?.version ?? "", pages: pages.map(p => p.url) } });
     return all;
   }
+  /** Planned in this run: questions side by side may have the same idea. */
+  private readonly planned = new Set<string>();
   private strokes: Strokes | null = null;
   private stuck = "";
   private same = 1;

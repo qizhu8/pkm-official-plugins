@@ -411,6 +411,12 @@ impl Bus {
     }
 
     /// All that stands in a field.
+    /// Every field and text, whole.
+    pub fn texts(&self, root: &Acc, by: Point) -> Vec<crate::core::Text> {
+        let all = self.read(root, What::All, by);
+        (0..all.len()).filter(|i| matches!(word(&all, *i), "edit" | "document") && all[*i].role != role::PASSWORD).take(60)
+            .map(|i| crate::core::Text { role: word(&all, i).into(), name: all[i].name.clone(), rect: Rect { x: all[i].rect.x + by.x, y: all[i].rect.y + by.y, ..all[i].rect }, text: self.whole_text(&all[i]), look: None, fixed: Some(!all[i].is(state::EDITABLE)) }).collect()
+    }
     pub fn whole_text(&self, a: &Acc) -> Option<String> {
         if a.role == role::PASSWORD {
             return None;

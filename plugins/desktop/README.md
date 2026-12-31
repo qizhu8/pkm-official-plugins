@@ -27,6 +27,7 @@ the mouse, one of them had taken almost 2 minutes.
    installed ones, and any sensitive click the agent's stated intent does not explain wait for your click. No answer = not done.
 5. **Never**: password fields, Windows sign-in / UAC / credential prompts and the lock screen are yours: a card says what to
    do (see *When it needs you*). Admin windows and apps on your block list are left alone: PKM works in another window.
+   A **console inside a program** (Python, macros, a terminal pane) gets nothing typed into it before you allow it for this task and this program: what is typed there runs, and can do all you can. No answer is No.
 6. When it ends, one line on the screen and the card in PKM Chat say what came of it. The card also shows the steps in words
    ("click Send", "type 29 characters", never what was typed) and what the task used. What the model was shown stays on this computer for three days (below).
 

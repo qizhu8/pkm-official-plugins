@@ -2273,8 +2273,8 @@
   },
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
-    "bin/win32-x64/pkm-desktop-helper.exe": "90a32121eb8f52ee4c8ac5955f55365ce8b36aa80bfa3326a81c8ac566f534b4",
-    "dist/index.js": "440c3e1680603bcf2fe8fd3a831fba65b32b7ae92f23e1c3aea3c7648b459c9b",
+    "bin/win32-x64/pkm-desktop-helper.exe": "eb435492ee1cd59de173bfd34cb8e4943ab901961c94eb2e55def4cc843366e8",
+    "dist/index.js": "c91ee24f672a6ed86daa747c8048f39e5ef9b5eda0fbcc02610b98093ecf1530",
     "ui/app.js": "e28189986218a866799532f8bbf9b4c443065baf02ddb836ca8e4d8a36bdcd73",
     "ui/dock.js": "b0fb806760484a8a7d48c8b8fd8129d2d20e19ad5ae8589ec2ee13452156c6cd",
     "ui/index.html": "582cc766e66666e574899855682d883380eaf01e04623090d8e208d20950beb0",

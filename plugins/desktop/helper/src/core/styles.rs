@@ -249,7 +249,9 @@ pub fn poster(lit: &Pic, palette: &[Rgb], most: usize) -> Poster {
     let near = telling(&calm);
     for k in 0..w * h { if near[k] > 0.3 { is[k] = first[k]; } }
     let least = (w * h / 2200).max(12);
-    is = art::areas_by(&flat(&is), palette, least, &|k| if near[k] > 0.3 { 5.0 } else { 1.0 });
+    // On a small paper a fifth of it would be a speck.
+    let fine = (least as f32 / 16.0).clamp(1.0, 5.0);
+    is = art::areas_by(&flat(&is), palette, least, &|k| if near[k] > 0.3 { fine } else { 1.0 });
     Poster { flat: flat(&is), is, lit: calm }
 }
 impl Poster {

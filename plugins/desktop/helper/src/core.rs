@@ -2,6 +2,7 @@
 //! backend trait and the action engine. Unit-tested on every platform; the Windows backend (`win`) and the scripted
 //! fake desktop (`sim`) implement `Desktop`.
 
+pub mod rows;
 pub mod apart;
 pub mod art;
 #[cfg(any(test, feature = "fake"))]
@@ -21,6 +22,7 @@ pub mod note11;
 pub mod paint11;
 #[cfg(any(test, feature = "fake"))]
 pub mod canvas;
+pub mod console;
 pub mod drawings;
 pub mod easel;
 pub mod engine;
@@ -194,6 +196,8 @@ pub struct Text {
     pub rect: Rect,
     /// None: it does not tell what is in it.
     pub text: Option<String>,
+    /// Nobody can write in it: what the program says, not what the user wrote. None: it does not tell.
+    pub fixed: Option<bool>,
     /// How its letters look, when all of them look the same; None: they differ, or it does not tell.
     pub look: Option<String>,
 }
