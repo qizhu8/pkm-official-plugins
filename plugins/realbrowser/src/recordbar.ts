@@ -3,14 +3,14 @@
  * Stop. In the world of trackpage.ts with a closed shadow root, so the page can neither press nor read it. Only real clicks count, and
  * agents have no way into a window that is being recorded (control.ts). It goes by itself when PKM no longer says that it is so.
  */
-export interface BarState { /** He talks: room for his words. */ wide?: boolean; /** A question to him: all of it can be read. */ asks?: boolean; state: "recording" | "paused"; words: string; more: string; buttons: Array<{ do: string; text: string; title: string; /** Lit: the microphone listens. */ on?: boolean }>; until: number; /** Places that would cover something in a frame of the page: only PKM can see into it. */ taken: number[] }
+export interface BarState { /** He talks: room for his words. */ wide?: boolean; /** A question to him: all of it can be read. */ asks?: boolean; /** How loud he is, 0 to 1. */ level?: number; state: "recording" | "paused"; words: string; more: string; buttons: Array<{ do: string; text: string; title: string; /** Lit: the microphone listens. */ on?: boolean }>; until: number; /** Places that would cover something in a frame of the page: only PKM can see into it. */ taken: number[] }
 
 export function recordBar() {
   const g = globalThis as any;
   if (window !== window.top) return null;
   if (g.__pkmBar) return g.__pkmBar;
   const make = (tag: string) => document.createElementNS("http://www.w3.org/1999/xhtml", tag) as HTMLElement;
-  const host = make("pkm-record"), root = host.attachShadow({ mode: "closed" }), edge = make("div"), bar = make("div"), dot = make("span"), words = make("b"), more = make("span"), keys = make("span");
+  const host = make("pkm-record"), root = host.attachShadow({ mode: "closed" }), edge = make("div"), bar = make("div"), dot = make("span"), words = make("b"), more = make("span"), keys = make("span"), meter = make("span"), loud = make("span");
   host.style.cssText = "all: initial !important; display: block !important; position: fixed !important; inset: 0 !important; width: auto !important; height: auto !important; margin: 0 !important; border: 0 !important; padding: 0 !important; background: none !important; overflow: visible !important; pointer-events: none !important; z-index: 2147483647 !important; opacity: 1 !important; visibility: visible !important;";
   const RED = "rgb(208, 31, 31)", GREY = "rgb(95, 100, 108)";
   edge.style.cssText = "position: fixed; inset: 0; box-sizing: border-box; pointer-events: none;";
@@ -18,10 +18,13 @@ export function recordBar() {
   dot.style.cssText = "width: 9px; height: 9px; border-radius: 50%; background: #fff; flex: none;";
   more.style.cssText = "opacity: .88; overflow: hidden; text-overflow: ellipsis;";
   keys.style.cssText = "display: inline-flex; gap: 4px; flex: none;";
+  meter.style.cssText = "display: none; flex: none; width: 70px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.3); overflow: hidden;";
+  loud.style.cssText = "display: block; height: 100%; width: 100%; background: #fff; transform-origin: left; transform: scaleX(0); transition: transform .12s linear;";
+  meter.append(loud);
   // Only while he draws the bar aside: else the mouse belongs to a frame of the page as soon as it is over one.
   const sheet = make("div");
   sheet.style.cssText = "position: fixed; inset: 0; pointer-events: auto; cursor: grabbing; display: none;";
-  bar.append(dot, words, more, keys);
+  bar.append(dot, words, more, meter, keys);
   root.append(edge, sheet, bar);
   const over = () => { drag = null; sheet.style.display = "none"; };
   let state: BarState | null = null, spot: [number, number] | null = null, own = false, drag: { x: number; y: number; at: [number, number]; moved: boolean } | null = null, timer: any = null;
@@ -66,6 +69,8 @@ export function recordBar() {
     more.style.width = state.asks ? "340px" : state.wide ? "250px" : "";
     more.style.whiteSpace = state.asks ? "pre-line" : "";
     more.style.lineHeight = state.asks ? "18px" : "";
+    meter.style.display = state.level === undefined ? "none" : "";
+    loud.style.transform = `scaleX(${Math.min(1, state.level ?? 0)})`;
     const key = JSON.stringify(state.buttons);
     if (keys.dataset.k !== key) {
       keys.dataset.k = key;

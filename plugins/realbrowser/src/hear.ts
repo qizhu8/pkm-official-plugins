@@ -15,7 +15,7 @@ export interface Offer { id: string; name: string; text: Both; lines: Both[] }
 /** Where he is heard, when he chose another computer of his. */
 export interface Place { at: "here" | "server" | "nowhere"; name: string; lines: Both[]; ms?: number }
 export interface Heard { from: number; to: number; text: string; /** The words before Voice put names of the page right, and which. */ heard?: string; fixed?: unknown }
-export interface Microphone { /** Sound in pieces of a tenth of a second; "on", or why not. */ open(sound: (pcm: Buffer) => void): Promise<string>; close(): Promise<void> }
+export interface Microphone { /** Sound in pieces of a tenth of a second; "on", or why not. `name`: the one he chose. */ open(sound: (pcm: Buffer) => void, name?: string): Promise<string>; /** While it is on. */ all?(): Promise<{ names: string[]; now: string }>; close(): Promise<void> }
 
 const PIECE_MS = 100, WARM_MS = 6000, LAST_MS = 9000;
 /** The sound is not of a call that began it: it goes on until he ends it. */
@@ -53,6 +53,50 @@ export class Voiced {
   next(at: number) { return this.parts.find(p => p.from >= at - 50 && p.to - p.from >= 2 * PIECE_MS) ?? null; }
 }
 
+const notOn = (said: string): Deaf => /NotAllowed|Security/.test(said) ? "denied" : /NotFound|NotReadable|Overconstrained/.test(said) ? "no-microphone" : said === "window" ? "window" : "failed";
+
+/** The test of his microphone: the one that is used beside the recording, on the same way. Voice says which link is broken. */
+export class Trying {
+  state: "saying" | "over" = "saying";
+  say: Both | null = null; words = ""; level = 0;
+  place: Place | null = null;
+  result: { ok: boolean; text?: Both; deaf?: Deaf; broken?: string } | null = null;
+  offer: Offer | null = null;
+  microphones = { names: [] as string[], now: "" };
+  /** The page of the microphone is gone: the next one can open. */
+  closed: Promise<unknown> = Promise.resolve();
+  private stop: () => void = () => undefined;
+  private ended = false;
+  constructor(private readonly ctx: PluginContext, private readonly microphone: Microphone, private readonly name: string, private readonly changed: () => void) {}
+  private over(result: Trying["result"]) { if (this.ended) return; this.ended = true; this.state = "over"; this.level = 0; this.result = result; this.stop(); this.closed = this.microphone.close().catch(() => undefined); void this.closed.then(this.changed); }
+  async start(): Promise<void> {
+    const no = await whyDeaf(this.ctx);
+    if (this.ended) return;
+    if (no) { this.offer = no.offer ?? null; return this.over({ ok: false, deaf: no.why }); }
+    const d = apart.runInAsyncScope(() => this.ctx.callDuplex("pkm.speech", "try", {}, { priority: "interactive" } as never));
+    this.stop = () => { d.end(); setTimeout(() => (d.output as { cancel?: () => void }).cancel?.(), 2000).unref?.(); };
+    void (async () => {
+      let rest = "";
+      for await (const chunk of d.output as AsyncIterable<Uint8Array>) { rest += Buffer.from(chunk).toString("utf8"); const lines = rest.split("\n"); rest = lines.pop()!; for (const l of lines) if (l) this.event(JSON.parse(l)); }
+      await (d.output as { result?: Promise<unknown> }).result;
+      this.over({ ok: false, deaf: "failed" });
+    })().catch(error => this.over({ ok: false, deaf: /no method|not (?:found|provided)|unknown method/i.test((error as Error).message) ? "old" : deafOf(error) }));
+    const said = await this.microphone.open(pcm => { if (!this.ended) void d.write(new Uint8Array(pcm)).catch(() => undefined); }, this.name).catch(() => "failed");
+    if (said !== "on") return this.over({ ok: false, deaf: notOn(said) });
+    if (this.ended) return void this.microphone.close().catch(() => undefined);
+    this.microphones = await this.microphone.all?.().catch(() => null) ?? this.microphones;
+    this.changed();
+  }
+  private event(e: { ev: string; text?: unknown; level?: number; at?: string; name?: string; ok?: boolean; broken?: string }) {
+    if (this.ended) return;
+    if (e.ev === "say") this.say = e.text as Both; else if (e.ev === "level") this.level = Number(e.level) || 0; else if (e.ev === "partial") this.words = String(e.text ?? "");
+    else if (e.ev === "where") this.place = e.at === "here" && !e.name ? null : e as unknown as Place;
+    else if (e.ev === "verdict") return this.over({ ok: e.ok === true, text: e.text as Both, ...(e.broken ? { broken: e.broken } : {}) });
+    this.changed();
+  }
+  end() { this.over(null); }
+}
+
 /** One time of listening: from the microphone going on to its going off. */
 export class Talk {
   state: "starting" | "on" | "over" = "starting";
@@ -72,7 +116,7 @@ export class Talk {
   private reading: Promise<void> = Promise.resolve();
   /** All is understood that was said. */
   done: Promise<void> = Promise.resolve();
-  constructor(private readonly ctx: PluginContext, private readonly microphone: Microphone, private readonly on: { heard(h: Heard): void; changed(): void; deaf(why: Deaf): void }) {}
+  constructor(private readonly ctx: PluginContext, private readonly microphone: Microphone, private readonly on: { heard(h: Heard): void; changed(): void; deaf(why: Deaf): void }, private readonly name = "") {}
 
   async start(): Promise<void> {
     const no = await whyDeaf(this.ctx);
@@ -86,8 +130,8 @@ export class Talk {
         await (asr.output as { result?: Promise<unknown> }).result;
       })().catch(error => { if (this.ended === null) this.fail(deafOf(error)); });
     });
-    const said = await this.microphone.open(pcm => this.sound(pcm)).catch(() => "failed");
-    if (said !== "on") return this.fail(/NotAllowed|Security/.test(said) ? "denied" : /NotFound|NotReadable|Overconstrained/.test(said) ? "no-microphone" : said === "window" ? "window" : "failed");
+    const said = await this.microphone.open(pcm => this.sound(pcm), this.name).catch(() => "failed");
+    if (said !== "on") return this.fail(notOn(said));
     if (this.ended !== null) return void this.microphone.close().catch(() => undefined);
     this.state = "on";
     this.on.changed();

@@ -12,6 +12,22 @@ export default { capabilities: { "pkm.speech": {
   listenAt: async (p, ctx) => { if (p.id !== "srv" || (await ctx.call("pkm.realbrowser.record", "listening", {})).asked !== true) throw new Error("not-asked"); mode = "there"; return { transcribe: true }; },
   // The step that comes after the sentence decides.
   put: ({ text, done }) => text.includes("locks") && done.includes("Outputs + logs") ? { text: text.replace("locks", "logs"), fixed: [{ was: "locks", now: "logs" }] } : { text, fixed: [] },
+  async try(_p, ctx, call) {
+    if ((await ctx.call("pkm.realbrowser.record", "listening", {})).asked !== true) throw new Error("not-asked");
+    const say = e => call.stream.write(`${JSON.stringify(e)}\n`);
+    await say({ ev: "say", text: { en: "I click Pencil and draw a line", "zh-hans": "我点铅笔，然后画一条线" } });
+    let loud = 0, all = 0;
+    for await (const chunk of call.input) {
+      const b = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength); let sum = 0;
+      for (let i = 0; i + 1 < b.length; i += 2) sum += Math.abs(b.readInt16LE(i));
+      const level = Math.min(1, sum / (b.length / 2) / 6000); all += 100; if (level > .1) loud += 100;
+      await say({ ev: "level", level });
+      if (loud === 500) await say({ ev: "partial", text: "I click Pencil" });
+      if (loud >= 1500) { await say({ ev: "verdict", ok: true, text: { en: "Heard you well · A6000-CG2 · 0.6 s", "zh-hans": "听得很清楚 · A6000-CG2 · 0.6 秒" }, heard: "I click Pencil and draw a line." }); return {}; }
+      if (!loud && all >= 3000) { await say({ ev: "verdict", ok: false, broken: "microphone", text: { en: "The microphone is on, but silent. It is muted, or it is not the one you talk into.", "zh-hans": "麦克风已打开，但没有声音。" } }); return {}; }
+    }
+    return {};
+  },
   async transcribe(_p, ctx, call) {
     if (!(await ctx.call("pkm.realbrowser.record", "listening", {})).on) throw new Error("PKM speaks and listens only when the user asked for it (not-asked)");
     if (mode === "there") await call.stream.write(`${JSON.stringify({ ev: "where", at: "server", name: "A6000-CG2", lines: LINES, ms: 540 })}\n`);

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0-beta.15
+
+- **Test your microphone in the bar of a recording** (Voice 0.4.0-beta.14). *Test*, say one sentence, and see how loud you are and what PKM hears. If something is wrong, the bar says what: the microphone, the
+  computer that listens, or the text. With several microphones you choose there which one is used, also for the recording. On Windows a button opens the page where the microphone is allowed.
+
 ## 0.10.0-beta.14
 
 - **Talk while you record, also when this computer has no voice model.** With Voice 0.4.0-beta.14, the bar asks once whether another computer of yours may listen, and says where your voice goes. While it
