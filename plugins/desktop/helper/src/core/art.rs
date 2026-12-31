@@ -630,7 +630,8 @@ fn contours(pic: &Pic, r: usize) -> Vec<(f32, Vec<(i32, i32)>)> {
     let mut all: Vec<f32> = top.iter().copied().filter(|m| *m > 0.02).collect();
     all.sort_by(f32::total_cmp);
     let at = |p: f32| all.get((all.len() as f32 * p) as usize).copied().unwrap_or(1.0);
-    let (high, low) = (at(0.75).max(0.05), at(0.45).max(0.03));
+    // As clear as the clearest quarter of a photo is clear in any picture: in a drawing with a few strong edges, such as a part from a CAD program, the fine ones count, too.
+    let (high, low) = (at(0.75).clamp(0.05, 0.5), at(0.45).clamp(0.03, 0.25));
     let around = |k: usize| { let w = w as i64; [1, w, -1, -w, 1 + w, w - 1, -1 - w, 1 - w].map(|d| (k as i64 + d) as usize) };
     let mut used = vec![false; w * h];
     let mut out = Vec::new();
@@ -662,6 +663,11 @@ fn contours(pic: &Pic, r: usize) -> Vec<(f32, Vec<(i32, i32)>)> {
     }
     out.sort_by(|a, b| b.0.total_cmp(&a.0));
     out
+}
+
+/// By what the others are measured: the first of them, but no more than it says in a photo at most. Else the rim of a part from a CAD program makes nothing of its holes.
+fn strongest(lines: &[(f32, Vec<(i32, i32)>)], w: usize, h: usize) -> f32 {
+    lines.first().map_or(1.0, |l| l.0.min((w + h) as f32 * 0.5))
 }
 
 /// The paper, and a pencil held lightly, normally and firmly.
@@ -708,7 +714,7 @@ pub fn sketch(pic: &Pic, most: usize) -> Plan {
     let size = w.max(h) as f64;
     let pens = [1.3, 2.6, 4.2].map(|p| (p * size / 750.0).round().max(1.0) as i32).into_iter().chain(1..=HATCH as i32).collect();
     let lines = contours(pic, eye(w, h));
-    let strongest = lines.first().map_or(1.0, |l| l.0);
+    let strongest = strongest(&lines, w, h);
     let mut strokes: Vec<Stroke> = Vec::new();
     let mut used = 0;
     for (says, line) in lines.iter().filter(|l| l.0 > strongest * 0.02 && l.1.len() as f64 > size / 45.0) {
@@ -848,7 +854,7 @@ pub fn contours_drawn(pic: &Pic, drawn: &Pic) -> f64 {
     let k = (w.max(h) as f32 / 750.0).max(0.6);
     let (tones, is) = (blur(&for_pencil(pic), w, h, 1), drawn.greys());
     let lines = contours(pic, eye(w, h));
-    let strongest = lines.first().map_or(1.0, |l| l.0);
+    let strongest = strongest(&lines, w, h);
     // Where, and in which direction.
     let mut places: Vec<((f32, f32), (f32, f32))> = Vec::new();
     for (_, line) in lines.iter().filter(|l| l.0 > strongest * 0.06 && l.1.len() as f32 > w.max(h) as f32 / 25.0) {
@@ -990,6 +996,31 @@ pub fn telling(all: &[Pic], seed: u64) -> (usize, super::Rect) {
 #[cfg(test)]
 mod tests {
     use super::super::easel::{Easel, Tool};
+
+    /// A disc with a bore and six bolt holes, as a CAD program shows it: a strong rim, thin lines around the holes.
+    fn flange(holes: bool) -> Pic {
+        let (w, h) = (400usize, 240usize);
+        let ring = |x: f32, y: f32, cx: f32, cy: f32, r: f32| ((x - cx).hypot((y - cy) / 0.6) - r).abs();
+        Pic::new(w, h, (0..w * h).map(|k| {
+            let (x, y) = ((k % w) as f32, (k / w) as f32);
+            let from = (x - 200.0).hypot((y - 120.0) / 0.6);
+            let hole = holes && (0..6).any(|i| { let a = i as f32 * std::f32::consts::TAU / 6.0; ring(x, y, 200.0 + 60.0 * a.cos(), 120.0 + 36.0 * a.sin(), 9.0) < 0.6 });
+            if from > 90.0 || from < 25.0 { [247; 3] } else if hole { [60, 190, 235] } else { [16, 255, 255] }
+        }).collect())
+    }
+    #[test]
+    fn the_holes_of_a_part_are_drawn_and_missed_when_they_are_not() {
+        let part = flange(true);
+        let plan = sketch(&part, 20_000);
+        let near = |s: &Stroke, (cx, cy): (f32, f32)| s.points.iter().any(|p| (p.0 as f32 - cx).hypot((p.1 as f32 - cy) / 0.6) < 13.0);
+        for i in 0..6 {
+            let a = i as f32 * std::f32::consts::TAU / 6.0;
+            assert!(plan.strokes.iter().any(|s| near(s, (200.0 + 60.0 * a.cos(), 120.0 + 36.0 * a.sin()))), "hole {i} is not in the plan");
+        }
+        let drawn = |of: &Plan| { let mut on = Pic::new(400, 240, vec![[255; 3]; 400 * 240]); super::super::styles::draws(&mut on, &of.palette, &of.pens, &of.strokes); contours_drawn(&part, &on) };
+        let (whole, without) = (drawn(&plan), drawn(&sketch(&flange(false), 20_000)));
+        assert!(whole > 85.0 && without < 80.0, "with its holes {whole}, without them {without}");
+    }
 
     #[test]
     fn a_picture_gets_the_colours_it_lacks_and_a_small_red_flag_keeps_its_red() {
