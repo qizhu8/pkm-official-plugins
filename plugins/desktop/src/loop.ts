@@ -17,7 +17,7 @@ import { type Block, type Look as Styled, ofManual, wordsOf, Writer } from "./do
 import { Enough, type Way } from "./enough.js";
 import { given, type Given, waysToGive } from "./give.js";
 import { type Beside, drawTogether, room } from "./four.js";
-import { drawPicture, type Drawn, keepWidths, PLACES, toolsOf, WAYS, type Width, widthsOf } from "./picture.js";
+import { drawPicture, goodEnough, wrongText, type Drawn, keepWidths, PLACES, toolsOf, WAYS, type Width, widthsOf } from "./picture.js";
 import { fitting, runHis, type HisRun } from "./his.js";
 import { like, remap } from "./goon.js";
 import { ran } from "./made.js";
@@ -330,9 +330,9 @@ export class Loop {
       } catch (error) { if (this.task.final || error instanceof Limit) throw error; r = { ok: false, way, why: (error as Error).message }; }
       this.note("picture", { ...r });
       if (this.task.final) return null;
-      const like = r.like ?? Math.round(((r.bright ?? 0) + (r.lines ?? 0)) / 2), most = r.like === undefined ? 100 : r.most ?? 100, fine = r.ok && (r.like === undefined || like >= most * .8), full = r.like === undefined || most >= 100, of = r.ok ? fill(full ? this.w.like : this.w.likeOf, { like, most }) : clean(r.why, 300);
+      const like = r.like ?? Math.round(((r.bright ?? 0) + (r.lines ?? 0)) / 2), most = r.like === undefined ? 100 : r.most ?? 100, fine = r.ok && goodEnough(r), off = wrongText(r, this.lang), full = r.like === undefined || most >= 100, of = r.ok ? `${fill(full ? this.w.like : this.w.likeOf, { like, most })}${off ? `. ${fill(words(this.lang).picture.wrong.is, { what: off })}` : ""}` : clean(r.why, 300);
       if (fine) good++;
-      came.push(one ? r.ok ? fill(full ? this.w.drawnLike : this.w.drawn, { like, most, app: this.title }) : of : `${ways[way]}: ${of}`);
+      came.push(one ? r.ok ? `${fill(full ? this.w.drawnLike : this.w.drawn, { like, most, app: this.title })}${off ? ` ${fill(words(this.lang).picture.wrong.is, { what: off })}` : ""}` : of : `${ways[way]}: ${of}`);
       trail.end(ids[i], fine ? { state: "done", saw: of } : { state: "failed", why: of });
       if (r.ok && !one) await this.shows(ways[way], of, { picture: beside?.[i].picture });
       if (r.ok && sizes && r.widths?.length) { sizes = false; this.m = this.take(await enough.measured(this.m, got.tools, r.widths)); }

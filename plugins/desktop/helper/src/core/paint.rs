@@ -818,6 +818,9 @@ impl<'a> Painting<'a> {
         if let Some(h) = &has {
             r["widths"] = h.pens.iter().filter_map(|(w, c)| c.last().map(|c| json!([c.at.x, c.at.y, w]))).collect();
         }
+        // On a paper that was drawn on before, what was sent now is not all of it.
+        let on = planned.as_ref().filter(|_| !goes_on).map(|(p, sent, _)| styles::meant(sent, &p.palette, &p.pens, (pic.w, pic.h)));
+        super::faults::of(pic, &seen, on.as_ref()).tell(&mut r);
         for (k, v) in [("strokes", json!(count)), ("seconds", json!((took * 10.0).round() / 10.0)), ("wanted", json!(seconds)), ("perSecond", json!(rate.round())), ("gapUs", json!(takes.gaps()))] {
             r[k] = v;
         }

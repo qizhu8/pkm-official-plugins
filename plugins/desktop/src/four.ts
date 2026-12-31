@@ -3,7 +3,7 @@
  * mouse draws in all of them in turns (helper core/parts.rs), so that all of them are seen to grow. They are PKM's own windows and stay where they are.
  */
 import type { DesktopTask } from "./desktop.js";
-import { type Clicks, type Drawn, findTools, goodEnough, type Has, said, type Tools, type WAYS } from "./picture.js";
+import { type Clicks, type Drawn, findTools, nearEnough, type Has, said, type Tools, type WAYS } from "./picture.js";
 
 interface Sheet { window: number; canvas: number[]; at: number[]; colours: Has["colours"] }
 export interface Together { windows: number[]; ways: ReadonlyArray<typeof WAYS[number]>; picture: string | { kept: number }; /** For each of them. */ seconds: number; tools: Tools }
@@ -45,7 +45,7 @@ export async function drawTogether(task: DesktopTask, o: Together): Promise<Besi
       done[i] = p.why ? { ok: false, way: ways[i], why: String(p.why) } : { ok: true, way: ways[i], strokes: (was.strokes ?? 0) + p.strokes, seconds: (was.seconds ?? 0) + p.seconds, ...said(p), ...(p.picture ? { picture: p.picture } : {}), ...(taken ? { taken } : {}) };
     }
     // As with a single picture: what is not good enough by what is seen on its paper is drawn on once more.
-    todo = done.flatMap((d, i) => d.ok && !goodEnough(d) ? [i] : []);
+    todo = done.flatMap((d, i) => d.ok && !nearEnough(d) ? [i] : []);
     if (second || !todo.length || Date.now() > end) return done;
     second = goesOn = true;
   }

@@ -568,7 +568,7 @@ fn slopes(g: &[f32], w: usize, h: usize) -> Vec<(f32, f32, f32)> {
     }).collect()
 }
 /// Lines along the steepest places, the most telling first: how much each says, and its points.
-fn contours(pic: &Pic, r: usize) -> Vec<(f32, Vec<(i32, i32)>)> {
+pub(super) fn contours(pic: &Pic, r: usize) -> Vec<(f32, Vec<(i32, i32)>)> {
     let (w, h) = (pic.w, pic.h);
     // As far apart as eyes see two colours, not only two greys: a red apple before dark green has a contour, too.
     let lab: Vec<[f32; 3]> = pic.px.iter().map(|c| lab(*c)).collect();
@@ -651,7 +651,7 @@ fn for_pencil(pic: &Pic) -> Vec<f32> {
     }).collect()
 }
 /// How far the pencil looks for contours: finer than this is no thing of its own.
-fn eye(w: usize, h: usize) -> usize {
+pub(super) fn eye(w: usize, h: usize) -> usize {
     ((w.max(h) as f64 / 380.0).round() as usize).max(1)
 }
 /// Without the steps of the pixels it was found on.
@@ -955,7 +955,7 @@ pub fn telling(all: &[Pic], seed: u64) -> (usize, super::Rect) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::easel::{Easel, Tool};
     use super::super::{Point, Rect};
     use super::*;
@@ -977,7 +977,7 @@ mod tests {
         Pic::new(e.board.width as usize, e.board.height as usize, e.paper.clone())
     }
     /// All three, as they look in the end, and what each cost.
-    fn all(pic: &Pic, most: usize) -> [(Pic, usize); 3] {
+    pub fn all(pic: &Pic, most: usize) -> [(Pic, usize); 3] {
         let paint = |p: &Painter, e: &mut Easel, spent: &mut usize| for _ in 0..8 {
             let left = most.saturating_sub(*spent);
             let next = p.next(pic, &seen(e), if left < most / 10 { left } else { left * 3 / 10 });

@@ -11,7 +11,7 @@ import type { DesktopTask } from "./desktop.js";
 import { fetchPicture, findPictures, tidy } from "./give.js";
 import type { HelperLink } from "./link.js";
 import { type OwnHands, Refusal } from "./own.js";
-import { drawPicture, type Drawn, goodEnough, keepWidths, type Tools, toolsOf, WAYS } from "./picture.js";
+import { drawPicture, type Drawn, goodEnough, keepWidths, type Tools, toolsOf, WAYS, wrongText } from "./picture.js";
 import { clean } from "./request.js";
 import { manual, idOf } from "./store.js";
 import { fill, type Lang, words } from "./text.js";
@@ -110,7 +110,7 @@ export class Drawing {
       if (r.stopped) return { ...out, $failed: { code: "stopped", message: "it was stopped; what stands on the paper stays" } };
       if (!r.ok) throw new Not(r.used ? "paper-used" : task.final ? "needs-ok" : "different", r.why ?? "it did not work", { ...out, ...(r.used ? { $next: [{ choice: "draw-over", with: { goes_on: true } }] } : {}) });
       if (run) { this.works.delete(run.work); await host.keep(run, false); }
-      const says = fill(w.came, { what: name, like: out.like, most: out.most, app: out.program });
+      const off = wrongText(r, task.lang), says = `${fill(w.came, { what: name, like: out.like, most: out.most, app: out.program })}${off ? ` ${fill(words(task.lang).picture.wrong.is, { what: off })}` : ""}`;
       // Another step of the same Recipe comes: the permission holds for it.
       if (started && !args.more || !started && args.more === false && mine) await task.end("done", says, says);
       return { ...out, summary: says };

@@ -6,6 +6,7 @@
 import type { DesktopTask } from "./desktop.js";
 import { knownOf } from "./goon.js";
 import { type Manual, setData } from "./store.js";
+import { fill, type Lang, words } from "./text.js";
 import type { PluginContext } from "@pkm/sdk";
 
 export const WAYS = ["dots", "outlines", "sketch", "close"] as const;
@@ -13,7 +14,7 @@ export const WAYS = ["dots", "outlines", "sketch", "close"] as const;
 export interface Tools { pen?: string; sizes?: string[]; fill?: string; /** How broad this pen draws with the slider at `to` (0 to 1), as it was measured on the paper. */ widths?: Width[] }
 export interface Width { name: string; to?: number; px: number }
 export interface Wish { /** Its tools are what the manual says, not what somebody sees now. */ manual?: true; /** A file on this computer (png, jpeg), or one that the helper of this task has already. */ picture: string | { kept: number }; way?: typeof WAYS[number]; seconds?: number; tools?: Tools; /** What is on the paper stays; only what is missing is drawn. */ goesOn?: boolean; /** A paper with something on it is not touched. */ fresh?: boolean; /** Where the paper was in the window the last time, for `goesOn` in another task. */ paper?: number[]; /** Nothing is drawn. */ only?: "compare"; /** It ends at the next stroke. */ signal?: AbortSignal; seed?: number }
-export interface Drawn { ok: boolean; why?: string; /** Somebody asked for the end. */ stopped?: true; /** There was something on the paper. */ used?: true; /** Where the paper is in the window, and the window's size. */ paper?: number[]; /** Of 100; a sketch has its brightness and its contours instead. */ like?: number; /** The most that this program's colours allow. */ most?: number; bright?: number; lines?: number; /** Places that stayed bare. */ bare?: number; /** Something nobody drew lies on the paper and could not be drawn over. */ strange?: true; strokes?: number; seconds?: number; way?: string; colours?: number; pens?: number; /** How broad what is chosen for it draws, in px of the screen; one that draws nothing is not in it. */ widths?: Array<{ name: string; px: number }>; app?: string; /** The user took the mouse so often. */ taken?: number }
+export interface Drawn { ok: boolean; why?: string; /** Somebody asked for the end. */ stopped?: true; /** There was something on the paper. */ used?: true; /** Where the paper is in the window, and the window's size. */ paper?: number[]; /** Of 100; a sketch has its brightness and its contours instead. */ like?: number; /** The most that this program's colours allow. */ most?: number; bright?: number; lines?: number; /** Places that stayed bare. */ bare?: number; /** Something nobody drew lies on the paper and could not be drawn over. */ strange?: true; /** What a person would point at (core/faults.rs): small closed outlines that are missing, lines nobody meant, hardly any of the clear edges. */ wrong?: true; missing?: number; extra?: number; faint?: true; strokes?: number; seconds?: number; way?: string; colours?: number; pens?: number; /** How broad what is chosen for it draws, in px of the screen; one that draws nothing is not in it. */ widths?: Array<{ name: string; px: number }>; app?: string; /** The user took the mouse so often. */ taken?: number }
 
 export const widthsOf = (pen?: string) => (pen ?? "").trim().toLowerCase();
 /** What was measured is kept with the manual: the next drawing takes it as it is. */
@@ -39,7 +40,7 @@ export function toolsOf(m: Manual | null): Tools {
   return { ...(widths?.length ? { widths } : {}), ...(pen ? { pen } : {}), ...(sizes.length ? { sizes } : {}), ...(fill && fill !== pen ? { fill } : {}) };
 }
 
-export const said = ({ like, most, bright, lines, bare, strange }: Record<string, any>) => like === undefined ? { bright, lines } : { like, bare, ...(strange ? { strange: true as const } : {}), ...(most === undefined ? {} : { most: Math.max(most, like) }) };
+export const said = ({ like, most, bright, lines, bare, strange, wrong, missing, extra, faint }: Record<string, any>) => ({ ...(wrong ? { wrong: true as const, ...(missing ? { missing } : {}), ...(extra ? { extra } : {}), ...(faint ? { faint: true as const } : {}) } : {}), ...like === undefined ? { bright, lines } : { like, bare, ...(strange ? { strange: true as const } : {}), ...(most === undefined ? {} : { most: Math.max(most, like) }) } });
 export type Clicks = number[][];
 export interface Has { colours: Array<{ rgb: number[]; clicks: Clicks }>; pens?: Array<{ width?: number; clicks: Clicks }>; fill?: Clicks }
 interface Placed { clicks: Clicks; name: string; to?: number; width?: number }
@@ -114,6 +115,13 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
     }
   } catch (error) { return { ok: false, why: (error as Error).message, way, ...(app ? { app } : {}), ...(taken ? { taken } : {}) }; }
 }
-/** Good enough to be called done: near what is possible here. */
-export const goodEnough = (d: Drawn) => !d.strange && (d.like === undefined || d.like >= (d.most ?? 100) * .8);
-export const pictureText = (d: Drawn) => d.ok ? `${goodEnough(d) ? "done, the whole picture is there" : "drawn, but parts are still off: goes_on true draws only what is missing"}: ${d.like === undefined ? `brightness ${d.bright} %, contours ${d.lines} %` : `${d.like} % like the picture${d.most === undefined ? "" : `, of ${d.most} % that are possible with the ${d.colours} colours of this program`}`}${d.strange ? ", but something lies on the paper that is not part of it" : ""}, compared on the screen by PKM; ${d.strokes} strokes, ${d.seconds} s${d.taken ? `; the user had the mouse ${d.taken}×, it went on afterwards` : ""}` : `not drawn: ${d.why}`;
+/** What is wrong with it, in words; "": nothing that was noticed. */
+export function wrongText(d: Drawn, lang: Lang = "en"): string {
+  const w = words(lang).picture.wrong, some = (n: number | undefined, one: string, many: string) => !n ? "" : n === 1 ? one : fill(many, { n });
+  return d.wrong ? [some(d.missing, w.missing1, w.missing), some(d.extra, w.extra1, w.extra), d.faint ? w.faint : ""].filter(Boolean).join(w.and) : "";
+}
+/** Good enough to be called done: near what is possible here, and nothing in it that a person would point at. */
+export const goodEnough = (d: Drawn) => nearEnough(d) && !d.wrong;
+/** Whether more strokes could help: that is by its colours only. What is wrong stays wrong when the same is drawn once more. */
+export const nearEnough = (d: Drawn) => !d.strange && (d.like === undefined || d.like >= (d.most ?? 100) * .8);
+export const pictureText = (d: Drawn) => d.ok ? `${goodEnough(d) ? "done, the whole picture is there" : "drawn, but parts are still off: goes_on true draws only what is missing"}: ${d.wrong ? `NOT RIGHT: ${wrongText(d)}. Tell the user so; ` : ""}${d.like === undefined ? `brightness ${d.bright} %, contours ${d.lines} %` : `${d.like} % like the picture${d.most === undefined ? "" : `, of ${d.most} % that are possible with the ${d.colours} colours of this program`}`}${d.strange ? ", but something lies on the paper that is not part of it" : ""}, compared on the screen by PKM; ${d.strokes} strokes, ${d.seconds} s${d.taken ? `; the user had the mouse ${d.taken}×, it went on afterwards` : ""}` : `not drawn: ${d.why}`;
