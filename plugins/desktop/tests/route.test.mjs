@@ -54,7 +54,7 @@ describe("in a task", { concurrency: 3 }, () => {
     assert.match(JSON.stringify(b.card), /I did this before/);
   });
   test("a model does the one step that is different, then the known way goes on by itself", { skip, timeout: 90_000 }, async t => {
-    const [, b] = await twice(t, [...FIRST, m => { assert.match(said(m), /“Disc” is not there.*Do ONLY step 2/s); return press("Make a disc", "Plate")(m); }, m => { assert.match(said(m), /by itself the rest of the steps/); return done(); }], { renamed: ["Disc", "Plate"] });
+    const [, b] = await twice(t, [...FIRST, m => { assert.match(said(m), /“Disc” is not there.*Do step 2/s); return press("Make a disc", "Plate")(m); }, m => { assert.match(said(m), /by itself the rest of the steps/); return done(); }], { renamed: ["Disc", "Plate"] });
     assert.deepEqual([b.r.state, b.made, b.calls], ["done", ["Plate", "Hole"], 2], b.r.result?.summary ?? b.r.reason);
   });
   test("a tool that is gone: a model goes on from there, and the new way is kept", { skip, timeout: 90_000 }, async t => {

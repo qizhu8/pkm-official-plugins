@@ -1521,7 +1521,9 @@ export class DesktopTask {
     const frame = this.frame;
     const bounds = frame ? { width: frame.width, height: frame.height } : undefined;
     const known = ownAgent && Array.isArray(actions) ? actions.filter(a => a?.type !== "open") : actions;
-    const problems = Array.isArray(known) && !known.length && actions.length ? [] : checkParamsV2("act", { sessionId: this.id, actions: known, intent }, bounds);
+    // Places on the screen itself (the known way) are not those of a picture.
+    const placed = Array.isArray(known) && known.some(a => (a as { space?: string })?.space === "screen");
+    const problems = Array.isArray(known) && !known.length && actions.length ? [] : checkParamsV2("act", { sessionId: this.id, actions: known, intent }, placed ? undefined : bounds);
     if (problems.length) { this.refuses(actions, problems.join("; ")); return { status: "failed", results: [], reason: problems.join("; ") }; }
     // The user uses the computer just now: it waits for them, and looks whether the step is still right.
     if (this.waitsForUser) await this.myTurn();

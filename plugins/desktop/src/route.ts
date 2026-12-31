@@ -110,7 +110,9 @@ export interface Hands {
   act(actions: Raw[], intent: string): Promise<{ status: string; reason?: string }>;
   note(what: string, more?: Record<string, unknown>): void;
 }
-export interface Went { done: number; of: number; /** Why it ended early. */ why?: string; steps: string[]; /** What was there when it ended. */ nodes?: readonly Node[] }
+export interface Went { done: number; of: number; /** Why it ended early. */ why?: string; steps: string[]; /** What was there when it ended. */ nodes?: readonly Node[]; /** The last step was done and nothing it makes is missing, but it did not look as then. */ seen?: boolean }
+/** What stands for something in his document. */
+const MADE = /^(tree item|data item|tab item)$/;
 const pause = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 const needed = (w: Route) => w.need.map(n => w.steps[n - 1]).filter(Boolean);
 /** A model did what the way could not: with which step it goes on by itself now. Null: that cannot be told from what is there. */
@@ -121,7 +123,10 @@ export function goesOnAt(w: Route, went: Went, nodes: readonly Node[]): number |
   // It did that step in another way: something of the same kind has come, called otherwise.
   const kinds = [...new Set(all[went.done]?.came.filter(c => !is(was, c) && !/^(text|button)$/.test(c.role)).map(c => c.role) ?? [])], fresh = nodes.filter(n => flat(n.name) && !was.some(x => x.role === n.role && flat(x.name) === flat(n.name)));
   if (kinds.length && kinds.every(k => fresh.some(n => n.role === k))) return went.done + 1;
-  const on = all[went.done]?.do.find(d => d.on && !d.at)?.on;
+  const first = (s?: RouteStep) => s?.do.find(d => d.on && !d.at)?.on, next = first(all[went.done + 1]);
+  // Its step was done, only not all of it was to be seen, and nothing that was made is missing: what the next one presses is there.
+  if (went.seen && next && find(nodes, next)) return went.done + 1;
+  const on = first(all[went.done]);
   return on && !find(was, on) && find(nodes, on) ? went.done : null;
 }
 export async function again(w: Route, h: Hands, from = 0): Promise<Went> {
@@ -131,8 +136,8 @@ export async function again(w: Route, h: Hands, from = 0): Promise<Went> {
   const stop = (why: string): Went => { h.note("way ended", { at: out.done + 1, of: out.of, why }); return { ...out, why, nodes: last }; };
   let last: readonly Node[] = [];
   const seen = async () => { const v = await h.look(); last = v.nodes; return v; };
-  for (const [i, s] of all.entries()) {
-    if (i < from) continue;
+  for (let i = from; i < all.length; i++) {
+    const s = all[i];
     const began = Date.now(), first = s.do.find(d => d.on && !d.at)?.on;
     let now = await seen();
     if (h.final) return stop("the task is over");
@@ -161,16 +166,24 @@ export async function again(w: Route, h: Hands, from = 0): Promise<Went> {
           part.push(px.length > 1 ? { ...d, type: d.type, space: "screen", path: px } : { ...d, type: d.type, space: "screen", ...px[0] });
         } else part.push({ ...d, type: d.type });
       }
-      const r = await h.act(part, s.intent);
+      // A program is busy for a moment after a button; what comes at once is lost in it.
+      const calm = part.flatMap((a, i): Raw[] => i < part.length - 1 && a.type === "click" ? [a, { type: "wait", ms: 200 }] : [a]);
+      let r: { status: string; reason?: string } = { status: "completed" };
+      for (let at = 0; at < calm.length && r.status === "completed"; at += 18) r = await h.act(calm.slice(at, at + 18), s.intent);
       if (r.status !== "completed" && !(s.odd && r.status === "failed")) return stop(clean(r.reason ?? r.status, 200));
       if (k < s.do.length) now = await seen();
     }
-    // What came then has to come now: most of it, or what went away is gone.
-    const came = s.came.filter(c => !/^untitled|\*/i.test(c.name)), is = (v: { nodes: readonly Node[]; title: string }) => { const n = came.filter(c => v.nodes.some(x => x.role === c.role && flat(x.name) === c.name)).length; return came.length ? n >= Math.ceil(came.length * .5) : s.went.length ? s.went.filter(c => !v.nodes.some(x => x.role === c.role && flat(x.name) === c.name)).length >= Math.ceil(s.went.length * .5) : true; };
+    // What came then has to come now: every thing that was made, as long as they are few, and most of the rest; or what went away is gone.
+    const came = s.came.filter(c => !/^untitled|\*/i.test(c.name)), things = came.filter(c => MADE.test(c.role)), here = (v: { nodes: readonly Node[] }, c: Sign) => v.nodes.some(x => x.role === c.role && flat(x.name) === c.name);
+    const is = (v: { nodes: readonly Node[] }) => came.length ? came.filter(c => here(v, c)).length >= Math.ceil(came.length * .5) && (things.length > 6 || things.every(c => here(v, c))) : s.went.filter(c => !here(v, c)).length >= Math.ceil(s.went.length * .5);
     let v = await seen();
-    for (const end = Date.now() + Math.min(20_000, Math.max(3000, s.ms * 2)); !is(v) && Date.now() < end; v = await seen()) await pause(200);
-    h.note("way step", { n: i + 1, ms: Date.now() - began, ...(is(v) ? {} : { missed: came.map(c => c.name) }) });
-    if (!is(v)) return stop(`after “${s.intent}” this did not come: ${(came.length ? came : s.went).map(c => c.name).slice(0, 4).join(", ")}`);
+    // One of the next ones may be done with it: a list that closed at once instead of staying open.
+    const later = () => { for (let j = Math.min(all.length, i + 3) - 1; j > i; j--) if (all[j].came.length && isDone(v, all[j])) return j; return 0; };
+    let jump = 0;
+    for (const end = Date.now() + Math.min(20_000, Math.max(3000, s.ms * 2)); !is(v) && !(jump = later()) && Date.now() < end; v = await seen()) await pause(200);
+    if (!is(v) && jump) { h.note("way step", { n: i + 1, with: jump + 1 }); out.done = i = jump; out.done++; continue; }
+    h.note("way step", { n: i + 1, ms: Date.now() - began, ...(is(v) ? {} : { missed: came.filter(c => !here(v, c)).map(c => c.name) }) });
+    if (!is(v)) return { ...stop(`after “${s.intent}” this did not come: ${(came.length ? came.filter(c => !here(v, c)) : s.went).map(c => c.name).slice(0, 4).join(", ")}`), seen: things.every(c => here(v, c)) };
     out.done++;
   }
   return out;
