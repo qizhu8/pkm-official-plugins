@@ -400,9 +400,6 @@ impl Desktop for X11Desktop {
         self.chain(p).into_iter().map(|(_, e)| e).take(12).collect()
     }
     fn press_element(&mut self, at: Point, role: &str, name: &str, id: &str) -> Result<(), String> {
-        if !id.is_empty() {
-            return Err("programs here have no ids".into());
-        }
         let all = self.shown();
         let w = all.iter().find(|w| w.rect.contains(at)).ok_or("there is no window")?;
         if !self.may(&all, w) {
@@ -410,7 +407,7 @@ impl Desktop for X11Desktop {
         }
         let bus = self.bus().ok_or("no accessibility bus")?;
         let (f, by) = self.frame(&bus, w).ok_or("the program does not tell of this window")?;
-        let (a, e) = bus.find(&f, by, role, name).ok_or("it is not in the window")?;
+        let (a, e) = bus.find(&f, by, role, name, id).ok_or("it is not in the window")?;
         if e.password || !e.enabled {
             return Err("it cannot be used now".into());
         }
