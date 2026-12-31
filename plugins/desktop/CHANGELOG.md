@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0-beta.28
+
+- **A task you keep in Automation can be done with other values**: "a disc 120 mm wide" gets a field for the width, and a number PKM read in the program comes out as a number, a file as a file, so that other Actions can go on with it. With the same values it still needs no model. (Needs PKM 5.1.65; before, it is kept with your sentence as it is.)
+
 ## 0.7.0-beta.27
 
 - **It tells you only values it has read**: what is typed is read back from the field, and a field that shows another number is put right. A value nobody could read is marked “Not checked”. A step that is not written properly is refused, never half done.

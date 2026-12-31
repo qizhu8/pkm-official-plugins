@@ -51,7 +51,7 @@ import { careIs, type Danger, forget as forgetLearned, functionText, groups, idO
 import { again, programName, proved, RECORD, Showing, showMethods } from "./show/index.js";
 import { handsOf } from "./show/hands.js";
 import { answered, byId, left, Lesson, MOST, toPractise } from "./show/guide.js";
-import { keepTask } from "./keep.js";
+import { keepTask, kindOfFile, numberRead } from "./keep.js";
 import { Line } from "./line.js";
 import { doShown, showOne } from "./show/one.js";
 import { filled, type Tried } from "./show/steps.js";
@@ -846,8 +846,8 @@ export function createPlugin(options: Options = {}) {
         const s = await stat(file).catch(() => null);
         if (!s?.isFile() || !s.size || s.mtimeMs < from - 2000) { if (own) await wrongWay(ctx, template); return failed("not-done", !s ? `it said it is done, but there is no file ${file}` : !s.size ? `the file ${file} is empty` : `the file ${file} is older than this run`); }
       }
-      const kind = /\.(fcstd|step|stp|iges|igs|brep|stl|obj|sldprt|sldasm|ipt)$/i.test(file ?? "") ? "part" : /\.(odt|docx?|pdf|rtf|txt|md|xlsx?|ods|pptx?|odp)$/i.test(file ?? "") ? "document" : /\.(png|jpe?g|bmp|gif|webp|tiff?)$/i.test(file ?? "") ? "image" : null;
-      return task.state === "done" ? { summary, ...(file ? { file, ...(kind ? { [kind]: file } : {}) } : {}), $changed: file ? [file] : [task.record.appNames ? Object.values(task.record.appNames)[0] : "window"] } : failed(task.state === "denied" ? "needs-ok" : task.state === "stopped" ? "stopped" : "not-done", summary);
+      const kind = kindOfFile(file ?? ""), read = numberRead(Object.values(task.record.values ?? {}).at(-1));
+      return task.state === "done" ? { summary, ...read, ...(file ? { file, ...(kind ? { [kind]: file } : {}) } : {}), $changed: file ? [file] : [task.record.appNames ? Object.values(task.record.appNames)[0] : "window"] } : failed(task.state === "denied" ? "needs-ok" : task.state === "stopped" ? "stopped" : "not-done", summary);
     };
     if (!run) return flow().catch(error => failed("internal", (error as Error).message));
     void flow().catch(error => failed("internal", (error as Error).message)).then(output => finished(run.id, output)).catch(error => ctx.log.warn(`do_in_program: ${(error as Error).message}`));
@@ -1333,7 +1333,7 @@ export function createPlugin(options: Options = {}) {
           needUser(info, args);
           const r = await recordOf(String(args?.taskId));
           if (!r?.keeps) throw new Error("only a task that was done from the User manual can be kept");
-          const { name } = r.kept ? { name: r.kept } : await keepTask(ctx, r.goal, r.apps?.[0]), live = tasks.get(r.id);
+          const { name } = r.kept ? { name: r.kept } : await keepTask(ctx, r.goal, r.apps?.[0], Object.values(r.values ?? {}).at(-1)), live = tasks.get(r.id);
           if (live) { live.record.kept = name; persist(live, true); } else await ctx.store.commit({ changes: [{ key: `task:${r.id}`, value: { ...r, kept: name } }] });
           return { name };
         },
@@ -1522,7 +1522,7 @@ export { panel, result, PanelSender } from "./panel.js";
 export { akin, meant as meantProgram, search as findPrograms } from "./programs.js";
 export { digitsOf, follows, forgotten, promised, shaky } from "./split.js";
 export { filled, shownAs, worked } from "./sums.js";
-export { nameFor, recipeOf } from "./keep.js";
+export { nameFor, numberRead, recipeOf } from "./keep.js";
 export { clauses, fitting, runHis } from "./his.js";
 export { counts, Trail } from "./trail.js";
 export { stepsOf as trailSteps, summary, withHow } from "./bar.js";
