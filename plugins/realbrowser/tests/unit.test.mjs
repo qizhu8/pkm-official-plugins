@@ -789,3 +789,19 @@ test("a sign-in of the last half minute: written down before the browser is ende
   age(path.join(sessions, "Session_1"), 40); age(cookies, 60);
   assert.deepEqual((await took(true))[0], 0, "everything is written by now");
 });
+
+test("when a sentence was said: by the sound's own count, also when the computer stood still and all of it came late, or some of it was lost", async () => {
+  const { SoundClock, Voiced } = await load("hear"), loud = Buffer.alloc(3200), quiet = Buffer.alloc(3200);
+  for (let i = 0; i < 1600; i++) loud.writeInt16LE(i % 2 ? 6000 : -6000, i * 2);
+  // A minute of sound, spoken in [from, to), and when each piece comes. `lost`: pieces that never come.
+  const parts = (spoken, comes, lost = () => false) => {
+    const voiced = new Voiced(), clock = new SoundClock((from, by) => voiced.move(from, by));
+    for (let i = 0; i < 600; i++) if (!lost(i)) voiced.add(spoken.some(([a, b]) => i * 100 >= a && i * 100 < b) ? loud : quiet, clock.next(1e6 + comes(i * 100 + 100)));
+    return voiced.parts.map(p => [p.from - 1e6, p.to - 1e6]);
+  };
+  const spoken = [[1000, 2500], [5500, 7300], [40_000, 42_000]], near = (got, want, by, words) => { assert.equal(got.length, want.length, `${words}: ${JSON.stringify(got)}`); for (const [i, p] of got.entries()) for (const j of [0, 1]) assert.ok(Math.abs(p[j] - want[i][j]) <= by, `${words}: ${JSON.stringify(got)}`); };
+  near(parts(spoken, t => t + 5), spoken, 10, "as it should be");
+  near(parts(spoken, t => t < 3500 ? 3500 + t / 100 : t + 5), spoken, 60, "still at the start");
+  near(parts(spoken, t => t > 5000 && t < 9000 ? 9000 + t / 100 : t + 5), spoken, 60, "still in the middle");
+  near(parts(spoken, t => t + 5, i => i >= 200 && i < 250), spoken, 60, "five seconds lost before the last one");
+});

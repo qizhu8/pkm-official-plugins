@@ -49,8 +49,42 @@ export class Voiced {
     if (last && at - last.to <= 350) last.to = at + PIECE_MS; else this.parts.push({ from: at, to: at + PIECE_MS });
     if (this.parts.length > 500) this.parts.shift();
   }
+  /** What was heard from `from` on was at another time. */
+  move(from: number, by: number) { for (const p of this.parts) if (p.from >= from) { p.from += by; p.to += by; } }
   /** The first part after `at` that is no single knock. */
   next(at: number) { return this.parts.find(p => p.from >= at - 50 && p.to - p.from >= 2 * PIECE_MS) ?? null; }
+}
+
+/**
+ * When each piece of sound was made: by the sound's own count, not by when it came. A piece may come late (the computer stood still for a while, then
+ * all of them come together), never early, so the earliest one says how the count lies in time. Only when they stay late were some lost on the way.
+ * `moved`: the pieces from `piece` on were made that much later (or earlier) than it was said.
+ */
+export class SoundClock {
+  private begun: number | null = null;
+  private n = 0;
+  private late: { piece: number; least: number } | null = null;
+  constructor(private readonly moved: (from: number, by: number) => void) {}
+  /** The time of the next piece, which came `now`. */
+  next(now: number): number {
+    const behind = now - PIECE_MS - (this.begun ??= now - PIECE_MS) - this.n * PIECE_MS;
+    if (behind < 0) { this.set(0, behind); this.late = null; }
+    else if (behind <= 1500) this.late = null;
+    else {
+      this.late ??= { piece: this.n, least: behind };
+      this.late.least = Math.min(this.late.least, behind);
+      if (this.n - this.late.piece >= 30) { this.set(this.late.piece, this.late.least); this.late = null; }
+    }
+    return this.begun! + this.n++ * PIECE_MS;
+  }
+  /** Of all pieces since the last loss, or from `piece` on. */
+  private from = 0;
+  private set(piece: number, by: number) {
+    const first = Math.max(this.from, piece);
+    this.moved(this.begun! + first * PIECE_MS, by);
+    this.begun! += by;
+    if (by > 0) this.from = piece;
+  }
 }
 
 const notOn = (said: string): Deaf => /NotAllowed|Security/.test(said) ? "denied" : /NotFound|NotReadable|Overconstrained/.test(said) ? "no-microphone" : said === "window" ? "window" : "failed";
@@ -110,8 +144,7 @@ export class Talk {
   /** The other computer still loads its models: seconds. */
   soon = 0;
   readonly voiced = new Voiced();
-  private begun = 0;
-  private pieces = 0;
+  private readonly clock = new SoundClock((from, by) => this.voiced.move(from, by));
   private lastTo = 0;
   private ended: number | null = null;
   private asr: ReturnType<PluginContext["callDuplex"]> | null = null;
@@ -142,10 +175,7 @@ export class Talk {
 
   private sound(pcm: Buffer) {
     if (this.ended !== null) return;
-    const now = Date.now();
-    // By the sound's own clock, which does not jump when a piece comes late.
-    if (!this.begun || Math.abs(this.begun + this.pieces * PIECE_MS - (now - PIECE_MS)) > 1500) this.begun = now - PIECE_MS - this.pieces * PIECE_MS;
-    this.voiced.add(pcm, this.begun + this.pieces++ * PIECE_MS);
+    this.voiced.add(pcm, this.clock.next(Date.now()));
     void this.asr?.write(new Uint8Array(pcm)).catch(() => undefined);
   }
   private event(e: { ev: string; ms?: number; at?: string; name?: string; text?: string; audioMs?: number; pauseMs?: number; asrMs?: number; heard?: string; fixed?: unknown }) {
