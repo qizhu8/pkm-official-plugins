@@ -44,6 +44,7 @@ mod role {
 }
 mod state {
     pub const CHECKED: u32 = 4;
+    pub const CHECKABLE: u32 = 41;
     pub const EDITABLE: u32 = 7;
     pub const ENABLED: u32 = 8;
     pub const EXPANDABLE: u32 = 9;
@@ -615,6 +616,7 @@ fn told(all: &[Acc], i: usize) -> Element {
         role::CHECK_BOX | role::CHECK_MENU_ITEM | role::TOGGLE_BUTTON => Some(if a.is(state::CHECKED) || a.is(state::PRESSED) { "on" } else { "off" }),
         role::RADIO_BUTTON | role::RADIO_MENU_ITEM if a.is(state::CHECKED) => Some("selected"),
         role::PUSH_BUTTON | role::MENU_ITEM if a.is(state::CHECKED) && !submenu => Some("on"),
+        role::MENU_ITEM if a.is(state::CHECKABLE) && !submenu => Some("off"),
         _ if a.is(state::SELECTED) && !matches!(role, "menu item" | "menu") => Some("selected"),
         _ if expands => Some(if a.is(state::EXPANDED) || open == Some(true) || submenu && open.is_none() && a.is(state::SELECTED) { "expanded" } else { "collapsed" }),
         _ => None,

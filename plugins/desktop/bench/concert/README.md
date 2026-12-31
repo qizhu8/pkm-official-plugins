@@ -6,7 +6,7 @@ Exit 0 right · 1 something is wrong, and where · 3 something could not be judg
 
 Noticed: part (sizes, number of holes, one solid, through, made by code) · volume not exact (rounded is right only as display) · picture blank or of another part ·
 weight not volume × density · drawing blank or a copy of the picture · sheet: a number that is not its source's, a row, picture, date, title or table missing, two pages,
-another number of holes in title or text, a picture in it that is blank, of another part, or not of this piece.
+another number of holes in title or text, a picture in it that is blank, of another part, or not of this piece, or that is in the file and cannot be seen on the drawn page (covered by the other one).
 
 Not noticed yet:
 - a drawing of another or an older picture

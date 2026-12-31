@@ -56,7 +56,10 @@ test("an agent finds out what a drag, the wheel and a key do; what cannot be und
   await env.click("grant", "allow");
   await env.until(taskId, x => x.state === "running");
   const tool = async args => { const r = await env.host.callTool("pkm.desktop", "try_steps", { taskId, find: { app: "viewer" }, ...args }); return r.content ? JSON.parse(r.content[0].text) : r; };
+  // The viewer was open before, with a model in it: before the first drag he is asked, once for all that follows.
+  const yes = env.until(taskId, x => x.state === "confirm").then(async x => { await env.click(x.confirm.confirmId, "proceed"); return x.confirm.label; });
   const r = await tool({ tries: [{ do: "drag", at: [500, 300], by: [100, 40] }, { do: "wheel", at: [500, 315], by: [-200] }, { do: "drag", at: [400, 300], by: [0, 90], back: ["H"] }, { do: "hover", at: [44, 604] }, { do: "click", at: [44, 604] }] });
+  assert.match(await yes, /was there before this task/);
   const [drag, wheel, down, hover] = r.results;
   assert.ok(Math.abs(drag.moved.by[0] - 100) <= 8 && Math.abs(drag.moved.by[1] - 40) <= 8 && drag.back, JSON.stringify(drag));
   assert.ok(Math.abs(wheel.moved.times - 1.21) < 0.08 && wheel.back === "the same again", JSON.stringify(wheel));

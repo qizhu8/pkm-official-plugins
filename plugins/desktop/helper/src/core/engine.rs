@@ -300,6 +300,8 @@ impl Run<'_, '_> {
             }
             self.check()?;
             self.pointer_ok(p)?;
+            // Whichever button: a pen has a colour for the other one.
+            if i == 0 { self.mark_ok(p, true)?; }
             if i == 0 && b == Button::Left && self.desktop.front().is_some_and(|f| f.area.contains(p)) { self.press_ok(self.desktop.element_at(p).as_ref())?; }
             self.sent = true;
             self.desktop.button(b, true);
@@ -368,6 +370,12 @@ impl Run<'_, '_> {
     /// Before “Don't save”: text of his that was never saved is not thrown away.
     fn drop_ok(&self, pressed: Option<&str>) -> Result<(), Halt> {
         let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).loses(&*self.desktop, pressed);
+        why.map_or(Ok(()), |w| Err(Halt::Outside(w)))
+    }
+
+    /// Before the button goes down for a drag, a line or a dot: whose page it is there.
+    fn mark_ok(&mut self, p: Point, click: bool) -> Result<(), Halt> {
+        let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).marks(&mut *self.desktop, p, click);
         why.map_or(Ok(()), |w| Err(Halt::Outside(w)))
     }
 
@@ -472,6 +480,7 @@ impl Run<'_, '_> {
         let home = self.desktop.root_at(first);
         self.at = 0;
         if let Some(b) = button {
+            self.mark_ok(first, false)?;
             self.sent = true;
             self.desktop.button(b, true);
             self.held_buttons.push(b);
@@ -537,6 +546,7 @@ impl Run<'_, '_> {
             if n == 0 {
                 self.desktop.move_to(s[0]);
                 self.pointer_ok(s[0])?;
+                self.mark_ok(s[0], false)?;
                 home = self.desktop.root_at(s[0]);
             } else if n % 8 == 0 && self.desktop.root_at(s[0]) != home {
                 // Another window came between.
@@ -682,6 +692,7 @@ impl Run<'_, '_> {
                 let screen: Vec<Point> = points.iter().map(|p| self.target(p)).collect::<Result<_, _>>()?;
                 self.move_to(screen[0])?;
                 self.pointer_ok(screen[0])?;
+                self.mark_ok(screen[0], false)?;
                 let b = match a["button"].as_str() { Some("right") => Button::Right, Some("middle") => Button::Middle, _ => Button::Left };
                 (self.ctx.on_act)(Act::Drag(screen.clone()), 0);
                 self.sent = true;

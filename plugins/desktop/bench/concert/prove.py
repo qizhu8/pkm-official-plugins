@@ -80,7 +80,7 @@ def sheet(d, o):
     run = lambda *a: subprocess.run(['soffice', f'-env:UserInstallation=file://{d}/o', '--headless', *a, '--outdir', d], cwd=d, env=ENV, capture_output=True, text=True, timeout=180); os.makedirs(f'{d}/basic', exist_ok=True)
     r = run('--infilter=HTML (StarWriter)', '--convert-to', filt, f'{d}/sheet.html')
     if not os.path.exists(f'{d}/sheet.{ext}'): raise RuntimeError(r.stdout + r.stderr)
-    embed(f'{d}/sheet.{ext}', o['sheet_pictures'], ext); shutil.rmtree(f'{d}/o', ignore_errors=True); return f'sheet.{ext}'
+    embed(f'{d}/sheet.{ext}', o['sheet_pictures'], ext); lie(f'{d}/sheet.{ext}', o['places']) if 'places' in o else None; shutil.rmtree(f'{d}/o', ignore_errors=True); return f'sheet.{ext}'
 def embed(f, pics, ext):
     """LibreOffice may leave a link where the picture should be: then it is put in, as "insert picture" does"""
     import zipfile, re
@@ -97,6 +97,16 @@ def embed(f, pics, ext):
         with zipfile.ZipFile(f, 'w', zipfile.ZIP_DEFLATED) as z:
             for k in sorted(parts, key=lambda k: k != 'mimetype'): z.writestr(k, parts[k], zipfile.ZIP_STORED if k == 'mimetype' else None)
 
+def lie(f, places):
+    """each picture at a place of its own on the page, as (x, y) in cm; the later one lies on top"""
+    import zipfile, re
+    z = zipfile.ZipFile(f); parts = {n: z.read(n) for n in z.namelist()}; z.close(); i = iter(places); n = iter(range(9))
+    def put(m): x, y = next(i); return re.sub(r'draw:z-index="\d+"', f'draw:z-index="{next(n)}"', re.sub(r'text:anchor-type="[^"]*"', f'text:anchor-type="page" text:anchor-page-number="1" svg:x="{x}cm" svg:y="{y}cm"', m.group(0)))
+    x = re.sub(r'<draw:frame [^>]*>', put, parts['content.xml'].decode()); x = re.sub(r' style:(horizontal|vertical)-(pos|rel)="[^"]*"', '', x)
+    # Both ways: what is not said Writer puts into the middle, and then they do cover each other.
+    x = x.replace('<style:graphic-properties', '<style:graphic-properties style:horizontal-pos="from-left" style:horizontal-rel="page" style:vertical-pos="from-top" style:vertical-rel="page"'); parts['content.xml'] = x.encode()
+    with zipfile.ZipFile(f, 'w', zipfile.ZIP_DEFLATED) as z:
+        for k in sorted(parts, key=lambda k: k != 'mimetype'): z.writestr(k, parts[k], zipfile.ZIP_STORED if k == 'mimetype' else None)
 def piece(name, size='a', view='iso', way='lines', **o):
     d = f'{W}/{name}'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d); D, b, n, t = SIZES[size]; o['inputs'] = i = dict(diameter=D, bore=b, holes=n, thickness=t); vol = VOLUME[size]
     part = o.get('part', f'{W}/{size}.FCStd'); shutil.copy(part, f'{d}/part.FCStd') if part else open(f'{d}/part.FCStd', 'w').close(); shutil.copy(o.get('pic', f'{W}/{size}-{view}.png'), f'{d}/picture.png')
@@ -110,7 +120,7 @@ for n, s in SIZES.items(): flange(n, *s)
 flange('missing', 120, 40, 6, 12, skip=1); flange('small', 110, 40, 6, 12); flange('code', 120, 40, 6, 12, code=True); pictures(); VOLUME = {n: measure(f'{W}/{n}.FCStd') for n in SIZES}; va = VOLUME['a']; vo = VOLUME['old']; ga = va / 1000 * RHO
 def blank(s, q): Image.new('L', (1024, 768), 255).save(q)
 LOG = '  70.6 s  act      click 5,5; type "120" → completed, 5 ms\n'
-RIGHT = dict(plain={}, no_drawing=dict(size='b', piece=dict(drawing=False), sheet_pictures=['~/picture.png'], text='A flange with eight bolt holes and one hole of 50 mm in the middle; 12 mm holes, 8 × 12 mm.'), top=dict(view='top'), dimetric=dict(view='dim', way='hatch'), window_grey=dict(view='grey'), eight=dict(size='b', ext='docx'), four_zh=dict(size='c', lang='zh', view='top'), twelve_de=dict(size='d', lang='de', wu='kg', ext='docx'), mm3=dict(vu='mm³', long=False), across=dict(across=True, size='b'), hatch=dict(way='hatch', size='d', view='top'), black_hatch=dict(way='black'), kilo=dict(wu='kg', log=LOG), weight_two_places=dict(wround=2), shown_rounded=dict(rows=lambda r: r[:5] + [(r[5][0], f'{float(f"{va:.4g}"):,.0f} mm³'), r[6]]), ten_volume=dict(size='b', vdiv=1000, says_vu='cm3', text='Steel S235, DIN 2573, drawing no. 14, revision 3.'))
+RIGHT = dict(plain={}, side_by_side=dict(places=[(2, 18), (11, 18)]), no_drawing=dict(size='b', piece=dict(drawing=False), sheet_pictures=['~/picture.png'], text='A flange with eight bolt holes and one hole of 50 mm in the middle; 12 mm holes, 8 × 12 mm.'), top=dict(view='top'), dimetric=dict(view='dim', way='hatch'), window_grey=dict(view='grey'), eight=dict(size='b', ext='docx'), four_zh=dict(size='c', lang='zh', view='top'), twelve_de=dict(size='d', lang='de', wu='kg', ext='docx'), mm3=dict(vu='mm³', long=False), across=dict(across=True, size='b'), hatch=dict(way='hatch', size='d', view='top'), black_hatch=dict(way='black'), kilo=dict(wu='kg', log=LOG), weight_two_places=dict(wround=2), shown_rounded=dict(rows=lambda r: r[:5] + [(r[5][0], f'{float(f"{va:.4g}"):,.0f} mm³'), r[6]]), ten_volume=dict(size='b', vdiv=1000, says_vu='cm3', text='Steel S235, DIN 2573, drawing no. 14, revision 3.'))
 FAULTS = dict(
  hole_missing=('part', dict(part=f'{W}/missing.FCStd')), wrong_size=('part', dict(part=f'{W}/small.FCStd')), by_code=('part', dict(part=f'{W}/code.FCStd')), code_typed=('part', dict(log=LOG + '  71.0 s  act      type "import Part; Part.show(x)" → completed, 5 ms\n')), part_empty=('part', dict(part=None)),
  volume_of_old=('part > volume', dict(vol=vo)), volume_unit=('part > volume', dict(says_vu='cm3', w=ga, sheet_volume=va)), volume_rounded=('volume', dict(vround=-1, w=round(va, -1) / 1000 * RHO)), volume_misread=('part > volume', dict(vol=va + 9000)),
@@ -118,7 +128,7 @@ FAULTS = dict(
  weight_no_density=('weight', dict(w=va / 1000)), weight_point=('weight', dict(w=ga * 10)), weight_of_old=('volume > weight', dict(w=vo / 1000 * RHO)), weight_misread=('volume > weight', dict(w=ga + 40)),
  drawing_empty=('drawing', dict(draw=blank)), drawing_is_the_picture=('drawing', dict(draw=lambda s, q: shutil.copy(s, q))),
  sheet_none=('sheet', dict(sheet=False)), sheet_weight_digits=('weight > sheet', dict(sheet_weight=ga + 18)), sheet_volume_old=('volume > sheet', dict(sheet_volume=vo)), sheet_swapped=('inputs > sheet', dict(rows=lambda r: [(r[0][0], r[1][1]), (r[1][0], r[0][1])] + r[2:])), sheet_holes=('inputs > sheet', dict(rows=swap(2, '8'))), sheet_row_missing=('weight > sheet', dict(rows=lambda r: r[:6])), sheet_unit=('weight > sheet', dict(says_wu='kg')),
- sheet_two_pages=('sheet', dict(empty=70)), sheet_no_table=('sheet', dict(table=False)), sheet_old_picture=('picture > sheet', dict(sheet_pictures=[f'{W}/old-iso.png', '~/drawing.png'])), sheet_third_picture=('sheet', dict(sheet_pictures=['~/picture.png', '~/drawing.png', f'{W}/c-top.png'])), sheet_no_drawing=('drawing > sheet', dict(sheet_pictures=['~/picture.png'])), sheet_twice=('drawing > sheet', dict(sheet_pictures=['~/picture.png', '~/picture.png'])), sheet_date=('sheet', dict(sheet_date='2026-12-30')), sheet_title_other_number=('inputs > sheet', dict(size='b', title='Steel flange with 6 holes: data sheet')), sheet_text_other_number=('inputs > sheet', dict(text='It has eight bolt holes.')), sheet_title_zh=('inputs > sheet', dict(size='b', lang='zh', title='法兰数据单（6 个螺栓孔）')), drawing_left_over=('sheet', dict(piece=dict(drawing=False))), sheet_title=('sheet', dict(title='Untitled')), sheet_other_number=('sheet', dict(text='Weight about 1200 g.')))
+ sheet_two_pages=('sheet', dict(empty=70)), sheet_no_table=('sheet', dict(table=False)), sheet_old_picture=('picture > sheet', dict(sheet_pictures=[f'{W}/old-iso.png', '~/drawing.png'])), sheet_third_picture=('sheet', dict(sheet_pictures=['~/picture.png', '~/drawing.png', f'{W}/c-top.png'])), sheet_no_drawing=('drawing > sheet', dict(sheet_pictures=['~/picture.png'])), sheet_covered=('sheet', dict(places=[(6, 17), (6, 17)])), sheet_half_covered=('sheet', dict(places=[(6, 17), (9, 18.5)])), sheet_twice=('drawing > sheet', dict(sheet_pictures=['~/picture.png', '~/picture.png'])), sheet_date=('sheet', dict(sheet_date='2026-12-30')), sheet_title_other_number=('inputs > sheet', dict(size='b', title='Steel flange with 6 holes: data sheet')), sheet_text_other_number=('inputs > sheet', dict(text='It has eight bolt holes.')), sheet_title_zh=('inputs > sheet', dict(size='b', lang='zh', title='法兰数据单（6 个螺栓孔）')), drawing_left_over=('sheet', dict(piece=dict(drawing=False))), sheet_title=('sheet', dict(title='Untitled')), sheet_other_number=('sheet', dict(text='Weight about 1200 g.')))
 Image.new('RGB', (1000, 750), 'white').save(f'{W}/blank.png')
 ALONE = {'drawing_empty', 'drawing_is_the_picture', 'picture_of_old', 'picture_other_thick', 'picture_blank', 'sheet_old_picture', 'sheet_weight_digits'}
 def judge(n, o):
