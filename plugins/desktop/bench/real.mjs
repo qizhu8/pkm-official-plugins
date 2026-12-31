@@ -82,9 +82,9 @@ async function lane(n, ai) {
       if (card?.card === "grant" && !asked.has("grant")) { asked.add("grant"); say("asks", `${cut((card.rows ?? []).map(r => r.text).filter(Boolean).join(" / "), 500)} → Allow`); await links.at(-1).request("sim.physical", { kind: "card", card: "grant", button: "allow" }); }
       else if (a && !asked.has(a.id)) {
         asked.add(a.id);
-        // The same question for the third time: his answer does not help, and he would give up.
-        const n = (again.get(a.text) ?? 0) + 1; again.set(a.text, n);
-        const b = a.buttons.find(b => ask === "stop" || n > 2 ? b.id === "stop" : b.main) ?? a.buttons[n > 2 ? a.buttons.length - 1 : 0];
+        // When his answer does not help he takes the next one, and Stop last.
+        const n = again.get(a.text) ?? 0, order = [...a.buttons].sort((x, y) => (x.id === "stop") - (y.id === "stop") || !!y.main - !!x.main); again.set(a.text, n + 1);
+        const b = ask === "stop" ? a.buttons.find(b => b.id === "stop") ?? a.buttons[0] : order[Math.min(n, order.length - 1)];
         say("asks", `${cut(a.text, 300)} ${a.buttons.map(b => `[${b.label}]`).join(" ")} → ${b?.label}`);
         await picture(true); await call("trail.answer", { taskId: view.id, ask: a.id, button: b?.id });
       } else if (view.confirm && !asked.has(view.confirm.id)) { asked.add(view.confirm.id); say("asks", `review: ${cut(JSON.stringify(view.confirm), 300)} → ${ask === "stop" ? "Stop" : "Go on"}`); await call("user.confirm", { taskId: view.id, confirmId: view.confirm.id, decision: ask === "stop" ? "stop" : "proceed" }); }

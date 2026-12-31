@@ -52,7 +52,9 @@ describe("real programs", { concurrency: true }, () => {
     // It is there, empty, before the words are in it.
     await until(() => saved() === words, "the file with the words");
     const pid = (await l.request("observe", { image: { what: "none" } })).foreground.pid;
-    assert.deepEqual(fs.readdirSync(`/proc/${pid}/root${os.homedir()}`), [], "the user's home is empty for it");
+    // Only the way to its own folder, where that lies in his home, too.
+    const own = path.relative(os.homedir(), d.dir).split(path.sep)[0];
+    assert.deepEqual(fs.readdirSync(`/proc/${pid}/root${os.homedir()}`).filter(f => f !== own), [], "the user's home is empty for it");
   });
 
   test("of a display nothing is left when it is closed", { skip: needs("calculator"), timeout: 60_000 }, async () => {
