@@ -3,6 +3,7 @@
  * tree with what this run tried and changed. It is made from the User manual (store.ts), from what tasks and guides said of the program (manual.ts), and
  * from the run (explore.ts); it writes nothing. The format is on one page that the others work by.
  */
+import { purposeOf, purposeSaid } from "./purpose.js";
 import type { Entry, Manual as Told } from "./manual.js";
 import type { Item, Session } from "./explore.js";
 import { again, type Caution, type Fn, groups, idOf, type Manual, type Way } from "./store.js";
@@ -16,7 +17,7 @@ export interface Known {
   cautions: Caution[]; /** In it and under it. */ warns: number; does: Way[]; autos: number;
   /** Buttons that were seen and belong to no function yet. */ also?: string[]; /** How many buttons are known of the whole program. */ seen?: number;
   /** Not to be learned by exploring: he does it himself (a password), it reaches outside of the program, or two ways did not do it. */ apart?: Apart;
-  absent?: true; again?: true; sentence?: string; steps?: string[]; /** Its text is asked for when he opens it (`manuals.page`). */ page?: string; by?: Fn["by"];
+  absent?: true; again?: true; sentence?: string; /** Of a program: what people have it for, in one line. */ purpose?: string; steps?: string[]; /** Its text is asked for when he opens it (`manuals.page`). */ page?: string; by?: Fn["by"];
   run?: { state: Item["state"]; is: "added" | "changed" | "tried" | "next"; say?: Say; tech?: string; saw?: string };
   children: Known[];
 }
@@ -67,9 +68,9 @@ export function apartOf(f: Fn): Apart | null {
   if (f.state === "proven" || f.state === "absent") return null;
   return x.apart ?? (x.kind === "yours" ? { is: "you" } : x.kind === "outside" || k?.refused ? { is: "outside" } : f.by === "pkm" && f.state === "partly" && new Set(k?.tries?.map(t => t.steps)).size >= 2 ? { is: "noway", ...(f.why ? { why: f.why } : {}) } : null);
 }
-export function knownTree(key: string, name: string, m: Manual | null, told: Told | null, run?: Session | null): Known {
+export function knownTree(key: string, name: string, m: Manual | null, told: Told | null, run?: Session | null, lang = "en"): Known {
   const node = (id: string, kind: Known["kind"], n: string, more: Partial<Known> = {}): Known => ({ id, kind, name: n, cautions: [], warns: 0, does: [], autos: 0, children: [], ...more });
-  const root = node(key, "app", name, { cautions: [...(m?.cautions ?? []).filter(c => !c.area), ...(told?.cautions ?? []).filter(c => !m?.cautions.some(x => x.text === c.text))], ...(m?.about || told?.about ? { sentence: m?.about || told?.about } : {}) });
+  const root = node(key, "app", name, { cautions: [...(m?.cautions ?? []).filter(c => !c.area), ...(told?.cautions ?? []).filter(c => !m?.cautions.some(x => x.text === c.text))], ...(purposeOf(m?.data) ? { purpose: purposeSaid(purposeOf(m?.data)!, lang) } : {}), ...(m?.about || told?.about ? { sentence: m?.about || told?.about } : {}) });
   const area = (n: string): Known => { const id = `${key}/#${idOf(n) || "other"}`, was = root.children.find(a => a.id === id); if (was) return was; const made = node(id, "area", n, { cautions: (m?.cautions ?? []).filter(c => c.area && low(c.area) === low(n)) }); root.children.push(made); return made; };
   const count = (n: Known) => { const s = n.stages ?? []; n.done = { proven: s.filter(x => x.state === "proven").length, of: s.length }; return n; };
   const byId = new Map<string, Known>(), fns = m?.functions ?? [], parts = new Set(fns.flatMap(f => f.parts ?? []));

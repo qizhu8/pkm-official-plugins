@@ -148,6 +148,7 @@
     @media (prefers-reduced-motion: reduce) { .dc-app { transition: none; } .dc-app:hover { transform: none; } }
     .dc-mic > meter { width: 60px; height: 10px; }
     #learn-form.gone > :not(.dc-which-field) { display: none; }
+    .dc-purpose { display: block; max-width: 100%; padding: 0; border: 0; background: none; color: var(--pkm-muted); font: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere; } .dc-purpose:hover, .dc-purpose:focus-visible { color: inherit; text-decoration: underline; }
     .dc-headline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pkm-gap-s) var(--pkm-gap-l); } #app-head { flex: 1 1 200px; min-width: 0; } #app-head:empty { display: none; } .dc-one { align-items: center; } .dc-one > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; } .dc-headline .dc-which-field { flex: 0 1 280px; } .dc-headline > form:has(.dc-which-field:not([hidden])) { flex: 1 1 100%; } #learn-form.idle { display: none; }
     .dc-chip { display: inline-flex; align-items: center; gap: 6px; } .dc-chip > button { all: unset; cursor: pointer; display: inline-flex; } .dc-chip > button:focus-visible { outline: 1px solid var(--pkm-accent); }
     /* The tree of a program. */
@@ -249,6 +250,7 @@
   <script src="show.js"></script>
   <script src="tip.js"></script>
   <script src="links.js"></script>
+  <script src="purpose.js"></script>
   <script src="programs.js"></script>
   <script src="dock.js"></script>
   <script src="tree.js"></script>

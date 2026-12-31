@@ -19,6 +19,7 @@
 - It chooses the name and folder of a new file itself and tells you, instead of asking.
 - **PKM knows how large a shape becomes**: while it learns a paint program it tries out what each tool makes of where the mouse goes down and up, and then asks for a size it has not tried: "asked for 200 × 120 px it became 200 × 120". The rule stands in the manual, with how many px it may be off.
 - **"Use this one"**, when you let PKM learn in a window with your text: it keeps your whole text in memory first, never takes back more than it typed, stops as soon as the text is yours again, and leaves alone what you type meanwhile. Should the text differ in the end, it says so, and *Copy my text* gives you yours. No sample text is put over your words any more.
+- **What a program is for, in one line under its name**: "Looks at 3D models · turn, measure, cut open". PKM proposes it while it learns and tries what stands first first; a click changes it, and your words stay.
 
 ## 0.7.0-beta.26
 

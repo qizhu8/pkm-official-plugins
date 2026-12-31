@@ -17,7 +17,7 @@ export function doingLine(d: Doing, w: W): string {
   // In one state for long: what exactly.
   if (d.kind === "look") return waited(d.at, w) && d.what ? fill(t.menu, { what: clean(d.what, 60) }) : `${t.look}${waited(d.at, w)}`;
   if (d.kind === "think") return `${d.what === "split" ? t.split : d.what === "other" ? t.other : t.think}${waited(d.at, w)}`;
-  if (d.kind === "quick") return `${t.quick}${d.of ? fill(t.sofar, { n: d.n ?? 1, of: d.of }) : ""}`;
+  if (d.kind === "quick") return `${d.what ? `${clean(d.what, 70)} · ` : ""}${t.quick}${d.of ? fill(t.sofar, { n: d.n ?? 1, of: d.of }) : ""}`;
   if (d.kind === "learn") return `${t.learn}${d.of && d.of > 1 ? fill(t.of, { n: d.n ?? 1, of: d.of }) : ""}`;
   return fill(d.kind === "open" ? t.open : t.try, { what: clean(d.what, 120) }) + (d.kind === "try" ? d.of ? fill(t.of, { n: d.n ?? 1, of: d.of }) : "" : waited(d.at, w));
 }

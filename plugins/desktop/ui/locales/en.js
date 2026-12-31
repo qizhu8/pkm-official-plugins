@@ -553,5 +553,6 @@ PKM.i18n.register("en", {
   "dc.what.own": "Take a picture of anything on your screen. PKM draws it beside the original: as dots, as outlines that are filled, or as a pencil sketch. It is gone when you close the window, unless you click Keep.",
   "dc.what.pops": "Figures pop up, shorter each time, until PKM misses more than half of them.",
   "dc.what.packet": "Messages come in. PKM opens the red packet at once and touches nothing else.",
+  "dc.purpose.none": "What is it for?", "dc.purpose.edit": "Edit", "dc.purpose.tip": "What it is for, then what counts most: \"Draws pictures · draw, fill, turn\". What stands first is tried first.", "dc.purpose.ask": "What do you use {name} for?",
   "dc.loop.none": "Without a manual", "dc.loop.with": "Manual: {name}", "dc.loop.app": "User manual", "dc.loop.credits": "{n} credits"
 });

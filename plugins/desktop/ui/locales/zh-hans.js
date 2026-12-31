@@ -553,5 +553,6 @@ PKM.i18n.register("zh-hans", {
   "dc.what.own": "在屏幕上随便截一张图，PKM 在原图旁边把它画出来：打点、先描边再填色，或者铅笔素描。关掉窗口图就没了，除非你点“存到 PKM”。",
   "dc.what.pops": "图形一闪而过，越来越短，一直到 PKM 有一半以上打不中为止。",
   "dc.what.packet": "消息不断进来。红包一出现，PKM 马上点开，别的都不碰。",
+  "dc.purpose.none": "它是做什么的？", "dc.purpose.edit": "编辑", "dc.purpose.tip": "先写它是做什么的，再写最常用的：“画图 · 画、填色、旋转”。排在前面的先试。", "dc.purpose.ask": "你用 {name} 做什么？",
   "dc.loop.none": "不用说明书", "dc.loop.with": "说明书：{name}", "dc.loop.app": "使用说明书", "dc.loop.credits": "{n} 额度"
 });
