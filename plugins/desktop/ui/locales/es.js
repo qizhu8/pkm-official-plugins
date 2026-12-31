@@ -124,6 +124,7 @@ PKM.i18n.register("es", {
   "dc.hands.w.dots": "Con puntos",
   "dc.hands.w.outlines": "Contornos y relleno",
   "dc.hands.w.sketch": "Boceto a lápiz",
+  "dc.hands.w.close": "Lo más parecido posible",
   "dc.hands.result": "Resultado",
   "dc.jobs.text": "Tras una tarea con una tabla, PKM recuerda cómo se hace una fila: los nombres de los pasos, botones y campos, nunca tu tabla. La siguiente tabla del mismo tipo ya no necesita modelo. Se guarda solo en este ordenador.",
   "dc.jobs.step": "{step}: {sign}",
