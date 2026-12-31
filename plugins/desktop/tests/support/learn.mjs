@@ -15,9 +15,9 @@ export function patient(script) {
     try { const a = await script[at](m); at++; return a; } catch (e) { if (!/ is in the list$/.test(e.message)) throw e; if (process.env.SHOW) console.log("waits:", e.message); return { text: '{"functions":[]}' }; }
   });
 }
-export async function learn(t, app, script, { limit = 10, usage, scene = {}, during, plugins, more = {}, ms = 60_000, /** With the quick round before the closer look. */ quick = false } = {}) {
+export async function learn(t, app, script, { limit = 10, usage, scene = {}, during, plugins, more = {}, ms = 60_000, /** More for learn.start: depth, under. */ ask = {}, /** With the quick round before the closer look. */ quick = false } = {}) {
   const env = await setup(t, patient(script), { usage, ...(plugins ? { plugins } : {}), ...more, timing: { quick, ...more.timing } }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
-  const { taskId } = await call("learn.start", { app, limit });
+  const { taskId } = await call("learn.start", { app, limit, ...ask });
   await env.helper().request("sim.scene", { show: "basics", ...scene });
   await env.click("grant", "allow");
   await during?.({ ...env, call, taskId });

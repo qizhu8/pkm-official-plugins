@@ -18,6 +18,8 @@
 - **It no longer gives up near a limit**: a model that heard “80 % of the tokens are used” stopped, though you would only have been asked whether to go on. Where credits are reported, they are the limit, not tokens.
 - It chooses the name and folder of a new file itself and tells you, instead of asking.
 - **PKM knows how large a shape becomes**: while it learns a paint program it tries out what each tool makes of where the mouse goes down and up, and then asks for a size it has not tried: "asked for 200 × 120 px it became 200 × 120". The rule stands in the manual, with how many px it may be off.
+- How deep: learning a program goes three levels in, five or all. After it one line says whether more opens below, with "Go deeper"; "Learn all of this"
+  on an area or a function learns only that, down to its end. The bar says "Level 2 of 3".
 
 ## 0.7.0-beta.26
 
