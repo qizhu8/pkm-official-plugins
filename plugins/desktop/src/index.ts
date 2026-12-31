@@ -41,7 +41,7 @@ import { DRAWS, draws, exe, meant as manualMeant, named, opened, ordinary } from
 import type { Other } from "./split.js";
 import { Loop } from "./loop.js";
 import { attempts, dropRuns, fromTask, keepRun as keepLearned, putBack as putAttemptBack, sessions as learnRuns, undoable } from "./attempts.js";
-import { copyOf, Explorer, modes, type Mode, type Session } from "./explore.js";
+import { copyOf, copyOfHis, Explorer, modes, type Mode, type Session } from "./explore.js";
 import { knownTree, sayOf } from "./known.js";
 import { careIs, type Danger, forget as forgetLearned, functionText, groups, idOf, manuals as learnedManuals, restart, tidy as tidyLearned } from "./store.js";
 import { again, programName, proved, RECORD, Showing, showMethods } from "./show/index.js";
@@ -1343,6 +1343,7 @@ export function createPlugin(options: Options = {}) {
         "programs.bind": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); const p = await programs.one(args?.program ?? {}), app = String(args?.app ?? idOf(p.exe)); if (idOf(p.exe) !== app) throw new Error(fill(words(lang).which.other, { name: p.name })); await programs.bind(app, p); void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined); return {}; },
         "programs.named": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); await programs.named(await programs.one(args?.program ?? {}), clean(args?.name, 80), args?.move === true); return {}; },
         "programs.names": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); await programs.setNames(String(args?.app ?? ""), (Array.isArray(args?.names) ? args.names : []).map(String), args?.move === true); return {}; },
+        "learn.his": (args: any, _c, info) => { pageOnly(info); const text = copyOfHis(String(args?.id ?? "")); if (text === null) throw new Error("the copy is gone"); return { text }; },
         "learn.copy": (_args: any, _c, info) => { pageOnly(info); if (!learning) throw new Error("nothing was learned yet"); return { text: copyOf(learning.session, ctx.manifest.version) }; },
         /** More or less than he said first, while it runs. */
         "learn.limit": async (args: any, _c, info) => { needUser(info, args); const n = Number(args?.limit); if (!learning || learning.session.endedAt) throw new Error("nothing is being learned now"); if (!(Number.isInteger(n) && n >= 1 && n <= 1_000_000)) throw new Error("limit: a whole number of credits, 1 or more"); learning.setLimit(n * 1e9); return { limit: n }; },

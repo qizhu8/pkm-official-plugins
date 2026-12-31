@@ -102,6 +102,9 @@ const placed = (t: Thing) => `${t.role}|${t.name}|${t.id ?? ""}|${t.state ?? ""}
 interface Start { there?: Thing[]; told?: string; size?: number[]; width?: number; number?: number; numbers?: Map<string, number>; /** Pixels that were drawn before they had to go. */ ink?: number; texts: string[] }
 
 /** A key that takes back, deletes, cuts, puts in, saves or chooses everything. */
+const takes = (a: Record<string, unknown>) => a.type === "keypress" && /^(CTRL|META)\+Z$/.test((a.keys as string[]).join("+").toUpperCase());
+/** What may change a text: what is typed, pressed or dragged, and keys other than those that only close, or go somewhere. */
+const edits = (a: Record<string, unknown>) => !/^(move|wait|open|focus_app|scroll)$/.test(String(a.type)) && !(a.type === "keypress" && /^(ESC|ESCAPE|HOME|END|UP|DOWN|LEFT|RIGHT|PAGEUP|PAGEDOWN|CTRL\+(HOME|END))$/.test((a.keys as string[]).join("+").toUpperCase())) && !takes(a);
 const changing = (a: Record<string, unknown>) => a.type === "keypress" && /^(?:(?:CTRL|SHIFT|ALT|META|WIN)\+)*(?:DELETE|DEL|BACKSPACE|INSERT)$|^(?:CTRL|META)\+(?:SHIFT\+|ALT\+)?[A-Z]$/.test((a.keys as string[]).join("+").toUpperCase());
 
 export class Stage {
@@ -160,12 +163,19 @@ export class Stage {
     if (this.docs !== undefined && !this.tab && !this.toTab && actions.some(a => a.type !== "move" && a.type !== "wait")) throw new Lost("text", "a text of yours is in front");
     // Before the first thing that changes something, the program itself has proven that its page is empty, or he has said so. Not known is not empty.
     if (this.guarded && !this.proven && !this.toTab && actions.some(a => !/^(move|wait|open)$/.test(String(a.type)))) throw new Lost("unsure", UNSURE);
+    if (this.his !== null && !this.toTab) {
+      if (actions.some(takes)) return this.takeFromHis();
+      if (actions.some(edits)) await this.onlyMine();
+    }
     if (this.last) this.last.old = true;
     if (this.his !== null) for (const a of actions) if (a.type === "type") this.typed.push(String(a.text ?? ""));
     const w = this.watch;
     this.seen = null;
     const r = await this.counted("act", () => this.task.acts<{ status: string; reason?: string; seen?: Seen | null; results?: Array<{ error?: string }> }>({ actions, speed: this.pace, ...(w ? { until: "changed+still", ...w } : {}) }, 60_000, this.asksConsole));
     this.seen = r.seen && typeof r.seen.changed === "boolean" ? r.seen : null;
+    const did = actions.filter(edits).reduce((n, a) => n + (a.type === "type" ? String(a.text ?? "").length : 1), 0);
+    // It broke off half way: so many may have been made.
+    if (this.his !== null && !this.toTab && r.status !== "completed") this.left += did;
     if (r.status === "interrupted" || r.status === "paused") throw new Interrupted("you took the mouse or the keyboard");
     if (r.status !== "completed") {
       const why = r.results?.map(x => x.error).find(Boolean) ?? r.reason ?? r.status, done = Math.max(0, r.results?.findIndex(x => x.error) ?? 0);
@@ -176,6 +186,7 @@ export class Stage {
       }
       throw new Error(why);
     }
+    if (this.his !== null && actions.some(edits)) { const one = await this.theOne(), was = this.lastText; if (one) this.lastText = one.text; /* What left his text alone, a click or a menu, is nothing to take back. */ if (!one || one.text !== was || one.look !== this.hisLook) this.left += did; }
   }
   private returning = false;
   async windows() { return (await this.ask<{ windows: Array<{ window?: number; app: string; title?: string; front?: boolean; minimized?: boolean }> }>("own.windows", {}, 15_000)).windows.filter(w => w.window !== undefined); }
@@ -391,6 +402,34 @@ export class Stage {
   private hisLook = "";
   private typed: string[] = [];
   private title = "";
+  /** So many changes PKM made in his text at most: never more of them are taken back. */
+  private left = 0;
+  /** His text with PKM's changes, as it was after the last of them: another one now is his own typing. */
+  private lastText: string | null = null;
+  /** He handed this window over. */
+  get handed() { return this.his !== null; }
+  /** He goes on in another window: this one stays as it is. */
+  elsewhere() { this.his = null; this.left = 0; this.lastText = null; this.proven = false; }
+  /** His whole text, as it was before the first key. It stays in memory. */
+  get copy(): string | null { return this.his; }
+  private async onlyMine(): Promise<void> {
+    let one = await this.theOne();
+    if (!one || this.lastText === null || one.text === this.lastText || one.text === this.his) return;
+    // The program itself may still have been at it.
+    await this.rest(250); one = await this.theOne();
+    if (one && one.text !== this.lastText && one.text !== this.his) { this.lastText = one.text; this.left = 0; this.say("he wrote in it", {}); throw new Lost("text", "you wrote in it, too"); }
+  }
+  /** One change of PKM's is taken back in his text: not when it is his again, not more of them than there were, and not when he wrote in it himself. */
+  private async takeFromHis(): Promise<void> {
+    const one = await this.theOne();
+    if (!one || one.text === this.his && one.look === this.hisLook || this.left <= 0) return;
+    await this.onlyMine();
+    this.left--;
+    const r = await this.task.acts<{ status: string }>({ actions: [{ type: "keypress", keys: ["CTRL", "Z"] }], speed: this.pace }, 60_000, this.asksConsole);
+    if (r.status === "interrupted" || r.status === "paused") throw new Interrupted("you took the mouse or the keyboard");
+    await this.rest(60); this.last = null;
+    const now = await this.theOne(); if (now) this.lastText = now.text;
+  }
   /** The one text of his in this window, when it can be known afterwards whether it is as it was: read to its end, and all of it looks the same. */
   private async theOne(): Promise<{ text: string; look: string } | null> {
     const full = ((await this.texts()).texts ?? []).filter(t => t.role === "document" && t.text !== ""), one = full.length === 1 ? full[0] : null;
@@ -400,7 +439,7 @@ export class Stage {
   async use(): Promise<boolean> {
     const one = await this.theOne();
     if (!one) return false;
-    [this.his, this.hisLook] = [one.text, one.look];
+    [this.his, this.hisLook] = [one.text, one.look]; this.left = 0; this.lastText = one.text;
     this.title = ((await this.windows()).find(w => w.window === this.window)?.title ?? "").split(/ [-–—] /)[0].replace(/^[*●•\s]+/, "").trim();
     this.last = null; this.docs = undefined; this.tab = null; this.proven = true;
     this.say("empty", { by: "you", use: true });
@@ -422,7 +461,7 @@ export class Stage {
   async putBack(): Promise<boolean> {
     if (this.his === null) return true;
     const is = async () => { const one = await this.theOne(); return one?.text === this.his && one?.look === this.hisLook; };
-    for (let n = 0; n < 40 && !(await is()); n++) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await this.rest(120); }
+    for (let n = this.left; n > 0 && this.left > 0 && !(await is()); n--) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await this.rest(60); }
     return is();
   }
   /** Its own tab is emptied and closed when PKM is done; an empty one asks for no saving. Whatever is not certain stays as it is. */
@@ -878,6 +917,7 @@ export class Stage {
       if ("press" in s) { let t: Thing; try { t = this.thing(s.press); } catch (error) { return (error as Error).message; } for (let x: Thing | undefined = t; x; x = x.via ? this.things.find(y => y.k === x!.via) : undefined) if (!/^(document|edit)$/.test(x.role) && !mayPress(x.name)) return `“${x.name}” may save, open, send or delete something`; }
       if ("set" in s) { let t: Thing; try { t = this.thing(s.set); } catch (error) { return (error as Error).message; } if (t.role !== "slider") return `“${t.name}” is no slider`; if (!mayPress(t.name)) return `“${t.name}” may change a setting`; }
       if ("key" in s && this.view && changing({ type: "keypress", keys: chord(s.key) })) return `${s.key} may change what is open`;
+      if ("key" in s && this.handed && changing({ type: "keypress", keys: chord(s.key) }) && !/^ctrl\+[zy]$/i.test(s.key.trim())) return `${s.key} may change his text`;
       if ("key" in s && !mayKey(s.key)) return `${s.key} may save, open, close or send something`;
       if ("type" in s && (typeof s.type !== "string" || s.type.length > 80)) return "too much text";
     }

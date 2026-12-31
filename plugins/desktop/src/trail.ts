@@ -30,7 +30,7 @@ export interface ManualChange {
   /** The step of this run that caused it. */ step?: string;
   /** It contradicts what he wrote or showed: nothing was changed, he is asked. */ proposed?: true; undone?: true; /** linked. */ automation?: string;
 }
-export interface Asks { id: string; text: string; buttons: Array<{ id: string; label: string; main?: boolean }> }
+export interface Asks { id: string; text: string; buttons: Array<{ id: string; label: string; main?: boolean; /** On the page, for the pointer. */ tip?: string }> }
 
 export type TrailEvent = { type: "plan"; steps: TrailStep[] } | { type: "begun" | "ended" | "turn"; step: TrailStep } | { type: "manual"; change: ManualChange } | { type: "asks"; asks: Asks | null };
 export interface TrailData { steps: TrailStep[]; manual: ManualChange[]; asks: Asks | null }

@@ -15,6 +15,7 @@
 - **Drawing keeps your program as it is**: a colour of its palette was sometimes dragged to another field or onto the paper while PKM drew quickly. It no longer is. A thin line that nobody drew can still be left in a pencil sketch.
 - **Mixed colours in every drawing program**, also in one with only a very thin and a very broad pen.
 - **PKM knows how large a shape becomes**: while it learns a paint program it tries out what each tool makes of where the mouse goes down and up, and then asks for a size it has not tried: "asked for 200 × 120 px it became 200 × 120". The rule stands in the manual, with how many px it may be off.
+- **"Use this one"**, when you let PKM learn in a window with your text: it keeps your whole text in memory first, never takes back more than it typed, stops as soon as the text is yours again, and leaves alone what you type meanwhile. Should the text differ in the end, it says so, and *Copy my text* gives you yours. No sample text is put over your words any more.
 
 ## 0.7.0-beta.26
 

@@ -49,6 +49,10 @@ export interface Chooser { provider: string; model: string; label: string }
 const NANO = 1e9;
 export { planned } from "./goon.js";
 
+/** His own text, when what PKM typed in it could not be taken back: only in memory, for his click, until the next run or the end of PKM. */
+let COPY: { id: string; text: string } | null = null;
+export const copyOfHis = (id: string): string | null => COPY?.id === id ? COPY.text : null;
+
 export class Explorer {
   readonly session: Session;
   private readonly stage: Stage;
@@ -101,6 +105,7 @@ export class Explorer {
 
   async run(): Promise<void> {
     const s = this.session;
+    COPY = null;
     try {
       this.is("opens");
       this.stage.mayView = (await manual(this.ctx, s.app))?.data.mayView === true;
@@ -144,8 +149,9 @@ export class Explorer {
   /** Its own tab is closed; in one of his that it was allowed to use, his text is as it was. */
   private async leaves() {
     await this.stage.leaveTab().catch(() => undefined);
-    if (!(await this.stage.putBack().catch(() => false))) { this.note("his text is not as it was"); this.session.changed = true; }
+    if (!(await this.stage.putBack().catch(() => false))) { this.hisCopy(); }
   }
+  private hisCopy() { this.note("his text is not as it was"); this.session.changed = true; if (this.stage.copy !== null) COPY = { id: this.session.id, text: this.stage.copy }; }
   /** An empty window of the program. What PKM can't make by itself he is asked for. */
   private async opens() {
     let need: Need | null = null;
@@ -162,9 +168,11 @@ export class Explorer {
    * when he does not come for ten minutes: then it is paused, and goes on another time.
    */
   private async needs(need: Need): Promise<void> {
+    // The window he handed over has something else in it than PKM left there: his copy is offered, and it goes on somewhere else.
+    if (need === "text" && this.stage.handed) { this.hisCopy(); this.stage.elsewhere(); }
     const w = words(this.task.lang).need, app = this.session.title, end = Date.now() + (this.o.waitMs ?? 600_000), seen = await this.stage.windowsNow(), stop = { id: "stop", label: w.stop };
     const buttons = need === "stuck" || need === "further" ? [{ id: "again", label: words(this.task.lang).loop.tryAgain, main: true }, stop] : need === "view" ? [{ id: "view", label: w.yes, main: true }, stop] : need === "closed" ? [{ id: "reopen", label: w.reopen, main: true }, stop]
-      : [{ id: "opened", label: need === "none" ? w.itsOpen : w.opened, main: true }, ...(need === "text" && await this.stage.usable() ? [{ id: "use", label: w.use }] : []), ...(need === "paper" || need === "unsure" ? [{ id: "empty", label: w.itIs }] : []), stop];
+      : [{ id: "opened", label: need === "none" ? w.itsOpen : w.opened, main: true }, ...(need === "text" && await this.stage.usable() ? [{ id: "use", label: w.use, tip: w.useTip }] : []), ...(need === "paper" || need === "unsure" ? [{ id: "empty", label: w.itIs }] : []), stop];
     let said = fill(w[need], { app }), answer: string | undefined;
     const ask = () => { answer = undefined; void this.task.trail.ask(said, buttons).then(a => { answer = a ?? (this.task.final ? "over" : "found"); }); this.session.asks = this.task.trail.asks; this.changed(); };
     this.note("asks him", { need });
@@ -255,7 +263,8 @@ export class Explorer {
     for (const f of m?.functions ?? []) { const p = this.planOf(f); if (p) this.took(p); }
     for (const t of usedBy(this.stage.things as Control[], (m?.functions ?? []).filter(f => f.state === "proven" || (knownOf(f).tries?.length ?? 0) > 1))) if (t.k) this.asked.add(t.k);
     // Everything that shows at once comes first, without a word of a model for each.
-    if (!only && this.o.sweep !== false) await this.quickly(paper);
+    // In a text of his nothing is tried in bulk: a sample would stand in the place of his words.
+    if (!only && this.o.sweep !== false && !this.stage.handed) await this.quickly(paper);
     let failed: unknown;
     const asking = this.asks(paper, line, [...mine(q.open), ...lost], only, !m?.functions.length && !s.items.length).catch(e => { failed = e; }).finally(() => line.close());
     await this.work(line, true);
