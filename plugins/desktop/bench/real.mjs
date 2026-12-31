@@ -12,6 +12,7 @@
 //   --file path     put into his home first, as C:\<name>                     --lang en|zh-hans
 //   --open path     put into his home and open in the program before the start, as his own work
 //   --fault text-in-click   once, a text to be typed is put into the click before it, as a model did by itself (a false "done")
+//   --depth 3|5|0  how many levels exploring goes in, 0 is all (3)              --under area   only this area of its manual, down to its end
 //   --screen 1920x1200   how large the screen is (1600x1000)
 //   --nameless 1    its buttons say no name, as in a program that draws them itself
 // Out come, for each lane: result.txt (what it says, in words), timeline.txt (every model call, every action, every question, with times),
@@ -92,7 +93,7 @@ async function lane(n, ai) {
     if (manuals && fs.existsSync(manuals)) fs.cpSync(manuals, kept, { recursive: true });
     const call = (m, a = {}) => host.call("pkm.desktop", m, a, undefined, USER), title = all.map(n => PROGRAMS[n].name).join(", ");
     say("begins", `${title}, ${mode}${sentence ? `: ${sentence}` : ""} · ${model}`);
-    const { taskId } = mode === "explore" ? { taskId: (await call("learn.start", { app: title, limit: Number(credits), ...(flags.exam === "yes" ? { exam: true } : {}) }), (await call("learn.get")).session?.taskId) } : await call("user.start", { goal: sentence, ...(all.length === 1 ? { app: title } : {}), credits: Number(credits) });
+    const { taskId } = mode === "explore" ? { taskId: (await call("learn.start", { app: title, limit: Number(credits), depth: Number(flags.depth ?? 3), ...(flags.under ? { under: { area: flags.under, name: flags.under } } : {}), ...(flags.exam === "yes" ? { exam: true } : {}) }), (await call("learn.get")).session?.taskId) } : await call("user.start", { goal: sentence, ...(all.length === 1 ? { app: title } : {}), credits: Number(credits) });
     const told = new Map(), asked = new Set(), again = new Map();
     let view, session;
     for (const end = Date.now() + minutes * 60_000; ; await wait(150)) {
