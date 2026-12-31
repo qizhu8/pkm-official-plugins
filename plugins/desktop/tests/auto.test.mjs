@@ -69,14 +69,14 @@ describe("a program with proven functions", { concurrency: 14 }, () => {
     assert.equal(e.r.steps.length, 0);
   });
   test("he gives a picture: it is drawn from it, and what came of it is read from the paper", { skip, timeout: 60_000 }, async t => {
-    const e = await go(t, [() => ({ text: '{"needs": "picture", "subject": "Liberty"}' }), () => assert.fail("a second question")], LIBERTY, { answer: "allow:own", pick: process.env.PICK ?? photo(t, 7), during: async e => { const r = await e.until(e.taskId, x => x.trail?.asks || x.endedAt, 20_000); await e.call("trail.answer", { taskId: e.taskId, ask: r.trail.asks.id, button: "give:file" }); } });
+    const e = await go(t, [() => ({ text: '{"needs": "picture", "subject": "Liberty", "style": "dots"}' }), () => assert.fail("a second question")], LIBERTY, { answer: "allow:own", pick: process.env.PICK ?? photo(t, 7), during: async e => { const r = await e.until(e.taskId, x => x.trail?.asks || x.endedAt, 20_000); await e.call("trail.answer", { taskId: e.taskId, ask: r.trail.asks.id, button: "give:file" }); } });
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
     assert.match(e.r.result.summary, /^The picture is drawn: \d+ of \d+ % possible with the colours of Paint\.$/);
     assert.equal(e.calls(), 1);
   });
   test("his sentence, and Find: looked up after his click only, shown with its maker, drawn after his Yes; the list names the Action with its run", { skip, timeout: 60_000 }, async t => {
     const w = wiki(), was = globalThis.fetch; globalThis.fetch = w.get; t.after(() => { globalThis.fetch = was; });
-    const e = await go(t, [() => { assert.equal(w.asked.length, 0); return { text: '{"needs": "picture", "subject": "Liberty Leading the People"}' }; }, () => assert.fail("a second question")], LIBERTY, { answer: "allow:give:find", during: async e => {
+    const e = await go(t, [() => { assert.equal(w.asked.length, 0); return { text: '{"needs": "picture", "subject": "Liberty Leading the People", "style": "dots"}' }; }, () => assert.fail("a second question")], LIBERTY, { answer: "allow:give:find", during: async e => {
       const r = await e.until(e.taskId, x => x.trail?.asks || x.endedAt, 20_000);
       assert.match(r.trail.asks?.text ?? r.result?.summary, /^“Liberty Leading the People”, Eugène Delacroix\. Wikimedia Commons, free to use\. This one\?$/);
       await e.call("trail.answer", { taskId: e.taskId, ask: r.trail.asks.id, button: "yes" });
