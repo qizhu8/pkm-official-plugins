@@ -46,6 +46,7 @@ export class Loop {
   /** The run of the Action that is done now. */
   private runs = "";
   readonly log: Array<Record<string, unknown>> = [];
+  get taskId() { return this.task.id; }
 
   constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { app: string; goal: string; limits: LoopLimits; /** The task goes on without a manual where this one ends: nobody is asked, and what is left is handed over. `here`: its window is in front already. */ auto?: { here: boolean } }, private readonly lang: Lang) { this.stage = new Stage(task); }
   private get w() { return words(this.lang).loop; }
