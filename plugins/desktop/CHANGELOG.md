@@ -8,6 +8,8 @@
 - **Notepad and your texts**: PKM works in an empty tab of its own and closes it at the end. Your tabs are never touched, and their names are told to nobody.
 - **You are asked to show only what the Agent really could not do**, tried in two ways, each with its reason. What it has not tried yet is its own work: "10 more to try".
 - The list of programs has each one once, without paths; blocked ones only when you type their name.
+- **A picture to draw by its name**: PKM looks for it on Wikipedia (public domain only), or takes it from the clipboard or a file, and shows it to you before it draws.
+- Drawing goes on when the paper or the colours were moved to another place in the window: PKM looks where they are now and draws what is missing.
 
 ## 0.7.0-beta.23
 

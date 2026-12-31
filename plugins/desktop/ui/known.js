@@ -47,8 +47,8 @@ const Known = (() => {
     PKM.menu.context(b, [...["", "own", "with", "task", "test"].map(k => ({ label: t(`dc.tree.kind.${k || "all"}`), checked: kind === k, run: set(k, of) })), ...(apps.length > 1 || of ? ["-", { label: t("dc.tree.allPrograms"), checked: !of, run: set(kind, "") }, ...apps.map(([id, name]) => ({ label: name, checked: of === id, run: set(kind, id) }))] : []), ...many]);
   }
   const figures = a => [a.kind === "own" ? t("dc.tree.counts", { n: a.proven, of: a.of }) : a.kind === "test" ? t("dc.room.passed", { ok: a.proven, of: a.of }) : a.program, a.ms ? took(a.ms) : "", a.nano ? t("dc.tree.credits", { n: n2(a.nano / 1e9) }) : ""].filter(Boolean).join(" · ");
-  function entry(key, mark, text, right, tip, label, face) {
-    const row = el("li", { className: `pkm-tree-item${at === key ? " active" : ""}`, tabIndex: 0 }, mark, face, el("span", { className: "pkm-title", textContent: text, dir: "auto" }), right ? el("span", { className: "pkm-muted", textContent: right }) : null);
+  function entry(key, mark, text, right, tip, label) {
+    const row = el("li", { className: `pkm-tree-item${at === key ? " active" : ""}`, tabIndex: 0 }, mark, el("span", { className: "pkm-title", textContent: text, dir: "auto" }), right ? el("span", { className: "pkm-muted", textContent: right }) : null);
     Tip.set(row, text, tip);
     if (at === key) row.setAttribute("aria-current", "true");
     if (label) { mark.removeAttribute("aria-hidden"); mark.setAttribute("role", "img"); mark.setAttribute("aria-label", label); }
@@ -58,7 +58,12 @@ const Known = (() => {
     row.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(key); } else if (/^Arrow(Up|Down)$/.test(e.key)) { const all = [...$("known-list").querySelectorAll("[data-key]")]; all[all.indexOf(row) + (e.key === "ArrowUp" ? -1 : 1)]?.focus(); e.preventDefault(); } };
     return row;
   }
-  function attempt(a) { const bare = a.kind === "own" && a.state === "done" && !a.proven, state = t(`dc.tree.state.${bare ? "bare" : a.state}`); return entry(a.id, icon(...(bare ? ["question", "dc-warn"] : STATE[a.state])), title(a), time(a.at), [`${state}${a.say ? `: ${Tree.say(a.say)}` : ""}`, [t(`dc.tree.kind.${a.kind}`), figures(a)].join(" · ")].join("\n"), state, a.app ? Chooser.face(real[a.app]?.program ?? trees.find(r => r.id === a.app)?.program, a.program) : null); }
+  /** One sign for each entry: its program, with how it went on the corner unless it is simply done. Without a program only how it went. */
+  function sign(a, bare) {
+    const how = icon(...(bare ? ["question", "dc-warn"] : STATE[a.state]));
+    return a.app && a.kind !== "test" ? el("span", { className: "dc-sign" }, Chooser.face(real[a.app]?.program ?? trees.find(r => r.id === a.app)?.program, a.program), a.state === "done" && !bare ? null : how) : how;
+  }
+  function attempt(a) { const bare = a.kind === "own" && a.state === "done" && !a.proven, state = t(`dc.tree.state.${bare ? "bare" : a.state}`); return entry(a.id, sign(a, bare), title(a), time(a.at), [`${state}${a.say ? `: ${Tree.say(a.say)}` : ""}`, [t(`dc.tree.kind.${a.kind}`), figures(a)].join(" · ")].join("\n"), state); }
 
   // ---- on the right ----
   const head = (name, more, ...buttons) => el("div", { className: "dc-head" }, el("div", {}, el("h3", { textContent: name, dir: "auto" }), more ? el("span", { className: "pkm-muted", textContent: more, dir: "auto" }) : null), ...buttons);

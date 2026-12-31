@@ -339,6 +339,7 @@ export function createPlugin(options: Options = {}) {
       task.programs = Object.fromEntries(got.filter(p => p.id).map(p => [p.exe.toLowerCase(), p.id]));
       return null;
     };
+    task.entryOf = exe => programs.entry(exe, link);
     task.program = async name => {
       const limit = task.record.apps, all = (await programs.all(link).catch(() => [] as Program[])).filter(p => !p.never && (!limit?.length || limit.includes(p.exe.toLowerCase()))), hits = search(all, name).filter(p => limit?.length || fits(p, name) >= 80), exes = [...new Set(hits.map(p => p.exe.toLowerCase()))];
       if (exes.length === 1 || limit?.length && exes.length) { if (hits[0].id) await link.request("programs.use", { programs: { [exes[0]]: hits[0].id } }, 5000).catch(() => undefined); return { exe: exes[0] }; }

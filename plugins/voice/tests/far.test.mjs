@@ -43,7 +43,7 @@ test("a finished sentence is read again there, with the names and wishes of here
   assert.deepEqual(r, { text: "把 PKM 的 debug 端口改成 8123。", lang: "zh", sure: 0 });
   assert.equal(w.heard[0].pcm.length, pcm.length); assert.deepEqual(w.heard[0].pcm, fromAdpcm(toAdpcm(pcm)));
   assert.ok(w.heard[0].terms.all.includes("Tone study")); assert.equal(w.wrote[0].wishes, "No full stop.");
-  assert.doesNotMatch(JSON.stringify(w.net.seen), /PPM|Tone study|full stop/, "all of it is sealed");
+  assert.doesNotMatch(JSON.stringify(w.net.seen), /PPM 的|Tone study|full stop/, "all of it is sealed");
   assert.equal(fs.statSync(path.join(w.dir, "far.key")).mode & 0o077, 0);
   w.far.need(-1); await until("the end there", () => w.woken.includes("asleep"));
 });

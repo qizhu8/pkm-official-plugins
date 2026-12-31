@@ -44,6 +44,15 @@ for (const [lang, width] of [["en", 1000], ["zh-hans", 320]]) test(`the same lis
   assert.deepEqual(e.errors, []);
 });
 
+test("an attempt has its program's icon, how it went on its corner, all in one line", { timeout: 60_000 }, async t => {
+  const e = await shown(t, { width: 1000, before: before + " window.real.p0.program = { id: 'i0' };" }), { view, page } = e, row = view.locator('#known-list [data-key="learn:s"]');
+  await e.beside("learn:s"); await row.locator(".dc-sign img").waitFor(); await page.waitForTimeout(200);
+  assert.deepEqual([await row.locator('[role="img"]').getAttribute("aria-label"), await row.locator(".dc-sign > .dc-bad").isVisible()], ["Stopped", true]);
+  const [sign, title, time] = await row.evaluate(r => [".dc-sign", ".pkm-title", ".pkm-muted"].map(q => { const b = r.querySelector(q).getBoundingClientRect(); return { left: b.left, right: b.right, mid: b.y + b.height / 2 }; }));
+  assert.ok(sign.right <= title.left && title.right <= time.left + 1 && Math.max(sign.mid, title.mid, time.mid) - Math.min(sign.mid, title.mid, time.mid) < 4, JSON.stringify([sign, title, time]));
+  assert.deepEqual(e.errors, []);
+});
+
 test("the dock: his order, names for a closer look, by keyboard, moved, taken out; a click is this program here, and in the box of a task", { timeout: 60_000 }, async t => {
   const e = await shown(t, { width: 900, before }), { view, page } = e, apps = view.locator("#dock .dc-app"), names = () => apps.evaluateAll(a => a.map(x => x.getAttribute("aria-label")));
   await e.tab("apps");
