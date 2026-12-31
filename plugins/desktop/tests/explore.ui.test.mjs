@@ -112,10 +112,6 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   if (!await view.locator("#known-pages").isVisible()) await view.locator(".pkm-divider > button").click();
   await view.locator('#known-pages [data-value="attempts"]').click();
   await view.locator('#known-list [data-key="learn:s"]').click();
-  // "Go on" from the list goes as deep as that run did.
-  await view.locator('#known-list [data-key="learn:s"]').click({ button: "right" });
-  await view.getByRole("menuitem", { name: en ? "Go on" : "接着学" }).click();
-  assert.match((await e.calls("learn\\.start", 4))[3], /"depth":0/);
 
   const over = { ...RUN, state: "failed", endedAt: AT + 40_000, why: "PKM could not do its steps, twice for the same reason: stale-target: Pencil is no longer there. It stopped, so that no more credits are spent.", items: RUN.items.map((i, n) => n === 1 ? { ...i, state: "blocked", why: "stale-target: Pencil is no longer there" } : i) };
   await page.evaluate(([b, c, r]) => { window.tries = b; window.runsOf = c; learn.session = r; event("desktop.learn.changed"); }, [list(over), one(over, PAINT), over]);
@@ -179,6 +175,11 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   await side();
   await view.locator('#known-list [data-key="learn:s"]').waitFor();
   assert.deepEqual(e.errors, []);
+  // "Go on" from the list goes as deep as that run did, and into the same branch.
+  await page.evaluate(([b, c]) => { window.tries = b; window.runsOf = c; event("desktop.learn.changed"); }, (r => [list(r), one(r, PAINT)])({ ...over, depth: { of: 0, at: 2, under: { area: "tools", name: "Tools" } } }));
+  await view.locator('#known-list [data-key="learn:s"]').click({ button: "right" });
+  await view.getByRole("menuitem", { name: en ? "Go on" : "接着学" }).click();
+  assert.match((await e.calls("learn\\.start", 5)).at(-1), /"depth":0,"under":\{"area":"tools"|"under":\{"area":"tools","name":"Tools"\},?.*"depth":0/);
 });
 
 test("a program that was tried and of which nothing is known stands there, never an empty list; more than fifteen can be searched", { timeout: 60_000 }, async t => {
