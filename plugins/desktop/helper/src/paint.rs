@@ -27,6 +27,8 @@ pub struct Pictures {
     paper: Option<(Pic, Rect, Rect)>,
     /// PKM asked for an end at the next stroke.
     stop: bool,
+    /// On which paper was tried how it takes strokes, and what came of it.
+    takes: Option<(Rect, paint::Takes)>,
     drawing: bool,
     n: u64,
     all: Vec<(u64, Pic)>,
@@ -201,7 +203,7 @@ fn fitted(pic: &Pic, c: Rect) -> Rect {
 }
 
 /// The tools of a program, as the caller knows them: from its user manual.
-struct Known(Tools);
+struct Known(Tools, Option<paint::Takes>);
 impl Known {
     fn read(v: &Value) -> Result<Known, String> {
         let clicks = |v: &Value| v.as_array().into_iter().flatten().filter_map(|c| Some(Click { at: Point { x: c[0].as_i64()? as i32, y: c[1].as_i64()? as i32 }, wait: c[2].as_u64().unwrap_or(0).min(3000) })).collect::<Vec<_>>();
@@ -213,12 +215,18 @@ impl Known {
         }
         // Without a pen: the one it holds now, measured on the paper.
         let pens = if pens.is_empty() { vec![(0, Vec::new())] } else { pens };
-        Ok(Known(Tools { colours, pens, fill: v["fill"].is_array().then(|| clicks(&v["fill"])), ink: Ink::Flat }))
+        Ok(Known(Tools { colours, pens, fill: v["fill"].is_array().then(|| clicks(&v["fill"])), ink: Ink::Flat }, None))
     }
 }
 impl Studio for Known {
     fn knows(&mut self, t: &Tools) {
         self.0 = t.clone();
+    }
+    fn takes(&self) -> Option<paint::Takes> {
+        self.1
+    }
+    fn took(&mut self, t: paint::Takes) {
+        self.1 = Some(t);
     }
     fn has(&self) -> Option<Tools> {
         Some(self.0.clone())
@@ -256,6 +264,8 @@ fn draws(shared: &Shared, p: &Value) -> Result<Value, String> {
     let mut studio = Known::read(&p["tools"])?;
     let may = { let s = lock(&shared.session); May { blocked: s.blocked.clone(), allowed: s.allowed.clone(), only: s.only.clone() } };
     let act = |d: &mut dyn Desktop, a: &[Value], pace: Pace| sends(d, a, pace, &may, &shared.interrupt, &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), &Shared::exactly);
+    // On the paper on which it was tried it need not be tried again: what stands there stays.
+    if p["goesOn"] == true { studio.1 = lock(&shared.pictures).takes.filter(|t| t.0 == canvas).map(|t| t.1); }
     { let mut p = lock(&shared.pictures); (p.stop, p.drawing) = (false, true); }
     let mut desktop = lock(&shared.desktop);
     let way = p["way"].as_str().unwrap_or("dots");
@@ -273,9 +283,15 @@ fn draws(shared: &Shared, p: &Value) -> Result<Value, String> {
         drop(desktop);
         return ends(shared, done, seen, at, canvas);
     }
+    let window = desktop.front().map(|f| (f.id, f.rect));
     let mut painting = Painting { desktop: crate::core::paint::Lent::Own(desktop.as_mut()), act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at, last: None, inside: false, among: Vec::new() };
     let done = painting.draw(&mut studio, way, &pic, p["seconds"].as_u64().unwrap_or(30).clamp(5, 3600), p["goesOn"] == true);
+    // Stopped between two looks more is on the paper than at the last one: by an old look it would seem to have moved.
+    if matches!(done, Err(End::Stopped)) && painting.last.is_some() && painting.desktop.with(|d| d.front()).map(|f| (f.id, f.rect)) == window {
+        let _ = painting.paper();
+    }
     let last = painting.last.take();
+    if let Some(t) = studio.1 { lock(&shared.pictures).takes = Some((canvas, t)); }
     drop(desktop);
     ends(shared, done, last, at, canvas)
 }

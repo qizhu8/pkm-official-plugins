@@ -137,12 +137,18 @@ pub(super) fn el(role: &str, name: &str, x: i32, y: i32, w: i32, h: i32) -> Elem
     Element { role: role.into(), name: name.into(), rect: Rect { x, y, width: w, height: h }, enabled: true, ..Default::default() }
 }
 
+pub fn window(app: &str, title: &str, rect: Rect, elements: Vec<Element>) -> SimWindow { win(app, title, rect, [250, 250, 250], elements) }
 pub(super) fn win(app: &str, title: &str, rect: Rect, color: [u8; 3], elements: Vec<Element>) -> SimWindow {
     SimWindow { id: NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst), app: app.into(), title: title.into(), rect, elevated: false, elements, color,
         class: if ["code.exe", "browser.exe", "msedge.exe", "chrome.exe"].contains(&app.to_lowercase().as_str()) { "Chrome_WidgetWin_1".into() } else { String::new() }, owner: None, shown: None, normal: None, resizable: true, least: (0, 0) }
 }
 
 impl SimDesktop {
+    /// How the letters look in the editor in front.
+    pub fn written(&self) -> Option<Vec<super::Run>> {
+        self.basics.as_ref()?.runs(&self.page()?)
+    }
+    pub fn page(&self) -> Option<String> { self.windows.first()?.elements.iter().find(|e| e.role == "document").and_then(|e| e.value.clone()) }
     /// 1280×800: Mail in front, Notepad and File Explorer behind it.
     pub fn scene() -> SimDesktop {
         let mail = win("OUTLOOK.EXE", "Inbox - Outlook", Rect { x: 40, y: 30, width: 900, height: 560 }, [235, 240, 250], vec![
@@ -373,7 +379,7 @@ impl SimDesktop {
                 e.value = None;
             }
             // A named group holds what lies in it.
-            let parent = nodes.iter().rposition(|n| n.element.role == "group" && n.element.rect.height < 200 && n.element.rect.contains(e.rect.center()) && e.role == "button").or(Some(0));
+            let parent = nodes.iter().rposition(|n| n.element.role == "group" && n.element.rect.height < 200 && n.element.rect.contains(e.rect.center()) && e.role == "button" || matches!(n.element.role.as_str(), "list" | "tab") && e.role.ends_with(" item") && n.element.rect.contains(e.rect.center())).or(Some(0));
             nodes.push(Node { element: e, parent });
         }
         nodes.extend(self.littles_late(w).map(|element| Node { element, parent: Some(0) }));
@@ -755,6 +761,11 @@ impl Desktop for SimDesktop {
         Some(w.elements.iter().filter(|e| matches!(e.role.as_str(), "edit" | "document") && !e.password).map(|e| super::Text { role: e.role.clone(), name: e.name.clone(), rect: e.rect, text: (!mute).then(|| e.value.clone().unwrap_or_default()), look: Some("plain".into()), fixed: Some(e.name.ends_with("log")) }).collect())
     }
 
+    fn text_runs(&self) -> Option<Vec<super::Run>> {
+        self.windows.first().filter(|w| self.ask(w))?;
+        self.written()
+    }
+
     fn ui_tree(&self, max_nodes: usize, _depth: usize) -> Option<Vec<Node>> {
         self.looks.set(self.looks.get() + 1);
         let Some(w) = self.windows.first() else { return Some(Vec::new()) };
@@ -860,8 +871,9 @@ impl Desktop for SimDesktop {
             self.canvas_down(self.cursor);
             self.paper_down(self.cursor);
             self.viewer_down(self.cursor);
+            let now = self.now();
             if let Some(e) = self.easel.as_mut() {
-                e.down(self.cursor);
+                e.down_at(self.cursor, now);
             }
             self.game_turn();
             let (p, t) = (self.cursor, self.now() / 1000);
@@ -874,8 +886,9 @@ impl Desktop for SimDesktop {
             return;
         }
         self.reach(&format!("up:{name}"), 0, 0);
+        let now = self.now();
         if let Some(e) = self.easel.as_mut() {
-            e.up(self.cursor);
+            e.up_at(self.cursor, now);
         }
         self.canvas_up();
         self.paper_up();

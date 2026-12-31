@@ -50,6 +50,15 @@ test("stopped in the middle, then on: what stands there stays and only the rest 
   assert.ok(await e.off() < half, `${half} → ${await e.off()}`);
 });
 
+test("stopped in the middle the paper is still where it was, also when more is on it than at the last look", { skip, timeout: 60_000 }, async t => {
+  for (const seed of [31, 32, 33]) {
+    const e = await studio(t, seed); e.stop.at = 2;
+    await e.run("picture.draw", { picture: e.file, program: PROGRAM, seconds: 20 });
+    const paper = await e.helper().request("sim.atelier", { size: true });
+    assert.deepEqual((await e.helper().request("paint.canvas", { on: true })).canvas, [...paper.at, ...paper.board], `${seed}`);
+  }
+});
+
 test("a paper with something on it is not touched; the caller hears that it can be drawn over; compared without mending nothing changes", { skip, timeout: 90_000 }, async t => {
   const e = await studio(t, 33);
   await e.run("picture.draw", { picture: e.file, program: PROGRAM, seconds: 5, more: true });

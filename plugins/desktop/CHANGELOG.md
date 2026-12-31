@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0-beta.27
+
+- **Names of your files are covered in every picture a model gets**: in the title, on tabs, in the status bar, in lists of files and of what was open last, and in fields with a path. A name you say in your task stays. While PKM learns a program, these names are left out of the words as well, and a question for the web has only the program, its maker and the function.
+- **A whole text, formatted**: “Write a manual of Notepad in Notepad, in sections, with formatting”, or a letter, a list, a report. PKM learns once, on the empty page, what makes a title, a heading, a list, bold and italic in that program,
+  writes with the program's own functions, and reads the page back: each paragraph is there once and looks as it should. An editor that cannot format gets plain sections. The manual of a program holds only what PKM has proven.
+- **Drawing keeps your program as it is**: a colour of its palette was sometimes dragged to another field or onto the paper while PKM drew quickly. It no longer is. Something that lies on the picture and is no part of it is seen and drawn over, and never called done.
+- **Mixed colours in every drawing program**, also in one with only a very thin and a very broad pen.
+
 ## 0.7.0-beta.26
 
 - **A quick round first when the Agent explores**: everything that shows at once is pressed straight on and measured by the program, without a question to the model for each. A calculator gets telling numbers (never 0), a paint program gets every tool, shape and colour in a cell of its own on one paper, a text program a sample text in PKM's own page. Settings are set back. What shows nothing is not a failure: it gets a closer look afterwards.
