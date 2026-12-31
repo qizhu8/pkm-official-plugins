@@ -62,6 +62,7 @@ pub mod screens;
 pub mod show;
 #[cfg(any(test, feature = "fake"))]
 pub mod sim;
+pub mod still;
 pub mod stretch;
 pub mod survey;
 pub mod teams;
@@ -313,6 +314,10 @@ pub trait Desktop: Send + open::Shell {
     /// What asks him, to be called when nothing is locked: he takes his time.
     fn picture_file(&self) -> Box<dyn FnOnce() -> Option<String> + Send> { Box::new(|| None) }
     /// The picture he copied last, as the clipboard has it (CF_DIB). Only after he clicked that it shall be taken from there.
+    /// The program in front shows that it works (the busy pointer over its window), or does not answer.
+    fn at_work(&self) -> bool { false }
+    /// Rises with every change of the clipboard; what is in it is not read.
+    fn clips(&self) -> u64 { 0 }
     fn clipboard_picture(&self) -> Option<Vec<u8>> { None }
     /// He picks one as a file, in a window of Windows.
     fn program_file(&self) -> Option<programs::Program> { None }

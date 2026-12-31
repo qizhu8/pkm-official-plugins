@@ -15,6 +15,7 @@ export interface Known {
   id: string; kind: "app" | "area" | "fn" | "part"; name: string; zh?: string; stages?: Stage[]; done?: { proven: number; of: number };
   cautions: Caution[]; /** In it and under it. */ warns: number; does: Way[]; autos: number;
   /** Buttons that were seen and belong to no function yet. */ also?: string[]; /** How many buttons are known of the whole program. */ seen?: number;
+  /** Not to be learned by exploring: he does it himself (a password), it reaches outside of the program, or two ways did not do it. */ apart?: Apart;
   absent?: true; again?: true; sentence?: string; steps?: string[]; /** Its text is asked for when he opens it (`manuals.page`). */ page?: string; by?: Fn["by"];
   run?: { state: Item["state"]; is: "added" | "changed" | "tried" | "next"; say?: Say; tech?: string; saw?: string };
   children: Known[];
@@ -59,6 +60,13 @@ const ofEntry = (e: Entry): Stage[] => { const proof = e.proven ? { at: e.proven
 
 const low = (t: string) => t.trim().toLowerCase();
 /** `run`: its items stand in the tree, also those that are not in the manual yet. */
+export interface Apart { is: "you" | "outside" | "noway"; why?: string; step?: number; said?: string }
+/** From the manual (KINDS-FORMAT.md) where it says so, else from what the trials left. */
+export function apartOf(f: Fn): Apart | null {
+  const x = f as Fn & { kind?: string; apart?: Apart }, k = f.machine as { refused?: boolean; tries?: Array<{ steps: string }> } | undefined;
+  if (f.state === "proven" || f.state === "absent") return null;
+  return x.apart ?? (x.kind === "yours" ? { is: "you" } : x.kind === "outside" || k?.refused ? { is: "outside" } : f.by === "pkm" && f.state === "partly" && new Set(k?.tries?.map(t => t.steps)).size >= 2 ? { is: "noway", ...(f.why ? { why: f.why } : {}) } : null);
+}
 export function knownTree(key: string, name: string, m: Manual | null, told: Told | null, run?: Session | null): Known {
   const node = (id: string, kind: Known["kind"], n: string, more: Partial<Known> = {}): Known => ({ id, kind, name: n, cautions: [], warns: 0, does: [], autos: 0, children: [], ...more });
   const root = node(key, "app", name, { cautions: [...(m?.cautions ?? []).filter(c => !c.area), ...(told?.cautions ?? []).filter(c => !m?.cautions.some(x => x.text === c.text))], ...(m?.about || told?.about ? { sentence: m?.about || told?.about } : {}) });
@@ -73,6 +81,7 @@ export function knownTree(key: string, name: string, m: Manual | null, told: Tol
   for (const f of fns) if (!parts.has(f.id) || f.steps.length) { const n = made(f); for (const id of [f.id, ...f.also ?? []]) byId.set(id, n); area(f.area || "Other").children.push(n); }
   for (const e of told?.entries ?? []) if (!e.facts && !fns.some(f => low(f.name) === low(e.title))) area(e.area || "Other").children.push(count(node(`${key}/told:${e.id}`, "fn", e.title, { page: e.id, stages: ofEntry(e), ...(e.state === "again" ? { again: true as const } : {}) })));
 
+  let apart: Known | null = null;
   for (const i of run?.items ?? []) {
     let n = byId.get(i.id) ?? [...byId.values()].find(x => low(x.name) === low(i.name));
     if (!n) { n = count(node(`${key}/${i.id}`, "fn", i.name, { ...(i.zh ? { zh: i.zh } : {}), stages: (["where", "use", "result", "undo"] as const).map(stage => ({ stage, state: "open" as const })) })); byId.set(i.id, n); area(i.area || "Other").children.push(n); }
@@ -80,6 +89,17 @@ export function knownTree(key: string, name: string, m: Manual | null, told: Tol
     n.run = { state: i.state, is: i.state === "expected" ? "next" : i.state === "proven" || proof >= (run?.startedAt ?? Infinity) ? "added" : "tried", ...(why ? { say: i.say ?? sayOf(why), tech: why } : {}), ...(i.saw && i.state === "proven" ? { saw: i.saw } : {}) };
   }
 
+  // Once a run is over, or none is shown: what exploring does not learn stands together at the end, and in none of the figures.
+  if (!run || run.endedAt) {
+    const box = node(`${key}/#apart`, "area", "Not by exploring");
+    for (const f of fns) {
+      const is = apartOf(f), n = is && byId.get(f.id), at = n && root.children.find(a => a.children.includes(n));
+      if (!is || !n || !at) continue;
+      n.apart = is; at.children.splice(at.children.indexOf(n), 1); box.children.push(n);
+      if (!at.children.length && !at.cautions.length) root.children.splice(root.children.indexOf(at), 1);
+    }
+    if (box.children.length) apart = box;
+  }
   if (m) {
     const used = new Set(fns.flatMap(f => ((f.machine as Machine | undefined)?.elements ?? []).map(e => low(e.name ?? "")))), all = groups(m), loose = node(`${key}/#seen`, "area", "Buttons found");
     root.seen = all.reduce((sum, g) => sum + g.names.length, 0);
@@ -91,12 +111,13 @@ export function knownTree(key: string, name: string, m: Manual | null, told: Tol
     }
     if (loose.children.length) root.children.push(loose);
   }
+  if (apart) root.children.push(apart);
   const sum = (n: Known): void => {
     n.children.forEach(sum);
     n.warns = n.cautions.length + n.children.reduce((a, c) => a + c.warns, 0);
     n.autos = n.does.length + n.children.reduce((a, c) => a + c.autos, 0);
     if (n.kind === "area" || n.kind === "app") {
-      const all = n.kind === "area" ? n.children.filter(c => c.kind === "fn") : n.children.flatMap(a => a.children).filter(c => c.kind === "fn"), real = all.filter(f => !f.absent);
+      const all = (n.kind === "area" ? n.children : n.children.flatMap(a => a.children)).filter(c => c.kind === "fn" && !c.apart), real = all.filter(f => !f.absent);
       n.done = { proven: real.filter(f => !f.again && f.done!.of > 0 && f.done!.proven === f.done!.of).length, of: real.length };
     }
   };

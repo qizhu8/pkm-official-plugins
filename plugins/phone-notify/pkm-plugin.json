@@ -522,7 +522,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "5b4462e1efca2844ade6ec2264edf648b90a7cdeefaa704b349c70f2ad6b0af4",
+    "dist/index.js": "f5bc0fea27887c7a5d3e4bd0732d98b2cff0c489dec913e1beb941092521c6c8",
     "ui/app.js": "380719a7aebbb0b21f083fa71ed0c17742fd79296eeb9d02d92b158fc246280d",
     "ui/index.html": "491a339fabdc75d6d34d9dbeeb1a8693004acc05e61d07b4693190678a003a56",
     "ui/locales/en.js": "bca134265ed2c900d32dc4a90b8ca2191d38760d4dec73c6b53edb8f17862766",
