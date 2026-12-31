@@ -703,12 +703,13 @@ async function keptAway(error: unknown): Promise<boolean> {
 }
 /** What the user is told when a download fails; the exact error is in the log. */
 function told(error: unknown): { error: SetupError; words: [en: string, zh: string] } {
-  const e = error as { code?: string; message?: string; need?: number; free?: number; host?: string; cause?: { code?: string } }, code = e.code ?? e.cause?.code ?? "";
+  const e = error as { code?: string; message?: string; need?: number; free?: number; host?: string; cause?: { code?: string; message?: string } }, net = /^pkm egress/.test(e.cause?.message ?? e.message ?? ""), code = net ? "ENETWORK" : e.code ?? e.cause?.code ?? "";
   const text = code === "SPACE" ? [`There is not enough room on the disk: ${e.need} MB are needed, ${e.free} MB are free.`, `磁盘空间不够：需要 ${e.need} MB，还剩 ${e.free} MB。`]
     : code === "ENOSPC" ? ["The disk is full.", "磁盘已满。"]
     : code === "DAMAGED" || /^Z_/.test(code) ? ["What arrived is not the published file, so it was thrown away. Try again.", "下载到的不是发布的文件，已经删除。请重试。"]
     : code === "BLOCKED" ? [`Your administrator blocks ${e.host ?? "the publisher"}, or this network does. Only they can allow it.`, `管理员或这个网络拦截了 ${e.host ?? "发布者"}，只有他们能放行。`]
     : code === "HTTP" ? ["The publisher's server does not give the file now. Try again later.", "发布者的服务器现在没有提供这个文件。请稍后重试。"]
+    : (e as { held?: boolean }).held ? ["Everything is downloaded, but another program has a file of it open, perhaps the virus scanner. Try again in a minute; nothing is downloaded twice.", "已经下载完了，但有别的程序正在使用其中的文件，可能是杀毒软件。请过一分钟重试，不用重新下载。"]
     : /^(?:EBUSY|EPERM|EACCES|ENOTEMPTY)$/.test(code) ? ["Another program has a file of it open, perhaps the virus scanner. Try again in a minute.", "有别的程序正在使用其中的文件，可能是杀毒软件。请过一分钟重试。"]
     : /^(?:E[A-Z]+|UND_ERR_\w+)$/.test(code) || /fetch failed|terminated|network/i.test(e.message ?? "") ? ["The connection broke off, or this network does not allow it. Check the internet and try again.", "连接中断，或者这个网络不允许下载。请检查网络后重试。"]
     : ["Something went wrong. Try again.", "出了点问题，请重试。"];

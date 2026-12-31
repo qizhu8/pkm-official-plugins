@@ -67,6 +67,12 @@ Chinese, and a change inside the sentence would sound like two people.
 - **The graphics card** is asked by one `nvidia-smi` for all programs, whose answer counts for ten seconds (`natural/card.ts`), and never because a page is looked at. beta.7 asked
   once for each time a window repainted Settings.
 
+## A download
+
+It is built up in a folder with `.new` at its end, which gets its name when every checksum is right. On Windows a scanner can hold new files for a while: the name is tried for about half a minute. After
+an error what came stays, and the next try goes on from there (`Range`; a server that cannot do that sends it all again). It is removed when he presses Stop, when it is not the published file, and when the
+disk is full.
+
 ## Nothing downloaded here
 
 - When the source of the models is blocked, or nothing was fetched, another computer of his can listen alone. Here runs only the part that finds the pauses: Silero VAD 5 (MIT, from the maker's

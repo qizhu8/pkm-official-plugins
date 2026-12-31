@@ -1,6 +1,6 @@
 {
   "name": "@pkm/plugin-voice",
-  "version": "0.4.0-beta.14",
+  "version": "0.4.0-beta.15",
   "description": "PKM speaks and listens: announcements, reading aloud, and voice calls with a Chat or a room, on the user's own computer.",
   "type": "module",
   "private": true,
