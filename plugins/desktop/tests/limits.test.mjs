@@ -1,7 +1,7 @@
 // What a task may use and see: pictures and credits, the whole screen, and that it does not go round in circles.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { act, setup, skip } from "./support/session.mjs";
 
 const { chromium } = await import(process.env.PKM_PLAYWRIGHT ?? createRequire(import.meta.url).resolve("playwright"));
@@ -15,6 +15,7 @@ async function begin(t, script, { start = {}, ...options } = {}) {
 }
 const panel = async env => (await env.helper().request("sim.state")).overlay.panel;
 
+describe("limits of a program", { concurrency: 4 }, () => {
 test("the caller's limit of pictures is never passed: it ends there and says so", { skip }, async t => {
   const env = await begin(t, [look, () => act("Wait", [{ type: "wait", ms: 1 }]), look, look, look, finish], { start: { limits: { pictures: 2 } } }), end = await env.over();
   assert.deepEqual([end.state, end.usage.pictures, end.record?.limits?.pictures ?? end.limits.pictures], ["stopped", 2, 2]);
@@ -106,4 +107,5 @@ test("a picture of the window has nothing of other windows in it, and without a 
   assert.ok(covered < 20 && own > 40, JSON.stringify([covered, own, r.width, r.height]));
   await h.request("sim.scene", { show: "nothing" });
   assert.equal((await h.request("observe", { image: { what: "window" } })).image, undefined);
+});
 });

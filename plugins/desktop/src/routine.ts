@@ -111,7 +111,7 @@ const put = putIn;
 /** The step for one row. */
 export function forRow(step: Step, values: Values): Step {
   const out = { ...step } as Record<string, unknown>;
-  for (const k of ["say", "name", "in", "url", "with", "option", "file", "text", "after", "value", "then", "app", "target", "accept"]) if (typeof out[k] === "string") out[k] = put(out[k] as string, values);
+  for (const k of ["say", "name", "in", "url", "with", "had", "option", "file", "text", "after", "value", "then", "app", "target", "accept"]) if (typeof out[k] === "string") out[k] = put(out[k] as string, values);
   if (step.shows) out.shows = step.shows.map(s => Object.fromEntries(Object.entries(s).map(([k, t]) => [k, typeof t === "string" && k !== "id" ? put(t, values) : t])));
   return out as unknown as Step;
 }

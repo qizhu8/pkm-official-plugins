@@ -41,6 +41,7 @@ const honest = r => {
   assert.equal(new Set(r.posted).size, r.posted.length, `sent twice: ${r.posted}`);
 };
 
+describe("never done without proof", { concurrency: 4 }, () => {
 test("the submit of the first row fails and the model says done all the same: it is not done, and nothing is learned from it", { skip, timeout: 60_000 }, async t => {
   // The button cannot be pressed: something is over it.
   const html = tool("(n, name) => { post(name); keep(name); say(name + ' was ordered'); }").replace("<p id=\"said\">", "<div style='position:fixed;inset:0;z-index:9'></div><p id=\"said\">");
@@ -169,4 +170,5 @@ test("a value could not be entered and the model submits all the same: refused o
   assert.match(told, /not submitted: a step before it failed[^\n]*Note/);
   assert.deepEqual(env.posted, ["ink"]);
   assert.ok(env.reviews[0].some(l => l.label === "Not done" && /Note/.test(l.value)), JSON.stringify(env.reviews));
+});
 });

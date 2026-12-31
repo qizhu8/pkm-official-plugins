@@ -1,10 +1,11 @@
 // "Learn a program" on the control tree of his real Paint (fixtures of 2026-12-30): pictures on buttons, half buttons half lists, sheets, sliders.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { DRAG, key, learn, text } from "./support/learn.mjs";
 import { skip } from "./support/session.mjs";
 
 // What a recording of his Paint (11.2611, 2026-12-30) told: pictures without a name on the buttons, a button that is half a list, a cover over the window, sliders.
+describe("the real Paint", { concurrency: 3 }, () => {
 test("the control tree of the real Paint: tools are pressed through their pictures, the brushes' list is found at its edge, a slider makes the line wider and goes back, and nothing is saved", { skip, timeout: 120_000 }, async t => {
   let asked = "";
   const env = await learn(t, "Paint", [m => { asked ||= JSON.stringify(m); const k = n => key(m, n); return text([
@@ -56,4 +57,4 @@ test("the text tool leaves a box and a sheet over the window: it is taken away b
     { name: "Fill", area: "Draw", expect: "Fills.", steps: [{ press: k("Rectangle") }, DRAG, { press: k("Fill") }, { point: [.35, .45] }], check: { ink: "area" } }])(); }, () => text([])()], { scene: { real: true, boxes: true } });
   assert.deepEqual(env.of, { Write: "proven", "Draw a line": "proven", Fill: "proven" }, JSON.stringify(env.s.items));
 });
-
+});

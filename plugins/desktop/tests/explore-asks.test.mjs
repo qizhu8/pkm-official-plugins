@@ -1,6 +1,6 @@
 // Something is in the way that only he can clear: PKM first helps itself, then asks in one line and waits, without a credit. It never just ends.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { learn, text } from "./support/learn.mjs";
 import { skip } from "./support/session.mjs";
 
@@ -12,6 +12,7 @@ const says = (env, ask, button) => env.call("trail.answer", { taskId: env.taskId
 const told = async (env, more) => /.{0,100}(mine\.txt|my own words).{0,60}/.exec(more + JSON.stringify(env.s) + (await env.call("learn.copy")).text)?.[0];
 const tabs = async env => (await env.helper().request("sim.state")).tabs;
 
+describe("it asks and waits", { concurrency: 4 }, () => {
 test("his text is open and there is no way to an empty one: it asks and waits, sees by itself that he opened one, and goes on", { skip, timeout: 60_000 }, async t => {
   let heard = 0, ask;
   const env = await learn(t, "Notepad", [m => { heard++; return WRITE()(m); }], { scene: { note: true, single: true }, during: async e => {
@@ -63,4 +64,5 @@ test("its window is closed in the middle: it asks, opens it again and goes on wh
 for (const [how, o, answer, why] of [["he says Stop", {}, "stop", "stopped by you"], ["he does not come", { more: { timing: { waitMs: 1200 } } }, "", "paused: nobody answered"]]) test(`${how}: only then it ends, and nothing was done to his text`, { skip, timeout: 60_000 }, async t => {
   const env = await learn(t, "Notepad", [() => assert.fail("no question to the model")], { ...o, scene: { note: true, single: true }, during: async e => { const a = await asked(e); if (answer) await says(e, a, answer); } });
   assert.deepEqual([env.s.state, env.s.why, env.s.calls, (await tabs(env))[0]], ["stopped", why, 0, ["mine.txt", "my own words"]]);
+});
 });
