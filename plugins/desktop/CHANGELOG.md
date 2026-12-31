@@ -35,7 +35,7 @@
 
 **Drawing**
 - **Mixed colours in every drawing program**, also with only a very thin and a very broad pen. A colour of the palette is no longer dragged away.
-- **Several ways at the same time**: a task that draws a picture in several ways opens four windows side by side, if your screen has room. In the Showroom, *One picture in four ways* lets you choose, and one click draws the whole picture that way. Not yet tried on Windows.
+- **Several ways at the same time**: a task that draws a picture in several ways opens four windows side by side, if your screen has room. In the Showroom, *One picture in four ways* lets you choose, and one click draws the whole picture that way. Each of the four gets less time, so the one in colour can be a little less like the picture than before; ask for one way only when you want it best. Not yet tried on Windows.
 - **Known faults**: when a drawing program lags, a thin line that nobody drew can lie across a picture, and a pencil sketch may miss small details. It is still called done.
 
 ## 0.7.0-beta.26
