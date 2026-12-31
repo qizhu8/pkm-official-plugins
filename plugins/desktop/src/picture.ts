@@ -35,7 +35,7 @@ export function toolsOf(m: Manual | null): Tools {
   // One that follows the hand, before one that makes a line or a frame of every stroke.
   // How broad a line is was proven with one tool, and a slider may be another one for the next tool: these two belong together.
   const drawers = pressed(/^(draw|tool)$/).filter(p => p.press.length), size = pressed(/^size$/), pen = size.find(s => s.set.length && s.press.length)?.press[0] ?? (drawers.find(p => p.free) ?? drawers[0])?.press.at(-1), fill = pressed(/^fill$/).find(p => p.press.length)?.press.at(-1), sizes = [...new Set(size.flatMap(s => s.set.length ? s.set : s.press.slice(-1)))].filter(n => n !== pen);
-  const widths = (m?.data.widths as Record<string, Width[]> | undefined)?.[widthsOf(pen)];
+  const widths = (m?.data?.widths as Record<string, Width[]> | undefined)?.[widthsOf(pen)];
   return { ...(widths?.length ? { widths } : {}), ...(pen ? { pen } : {}), ...(sizes.length ? { sizes } : {}), ...(fill && fill !== pen ? { fill } : {}) };
 }
 
