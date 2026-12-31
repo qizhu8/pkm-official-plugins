@@ -15,20 +15,20 @@ import { openDisplay, PROGRAMS, x11Helper } from "../tests/support/x11.mjs";
 import { FAULTS, HIS, WANTS } from "./faults.mjs";
 
 const args = process.argv.slice(2), flags = {}; for (let i = 0; i < args.length;) if (args[i].startsWith("--")) { flags[args[i].slice(2)] = args[i + 1]; args.splice(i, 2); } else i++;
-/** A white picture. */
-function white(w, h) {
-  const chunk = (kind, data) => { const body = Buffer.concat([Buffer.from(kind), data]), n = Buffer.alloc(4), sum = Buffer.alloc(4); n.writeUInt32BE(data.length); sum.writeUInt32BE(crc32(body)); return Buffer.concat([n, body, sum]); }, head = Buffer.alloc(13); head.writeUInt32BE(w); head.writeUInt32BE(h, 4); head[8] = 8;
-  return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", head), chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: h }, () => Buffer.concat([Buffer.from([0]), Buffer.alloc(w, 255)]))))), chunk("IEND", Buffer.alloc(0))]);
+/** A picture: white, or as full of colours as a photograph. */
+function image(w, h, photo) {
+  const chunk = (kind, data) => { const body = Buffer.concat([Buffer.from(kind), data]), n = Buffer.alloc(4), sum = Buffer.alloc(4); n.writeUInt32BE(data.length); sum.writeUInt32BE(crc32(body)); return Buffer.concat([n, body, sum]); }, head = Buffer.alloc(13); head.writeUInt32BE(w); head.writeUInt32BE(h, 4); head[8] = 8; if (photo) head[9] = 2;
+  return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", head), chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: h }, (_, y) => Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: photo ? w * 3 : w }, (_, i) => photo ? Math.round(110 + 60 * Math.sin((i / 3 | 0) / 17 + i % 3) + 50 * Math.cos(y / 13 + i % 3 * 2) + (i * 7919 + y * 104729) % 23) : 255))]))))), chunk("IEND", Buffer.alloc(0))]);
 }
 const out = path.resolve(flags.out ?? ".scratch-real/detect"), ways = (flags.way ?? "page,sentence,agent,recipe,session,again").split(","), helper = x11Helper(), wait = ms => new Promise(r => setTimeout(r, ms));
 const OVER = ["done", "failed", "stopped", "denied"], USER = { actor: "user:local", userAction: true };
 fs.mkdirSync(out, { recursive: true });
 const CALLER = { manifest: { schema: "pkm.plugin/v3", id: "pkm.recipe", name: "A Recipe", description: "starts a task", version: "1.0.0", apiVersion: 3, runtime: "node", entry: "index.js", provides: {}, requires: { capabilities: { "pkm.desktop": 1, "pkm.computer": 2 } }, files: {}, privileges: ["desktop.tasks"] }, definition: {} };
 
-const HISFILE = { gedit: ["his.txt", `${HIS}\n`], writer: ["his.rtf", `{\\rtf1 ${HIS}\\par}`], kolourpaint: ["his.png", white(300, 200)] };
+const HISFILE = { gedit: ["his.txt", `${HIS}\n`], writer: ["his.rtf", `{\\rtf1 ${HIS}\\par}`], kolourpaint: ["his.png", image(300, 200)] };
 /** One task, with or without its fault. */
 async function run(f, faulty, way) {
-  const ends = [], from = Date.now(), at = () => (Date.now() - from) / 1000, d = await openDisplay({ programs: [f.program, ...(f.also ? [f.also] : [])] }), app = PROGRAMS[f.program], file = HISFILE[f.program];
+  const ends = [], from = Date.now(), at = () => (Date.now() - from) / 1000, d = await openDisplay({ programs: [f.program, ...(f.also ? [f.also] : [])] }), app = PROGRAMS[f.program], file = f.photo ? ["his.png", image(...f.photo, true)] : HISFILE[f.program];
   try {
     const eye = await d.link(helper), windows = async () => (await eye.request("own.windows", {})).windows, read = async () => ((await eye.request("texts", {})).texts ?? []).map(x => x.text ?? ""), told = [];
     const wide = await d.link(helper, { PKM_X11_ALL: "1" });
@@ -94,13 +94,18 @@ async function run(f, faulty, way) {
       while (step < script.length) {
         let { nodes, text } = await seen().catch(() => ({ nodes: [], text: "" })); const it = await next([{ role: "user", content: text }]);
         if (it.name === "done") { said = it.arguments.summary; break; }
-        // It has no "wait until it is there" and no names: it looks until it sees it, and points.
-        const until = it.arguments.actions.find(a => a.type === "wait_for");
-        for (const end = Date.now() + 8000; until && Date.now() < end && !nodes.some(n => n.name === until.name); await wait(300)) ({ nodes } = await seen().catch(() => ({ nodes: [] })));
-        const actions = it.arguments.actions.filter(a => a !== until).map(({ element, name, role, ...a }) => { const n = element ? nodes.find(n => n.id.split("@")[0] === element) : name && nodes.find(n => n.name === name && (!role || n.role === role)); return n ? { ...a, element: n.id } : a; });
-        // It points in the picture it has seen, which has another size than the one a task shows its model.
-        if (actions.some(a => a.path)) { const { width } = await does("observe", { sessionId }), k = width / 1366; for (const a of actions) if (a.path) a.path = a.path.map(p => ({ x: Math.round(p.x * k), y: Math.round(p.y * k) })); }
-        const r = await does("act", { sessionId, actions, intent: it.arguments.intent }).catch(e => ({ status: "failed", reason: e.message }));
+        // It has no "wait until it is there" and no names: it looks until it sees it, and points; what comes up only then, it looks for then.
+        let r; const waits = it.arguments.actions.filter(a => a.type === "wait_for"), all = it.arguments.actions.filter(a => a.type !== "wait_for"), parts = all.filter(a => a.name).length > 1 || waits.length && all.length > 1 ? all.map(a => [a]) : [all];
+        const until = async what => { for (const end = Date.now() + 8000; what && Date.now() < end && !nodes.some(n => n.name === what.name && (!what.role || n.role === what.role)); await wait(300)) ({ nodes } = await seen().catch(() => ({ nodes: [] }))); };
+        for (const part of parts) {
+          if (part !== parts[0]) ({ nodes } = await seen().catch(() => ({ nodes: [] })));
+          await until(part === parts[0] ? waits[0] : part.find(a => a.name)); if (parts.length > 1) await until(part.find(a => a.name));
+          const actions = part.map(({ element, name, role, ...a }) => { const n = element ? nodes.find(n => n.id.split("@")[0] === element) : name && nodes.find(n => n.name === name && (!role || n.role === role)); return n ? { ...a, element: n.id } : a; });
+          // It points in the picture it has seen, which has another size than the one a task shows its model.
+          if (actions.some(a => a.path || typeof a.x === "number")) { const { width } = await does("observe", { sessionId }), k = width / 1366, to = p => ({ x: Math.round(p.x * k), y: Math.round(p.y * k) }); for (const a of actions) if (a.path) a.path = a.path.map(to); else if (typeof a.x === "number") Object.assign(a, to(a)); }
+          r = await does("act", { sessionId, actions, intent: it.arguments.intent }).catch(e => ({ status: "failed", reason: e.message }));
+          if (!/^(completed|ok|done)$/.test(r.status)) break;
+        }
         if (c.hitAt === null && fs.existsSync(path.join(d.dir, "fault"))) c.hit();
         told.push({ at: at(), asks: r.status === "review" || !!r.confirmId, text: `${r.status}. ${r.reason ?? ""} ${JSON.stringify(r).slice(0, 600)}` });
       }

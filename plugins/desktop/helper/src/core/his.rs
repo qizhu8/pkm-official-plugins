@@ -97,6 +97,8 @@ pub fn changes(e: &Element) -> bool { let n = low(&e.name.replace(['&', '_'], ""
 const HANDLES: [&str; 12] = ["slider", "scroll bar", "title bar", "button", "tab item", "thumb", "split button", "spinner", "header item", "menu item", "check box", "combo box"];
 /// What a paper is for Windows, when it is anything.
 const PAPERS: [&str; 7] = ["", "pane", "custom", "image", "group", "window", "unknown"];
+/// By its name a picture that is painted on.
+fn picture(name: &str) -> bool { let n = low(name); ["png", "jpg", "jpeg", "jfif", "bmp", "dib", "gif", "tif", "tiff", "webp", "heic", "avif", "ico", "tga", "xcf", "kra", "ora", "psd", "pdn", "svg"].iter().any(|e| n.strip_suffix(e).is_some_and(|r| r.ends_with('.'))) }
 /// Nothing is on this paper; its edge may have a line of its own.
 fn blank(b: &super::frame::Bgra, r: super::Rect, c: [u8; 3]) -> bool {
     let (w, h) = (b.width as i32, b.height as i32);
@@ -161,7 +163,8 @@ impl Keep {
                 // A white picture that is a file is his as well.
                 Some((blank, r)) if r.contains(super::Point { x: p.x - rect.x, y: p.y - rect.y }) => blank && !named,
                 // No paper there: a view, a map, a list. Only a title that names a file says that something of his is open.
-                _ if named && !click => false,
+                // A photograph larger than the window has no edge and no even colour: its name tells it, and a click on it is a dot.
+                _ if named && (!click || picture(&page.name)) => false,
                 _ => return None,
             },
         };
@@ -301,6 +304,9 @@ mod tests {
         }
         for e in d.windows[0].elements.iter_mut().filter(|e| e.rect.contains(at)) { e.role = "slider".into() }
         for e in d.windows[0].elements.iter_mut().filter(|e| e.role == "slider") { e.role = "pane".into() }
+        // A photograph fills the window: no paper can be told apart in it.
+        assert!(k.marks(&mut d, super::super::Point { x: at.x, y: r.y + 4 }, true).is_some_and(|w| w.ends_with("his.png\tdrag")));
+        assert!(picture("A b.JPG") && !picture("part.step") && !picture("png"));
         k.allow_front(&d);
         assert_eq!(k.marks(&mut d, at, false), None, "he said yes");
         k.begin(true, false, &d);
