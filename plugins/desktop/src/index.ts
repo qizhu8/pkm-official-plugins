@@ -1505,3 +1505,4 @@ export { add, callUsage, estimateInput, pictureTokens, head, used } from "./usag
 export { grantCard } from "./desktop.js";
 export { overlayLabels } from "./text.js";
 export { NextTasks, Refused } from "./who.js";
+export { NO_OTHER, ordinary as ordinaryTask } from "./auto.js";
