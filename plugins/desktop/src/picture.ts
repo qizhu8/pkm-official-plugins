@@ -26,7 +26,7 @@ export async function keepWidths(ctx: PluginContext, app: string, m: Manual | nu
 }
 /** Slider positions that are tried when nothing is known: close together where it is thin. */
 /** What part of the time colours of its own may take, and how long one takes. */
-const COLOURS_PART = .3, COLOUR_S = 1.5;
+const COLOURS_PART = .3, COLOUR_S = 1.1;
 export const PLACES = [.02, .04, .06, .1, .16, .27, .45, .8];
 /** What its manual says: the proven functions that draw, choose a size and fill, by their role, never by their names. */
 export function toolsOf(m: Manual | null): Tools {
@@ -68,6 +68,7 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
       const { own: wishes } = await link.request<{ own: Array<{ rgb: number[]; instead: number }> }>("paint.own", { picture, canvas: place.canvas, colours: has.colours.map(c => c.rgb), most: room }, 20_000).catch(() => ({ own: [] }));
       if (wishes.length) {
         const mixer = new Mixer(task, place.canvas, wish.signal), r = await mixer.all(mixOf(manual), wishes, has.colours, Date.now() + seconds * COLOURS_PART * 1000 + 5000).catch(error => { mixer.why = (error as Error).message; return null; });
+        if (mixer.broken && !(await task.myTurn())) throw new Error("the task is over");
         if (r) { has.colours = r.colours; own = { mixed: r.mixed, ...(r.mix ? { mix: r.mix, proof: `#${wishes[0].rgb.map(v => v.toString(16).padStart(2, "0")).join("")}` } : {}) }; }
       }
     }

@@ -33,7 +33,7 @@ export function fieldsOf(all: El[], was?: Rgb): Pick<Mix, "hex" | "hash" | "rgb"
 
 export class Mixer {
   constructor(private readonly task: DesktopTask, private readonly canvas: number[], private readonly signal?: AbortSignal) {}
-  why = "";
+  why = ""; broken = false;
   private squares = () => this.task.link.request<{ colours: Swatch[] }>("paint.tools", { canvas: this.canvas }, 20_000).then(r => r.colours, () => [] as Swatch[]);
   private async act(...actions: Array<Record<string, unknown>>): Promise<void> {
     const r = await this.task.link.request<{ status: string; reason?: string }>("act", { actions, speed: "fast" }, 20_000);
@@ -44,10 +44,10 @@ export class Mixer {
   };
   private at = (e: El) => ({ x: e.at!.x, y: e.at!.y, space: "screen" });
   /** What opened: fields that were not there before. */
-  private async opens(how: Sign | undefined, square: Swatch, was: Rgb | undefined, before: Set<string>): Promise<{ all: El[]; is: NonNullable<ReturnType<typeof fieldsOf>> } | null> {
+  private async opens(how: Sign | undefined, square: Swatch, was: Rgb | undefined, before: Set<string>, known?: Mix): Promise<{ all: El[]; is: NonNullable<ReturnType<typeof fieldsOf>> } | null> {
     if (how) { const b = find(await this.task.elements(), how); if (!b?.at) return null; await this.act({ type: "click", ...this.at(b) }); }
     else { const [[x, y]] = square.clicks; await this.act({ type: "double_click", x, y, space: "screen" }); }
-    return this.until(all => { const fresh = all.filter(e => !before.has(key(e))), is = fresh.some(e => FIELD.test(e.role)) && fieldsOf(fresh, was); return is ? { all: fresh, is } : null; });
+    return this.until(all => { const fresh = all.filter(e => !before.has(key(e))), is = known ? [known.hex, ...known.rgb ?? []].every(s => !s || find(fresh, s)?.at) && known : fresh.some(e => FIELD.test(e.role)) && fieldsOf(fresh, was); return is ? { all: fresh, is } : null; });
   }
   private async enters(all: El[], m: Mix, c: Rgb): Promise<void> {
     const put = (s: Sign, text: string) => { const e = find(all, s); if (!e?.at) throw new Error("its fields are not there"); return [{ type: "triple_click", ...this.at(e) }, { type: "keypress", keys: ["CTRL", "A"] }, { type: "type", text }, { type: "keypress", keys: ["TAB"] }]; };
@@ -56,7 +56,7 @@ export class Mixer {
   }
   /** One colour in the place of this field of the palette. Whether it is seen is asked by whoever calls. */
   async one(m: Mix, square: Swatch, c: Rgb, before: Set<string>): Promise<boolean> {
-    const open = await this.opens(m.open, square, undefined, before);
+    const open = await this.opens(m.open, square, undefined, before, m);
     if (!open) { this.why = "its dialog did not open"; return false; }
     await this.enters(open.all, m, c);
     if (await this.until(all => !all.some(e => !before.has(key(e)) && FIELD.test(e.role)), 2000)) return true;
@@ -84,9 +84,12 @@ export class Mixer {
     for (const w of wishes) {
       if (Date.now() > until || this.signal?.aborted || failed > 1) break;
       const square = colours[w.instead];
-      if (!mix) { mix = await this.learns(square, w.rgb); if (!mix) break; mixed++; } else if (await this.one(mix, square, w.rgb, before)) mixed++; else failed++;
+      // Broken off in the middle (he took the mouse, the window went away): what the palette shows then is what counts, not what was there before.
+      try { if (!mix) { mix = await this.learns(square, w.rgb); if (!mix) break; mixed++; } else if (await this.one(mix, square, w.rgb, before)) mixed++; else failed++; }
+      catch (error) { this.why = (error as Error).message; this.broken = true; break; }
     }
-    const now = mixed ? await this.squares() : colours;
+    if (this.broken) await this.act({ type: "keypress", keys: ["ESC"] }).catch(() => undefined);
+    const now = mixed || this.broken ? await this.squares() : colours;
     return { mix, colours: now.length >= colours.length / 2 ? now : colours, mixed: now === colours ? 0 : wishes.filter(w => now.some(s => close(s.rgb, w.rgb))).length };
   }
 }
