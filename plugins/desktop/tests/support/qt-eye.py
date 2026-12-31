@@ -31,6 +31,12 @@ def _eye():
             i = i.child(n)
         return i
 
+    def fresh(w):
+        """Qt keeps the rows of a list as it saw them first, unless a bridge listens to what comes and goes: a view is asked anew."""
+        i = A.queryAccessibleInterface(w)
+        A.deleteAccessibleInterface(A.uniqueId(i))
+        return A.queryAccessibleInterface(w)
+
     def text_of(i, role):
         t = i.text(T.Value)
         if not t and role in (61, 60, 82) and i.textInterface():
@@ -57,6 +63,8 @@ def _eye():
             i, path, parent, index, above, inside = todo.pop(0)
             if i is None or not i.isValid():
                 continue
+            if isinstance(i.object(), QtWidgets.QAbstractItemView):
+                i = fresh(i.object())
             s = i.state()
             if s.invisible or s.offscreen and i.role() not in (R.Client, R.LayeredPane):
                 continue

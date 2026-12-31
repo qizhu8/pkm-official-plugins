@@ -8,7 +8,8 @@ import { pkmRepo } from "../../../test-support/pkm.mjs";
 
 const load = async file => { const m = await import(pathToFileURL(file).href); return m.CopilotClient || m.createPlugin ? m : m.default; };
 
-/** One runtime for all lanes. `plugin({ most, said })`: a provider of its own for one lane, which stops before `most` credits are passed. */
+/** One runtime for all lanes. `plugin({ most, said, spoil })`: a provider of its own for one lane, which stops before `most` credits are
+ * passed; `spoil` may change an answer, to put in a mistake that models make now and then. */
 export async function copilot() {
   if (!pkmRepo) throw new Error("needs a built PKM checkout: set PKM_REPO");
   const dir = path.join(pkmRepo, "plugins/model-copilot"), { createPlugin, locateRuntime } = await load(path.join(dir, "dist/index.js"));
@@ -29,14 +30,17 @@ export async function copilot() {
     provides: { capabilities: { "pkm.model": provides.capabilities["pkm.model"] } }, requires: { capabilities: { "pkm.settings": 1 } }, files: {} };
   return {
     dispose,
-    plugin({ most = 10, said = () => undefined } = {}) {
+    plugin({ most = 10, said = () => undefined, spoil = null } = {}) {
       const { definition: d, spent } = { definition: createPlugin({ client: async () => ({ sdk, client: signedIn }), token: async () => NONE, available: async () => true, locate: async () => at }), spent: { nano: 0, dearest: 0, calls: 0 } };
       const model = d.capabilities["pkm.model"], chat = model.chat;
       const definition = { capabilities: { "pkm.model": { ...model, chat: async (params, ...with_) => {
         if (spent.nano + spent.dearest > most * 1e9) throw new Error("the credits of this run are used up");
-        const from = Date.now(), r = await chat(params, ...with_), nano = r.usage?.copilotNanoAiu ?? 0;
+        const from = Date.now(), r = spoil ? spoil(await chat(params, ...with_)) : await chat(params, ...with_), nano = r.usage?.copilotNanoAiu ?? 0;
         spent.nano += nano; spent.dearest = Math.max(spent.dearest, nano); spent.calls++;
-        said({ ms: Date.now() - from, credits: nano / 1e9, model: params.model, tools: (r.toolCalls ?? []).map(t => `${t.name} ${t.arguments}`), text: r.text ?? "", params });
+        // The pictures that went with it, as they were sent.
+        const store = with_.find(c => c?.blobs)?.blobs, last = params.messages.flatMap(m => Array.isArray(m.content) ? m.content : []).filter(p => p.type === "image");
+        const pictures = store ? await Promise.all(last.map(async p => ({ id: p.image.$blob, bytes: Buffer.from(await store.bytes(p.image)) }))).catch(() => []) : [];
+        said({ pictures, ms: Date.now() - from, credits: nano / 1e9, model: params.model, tools: (r.toolCalls ?? []).map(t => `${t.name} ${t.arguments}`), text: r.text ?? "", params });
         return r;
       } } } };
       return { plugin: { manifest, definition }, spent };
