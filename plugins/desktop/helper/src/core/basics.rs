@@ -14,6 +14,9 @@ const TOOLS: [&str; 7] = ["Select", "Pencil", "Fill", "Text", "Eraser", "Color p
 pub struct Basics {
     /// Paint with the control tree of the real one (core/paint11.rs).
     pub real: Option<super::paint11::Real>,
+    /// Calculator as Windows 11 has it (core/calc11.rs).
+    pub calc: Option<super::calc11::Calc>,
+    pub note: Option<super::note11::Note>,
     sum: (String, String, char),
     fresh: bool,
     display: String,
@@ -32,6 +35,8 @@ pub struct Basics {
     /// Undone, to be done again.
     future: Vec<Vec<[u8; 3]>>,
     notes: (Vec<String>, Vec<String>),
+    /// What is typed in one go is taken back in one go.
+    typing: bool,
     /// A button of Paint has another name than it had: (was, is).
     pub renamed: Option<(String, String)>,
     /// After so many more clicks Paint shows a tip nobody asked for; 0: it is there.
@@ -45,8 +50,8 @@ impl SimDesktop {
     /// VS Code is in front, his Notepad is open; the others are started.
     pub fn show_basics(&mut self, loses: Option<char>, nameless: bool) {
         self.windows.clear();
-        self.basics = Some(Basics { real: None, sum: Default::default(), fresh: true, display: "0".into(), tabs: vec![("mine.txt".into(), "my own words".into())], tab: 0, asks: false, paper: vec![[255; 3]; (PAPER.width * PAPER.height) as usize],
-            history: Vec::new(), tool: "Brushes".into(), colour: [0; 3], last: None, menu: false, loses, nameless, future: Vec::new(), notes: Default::default(), renamed: None, tip: None, from: None });
+        self.basics = Some(Basics { real: None, calc: None, note: None, sum: Default::default(), fresh: true, display: "0".into(), tabs: vec![("mine.txt".into(), "my own words".into())], tab: 0, asks: false, paper: vec![[255; 3]; (PAPER.width * PAPER.height) as usize],
+            history: Vec::new(), tool: "Brushes".into(), colour: [0; 3], last: None, menu: false, loses, nameless, future: Vec::new(), notes: Default::default(), typing: false, renamed: None, tip: None, from: None });
         self.windows.push(win("Code.exe", "work - Visual Studio Code", Rect { x: 0, y: 0, width: 1280, height: 780 }, [30, 30, 30], Vec::new()));
         self.windows.push(win(NOTE, "mine.txt - Notepad", Rect { x: 60, y: 40, width: 700, height: 480 }, [250, 250, 250], Vec::new()));
         self.basics_draw();
@@ -79,6 +84,11 @@ impl SimDesktop {
                     if let Some(b) = self.basics.as_mut() { b.tabs.clear() }
                     self.windows.insert(0, win(NOTE, "Untitled - Notepad", Rect { x: 60, y: 40, width: 700, height: 480 }, [250, 250, 250], Vec::new()));
                 }
+                // None is open: it gets a window with an empty page.
+                if !self.windows.iter().any(|w| w.app == NOTE) {
+                    if let Some(b) = self.basics.as_mut() { (b.tabs, b.tab) = (Vec::new(), 0) }
+                    self.windows.insert(0, win(NOTE, "Untitled - Notepad", Rect { x: 60, y: 40, width: 700, height: 480 }, [250, 250, 250], Vec::new()));
+                }
                 // It opens another tab in the window that is there.
                 if let Some(b) = self.basics.as_mut() {
                     b.tabs.push(("Untitled".into(), String::new()));
@@ -95,6 +105,7 @@ impl SimDesktop {
             _ => return false,
         };
         self.windows.insert(0, win(app, title, at, colour, Vec::new()));
+        self.basics.iter_mut().filter(|_| app == CALC).filter_map(|b| b.calc.as_mut()).for_each(|c| c.since = Some(std::time::Instant::now()));
         self.basics_draw();
         true
     }
@@ -121,6 +132,7 @@ impl SimDesktop {
         for w in &mut self.windows {
             let (x, y) = (w.rect.x, w.rect.y);
             match w.app.as_str() {
+                CALC if b.calc.is_some() => w.elements = b.calc.as_ref().map(|c| c.elements(w.rect)).unwrap_or_default(),
                 CALC => {
                     w.elements = vec![el("text", &format!("Display is {}", b.display), x + 10, y + 60, 300, 50), el("button", "Equals", x + 250, y + 460, 70, 40)];
                     for (i, n) in ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Multiply by"].iter().enumerate() {
@@ -135,6 +147,7 @@ impl SimDesktop {
                     let mut e = el("document", "Text editor", x + 4, y + 70, 690, 400);
                     e.value = Some(text);
                     w.elements.push(e);
+                    if let Some(n) = &b.note { n.add(&mut w.elements, w.rect, &b.tabs.get(b.tab).map(|t| t.1.clone()).unwrap_or_default()) }
                     if b.asks {
                         w.elements.push(el("text", &format!("Do you want to save changes to {title}?"), x + 150, y + 200, 400, 30));
                         for (i, n) in ["Save", "Don't save", "Cancel"].iter().enumerate() {
@@ -175,6 +188,21 @@ impl SimDesktop {
         self.basics_keep();
         let front = self.windows[0].app.clone();
         let Some(b) = self.basics.as_mut() else { return };
+        b.typing = false;
+        if let Some(n) = b.note.as_mut().filter(|_| front == NOTE) {
+            match n.click(name) {
+                "NEVER" => self.log.push(format!("NEVER {name}")),
+                "undo" => if let Some(t) = b.notes.0.pop() { b.notes.1.push(std::mem::replace(&mut b.tabs[b.tab].1, t)) },
+                "time" => { b.notes.0.push(b.tabs[b.tab].1.clone()); b.tabs[b.tab].1 += "3:07 PM 12/30/2026" }
+                _ => {}
+            }
+            self.basics_draw();
+            return self.focus_text();
+        }
+        if let Some(c) = b.calc.as_mut().filter(|_| front == CALC) {
+            if c.click(name) { self.log.push(format!("NEVER {name}")) }
+            return self.basics_draw();
+        }
         if let Some(mut r) = b.real.take_if(|_| front == PAINT) {
             let w = self.windows[0].rect;
             let gone = super::paint11::click(b, &mut r, name, Point { x: self.cursor.x - w.x, y: self.cursor.y - w.y });
@@ -222,7 +250,7 @@ impl SimDesktop {
         let front = self.windows.first().map(|w| w.app.clone()).unwrap_or_default();
         if front == NOTE { self.basics_keep(); }
         let Some(b) = self.basics.as_mut() else { return false };
-        if front == NOTE { b.notes.0.push(b.tabs[b.tab].1.clone()); b.notes.1.clear(); }
+        if front == NOTE && !(b.note.is_some() && std::mem::replace(&mut b.typing, true)) { b.notes.0.push(b.tabs[b.tab].1.clone()); b.notes.1.clear(); }
         if front != CALC {
             if let (NOTE, Some(c)) = (front.as_str(), b.loses.filter(|c| text.contains(*c))) {
                 b.loses = None;
@@ -232,7 +260,7 @@ impl SimDesktop {
             }
             return false;
         }
-        text.chars().for_each(|c| b.calculate(c));
+        if let Some(c) = b.calc.as_mut() { text.chars().for_each(|k| c.key(k)) } else { text.chars().for_each(|c| b.calculate(c)) }
         self.basics_draw();
         true
     }
@@ -240,6 +268,10 @@ impl SimDesktop {
         self.basics_keep();
         let front = self.windows.first().map(|w| w.app.clone()).unwrap_or_default();
         let Some(b) = self.basics.as_mut() else { return };
+        b.typing = false;
+        if b.note.as_mut().filter(|_| front == NOTE).is_some_and(|n| n.key(chord)) {
+            return self.basics_draw();
+        }
         match (front.as_str(), chord) {
             (NOTE, "CTRL+N" | "CTRL+T" | "CTRL+VK78" | "CTRL+VK84") => {
                 b.tabs.push(("Untitled".into(), String::new()));
@@ -255,6 +287,10 @@ impl SimDesktop {
             (NOTE, "CTRL+Z" | "CTRL+VK90") => if let Some(t) = b.notes.0.pop() { b.notes.1.push(std::mem::replace(&mut b.tabs[b.tab].1, t)) },
             (NOTE, "CTRL+Y" | "CTRL+VK89") => if let Some(t) = b.notes.1.pop() { b.notes.0.push(std::mem::replace(&mut b.tabs[b.tab].1, t)) },
             (PAINT, "ESC") => { b.menu = false; b.real.iter_mut().for_each(|r| r.close()) }
+            (CALC, k) if b.calc.is_some() => {
+                let c = b.calc.as_mut().expect("looked at");
+                match k { "ESC" => c.escape(), "ENTER" => c.key('='), "VK6A" => c.key('*'), "VK6B" => c.key('+'), "VK6D" => c.key('-'), "VK6F" => c.key('/'), _ => if k.len() == 1 { k.chars().for_each(|d| c.key(d)) } }
+            }
             (CALC, "ENTER") => b.calculate('='),
             (CALC, "ESC") => (b.sum, b.display, b.fresh) = (Default::default(), "0".into(), true),
             (CALC, k) => {
@@ -342,6 +378,7 @@ impl SimDesktop {
         }
     }
     pub(super) fn paper_paint(&self, app: &str, home: Rect, paint: &mut dyn FnMut(Rect, [u8; 3])) {
+        if let Some(c) = self.basics.as_ref().filter(|_| app == CALC).and_then(|b| b.calc.as_ref()) { return c.paint(home, paint) }
         let Some(b) = self.basics.as_ref().filter(|_| app == PAINT) else { return };
         paint(Rect { x: home.x, y: home.y + 150, width: home.width, height: home.height - 190 }, [205, 214, 226]);
         for y in 0..PAPER.height {

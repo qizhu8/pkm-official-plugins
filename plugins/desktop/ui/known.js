@@ -62,7 +62,7 @@ const Known = (() => {
 
   // ---- on the right ----
   const head = (name, more, ...buttons) => el("div", { className: "dc-head" }, el("div", {}, el("h3", { textContent: name, dir: "auto" }), more ? el("span", { className: "pkm-muted", textContent: more, dir: "auto" }) : null), ...buttons);
-  const limit = () => Math.max(1, Math.round(Number($("learn-limit").value)) || 100), learn = async (app, o) => { await call("learn.start", { app, limit: limit(), mode: "own", ...o }); await follow(); };
+  const limit = () => Math.max(1, Math.round(Number($("learn-limit").value)) || 100), learn = async (app, o) => { const r = await call("learn.start", { app, limit: limit(), mode: "own", ...o }); await follow(r?.attempt); };
   const options = more => ({ size: "large", editing, changed: host.changed, edit: (n, c) => { editing = n ? { n: n.id, text: c?.text ?? null } : null; host.changed(); $("app").querySelector(".dc-in form input")?.focus(); },
     /** Only this one, for the credits in the field above. */
     learn: n => { const root = trees.find(r => n.id.startsWith(`${r.id}/`)); void does(() => learn(root.name, { want: [n.id.slice(root.id.length + 1)] }))(); },
@@ -172,7 +172,7 @@ const Known = (() => {
   }
   function show(which) { page = which; try { localStorage.setItem("pkm.desktop.known", page); } catch { /* as above */ } host.changed(); }
   /** Something began: it is what he sees now. */
-  async function follow() { adding = false; at = here = null; one = null; await refresh(); if (isRun(here)) { at = here; show("attempts"); } }
+  async function follow(id) { adding = false; at = null; here = id ?? null; one = null; await refresh(); if (isRun(here)) { at = here; show("attempts"); } }
   /** By right click, Shift+F10 or a long touch on an entry. A link only where this PKM can make one. */
   function entryMenu(row) {
     const id = row.dataset.key, a = tries.find(x => x.id === id), w = !a && !id.startsWith("job:") && where(id), link_ = PKM.copyLink ? [{ label: t("dc.tree.link"), icon: "link", run: () => PKM.copyLink({ page: "pkm.desktop", id }) }] : [], open = { label: t("dc.tree.openIt"), icon: "go-to-file", run: () => pick(id) };

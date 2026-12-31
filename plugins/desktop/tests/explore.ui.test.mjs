@@ -121,3 +121,16 @@ test("a program that was tried and of which nothing is known stands there, never
   assert.deepEqual(await view.locator("#known-list .dc-n").allInnerTexts(), ["Paint", "Tools", "Draw a line"], "with the way to it");
   assert.deepEqual(e.errors, []);
 });
+
+test("a run that is over after a moment stays on the page and says why", { timeout: 60_000 }, async t => {
+  const e = await shown(t, { lang: "zh-hans", width: 760, before: `window.learn = { possible: true, modes: ["own"], session: null, manuals: [] };` }), { view, page } = e, why = "it opened no new window: it is open already. Close it first, so that PKM touches nothing of yours.";
+  await e.tab("apps");
+  const over = { ...RUN, app: "notepad.exe", title: "Notepad", state: "failed", endedAt: AT + 4300, spent: 0, items: [], why };
+  // Paint is known and would be shown otherwise; the run is over before the page asks for the first time.
+  await page.evaluate(([a, b, c]) => { window.trees = [a]; window.tries = b; window.runsOf = c; window.started = { attempt: "learn:s", taskId: "t" }; }, [tree(PAINT), list(over), { "learn:s": { live: false, session: { ...over, say: known.sayOf(why) }, tree: null } }]);
+  await page.evaluate(() => { window.programs = m => m === "programs.find" ? { programs: [{ id: "n!App", name: "Notepad", exe: "notepad.exe" }], more: 0 } : { data: null }; });
+  await view.locator("#learn-app").fill("Notepad"); await view.locator("#which-0.on").waitFor(); await view.locator("#learn-app").press("Enter");
+  await view.locator("#learn-own").click();
+  await view.locator("#app .dc-state").waitFor();
+  assert.match(await view.locator("#app").innerText(), /Notepad[\s\S]*它已经开着。请先关掉/);
+});

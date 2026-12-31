@@ -31,6 +31,10 @@ pub const VK_DELETE: u16 = 0x2E;
 pub const VK_LWIN: u16 = 0x5B;
 pub const VK_APPS: u16 = 0x5D;
 pub const VK_F1: u16 = 0x70;
+/// Those of the number pad: they are the same on every keyboard layout, and work as shortcuts.
+pub const VK_ADD: u16 = 0x6B;
+pub const VK_SUBTRACT: u16 = 0x6D;
+pub const VK_OEM_PLUS: u16 = 0xBB;
 pub const VK_P: u16 = 0x50;
 pub const VK_L: u16 = 0x4C;
 
@@ -81,6 +85,9 @@ pub fn parse(name: &str) -> Option<Key> {
         "RIGHT" | "ARROWRIGHT" | "ARROW_RIGHT" => VK_RIGHT,
         "SPACE" | "SPACEBAR" => VK_SPACE,
         "CAPSLOCK" => VK_CAPITAL,
+        "PLUS" | "ADD" => VK_ADD,
+        "MINUS" | "SUBTRACT" => VK_SUBTRACT,
+        "EQUALS" => VK_OEM_PLUS,
         "PAUSE" => VK_PAUSE,
         "PRINTSCREEN" | "PRTSC" => VK_SNAPSHOT,
         "CONTEXTMENU" | "APPS" => VK_APPS,
