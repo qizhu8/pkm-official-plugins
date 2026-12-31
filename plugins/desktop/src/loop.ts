@@ -80,7 +80,7 @@ export class Loop {
   private readonly given: Record<string, string>;
   get taskId() { return this.task.id; }
 
-  constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { /** Empty until `picks` found one. */ app: string; goal: string; limits: LoopLimits; /** The task goes on without a manual where this one ends: nobody is asked, and what is left is handed over. `here`: its window is in front already. */ auto?: { here: boolean; /** He started it himself and sits there: a part that fails he may show. */ his?: boolean; /** For a part of a task in another program. */ inner?: true }; /** Other programs whose manuals can do a part. */ others?: Other[]; /** What it is called, when nothing is known of it yet: learned is what the task needs, while it is done. */ fresh?: string }, private readonly lang: Lang) { this.stage = new Stage(task); this.given = nowIs(lang); }
+  constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { /** Empty until `picks` found one. */ app: string; goal: string; limits: LoopLimits; /** The task goes on without a manual where this one ends: nobody is asked, and what is left is handed over. `here`: its window is in front already. */ auto?: { here: boolean; /** He started it himself and sits there: a part that fails he may show. */ his?: boolean; /** For a part of a task in another program. */ inner?: true }; /** Other programs whose manuals can do a part. */ others?: Other[]; /** What it is called, when nothing is known of it yet: learned is what the task needs, while it is done. */ fresh?: string }, private readonly lang: Lang) { this.stage = new Stage(task); this.stage.asksConsole = true; this.given = nowIs(lang); }
   private get w() { return words(this.lang).loop; }
   private note(what: string, more: Record<string, unknown> = {}) { this.log.push({ t: Date.now() - this.from, what, ...more }); }
 
@@ -432,7 +432,9 @@ export class Loop {
     // With a picture to go by there is nothing to divide.
     let d = this.divided ?? (this.file ? this.divided = { parts: [], cannot: [], look: [], odd: [], missed: [] } : await this.divide());
     // Not known is not the same as not there: looked at once, with what its buttons open.
-    if (d.cannot.length && !this.word && this.isOpen && await this.survey(d.look.slice(0, 4))) { this.note("looked again", { cannot: d.cannot }); d = await this.divide(); }
+    // Only behind those it named, and once more behind what came to light there; all of the window only when nobody goes on after this.
+    for (let n = 0; n < 2 && d.cannot.length && d.look.length && !this.word && this.isOpen; n++) { if (!(await this.survey(d.look.slice(0, 4), false))) break; this.note("looked again", { cannot: d.cannot, at: d.look }); d = await this.divide(); }
+    if (d.cannot.length && !this.o.auto && !this.word && this.isOpen && await this.survey(d.look.slice(0, 4))) { this.note("looked again", { cannot: d.cannot }); d = await this.divide(); }
     this.divided = d;
     const doubt = this.word ? null : this.doubt(d);
     if (doubt) {

@@ -8,6 +8,7 @@
   the original and the three stand beside each other with how alike they are. *As a pencil sketch* draws only that one.
 - **A program PKM has never seen draws at once**: it learns only what this drawing needs (one stroke, what makes it thicker, what fills), in a few seconds, and keeps it in the manual.
 - **How thick a line is, in words or px**: “a thick red line, below it a thinner one”, “3 px”. PKM measures once for each tool what its slider makes of a line, sets it, and looks whether it became that.
+- **A console inside a program** (Python, macros, a terminal pane) gets nothing typed into it unless you allow it for this task: what is typed there can do everything on your computer. PKM asks once and goes on with the buttons when you say no.
 - **Two programs in one task**: “Work out 18 % of 2,450 and write it in Notepad with today's date”.
 - **What fails you can show**: *Let me show you* at that part, and it goes on from there. *Keep in Automation* makes an Action of a task that went well. What you start meanwhile waits in line.
 - **PKM knows a program by what it is, not by its file's name.** A file that packs a viewer with one of your models is shown as that viewer ("eDrawings Viewer · opens your file") and uses the manual that is there. The file's own name goes to no model, to no web search, into no manual and into no Copy result; what it unpacks and starts is worked in, too.
@@ -16,6 +17,7 @@
 - **I'll show it** says how long to wait before you talk, lets you choose between several microphones, and has *Test* in its bar as well. Nothing of a test is recorded or kept.
 - **What exploring cannot learn stands in one line** at the end of a program: *Not by exploring · 6*. In it: what only you can do, such as signing in, what reaches outside of the program, and what PKM found
   no way for. You can show each of them; PKM never tries the first two by itself, not even to practise.
+- **A button that is only an icon** has the name its tip says, where the program tells it.
 - **A program in a new version**: when its manual goes with it to another folder, what was proven in the version before is marked *check again* at once.
 - **Drop a program on the dock** from the file list of VS Code, or as a path. Windows does not tell PKM where a file from its own Explorer is: then paste its path.
 - **Drawing is three Actions now**: *Get a picture* (its name, a file, the clipboard), *Draw a picture*, and *Compare a drawing, and mend it*. Use them in any Recipe; agents and tasks use the same

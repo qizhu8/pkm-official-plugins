@@ -333,6 +333,13 @@ fn role_name(id: i32) -> &'static str {
     NAMES.get((id - 50000).max(0) as usize).copied().unwrap_or("element")
 }
 
+/// Its name; a button that is only an icon may have none, then what its tip says.
+fn name_or_tip(name: windows::core::Result<windows::core::BSTR>, tip: impl Fn() -> windows::core::Result<windows::core::BSTR>) -> String {
+    let text = |t: windows::core::Result<windows::core::BSTR>| t.map(|n| n.to_string()).unwrap_or_default();
+    let name = text(name);
+    if name.trim().is_empty() { text(tip()).lines().next().unwrap_or("").trim().chars().take(80).collect() } else { name.chars().take(200).collect() }
+}
+
 fn current_element(e: &IUIAutomationElement) -> Element {
     unsafe {
         let password = e.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(false);
@@ -343,7 +350,7 @@ fn current_element(e: &IUIAutomationElement) -> Element {
         };
         Element {
             role: role.into(),
-            name: e.CurrentName().map(|n| n.to_string()).unwrap_or_default().chars().take(200).collect(),
+            name: name_or_tip(e.CurrentName(), || e.CurrentHelpText()),
             rect: e.CurrentBoundingRectangle().map(rect_of).unwrap_or_default(),
             enabled: e.CurrentIsEnabled().map(|b| b.as_bool()).unwrap_or(true),
             focused: e.CurrentHasKeyboardFocus().map(|b| b.as_bool()).unwrap_or(false),
@@ -396,7 +403,7 @@ fn cached_element(e: &IUIAutomationElement) -> Element {
     unsafe {
         Element {
             role: role_name(e.CachedControlType().map(|t| t.0).unwrap_or(0)).into(),
-            name: e.CachedName().map(|n| n.to_string()).unwrap_or_default().chars().take(200).collect(),
+            name: name_or_tip(e.CachedName(), || e.CachedHelpText()),
             rect: e.CachedBoundingRectangle().map(rect_of).unwrap_or_default(),
             enabled: e.CachedIsEnabled().map(|b| b.as_bool()).unwrap_or(true),
             focused: e.CachedHasKeyboardFocus().map(|b| b.as_bool()).unwrap_or(false),
@@ -414,7 +421,7 @@ fn tree(hwnd: HWND, max_nodes: usize, depth: usize) -> Vec<Node> {
     unsafe {
         let Ok(root) = uia.ElementFromHandle(hwnd) else { return Vec::new() };
         let Ok(request) = uia.CreateCacheRequest() else { return Vec::new() };
-        for id in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId,
+        for id in [UIA_NamePropertyId, UIA_HelpTextPropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId,
             UIA_HasKeyboardFocusPropertyId, UIA_IsPasswordPropertyId, UIA_AutomationIdPropertyId, UIA_ToggleToggleStatePropertyId,
             UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_SelectionItemIsSelectedPropertyId] {
             let _ = request.AddProperty(id);
@@ -1137,7 +1144,10 @@ impl Desktop for WinDesktop {
         unsafe {
             let root = uia.ElementFromHandle(hwnd).map_err(said)?;
             let (what, is) = if id.is_empty() { (UIA_NamePropertyId, name) } else { (UIA_AutomationIdPropertyId, id) };
-            let both = uia.CreateAndCondition(&uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(kind)).map_err(said)?, &uia.CreatePropertyCondition(what, &VARIANT::from(is)).map_err(said)?).map_err(said)?;
+            let mut which = uia.CreatePropertyCondition(what, &VARIANT::from(is)).map_err(said)?;
+            // Known by its tip only (`name_or_tip`).
+            if id.is_empty() { which = uia.CreateOrCondition(&which, &uia.CreatePropertyCondition(UIA_HelpTextPropertyId, &VARIANT::from(is)).map_err(said)?).map_err(said)?; }
+            let both = uia.CreateAndCondition(&uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(kind)).map_err(said)?, &which).map_err(said)?;
             let e = root.FindFirst(TreeScope_Descendants, &both).map_err(|_| "it is not in the window")?;
             if e.CurrentIsPassword().map_or(true, |p| p.as_bool()) || !e.CurrentIsEnabled().is_ok_and(|b| b.as_bool()) || e.CurrentIsOffscreen().is_ok_and(|b| b.as_bool()) {
                 return Err("it cannot be used now".into());
@@ -1204,7 +1214,7 @@ impl Desktop for WinDesktop {
                 let text = text.filter(|t| t.encode_utf16().count() < MOST as usize);
                 // An attribute that differs within the text comes as an object, not as a value.
                 let look = range.and_then(|r| LOOKS.iter().map(|a| r.GetAttributeValue(*a).ok().and_then(|v| said(&v))).collect::<Option<Vec<_>>>()).map(|v| v.join("|"));
-                crate::core::Text { role: role_name(e.CurrentControlType().map(|t| t.0).unwrap_or(0)).into(), name: e.CurrentName().map(|n| n.to_string()).unwrap_or_default().chars().take(200).collect(), rect: e.CurrentBoundingRectangle().map(rect_of).unwrap_or_default(), text, look }
+                crate::core::Text { role: role_name(e.CurrentControlType().map(|t| t.0).unwrap_or(0)).into(), name: e.CurrentName().map(|n| n.to_string()).unwrap_or_default().chars().take(200).collect(), rect: e.CurrentBoundingRectangle().map(rect_of).unwrap_or_default(), text, look, fixed: e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok().and_then(|p| p.CurrentIsReadOnly().ok()).map(|r| r.as_bool()) }
             }).collect())
         }
     }

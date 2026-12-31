@@ -7,6 +7,7 @@
 //   --minutes m     at most (10)                                              --model id    (claude-haiku-5.5)
 //   --manuals dir   what was learned is taken from there and kept there       --out dir     (.scratch-real/<program>-<time>)
 //   --ask main|stop what "he" answers when PKM asks: its main button, or Stop (main)
+//   --console yes  what is typed into a console of the program is allowed (no)
 //   --file path     put into his home first, as C:\<name>                     --lang en|zh-hans
 //   --nameless 1    its buttons say no name, as in a program that draws them itself
 // Out come, for each lane: result.txt (what it says, in words), timeline.txt (every model call, every action, every question, with times),
@@ -82,12 +83,16 @@ async function lane(n, ai) {
       if (card?.card === "grant" && !asked.has("grant")) { asked.add("grant"); say("asks", `${cut((card.rows ?? []).map(r => r.text).filter(Boolean).join(" / "), 500)} → Allow`); await links.at(-1).request("sim.physical", { kind: "card", card: "grant", button: "allow" }); }
       else if (a && !asked.has(a.id)) {
         asked.add(a.id);
-        // The same question for the third time: his answer does not help, and he would give up.
-        const n = (again.get(a.text) ?? 0) + 1; again.set(a.text, n);
-        const b = a.buttons.find(b => ask === "stop" || n > 2 ? b.id === "stop" : b.main) ?? a.buttons[n > 2 ? a.buttons.length - 1 : 0];
+        // When his answer does not help he takes the next one, and Stop last.
+        const n = again.get(a.text) ?? 0, order = [...a.buttons].sort((x, y) => (x.id === "stop") - (y.id === "stop") || !!y.main - !!x.main); again.set(a.text, n + 1);
+        const b = ask === "stop" ? a.buttons.find(b => b.id === "stop") ?? a.buttons[0] : order[Math.min(n, order.length - 1)];
         say("asks", `${cut(a.text, 300)} ${a.buttons.map(b => `[${b.label}]`).join(" ")} → ${b?.label}`);
         await picture(true); await call("trail.answer", { taskId: view.id, ask: a.id, button: b?.id });
-      } else if (view.confirm && !asked.has(view.confirm.id)) { asked.add(view.confirm.id); say("asks", `review: ${cut(JSON.stringify(view.confirm), 300)} → ${ask === "stop" ? "Stop" : "Go on"}`); await call("user.confirm", { taskId: view.id, confirmId: view.confirm.id, decision: ask === "stop" ? "stop" : "proceed" }); }
+      } else if (view.confirm && !asked.has(view.confirm.confirmId)) {
+        // A console may do everything: No is its main button, as for him.
+        const { confirmId, label = "" } = view.confirm, yes = ask !== "stop" && (!/console|控制台/i.test(label) || flags.console === "yes");
+        asked.add(confirmId); say("asks", `review: ${cut(JSON.stringify(view.confirm), 300)} → ${yes ? "Go on" : "Stop"}`); await call("user.confirm", { taskId: view.id, confirmId, decision: yes ? "proceed" : "stop" });
+      }
       // What the task may use is used up; at --credits it ends in any case.
       else if (view.request?.type === "more" && ask !== "stop" && !asked.has(view.request.id)) { asked.add(view.request.id); say("asks", `${view.request.why} used up (${view.request.n}) → Keep going`); await call("user.answer", { taskId: view.id, requestId: view.request.id, action: "keep" }); }
       // Only he could do that, and he is not there.

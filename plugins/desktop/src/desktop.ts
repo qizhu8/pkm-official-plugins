@@ -236,6 +236,8 @@ export interface Timing {
   recheckMs?: number;
   /** How long PKM waits for something to change after an action. */
   changeMs?: number;
+  /** So long a small window that tells nothing may be the picture a program shows while it starts. */
+  splashMs?: number;
   /** Off: the task begins with whatever is in front (tests of the app limit). */
   bring?: boolean;
   /** One minute of the settings and of a session. */
@@ -1623,7 +1625,7 @@ export class DesktopTask {
       if (!(await this.myTurn())) return this.final ? { status: "paused", results: [], reason: "the task ended" } : finish({ status: "paused", results: [], reason: `the task is ${this.record.state}. NOTHING WAS SENT` });
       if (!(await asItWas())) return finish(changedMeanwhile(approved));
       if (judged) await this.link.request("change.mark", {}, 10_000).catch(() => undefined);
-      r = await this.link.request<any>("act", { actions: resolved.actions, speed: this.record.speed }, 120_000)
+      r = await this.acts<any>({ actions: resolved.actions, speed: this.record.speed }, 120_000)
         .catch((e: Error) => ({ status: "failed", results: null, reason: e.message }));
       if (r.status !== "interrupted" && !(r.status === "paused" && r.reason === "paused")) break;
       const at = (r.results ?? []).findIndex((x: { status: string }) => x.status !== "done");
@@ -1659,6 +1661,7 @@ export class DesktopTask {
       return { status: "failed", results: [], reason: "the task ended" };
     }
     if (r.status === "completed") this.blocked = 0;
+    if (r.status === "completed" && actions.at(-1)?.type === "open" && !(actions.at(-1) as { target?: string }).target) await this.started();
     const result: ActV2Result = { status: r.status, results: r.results ?? [], reason: r.reason ?? undefined, ...(r.handoff ? { handoff: r.handoff } : {}) };
     if (result.status === "handoff") {
       const kind = String(r.handoff?.kind ?? ""), window = r.handoff?.window ?? (await this.inFront())?.window;
@@ -1682,6 +1685,19 @@ export class DesktopTask {
     return finish(back);
   }
 
+  /**
+   * A program that was started may show a picture of itself first: a small window that tells nothing. It is no program without names, and nothing is tried in
+   * it: PKM waits until another window is there, or this one says something. One that stays as it is after that is what it seems to be.
+   */
+  private async started() {
+    const all = this.screens, [w, h] = [Math.max(800, ...all.map(s => s.width)), Math.max(600, ...all.map(s => s.height))];
+    for (const end = Date.now() + (this.timing.splashMs ?? 20_000); Date.now() < end && !this.final; await new Promise(r => setTimeout(r, 300))) {
+      const at = (await this.link.request<{ window?: number[] }>("texts", {}, 5000).catch(() => null))?.window ?? [];
+      if (!(at[2] > 0) || at[2] > w * .5 || at[3] > h * .5) return;
+      const nodes = await this.elements().catch(() => []);
+      if (nodes.filter(n => n.name.trim() && !/^(window|title bar|image|text)$/.test(n.role) && !/^(system|minimize|maximize|close|系统|最小化|最大化|关闭)$/i.test(n.name.trim())).length > 1) return;
+    }
+  }
   /** Typed and read back, word for word: it stands there, or stood there. */
   readonly stood: string[] = [];
   /** The first place that could not be used, with all that explains it. */
@@ -1958,12 +1974,36 @@ export class DesktopTask {
   }
 
   /** Show the review (overlay card + task state) and wait for the decision. */
-  private async confirm(v: Review, actions: Array<Record<string, unknown>>, pointers: number[]): Promise<{ decision: "proceed" | "stop"; by: string }> {
+  /** Consoles inside programs: by program, what he said. For this task only. */
+  private readonly consoles = new Map<string, boolean>();
+  /**
+   * Actions for the helper. It types into no console (core/console.rs), for what is typed there runs and can do all he can; then he is asked, once for each
+   * program and task, and No is what counts when he says nothing. After his Yes it goes on with the action that was refused; nothing before it is done again.
+   */
+  async acts<T extends { status: string; reason?: string; results?: Array<Record<string, unknown>> | null }>(p: { actions: Array<Record<string, unknown>> } & Record<string, unknown>, ms: number, asks = true): Promise<T> {
+    const r = await this.link.request<T>("act", p, ms), m = r.status === "denied" ? /^CONSOLE: (.*?): (.*)$/s.exec(r.reason ?? "") : null;
+    if (!m) return r;
+    const [, app, name] = m, key = app.toLowerCase(), w = words(this.lang).console, title = this.record.appNames?.[key] ?? app.replace(/\.exe$/i, ""), at = (r.results ?? []).findIndex(x => x.status !== "done");
+    let yes = this.consoles.get(key);
+    if (yes === undefined && asks && !this.final) {
+      const said = await this.confirm({ level: "approve", kind: "unknown", label: fill(w.ask, { app: title }), why: fill(w.why, { name: name === "console" ? w.name : name }), console: true }, [], []);
+      // His hand came in between: that is no answer.
+      if (said.by === "user:takeover" || said.by === "user:lock") return { ...r, status: "interrupted", reason: "the user paused before it ran" };
+      this.consoles.set(key, yes = said.decision === "proceed");
+      if (yes) await this.link.request("console.allow", { app }, 5000);
+    }
+    if (!yes) return { ...r, reason: "the user does not want anything typed into a console of this program: it can do everything they can. Use its buttons, menus and fields; if it cannot be done so, say that" };
+    if (this.final || !(await this.myTurn())) return { ...r, status: "paused", reason: "the task ended" };
+    const rest = await this.link.request<T>("act", { ...p, actions: p.actions.slice(Math.max(0, at)) }, ms);
+    return { ...rest, results: [...(r.results ?? []).slice(0, Math.max(0, at)), ...(rest.results ?? [])] };
+  }
+
+  private async confirm(v: Review & { console?: true }, actions: Array<Record<string, unknown>>, pointers: number[]): Promise<{ decision: "proceed" | "stop"; by: string }> {
     if (this.final) return { decision: "stop", by: "end" };
     const w = words(this.lang);
     const confirmId = `c${randomUUID().slice(0, 8)}`;
     const label = w.sensitive[v.kind ?? "unknown"] ?? v.kind ?? "";
-    const wait = this.timing.approveTimeoutMs ?? this.settings.waitMinutes * 60_000, title = (l: Lang) => { const t = words(l), what = v.label ?? t.sensitive[v.kind ?? "unknown"] ?? ""; return v.open ? fill(t.openReview, { what }) : fill(t.approveTitle, { label: t.sensitive[v.kind ?? "unknown"] ?? "" }); };
+    const wait = this.timing.approveTimeoutMs ?? this.settings.waitMinutes * 60_000, title = (l: Lang) => { const t = words(l), what = v.label ?? t.sensitive[v.kind ?? "unknown"] ?? ""; return v.console ? what : v.open ? fill(t.openReview, { what }) : fill(t.approveTitle, { label: t.sensitive[v.kind ?? "unknown"] ?? "" }); };
     const target = pointers.length ? actions[pointers[pointers.length - 1]] : null;
     const view: ConfirmView = { confirmId, kind: v.level as ConfirmKind, sensitive: v.kind ?? "unknown", label: v.label ?? label, why: v.why };
     const decided = new Promise<{ decision: "proceed" | "stop"; by: string }>(resolve => { this.confirmDecision = resolve; });
@@ -1972,8 +2012,8 @@ export class DesktopTask {
     this.reviewing = asked;
     this.setState("confirm", { confirm: view });
     await this.link.request("card", { card: confirmId, kind: v.level, copy: w.copy, copied: w.copied, caption: w.ask.feature, title: title(this.lang),
-      rows: [...(v.open || !v.label ? [] : [{ style: "text", text: v.label }]), ...(v.why ? [{ style: "note", text: v.why }] : [])],
-      buttons: [{ id: "proceed", label: w.allowOnce, primary: true }, { id: "stop", label: w.deny }],
+      rows: [...(v.open || v.console || !v.label ? [] : [{ style: "text", text: v.label }]), ...(v.why ? [{ style: "note", text: v.why }] : [])],
+      buttons: v.console ? [{ id: "stop", label: w.console.no, primary: true }, { id: "proceed", label: w.console.yes }] : [{ id: "proceed", label: w.allowOnce, primary: true }, { id: "stop", label: w.deny }],
       ...(target ? { near: { x: target.x, y: target.y } } : {}) }).catch(() => undefined);
     await this.link.request("overlay", { state: "confirm" }).catch(() => undefined);
     this.calls.waits(confirmId, asked.type === "answer" ? asked.question : "", asked.askedAt);
@@ -1991,7 +2031,8 @@ export class DesktopTask {
     await this.link.request("card.hide", { card: confirmId }).catch(() => undefined);
     this.record.confirm = null;
     if (this.record.state === "confirm") {
-      if (d.decision === "proceed") {
+      // Without the console it goes on in another way.
+      if (d.decision === "proceed" || v.console && !/^user:(takeover|lock)$/.test(d.by)) {
         await this.link.request("overlay", { state: "working" }).catch(() => undefined);
         this.goOn("");
       } else {

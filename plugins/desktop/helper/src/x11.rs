@@ -447,6 +447,14 @@ impl Desktop for X11Desktop {
     fn field_text(&self) -> Option<String> {
         self.with_keyboard().and_then(|(bus, a, _)| bus.whole_text(&a))
     }
+    fn texts(&self) -> Option<Vec<crate::core::Text>> {
+        let (all, front) = self.in_front()?;
+        if !self.may(&all, &front) || self.reads.is_mute(&self.info(&all, &front)) {
+            return None;
+        }
+        let bus = self.bus()?;
+        self.frame(&bus, &front).map(|(f, by)| bus.texts(&f, by))
+    }
     fn ui_tree(&self, max: usize, depth: usize) -> Option<Vec<Node>> {
         let (all, front) = self.in_front()?;
         if !self.may(&all, &front) {
@@ -471,8 +479,11 @@ impl Desktop for X11Desktop {
     fn about(&self, pid: u32) -> Option<Value> {
         let all = self.all();
         let exe = self.app(all.iter().find(|w| w.pid == pid)?);
-        let l = self.listed.iter().find(|l| l.exe.eq_ignore_ascii_case(&exe));
-        Some(json!({ "exe": exe, "path": format!("{FOLDER}{exe}"), "product": l.map_or(exe.trim_end_matches(".exe"), |l| &l.name), "version": l.map_or("", |l| &l.version) }))
+        Some(self.about_file(&format!("{FOLDER}{exe}")).unwrap_or_else(|| json!({ "exe": exe, "path": format!("{FOLDER}{exe}") })))
+    }
+    fn about_file(&self, path: &str) -> Option<Value> {
+        let l = self.listed.iter().find(|l| path.eq_ignore_ascii_case(&format!("{FOLDER}{}", l.exe)))?;
+        Some(json!({ "exe": l.exe, "path": path, "product": l.name, "version": l.version }))
     }
     fn programs(&self) -> Vec<Program> {
         self.listed.iter().map(|l| { let path = format!("{FOLDER}{}", l.exe); Program { id: path.clone(), name: l.name.clone(), exe: l.exe.clone(), path, store: false } }).collect()
@@ -539,7 +550,9 @@ impl Desktop for X11Desktop {
             return Ok(());
         }
         self.tell(window as u32, self.atoms._NET_ACTIVE_WINDOW, [2, 0, 0, 0, 0]);
-        if self.until(1000, || self.active() == Some(window as u32)) { Ok(()) } else { Err(format!("the window manager did not bring {} to the front", self.text_of(window))) }
+        // A dialog of it that has to be answered first keeps the keyboard, as on Windows: it is its program that is in front.
+        let there = || self.active() == Some(window as u32) || self.in_front().is_some_and(|(all, w)| Self::outermost(&all, &w) as isize == window);
+        if self.until(1000, there) { Ok(()) } else { Err(format!("the window manager did not bring {} to the front", self.text_of(window))) }
     }
     fn start(&mut self, file: &str, argument: Option<&str>) -> Result<(), String> {
         let name = file.rsplit('\\').next().unwrap_or("");

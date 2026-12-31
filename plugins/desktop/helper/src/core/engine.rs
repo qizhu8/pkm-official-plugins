@@ -51,6 +51,8 @@ pub struct Context<'a> {
     pub allowed: &'a [String],
     /// The task's app limit: executables it may use (empty: any that is not blocked).
     pub only: &'a [String],
+    /// Programs in whose consoles the user lets this task type.
+    pub consoles: &'a [String],
     pub interrupt: &'a Interrupt,
     pub map: Mapping,
     /// The screens when the agent last looked. Once they changed, no point it knows is right any more.
@@ -335,6 +337,16 @@ impl Run<'_, '_> {
         Ok(window)
     }
 
+    /// What is typed into a console runs: only where the user has allowed it for this task.
+    fn console_ok(&self) -> Result<(), Halt> {
+        let app = self.desktop.foreground().app;
+        if self.ctx.consoles.iter().any(|a| a.eq_ignore_ascii_case(&app)) {
+            return Ok(());
+        }
+        let Some(name) = self.desktop.focused().filter(|e| !e.password).and_then(|e| super::console::is(&e, self.desktop.field_text().as_deref())) else { return Ok(()) };
+        Err(Halt::Outside(format!("CONSOLE: {app}: {name}")))
+    }
+
     /// Before a pointer action: PKM's own panel must not be where it goes.
     fn clear_the_way(&self, a: &Value) -> Result<(), Halt> {
         let path = a["path"].as_array().map(Vec::as_slice).unwrap_or(std::slice::from_ref(a));
@@ -584,8 +596,12 @@ impl Run<'_, '_> {
                 if there.as_ref().is_some_and(|e| e.password) {
                     return Err(Halt::Handoff("password".into(), "this is a password field: please type it yourself".into(), Some(self.desktop.window_at(p))));
                 }
-                (self.ctx.on_target)(there.map(|e| e.rect).filter(|r| r.width > 0 && r.width < 2000));
+                (self.ctx.on_target)(there.as_ref().map(|e| e.rect).filter(|r| r.width > 0 && r.width < 2000));
                 let text = (kind == "fill_name").then(|| a["text"].as_str().unwrap_or(""));
+                let app = self.desktop.window_at(p).app;
+                if let Some(name) = there.as_ref().filter(|_| text.is_some() && !self.ctx.consoles.iter().any(|a| a.eq_ignore_ascii_case(&app))).and_then(|e| super::console::is(e, None)) {
+                    return Err(Halt::Outside(format!("CONSOLE: {app}: {name}")));
+                }
                 self.sent = true;
                 let is = self.desktop.by_name(p, text);
                 (self.ctx.on_target)(None);
@@ -633,6 +649,7 @@ impl Run<'_, '_> {
             }
             "type" => {
                 let mut seen = self.keyboard_ok(true)?;
+                self.console_ok()?;
                 let text = a["text"].as_str().unwrap_or("");
                 let was = self.desktop.field_text();
                 let exact = a["exact"] == true;
@@ -673,6 +690,9 @@ impl Run<'_, '_> {
                 // Start opens over any window; PKM does nothing in the one below it.
                 let start = keys::opens_start(&chord) && self.held_keys.is_empty();
                 let mut seen = if start { self.desktop.foreground() } else { self.keyboard_ok(typing)? };
+                if !super::console::harmless(&chord) {
+                    self.console_ok()?;
+                }
                 (self.ctx.on_act)(Act::Keys(keys::caps(&names)), 0);
                 // A letter alone is a shortcut of the program, not the beginning of a word.
                 if let [only] = chord[..] {
@@ -999,7 +1019,7 @@ mod tests {
 
     fn ctx<'a>(interrupt: &'a Interrupt, blocked: &'a [String]) -> Context<'a> {
         static ONE: std::sync::OnceLock<Vec<Monitor>> = std::sync::OnceLock::new();
-        Context { speed: Speed::Fast, pace: Pace::default(), pause: &|_| {}, blocked, allowed: &[], only: &[], interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
+        Context { speed: Speed::Fast, pace: Pace::default(), pause: &|_| {}, blocked, allowed: &[], only: &[], consoles: &[], interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
             point: &|_| 0, on_drag: &|_| {}, on_act: &|_, _| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, kin: &|_| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
     }
 
@@ -1074,6 +1094,26 @@ mod tests {
         d.show_password_dialog();
         let field = d.element_center("Password");
         assert_eq!(run(&mut d, &[at("fill_name", field, json!({ "text": "secret" }))], &ctx(&i, &[])).status, "handoff");
+    }
+
+    #[test]
+    fn a_console_in_a_program_gets_no_keys_unless_the_user_lets_it() {
+        let i = Interrupt::default();
+        let mut d = scene();
+        d.show_console();
+        let c = ctx(&i, &[]);
+        let go = |d: &mut SimDesktop, a: Value, c: &Context| run(d, &[a], c);
+        let at = d.element_center("Python Console");
+        assert_eq!(go(&mut d, json!({ "type": "click", "x": at.x, "y": at.y }), &c).status, "completed");
+        for a in [json!({ "type": "type", "text": "rm -r x" }), json!({ "type": "keypress", "keys": ["ENTER"] }), json!({ "type": "keypress", "keys": ["CTRL", "V"] }), json!({ "type": "keypress", "keys": ["a"] }), json!({ "type": "fill_name", "x": at.x, "y": at.y, "text": "ls" })] {
+            let out = go(&mut d, a.clone(), &c);
+            assert_eq!((out.status, out.reason.as_deref()), ("denied", Some("CONSOLE: cad.exe: Python Console")), "{a}");
+            assert_eq!(out.results[0]["sent"], false, "{a}");
+        }
+        assert_eq!(go(&mut d, json!({ "type": "keypress", "keys": ["ESC"] }), &c).status, "completed");
+        let (other, here) = (["notepad.exe".to_string()], ["CAD.EXE".to_string()]);
+        assert_eq!(go(&mut d, json!({ "type": "type", "text": "ls" }), &Context { consoles: &other, ..ctx(&i, &[]) }).status, "denied", "one program is not all of them");
+        assert_eq!(go(&mut d, json!({ "type": "type", "text": "ls" }), &Context { consoles: &here, ..ctx(&i, &[]) }).status, "completed");
     }
 
     #[test]
