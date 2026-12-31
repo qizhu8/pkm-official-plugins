@@ -8,6 +8,7 @@
 //   --manuals dir   what was learned is taken from there and kept there       --out dir     (.scratch-real/<program>-<time>)
 //   --ask main|stop what "he" answers when PKM asks: its main button, or Stop (main)
 //   --file path     put into his home first, as C:\<name>                     --lang en|zh-hans
+//   --nameless 1    its buttons say no name, as in a program that draws them itself
 // Out come, for each lane: result.txt (what it says, in words), timeline.txt (every model call, every action, every question, with times),
 // pictures/<seconds>.jpg of the whole screen whenever it changed, home/ (the files the program saved), and what "Copy result" gives.
 import fs from "node:fs";
@@ -37,7 +38,7 @@ async function lane(n, ai) {
   const out = Number(lanes) > 1 ? path.join(root, String(n)) : root, from = Date.now(), at = () => (Date.now() - from) / 1000;
   fs.mkdirSync(path.join(out, "pictures"), { recursive: true });
   const say = (kind, text) => { const line = `${at().toFixed(1).padStart(6)} s  ${kind.padEnd(8)} ${text}`; fs.appendFileSync(path.join(out, "timeline.txt"), `${line}\n`); if (Number(lanes) === 1) console.log(line.slice(0, 220)); };
-  const display = await openDisplay({ programs: [name] }), ends = [async () => { fs.writeFileSync(path.join(out, "display.log"), display.log()); await display.close(); }];
+  const display = await openDisplay({ programs: [name], nameless: !!flags.nameless }), ends = [async () => { fs.writeFileSync(path.join(out, "display.log"), display.log()); await display.close(); }];
   try {
     if (flags.file) fs.copyFileSync(flags.file, path.join(display.home, path.basename(flags.file)));
     // A second helper only looks: its pictures change nothing for the one that works.
