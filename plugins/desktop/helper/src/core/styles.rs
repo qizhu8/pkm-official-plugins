@@ -35,6 +35,9 @@ fn kin(want: [f32; 3], has: [f32; 3]) -> f32 {
     let strong = |c: [f32; 3]| c[1].hypot(c[2]);
     let (a, b) = (strong(want), strong(has));
     let pale = if b < 0.06 && a > 0.05 { (a - 0.02).powi(2) * 6.0 } else { 0.0 };
+    // Teal is no blue, however near its numbers are; and what is hardly coloured gets no strong colour.
+    let same = if a > 0.02 && b > 0.02 { (want[1] * has[1] + want[2] * has[2]) / (a * b) } else { 1.0 };
+    let pale = pale + ((1.0 - same) * b * 2.2).powi(2) + (b - a * 2.0 - 0.05).max(0.0).powi(2) * 2.0;
     (want[0] - has[0]).powi(2) * 0.9 + (want[1] - has[1]).powi(2) * 2.2 + (want[2] - has[2]).powi(2) * 1.6 + pale
 }
 
@@ -186,6 +189,23 @@ pub fn strange(want: &Pic, seen: &Pic, palette: &[Rgb]) -> Option<super::Rect> {
     Some(super::Rect { x: l as i32, y: t as i32, width: (r - l) as i32, height: (u - t) as i32 })
 }
 
+/// Lines that nobody drew, from the end of a stroke to the start of the next one: this program took the two for one, as it was too fast for it. `all` is what
+/// was sent, in its order, `seen` the paper.
+pub fn joins(all: &[Stroke], palette: &[Rgb], pens: &[i32], seen: &Pic) -> Vec<Stroke> {
+    let mut meant = Pic::new(seen.w, seen.h, vec![[255; 3]; seen.w * seen.h]);
+    draws(&mut meant, palette, pens, all);
+    let dark = |p: &Pic, (x, y): (i32, i32)| x >= 0 && y >= 0 && (x as usize) < p.w && (y as usize) < p.h && p.px[y as usize * p.w + x as usize].iter().all(|v| *v < 215);
+    all.windows(2).filter(|s| s[0].colour == s[1].colour && s[0].pen == s[1].pen).filter_map(|s| {
+        let (a, b) = (*s[0].points.last()?, s[1].points[0]);
+        let n = (b.0 - a.0).abs().max((b.1 - a.1).abs());
+        if n < 14 { return None; }
+        let on: Vec<(i32, i32)> = (4..n - 3).map(|i| (a.0 + (b.0 - a.0) * i / n, a.1 + (b.1 - a.1) * i / n)).filter(|p| !dark(&meant, *p)).collect();
+        // One pixel beside it is it, too: each program rounds in its own way.
+        let there = on.iter().filter(|p| (-1..=1).any(|d| dark(seen, (p.0 + d, p.1)) || dark(seen, (p.0, p.1 + d)))).count();
+        (on.len() >= 6 && there * 10 >= on.len() * 9).then(|| Stroke { colour: s[0].colour, pen: s[0].pen, points: vec![a, b] })
+    }).collect()
+}
+
 /// Whether mixing dots makes it more like the picture than its nearest colours do, in the time there is (`most` movements): with a photo it does, with an even
 /// picture or in a few seconds it does not. Both are tried without the program.
 pub fn mixing(pic: &Pic, lit: &Pic, plain: &Painter, seen: &Pic, most: usize) -> bool {
@@ -203,8 +223,8 @@ pub fn mixing(pic: &Pic, lit: &Pic, plain: &Painter, seen: &Pic, most: usize) ->
     let (mut b, mut left) = (seen.clone(), most);
     for _ in 0..5 { let s = plain.next(pic, &b, left * 4 / 10); if s.is_empty() { break; } draw(&mut b, &s, &mut left); }
     let (mixed, plain) = ((art::likeness(pic, &a), off(pic, &a)), (art::likeness(pic, &b), off(pic, &b)));
-    // Nearer in its colours from some distance, and nothing of the forms is lost for it.
-    mixed.0 > plain.0 || mixed.0 > plain.0 * 0.92 && mixed.1 < plain.1
+    // Nearer in its colours from some distance; the forms it lacks yet come with what `better` does afterwards.
+    mixed.0 > plain.0 || mixed.0 > plain.0 * 0.85 && mixed.1 < plain.1
 }
 
 /// The map of what is still wrong, turned into strokes: seen from some distance (`seen` against `want`, both a little blurred), a dot goes where it makes
@@ -436,6 +456,16 @@ mod tests {
         assert!(at.x <= 164 && at.y <= 24 && at.x + at.width >= 212 && at.y + at.height >= 38 && at.width < 90 && at.height < 60, "{at:?}");
     }
     #[test]
+    fn strokes_that_ran_together_are_found_and_others_are_not() {
+        let s = |a: (i32, i32), b: (i32, i32)| Stroke { colour: 0, pen: Some(0), points: vec![a, b] };
+        let all = [s((10, 10), (60, 14)), s((100, 80), (150, 82)), s((152, 84), (190, 90)), s((20, 120), (90, 125))];
+        let mut seen = Pic::new(240, 180, vec![[255; 3]; 240 * 180]);
+        draws(&mut seen, &PALETTE, &[1], &all);
+        assert!(joins(&all, &PALETTE, &[1], &seen).is_empty());
+        draws(&mut seen, &PALETTE, &[1], &[s((60, 14), (100, 80))]);
+        assert_eq!(joins(&all, &PALETTE, &[1], &seen).iter().map(|s| s.points.clone()).collect::<Vec<_>>(), [vec![(60, 14), (100, 80)]]);
+    }
+    #[test]
     fn a_poster_has_few_colours_no_specks_and_skin_is_not_grey() {
         let pic = scene();
         let p = poster(&lit(&pic, 1.5, 0.45), &PALETTE, 10);
@@ -459,7 +489,8 @@ mod tests {
         let pic = Pic::new(w, h, raw[at + 1..].chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect());
         let pens: Vec<i32> = var("PENS", "1,3,5,9,19,32").split(',').map(|p| p.parse().unwrap()).collect();
         let most: usize = var("MOST", "60000").parse().unwrap();
-        let palette: Vec<Rgb> = match std::env::var("PALETTE") { Ok(n) => art::palette(&pic, n.parse().unwrap()), _ => PALETTE.to_vec() };
+        const PLAIN: [Rgb; 20] = [[0, 0, 0], [128, 128, 128], [255, 0, 0], [255, 128, 0], [255, 255, 0], [0, 255, 0], [0, 255, 255], [0, 0, 255], [255, 0, 255], [255, 128, 128], [128, 255, 128], [255, 255, 255], [192, 192, 192], [128, 0, 0], [128, 64, 0], [128, 128, 0], [0, 128, 0], [0, 128, 128], [0, 0, 128], [128, 128, 255]];
+        let palette: Vec<Rgb> = match std::env::var("PALETTE") { Ok(n) if n == "plain" => PLAIN.to_vec(), Ok(n) => art::palette(&pic, n.parse().unwrap()), _ => PALETTE.to_vec() };
         let save = |name: &str, p: &Pic| std::fs::write(format!("{}/{name}.ppm", var("OUT", ".")), [format!("P6 {} {} 255\n", p.w, p.h).into_bytes(), p.px.as_flattened().to_vec()].concat()).unwrap();
         let bright = lit(&pic, 1.25, 0.45);
         let ground = bright.blurred(4);

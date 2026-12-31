@@ -14,6 +14,7 @@
  * (request.ts): while it waits, nothing is sent to the desktop and nothing is looked at, here and in the helper. Everything the agent did is kept as text (no pixels) in the
  * task record and the plugin's audit entries; frames exist only as memory-only blobs while a model looks at them.
  */
+import { forgetOpen, hiddenNames } from "./mask.js";
 import type { BlobRef, PluginContext } from "@pkm/sdk";
 import { checkParamsV2, type ActionV2, type ActV2Result, type ConfirmKind, type Expectation, type SensitiveKind, type UiTree } from "@pkm/sdk/contracts/computer-v2";
 import { randomUUID } from "node:crypto";
@@ -624,8 +625,9 @@ export class DesktopTask {
     if (d.word) await this.chose?.(d.word);
     if (this.final) return false;
     const given = this.record.ways?.only ?? [];
+    forgetOpen();
     const begun = await this.link.request<{ only?: number; ways?: number }>("session.begin", { blocked: this.settings.blockedApps, allowed: this.settings.allowedApps, only: limit, ...(given.length ? { ways: given } : {}), ...(this.programs ? { programs: this.programs } : {}),
-      speed: this.settings.speed, title: this.record.goal.slice(0, 2000), continues: this.settings.continueByItself, labels: overlayLabels(this.lang), places: this.around.places ?? {}, ...(this.around.pace ? { pace: this.around.pace } : {}), ...(d.screen ? { screen: d.screen } : {}) });
+      speed: this.settings.speed, title: this.record.goal.slice(0, 2000), hidden: hiddenNames(), continues: this.settings.continueByItself, labels: overlayLabels(this.lang), places: this.around.places ?? {}, ...(this.around.pace ? { pace: this.around.pace } : {}), ...(d.screen ? { screen: d.screen } : {}) });
     if ((begun?.only ?? 0) !== limit.length) {
       await this.end("failed", "the desktop helper does not enforce the app limit you were shown; reinstall Desktop Control");
       return false;
