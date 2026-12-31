@@ -291,7 +291,8 @@ export class Explorer {
     };
     const kindOf = new Map<string, string>();
     /** What goes wrong with one control is left to the closer look; it is not the end of the round. */
-    const safe = async (act: () => Promise<unknown>, of: string) => { try { await this.held(act); } catch (e) { if (e instanceof Halt || e instanceof Interrupted || e instanceof Limit || this.task.final) throw e; this.note("left for later", { of, why: (e as Error).message }); await this.held(() => stage.home()).catch(() => undefined); } };
+    this.number = kind === "number";
+    const safe = async (act: () => Promise<unknown>, of: string) => { try { await this.held(act); } catch (e) { if (e instanceof Halt || e instanceof Interrupted || e instanceof Limit || this.task.final) throw e; this.note("left for later", { of, why: (e as Error).message }); await this.held(() => stage.home()).catch(() => undefined); } if (kind !== "number") await this.based(); };
     const fits = (k: string) => { const t = stage.things.find(x => x.k === k); return !!t && quick(t); };
     const ask = (use: Thing[]) => { const parts: Thing[][] = [];
       // A group stays together: its controls are one function more often than not.
@@ -504,7 +505,11 @@ export class Explorer {
   /** Nothing was tried meanwhile: only the model worked. */
   private alone = 0;
   private now = { n: 1, of: 1 };
+  /** Nothing more is learned until its window is as it was at the start. */
+  private async based() { if (!this.number && !(await this.held(() => this.stage.asAtStart())) && !(await this.held(() => this.fresh()))) throw new Lost(this.stage.flat ? "text" : "paper", "it could not be made as it was again"); }
+  private number = false;
   private async attempt(plan: Plan) {
+    await this.based();
     const tried = await this.held(async () => {
       // One paper for the whole run: cleaned in place, a new one only when that does not work.
       if (!(await this.stage.ready(plan)) && !(await this.strokes?.clean() && await this.stage.ready(plan)) && !(await this.fresh())) throw new Lost(this.stage.flat ? "text" : "paper", "it could not be made empty again");
@@ -555,6 +560,8 @@ export class Explorer {
         if (!(await this.task.myTurn())) throw new Halt("the task is over");
       }
     }
+    // That its window opened shows that it opens, not that what the name says was done.
+    if (tried.verdict === "proven" && "opens" in plan.check && tried.measured?.window && !/^(open|show|see|view|打开|显示|查看)/i.test(i.name.trim()) && !related(i.name, tried.saw)) tried = { ...tried, verdict: "not-seen", why: `only this was seen: ${tried.saw}`, say: { is: "notSure", name: i.name } };
     this.task.stepEnds(step, tried.verdict === "proven" ? undefined : tried.why ?? tried.saw);
     return this.record(plan, i, tried);
   }

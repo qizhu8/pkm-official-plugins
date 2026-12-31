@@ -86,7 +86,7 @@ export class Sweep {
     for (const t of now) {
       if (t === d) continue;
       const x = old.get(sign(t)) ?? place(t);
-      if (!x) { if (t.name && !this.stage.covers(t, t) && !/\d/.test(t.name)) opened.push(t.name); continue; }
+      if (!x) { if (/\p{L}{2}|\p{Script=Han}/u.test(t.name) && !this.stage.covers(t, t) && !/\d/.test(t.name)) opened.push(t.name); continue; }
       if (says(x) !== says(t) && !drifted(t.role, says(x), says(t))) told.push(`${says(x)} → ${says(t)}`);
     }
     return { told, opened };
@@ -283,9 +283,11 @@ export class Text {
       // More lines than the window has: their number may stay, and what is written there is another part.
       const other = (r: Rows) => Math.abs(r.ink - look.ink) > look.ink * .03;
       let now: Thing[] = [], text: string | null = null, rows = look;
-      for (const end = Date.now() + 350; ;) { stage.last = null; [now, text, rows] = [await stage.look(), await this.doc(), await this.rows()]; if (Date.now() > end || text !== this.want || rows.lines !== look.lines || rows.high !== look.high || other(rows) || news(now).some(x => !stage.covers(x, t))) break; await stage.rest(25); }
+      for (const end = Date.now() + 350; ;) { stage.last = null; [now, text, rows] = [await stage.look(), await this.doc(), await this.rows()]; if (stage.up(now, t) && Date.now() < end) { await stage.rest(25); continue; } if (Date.now() > end || text !== this.want || rows.lines !== look.lines || rows.high !== look.high || other(rows) || news(now).some(x => !stage.covers(x, t))) break; await stage.rest(25); }
+      // A menu that stays open lies over the text: closed, before anything is measured.
+      if (stage.up(now, t)) await stage.home();
       await stage.rest(40); stage.last = null; [now, text, rows] = [await stage.look(), await this.doc(), await this.rows()];
-      for (const x of news(now)) { const o = old.get(sign(x)); if (stage.covers(x, t)) continue; if (o === undefined) m.opened.push(x.name || x.role); else if (sign(x) === sign(t) || !drifted(x.role, o, says(x))) m.told.push(`${o} → ${says(x)}`); }
+      for (const x of news(now)) { const o = old.get(sign(x)); if (stage.covers(x, t) || stage.opens1(x, t)) continue; if (o === undefined) { if (!(x.role === "text" && /\d/.test(x.name))) m.opened.push(x.name || x.role); } else if (sign(x) === sign(t) || !drifted(x.role, o, says(x))) m.told.push(`${o} → ${says(x)}`); }
       if (text !== null && text !== this.want) m.text = text.length < this.want.length * .5 ? `${this.want.length} letters became ${text.length}` : `${text.length - this.want.length} letters more`;
       if (text === this.want && (rows.lines !== look.lines || rows.high !== look.high || Math.abs(rows.right - look.right) > 12 || other(rows))) m.rows = rows.lines === look.lines && rows.high === look.high ? "the lines run in another way" : `${look.lines} lines ${look.high} px high became ${rows.lines}, ${rows.high} px high`;
       if (!m.text && !m.rows && !m.told.length && !m.opened.length) m.none = true;

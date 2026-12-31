@@ -56,7 +56,7 @@ export class Viewer {
       this.windows = (await stage.windows()).length;
       await stage.click(t.via ? await stage.find(t.k) : t);
       const { seen, now, old } = await this.after(was, 700), part = seen.since?.part ?? 0;
-      for (const x of now) { const o = old.get(sign(x)); if (stage.covers(x, t)) continue; if (o === undefined) m.opened.push(x.name || x.value || x.role); else if (o !== says(x) && (sign(x) === sign(t) || !drifted(x.role, o, says(x)))) m.told.push(`${o} → ${says(x)}`); }
+      for (const x of now) { const o = old.get(sign(x)); if (stage.covers(x, t) || stage.opens1(x, t)) continue; if (o === undefined) m.opened.push(x.name || x.value || x.role); else if (o !== says(x) && (sign(x) === sign(t) || !drifted(x.role, o, says(x)))) m.told.push(`${o} → ${says(x)}`); }
       if (part > NOISE) { m.view = part; m.how = moved(seen.since?.was ?? null, seen.part); }
       if (!m.view && !m.told.length && !m.opened.length) m.none = true;
       await this.back(t, m, was);
