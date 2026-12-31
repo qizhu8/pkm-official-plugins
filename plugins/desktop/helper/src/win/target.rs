@@ -3,6 +3,7 @@
 //! window is opened in the helper itself, so that the user gets his numbers all the same.
 
 use super::{board as easel, pick};
+use crate::core::fingers;
 use crate::core::games::{self, Piece, Play};
 use crate::core::pops::LEVEL;
 use crate::core::hands::{FOREIGN, Got, Place, Target};
@@ -40,6 +41,8 @@ struct Window {
     other: HWND,
     /// The last movement of a stroke: on the screen, and when.
     last: (i32, i32, u32),
+    /// Where each finger was last.
+    fingers: std::collections::HashMap<u32, POINT>,
     /// The pale original of a drawing, in the canvas.
     original: Vec<Vec<POINT>>,
     /// Copy, again, close; which one he clicked.
@@ -537,6 +540,16 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
             let _ = unsafe { GetPointerType((wparam.0 & 0xffff) as u32, &mut kind) };
             let name = match kind { PT_PEN => "pen", PT_TOUCH => "touch", _ => "pointer" };
             note(name.into(), x, y, 0);
+            let id = (wparam.0 & 0xffff) as u32;
+            WINDOW.with_borrow_mut(|w| if let Some(g) = w.got.last_mut() { g.flags = g.flags & 0xff | fingers::flags(id, message == WM_POINTERDOWN, message == WM_POINTERUP) });
+            // Each finger draws a line of its own.
+            let mut p = POINT { x, y };
+            let _ = unsafe { ScreenToClient(hwnd, &mut p) };
+            let from = WINDOW.with_borrow_mut(|w| if message == WM_POINTERUP { w.fingers.remove(&id) } else { w.fingers.insert(id, p) });
+            if let (Some(from), true) = (from, message != WM_POINTERDOWN) {
+                sheet(|s| if s.state["end"] != true { s.ink.insert(0, vec![from, p]) });
+                CHANGED.notify_one();
+            }
             done
         }
         WM_COMMAND if wparam.0 >> 16 == BN_CLICKED as usize && WINDOW.with_borrow(|w| w.choices.iter().any(|c| c.0 as isize == lparam.0)) => {

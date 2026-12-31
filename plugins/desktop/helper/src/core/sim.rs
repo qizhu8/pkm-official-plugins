@@ -85,6 +85,8 @@ pub struct SimDesktop {
     /// What reached the window of the test of mouse and keyboard (hands.rs). That program loses a movement that comes sooner than
     /// `loses` µs (and `busy`, when it has that to do) after the one before.
     pub reached: Vec<super::hands::Got>,
+    /// So many fingers its window takes at once; more come to nothing.
+    pub hands: usize,
     pub loses: u64,
     /// As a real computer: how long each event takes on its way (µs), and one movement of how many Windows puts together with the next.
     pub way: (u64, u64),
@@ -172,7 +174,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { folders: Vec::new(), packs: None, clipboard: None, programs: installed(), picture: None, monitors: vec![one], fixed: Vec::new(), opens_at: None, splash: false, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, solid: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, dumb: false, deep: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
+            hands: 10, held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, solid: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, dumb: false, deep: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -734,6 +736,24 @@ impl Desktop for SimDesktop {
         w.elements.iter().rev().filter(|e| e.rect.contains(p)).cloned().collect()
     }
 
+    fn fingers(&mut self, all: &[super::fingers::Finger], _each: u64, stop: &dyn Fn() -> bool) -> Result<super::fingers::Sent, String> {
+        use super::fingers::{flags, Sent};
+        let mut sent = Sent { points: vec![0; all.len()], ..Default::default() };
+        let mut down = vec![false; all.len()];
+        for k in 0..all.iter().map(|f| f.way.len()).max().unwrap_or(0) {
+            sent.stopped = stop();
+            for (i, f) in all.iter().enumerate().take(self.hands) {
+                let last = sent.stopped || k + 1 >= f.way.len();
+                if !(down[i] || k == 0) { continue; }
+                let p = f.way[k.min(f.way.len() - 1)];
+                self.reached.push(super::hands::Got { ms: super::now_ms(), kind: "touch".into(), x: p.x, y: p.y, flags: flags(i as u32 + 3, k == 0, last) });
+                (down[i], sent.points[i]) = (!last, k + 1);
+            }
+            sent.ms += 8;
+            if sent.stopped { break; }
+        }
+        Ok(sent)
+    }
     fn press_element(&mut self, at: Point, role: &str, name: &str, id: &str) -> Result<(), String> {
         let e = self.top_at(at).map(|i| &self.windows[i]).and_then(|w| w.elements.iter().find(|e| e.role == role && if name.is_empty() && id.is_empty() { e.rect.contains(at) } else if id.is_empty() { e.name == name } else { e.automation_id.as_deref() == Some(id) })).cloned().ok_or("it is not in the window")?;
         self.log.push(format!("by interface {}", e.name));

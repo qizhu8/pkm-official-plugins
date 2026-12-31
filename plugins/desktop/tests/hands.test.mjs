@@ -31,7 +31,7 @@ test("he starts all of them with one click, the table is kept, and the next task
   assert.equal(failed, null);
   assert.deepEqual([table.done, table.drawings.map(d => [d.name, d.lost ?? 0]), table.kinds.wrong, table.text.wrong, table.down, table.screens[0].hits.within1], [true, [["basic", 0], ["signature", 0], ["solids", 0], ["still", 0]], [], 0, [], 20], JSON.stringify(table));
   // One screen: nothing to drag to. All the others have a result, and drawings a small picture.
-  assert.deepEqual([Object.keys(run.items).length, run.items.across, run.table, Object.keys(run.items).filter(i => run.items[i].shot).sort()], [12, undefined, undefined, ["basic", "signature", "solids", "still"]]);
+  assert.deepEqual([Object.keys(run.items).length, run.items.across, run.table, Object.keys(run.items).filter(i => run.items[i].shot).sort()], [13, undefined, undefined, ["basic", "signature", "solids", "still"]]);
   assert.equal((await e.call("hands.run", { id: run.id })).table.skipped.across, "one-screen");
   assert.match((await e.call("hands.picture", { id: run.id, test: "still" })).data, /^\/9j\//);
   await assert.rejects(e.call("hands.picture", { id: run.id, test: "../x" }), /no such test/);
@@ -47,7 +47,7 @@ test("he starts all of them with one click, the table is kept, and the next task
   assert.deepEqual([asked.only, asked.known.character, typeof asked.known.seconds.text], [["basic"], table.pace.characterUs, "number"]);
   assert.deepEqual([of(second.table), second.table.text, second.table.drawings.length, second.table.items.basic.run, second.table.items.text.run], [of(table), table.text, 4, second.runs[0].id, run.id]);
   assert.equal(second.table.items.basic.best, Math.min(table.items.basic.value, second.table.items.basic.value));
-  assert.deepEqual(second.runs.map(r => Object.keys(r.items).length), [1, 12]);
+  assert.deepEqual(second.runs.map(r => Object.keys(r.items).length), [1, 13]);
 });
 
 test("a run is deleted, and comes back within ten seconds; the newest results stay", { skip: skip || !bin, timeout: 120_000 }, async t => {
