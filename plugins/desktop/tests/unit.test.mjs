@@ -204,7 +204,7 @@ test("what a task used, in the user's unit: credits as Copilot reports them, tok
   const paid = { ...usage, copilotNanoAiu: 1_240_000_000, creditCalls: 6 };
   assert.equal(line({ usage: paid }).line, "1.24 credits · GitHub Copilot, Auto");
   assert.deepEqual(line({ usage: paid }).details, ["Auto: Copilot chooses the model. It does not say which one it was.", "The credits are what GitHub Copilot reported for all 6 model calls.",
-    "Steps: 4. Model calls: 6, 4 of them with a picture.", "Tokens: 14,960 in (9,820 of them cached), 299 out.", "That is 8 % of what a task may use (200,000 tokens)."]);
+    "Steps: 4. Model calls: 6, 4 of them with a picture.", "Tokens: 14,960 in (9,820 of them cached), 299 out."]);
   assert.equal(line({ usage: { ...paid, copilotNanoAiu: 12_345_678 }, answered: ["GPT-6.1 Terra"] }).line, "0.0123 credits · GitHub Copilot, GPT-6.1 Terra (chosen by Auto)");
   assert.equal(line({ usage: { ...paid, creditCalls: 4 } }).line, "At least 1.24 credits · GitHub Copilot, Auto");
   assert.match(line({ usage: { ...paid, creditCalls: 4 } }).details[1], /credits for 4 of 6 model calls/);

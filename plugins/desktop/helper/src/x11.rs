@@ -479,6 +479,14 @@ impl Desktop for X11Desktop {
         let bus = self.bus()?;
         self.frame(&bus, &front).map(|(f, by)| bus.texts(&f, by))
     }
+    fn text_runs(&self) -> Option<Vec<crate::core::Run>> {
+        let (all, front) = self.in_front()?;
+        if !self.may(&all, &front) || self.reads.is_mute(&self.info(&all, &front)) {
+            return None;
+        }
+        let bus = self.bus()?;
+        self.frame(&bus, &front).and_then(|(f, by)| bus.runs(&f, by))
+    }
     fn ui_tree(&self, max: usize, depth: usize) -> Option<Vec<Node>> {
         let (all, front) = self.in_front()?;
         if !self.may(&all, &front) {

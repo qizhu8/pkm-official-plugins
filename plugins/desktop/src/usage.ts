@@ -29,6 +29,8 @@ export interface Looks { n: number; hidden: number; still: number; capture: numb
 export const NO_LOOKS: Looks = { n: 0, hidden: 0, still: 0, capture: 0, compare: 0, elements: 0, encode: 0, pipe: 0, store: 0, second: 0, secondMs: 0 };
 export interface Used { line: string; details: string[] }
 export const NOTHING: Usage = { calls: 0, pictures: 0, input: 0, cached: 0, output: 0, about: false };
+/** What counts against the limit of a task: what the provider read from its cache costs a tenth, and every call sends all that was said before once more. */
+export const weighed = (u: Pick<Usage, "input" | "output" | "cached">) => Math.round(u.input - .9 * u.cached + u.output);
 export const total = (u: Pick<Usage, "input" | "output">) => u.input + u.output;
 
 const bytes = (v: unknown) => Buffer.byteLength(typeof v === "string" ? v : JSON.stringify(v ?? ""), "utf8");
@@ -78,7 +80,7 @@ export function used(r: { usage: Usage; steps: Array<{ usage?: { picture?: boole
   const told = u.creditCalls ?? 0, amount = credits(u.copilotNanoAiu ?? 0, lang), one = u.copilotNanoAiu === 1e9;
   const about = u.about ? words(lang).about : "", shown = n(u.about ? Math.round(tokens / 100) * 100 : tokens);
   const cost = told >= u.calls ? fill(one ? w.credit : w.credits, { n: amount }) : told ? fill(one ? w.atLeastOne : w.atLeast, { n: amount }) : source.copilot ? w.notTold : fill(w.tokens, { about, n: shown });
-  const share = r.limits?.tokens ? Math.round(tokens / r.limits.tokens * 100) : 0;
+  const share = r.limits?.tokens && told < u.calls ? Math.round(weighed(u) / r.limits.tokens * 100) : 0;
   return { line: `${cost[0].toUpperCase()}${cost.slice(1)} · ${who}`, details: [
     ...(source.routed && !answered ? [w.autoUnknown] : []),
     ...(told ? [fill(told >= u.calls ? w.toldAll : w.toldSome, { n: told, calls: u.calls })] : source.copilot ? [w.toldNone] : []),

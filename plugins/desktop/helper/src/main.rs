@@ -1129,6 +1129,8 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 *lock(&shared.batch) = did;
                 return r;
             }
+            // The window it began in: places in it are kept as parts of it.
+            let front = lock(&shared.desktop).front().map(|f| json!([f.rect.x, f.rect.y, f.rect.width, f.rect.height]));
             let mut seen = Value::Null;
             let outcome = if p["until"] == "changed+still" {
                 let mut desktop = lock(&shared.desktop);
@@ -1160,7 +1162,7 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 o
             };
             shared.ways.opened(&actions, &outcome.results);
-            json!({ "seen": seen, "status": outcome.status, "results": outcome.results, "reason": outcome.reason,
+            json!({ "seen": seen, "window": front, "status": outcome.status, "results": outcome.results, "reason": outcome.reason,
                 "handoff": outcome.handoff.map(|(kind, reason, w)| json!({ "kind": kind, "reason": reason, "window": w.map(|w| json!({ "app": w.app, "title": w.title })) })) })
         });
         if reply.is_err() {
@@ -1612,6 +1614,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             Ok(crate::core::rows::rows(&desktop.capture(area)?))
         })(),
         // Every field and text of the program in front, whole: for PKM itself, to know whether something of his is in it, and whether it is as it was.
+        "front" => Ok(lock(&shared.desktop).front().map_or(Value::Null, |f| json!({ "window": [f.rect.x, f.rect.y, f.rect.width, f.rect.height] }))),
         "texts" => (|| {
             let desktop = lock(&shared.desktop);
             let info = desktop.foreground();
@@ -1699,6 +1702,8 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         "paint.again" => paint::again(shared),
         "paint.tools" => paint::tools(shared, p),
         "paint.own" => paint::own(shared, p),
+        "paint.tile" => paint::tile(shared, p),
+        "paint.sheet" => paint::sheet(shared, p),
         "paint.compare" => paint::compare(shared, p),
         "paint.jpeg" => paint::jpeg(shared, p),
         "paint.stop" => paint::stop(shared),

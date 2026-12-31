@@ -124,6 +124,7 @@ PKM.i18n.register("zh-hans", {
   "dc.hands.w.dots": "打点",
   "dc.hands.w.outlines": "先描边再填色",
   "dc.hands.w.sketch": "铅笔素描",
+  "dc.hands.w.close": "尽量画得像",
   "dc.hands.result": "结果",
   "dc.jobs.text": "做完一个表格任务后，PKM 会记住一行是怎么做的：步骤、按钮和输入框的名称，不包括你的表格。下次同类表格就不用模型。只保存在这台电脑上。",
   "dc.jobs.step": "{step}：{sign}",
