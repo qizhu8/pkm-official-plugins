@@ -5,6 +5,7 @@
  */
 import type { Entry, Manual as Told } from "./manual.js";
 import type { Item, Session } from "./explore.js";
+import type { Done } from "./exam.js";
 import { again, type Caution, type Fn, groups, idOf, type Manual, type Way } from "./store.js";
 
 export type StageName = "where" | "use" | "result" | "effect" | "undo" | "settings" | "limits";
@@ -17,6 +18,7 @@ export interface Known {
   /** Buttons that were seen and belong to no function yet. */ also?: string[]; /** How many buttons are known of the whole program. */ seen?: number;
   /** Not to be learned by exploring: he does it himself (a password), it reaches outside of the program, or two ways did not do it. */ apart?: Apart;
   absent?: true; again?: true; sentence?: string; steps?: string[]; /** Its text is asked for when he opens it (`manuals.page`). */ page?: string; by?: Fn["by"];
+  /** Its small tasks (exams.ts): on the program for its main window, else on the area whose functions the task used. */ exams?: Array<Pick<Done, "page" | "task" | "state" | "want" | "got">>;
   run?: { state: Item["state"]; is: "added" | "changed" | "tried" | "next"; say?: Say; tech?: string; saw?: string };
   children: Known[];
 }
@@ -80,6 +82,12 @@ export function knownTree(key: string, name: string, m: Manual | null, told: Tol
   };
   for (const f of fns) if (!parts.has(f.id) || f.steps.length) { const n = made(f); for (const id of [f.id, ...f.also ?? []]) byId.set(id, n); area(f.area || "Other").children.push(n); }
   for (const e of told?.entries ?? []) if (!e.facts && !fns.some(f => low(f.name) === low(e.title))) area(e.area || "Other").children.push(count(node(`${key}/told:${e.id}`, "fn", e.title, { page: e.id, stages: ofEntry(e), ...(e.state === "again" ? { again: true as const } : {}) })));
+
+  for (const { page, task, state, want, got, uses } of Object.values((m?.data.exams ?? {}) as Record<string, Done>)) {
+    const areas = uses.flatMap(u => fns.find(f => low(f.name) === low(u))?.area ?? []), most = areas.sort((a, b) => areas.filter(x => x === b).length - areas.filter(x => x === a).length)[0];
+    const at = page === m!.name ? root : root.children.find(a => low(a.name) === low(page)) ?? root.children.find(a => most && low(a.name) === low(most)) ?? root;
+    (at.exams ??= []).push({ page, task, state, want, got });
+  }
 
   let apart: Known | null = null;
   for (const i of run?.items ?? []) {

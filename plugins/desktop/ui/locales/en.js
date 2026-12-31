@@ -509,6 +509,7 @@ PKM.i18n.register("en", {
   "dc.tree.say.notThere": "Not found in this version.",
   "dc.tree.say.notEmpty": "The new window was not empty, so PKM did nothing in it.",
   "dc.tree.say.paused": "It waited 10 minutes for you.", "dc.learn.left": "Something PKM typed may still be in your text. Ctrl+Z there takes it back.",
+  "dc.exam.passed": "Exam passed", "dc.exam.failed": "Exam not passed", "dc.exam.right": "Exam passed: {task} → {got}", "dc.exam.wrong": "Exam not passed: {task} Right: {want}. It came to: {got}.", "dc.exam.wrong1": "Exam not passed: {task} PKM did not find the way.", "dc.exam.none": "No exam: a program could not check the result.", "dc.exam.unclear": "No result: {task}", "dc.exam.sum": "{n} of {of} pages passed their exam.", "dc.exam.all1": "Exam passed.", "dc.exam.none1": "Exam not passed.", "dc.exam.both": "right is {want}, it came to {got}.", "dc.exam.again": "Test it",
   "dc.learn.can": "Can:", "dc.learn.used": "{n} of {of} buttons used", "dc.learn.same": "Nothing new", "dc.learn.now": "now {n}", "dc.learn.open": "{n} buttons not tried yet", "dc.learn.open1": "1 button not tried yet", "dc.learn.comma": ", ", "dc.learn.all": "every button tried", "dc.learn.more": "and {n} more", "dc.learn.try": "Try it: {what}",
   "dc.tree.say.openAlready": "It is open already. Close it first: PKM only works in a window of its own.",
   "dc.tree.say.noWindow": "The program opened no window.",

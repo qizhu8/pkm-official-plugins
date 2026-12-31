@@ -569,7 +569,7 @@ export function createPlugin(options: Options = {}) {
     const task = await open({ goal: fill(look ? words(lang).learnLook : words(lang).learnGoal, { app: title, limit }), apps: [file], hands: true }, s, choice.label, undefined, false, undefined, undefined, program);
     if (app !== file) task.opens = { [app]: file };
     if (args?.over === true) await restart(ctx, app);
-    const mine = learning = new Explorer(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, title, limit: look ? 0 : limit * 1e9, mode, about: clean(args?.about, 300), want, look, depth: asDepth(args?.depth), ...(under ? { under } : {}), ...(options.timing?.quick === false ? { sweep: false } : {}), ...(options.timing?.waitMs ? { waitMs: options.timing.waitMs } : {}) }, () => {
+    const mine = learning = new Explorer(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, title, limit: look ? 0 : limit * 1e9, mode, about: clean(args?.about, 300), want, look, ...(args?.exam === true ? { exam: true } : {}), depth: asDepth(args?.depth), ...(under ? { under } : {}), ...(options.timing?.quick === false ? { sweep: false } : {}), ...(options.timing?.waitMs ? { waitMs: options.timing.waitMs } : {}) }, () => {
       keepLearning(mine.session, !!mine.session.endedAt);
       void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
     });
@@ -1504,6 +1504,8 @@ export { panel, result, PanelSender } from "./panel.js";
 export { akin, meant as meantProgram, search as findPrograms } from "./programs.js";
 export { digitsOf, follows, forgotten, promised, shaky } from "./split.js";
 export { filled, shownAs, worked } from "./sums.js";
+export { bits as examBits, converted, endOf, endText, judge as judgeExam, made as madeExams, numbersIn, question as examQuestion, useless } from "./exam.js";
+export { examsOf, pagesOf as examPages } from "./exams.js";
 export { nameFor, recipeOf } from "./keep.js";
 export { clauses, fitting, runHis } from "./his.js";
 export { counts, Trail } from "./trail.js";
