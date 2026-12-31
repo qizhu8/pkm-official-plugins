@@ -145,6 +145,30 @@ test("whose the tab is: the user's click or key, a hidden tab, a sign-in page, a
   await until(async () => (await p.heard("job")).some(h => h.state === "ended"), "Desktop Control hears of it");
 });
 
+test("what is drawn anew unchanged is still the same; what is another thing by then is never pressed for it", options, async t => {
+  const p = await open(t), { job } = p, tab = await p.start();
+  await p.eyes.evaluate(tab, `(() => { document.body.insertAdjacentHTML("beforeend", '<table id="list" style="position:fixed;left:0;top:200px;background:white"></table>'); window.names = ["Ada", "Ben", "Cleo"]; window.got = [];
+    window.draw = () => { list.innerHTML = names.map(n => "<tr><td>" + n + "</td><td><button>Accept</button></td></tr>").join(""); [...list.querySelectorAll("button")].forEach((b, i) => { b.onclick = () => got.push(names[i]); }); }; draw(); window.timer = setInterval(draw, 60); })()`);
+  const of = async who => { const s = await job("see", { tab }); return s.elements.find(e => e.name === "Accept" && e.in[0].name.startsWith(who)).ref; };
+  let yes = 0;
+  for (let i = 0; i < 12; i++) {
+    const before = await p.eyes.evaluate(tab, "got.length"), ref = await of("Ben");
+    // Longer than it is there: another element stands in its place.
+    await new Promise(r => setTimeout(r, 90));
+    const x = (await job("do", { tab, actions: [{ type: "click", ref }] })).results[0], more = (await p.eyes.evaluate(tab, "got")).slice(before);
+    if (x.sent === "yes") yes++;
+    if (x.sent !== "unknown") assert.deepEqual(more, x.sent === "yes" ? ["Ben"] : [], JSON.stringify(x));
+  }
+  assert.ok(yes >= 6, `${yes} of 12 were pressed`);
+  for (const [names, why] of [[["Ada", "Dora", "Cleo"], "another one in its row"], [["Ben", "Ben"], "two that nobody can tell apart"]]) {
+    await p.eyes.evaluate(tab, 'clearInterval(timer); names = ["Ada", "Ben", "Cleo"]; draw(); got = []');
+    const ref = await of("Ben");
+    await p.eyes.evaluate(tab, `names = ${JSON.stringify(names)}; draw()`);
+    const x = (await job("do", { tab, actions: [{ type: "click", ref }] })).results[0];
+    assert.deepEqual([x.status, x.sent, await p.eyes.evaluate(tab, "got")], ["failed", "no", []], why);
+  }
+});
+
 test("a click only on what holds still, and never on what moved under it", options, async t => {
   const p = await open(t), { job } = p, tab = await p.start();
   await p.eyes.evaluate(tab, `(() => { document.body.insertAdjacentHTML("beforeend", '<button id="slide" style="position:fixed;left:0;top:0">Slide</button><button id="flee" style="position:fixed;left:0;top:200px">Flee</button><button id="bad" style="position:fixed;left:0;top:200px;z-index:-1">Bad</button>');
