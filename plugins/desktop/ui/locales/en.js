@@ -460,6 +460,7 @@ PKM.i18n.register("en", {
   "dc.tree.stage.where": "Where it is",
   "dc.tree.stage.use": "How it is done",
   "dc.tree.stage.result": "How one sees it",
+  "dc.tree.stage.effect": "What it changes",
   "dc.tree.stage.undo": "How to undo it",
   "dc.tree.stage.settings": "Settings",
   "dc.tree.stage.limits": "Limits",
