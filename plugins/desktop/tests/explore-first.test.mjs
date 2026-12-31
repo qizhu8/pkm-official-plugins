@@ -13,7 +13,7 @@ const log = async e => JSON.parse(/\{"id":[\s\S]*\}\s*$/.exec((await e.call("lea
 const EMPTY = [["Paint", { real: true }], ["Calculator", { calc: true }], ["Calculator", { calc: true, sci: true }], ["Notepad", { note: true, alone: true }], ["Notepad", { note: true }], ["Deep", { deep: true }]];
 for (const [app, scene] of EMPTY) test(`${app} ${JSON.stringify(scene)}: proven to be empty before anything is done, and no question`, { skip, timeout: 60_000 }, async t => {
   const sent = [];
-  const env = await learn(t, app, [text([])], { limit: 1, scene, more: { wrap: watched(sent) } });
+  const env = await learn(t, app, [text([])], { limit: 1, quick: true, scene, more: { wrap: watched(sent) } });
   const l = await log(env), proof = l.findIndex(x => x.what === "empty");
   assert.ok(proof >= 0 && !l.some(x => x.what === "asks him"), JSON.stringify(l.slice(0, 8)));
   assert.ok(l.findIndex(x => x.what === "looked") > proof && l.findIndex(x => x.what === "model") > proof, "proven before the look and before any model");

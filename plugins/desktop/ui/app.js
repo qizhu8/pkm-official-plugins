@@ -14,7 +14,7 @@
 
   // ---- tasks ----
   const FINAL = ["done", "failed", "stopped", "denied"];
-  let page = null, tasks = null, problem = "", jobs = null, banner = {}, runs = [];
+  let waiting = { line: [], held: false }, page = null, tasks = null, problem = "", jobs = null, banner = {}, runs = [];
   /** The tab stays when he comes back. `inApp`: the program of the dock this task is for; `not`: the one he took out of the box. */
   const asked = new Set();
   let inApp = null, not = null;
@@ -46,6 +46,11 @@
       el("div", {}, el("span", { className: "dc-name dc-goal", textContent: nameOf(task), dir: "auto" }), el("span", { className: "pkm-muted", textContent: [approval ? "" : stateText(task), rows(task)].filter(Boolean).join(" · ") }),
         ...(Loop.steps(task) ? [Loop.steps(task), ...Loop.question(task)] : step ? [el("span", { textContent: step })] : []), ...(approval ? [banner.at] : []), ...(buttons.length ? [el("div", { className: "dc-row" }, ...buttons)] : [])));
   }
+  /** One line for what waits its turn. After Stop, or when PKM was started again, he says when it begins. */
+  function next(w, first) {
+    const act = (name, key, method) => { const b = Tip.set(el("button", { type: "button", className: "pkm-btn icon" }, icon(name)), t(key)); b.setAttribute("aria-label", `${t(key)}: ${w.title}`); b.onclick = async () => { const restore = PKM.busy(b); try { await call(method, { id: w.id }); problem = ""; } catch (error) { problem = words(error); } finally { restore(); await refresh(); } }; return b; };
+    return el("div", { className: "dc-item dc-next" }, icon("circle-outline"), el("span", { className: "dc-name", textContent: w.title, dir: "auto" }), el("span", { className: "dc-row" }, ...(first ? [act("play", "dc.line.go", "line.go")] : []), act("close", "dc.line.drop", "line.drop")));
+  }
   /** Everything that is over, also what only its pictures are left of. */
   function past() {
     const over = (tasks ?? []).filter(x => FINAL.includes(x.state)), ids = new Set((tasks ?? []).map(x => x.id));
@@ -53,11 +58,22 @@
   }
   const bin = id => { const b = Tip.set(el("button", { type: "button", className: "pkm-btn icon" }, icon("trash")), t("dc.jobs.delete")); b.setAttribute("aria-label", t("dc.jobs.delete")); b.onclick = () => void Known.drop([`task:${id}`]); return b; };
   const link = id => { const b = Tip.set(el("button", { type: "button", className: "pkm-btn icon" }, icon("link")), t("dc.tree.link")); b.setAttribute("aria-label", t("dc.tree.link")); b.onclick = () => void Links.item(`task:${id}`).run(); return b; };
+  /** Only for what PKM can do again by itself. */
+  const keep = task => {
+    const b = Tip.set(el("button", { type: "button", className: "pkm-btn icon" }, icon(task.kept ? "pass" : "save")), t(task.kept ? "dc.kept" : "dc.keep"));
+    b.setAttribute("aria-label", t(task.kept ? "dc.kept" : "dc.keep"));
+    b.onclick = async () => {
+      if (task.kept) return open("pkm.workflows/automation");
+      const restore = PKM.busy(b);
+      try { await call("task.keep", { taskId: task.id }); PKM.toast(t("dc.kept"), { icon: "pass" }); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); await refresh(); }
+    };
+    return b;
+  };
   function one({ id, title, at, task }) {
     const steps = (task?.steps ?? []).filter(s => s.intent), said = task?.result?.summary || (!task || ["done", "denied"].includes(task.state) ? "" : task.reason ?? ""), pictures = Saw.view(id), run = runs.find(r => r.task === id);
     const trail = Loop.steps(task), list = trail ? trail : steps.length ? el("details", { className: "pkm-details" }, el("summary", { textContent: t("dc.steps", { n: steps.length }) }), el("ol", {}, ...steps.map(s => el("li", { textContent: s.intent })))) : null;
     return [
-      el("div", { className: "dc-head" }, el("div", {}, el("h3", { textContent: title, dir: "auto" }), el("span", { className: "pkm-muted", textContent: [task && stateText(task), task && rows(task), date(at), run && Saw.count(run)].filter(Boolean).join(" · ") })), ...(task && !task.job ? [(b => { b.onclick = () => again(task); return b; })(el("button", { type: "button", className: "pkm-btn", textContent: t("dc.tree.again") }))] : []), link(id), ...(Saw.buttons(id).length ? Saw.buttons(id) : [bin(id)])),
+      el("div", { className: "dc-head" }, el("div", {}, el("h3", { textContent: title, dir: "auto" }), el("span", { className: "pkm-muted", textContent: [task && stateText(task), task && rows(task), date(at), run && Saw.count(run)].filter(Boolean).join(" · ") })), ...(task && !task.job ? [(b => { b.onclick = () => again(task); return b; })(el("button", { type: "button", className: "pkm-btn", textContent: t("dc.tree.again") }))] : []), ...(task?.keeps ? [keep(task)] : []), link(id), ...(Saw.buttons(id).length ? Saw.buttons(id) : [bin(id)])),
       // With pictures the results stand above them, check by check.
       ...(said && !pictures ? [el("p", { className: "dc-said", textContent: said, dir: "auto" })] : []), ...(pictures ? [pictures] : []), ...(list ? [list] : []),
     ];
@@ -129,7 +145,7 @@
     Known.ready();
     Known.side();
     bar();
-    const id = Known.tab === "tasks" ? Known.at.slice(5) : null, past1 = id && !live.some(x => x.id === id) ? past().find(p => p.id === id) ?? (Known.task ? { id, title: nameOf(Known.task), at: Known.task.endedAt ?? Known.task.createdAt, task: Known.task } : null) : null, now = !past1, free = now && page?.possible && !live.length;
+    const id = Known.tab === "tasks" ? Known.at.slice(5) : null, past1 = id && !live.some(x => x.id === id) ? past().find(p => p.id === id) ?? (Known.task ? { id, title: nameOf(Known.task), at: Known.task.endedAt ?? Known.task.createdAt, task: Known.task } : null) : null, now = !past1, free = now && page?.possible && !live.some(x => x.thinks || x.state === "needs-grant");
     show("ask", free);
     if (free) box();
     show("dock", part === "apps" || part === "tasks" && free && Known.any);
@@ -141,8 +157,8 @@
     }
     $("problem").textContent = problem;
     show("problem", now && problem);
-    show("running", now && live.length);
-    $("running").replaceChildren(...live.map(running));
+    show("running", now && (live.length || waiting.line.length));
+    $("running").replaceChildren(...live.map(running), ...waiting.line.map((w, i) => next(w, !live.length && i === 0)));
     show("ask-more", runs.some(r => !r.keep && !r.running));
     show("one", past1);
     if (past1) {
@@ -169,7 +185,7 @@
   async function refresh() {
     try {
       const [a, b, c] = await Promise.all([page ?? call("page"), call("tasks.list"), call("ways.list")]);
-      [page, tasks, jobs] = [a, b.tasks, c.jobs];
+      [page, tasks, jobs, waiting] = [a, b.tasks, c.jobs, { line: b.line ?? [], held: b.held === true }];
     } catch (error) { problem = words(error); }
     runs = await Saw.refresh();
     // Somebody asks to see them: that is why the page was opened.

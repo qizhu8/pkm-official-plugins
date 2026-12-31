@@ -32,6 +32,10 @@ export function judge(check: Extract<Check, { ink: string }>, way: Spot[], size:
     if (!f) return no();
     if (check.filled && f.empty) return no(`${said(f)}: not filled`);
     colour = check.filled ? f.inside : f.outline;
+  } else if (check.ink === "shape") {
+    f = at(figures.filter(x => x.closed), want, 4);
+    if (!f) return no();
+    colour = check.filled ? f.inside : f.outline;
   } else if (check.ink === "area" || check.ink === "point") {
     const p = [last[0] * size[0], last[1] * size[1]];
     f = figures.find(({ box: [x, y, w, h] }) => p[0] >= x - 3 && p[0] <= x + w + 3 && p[1] >= y - 3 && p[1] <= y + h + 3);

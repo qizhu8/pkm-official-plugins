@@ -558,8 +558,8 @@ impl Run<'_, '_> {
                 self.sent = true;
                 let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
                 self.desktop.press_element(p, &s("role"), &s("name"), &s("id")).map_err(Halt::Failed)?;
-                // Whoever looks by itself whether something came says so.
-                self.wait(a["waitMs"].as_u64().unwrap_or(150).min(1000))
+                // Whoever looks whether it was taken needs no time for it (batch.rs).
+                self.wait(a["waitMs"].as_u64().unwrap_or(150).min(5000))
             }
             "press_name" | "fill_name" => {
                 let p = self.target(a)?;
@@ -673,7 +673,7 @@ impl Run<'_, '_> {
                     self.desktop.key(*k, false).map_err(Halt::Failed)?;
                     self.held_keys.retain(|x| x != k);
                 }
-                self.wait(30)?;
+                self.wait(a["waitMs"].as_u64().unwrap_or(30).min(5000))?;
                 self.desktop.letters_end();
                 Ok(())
             }
@@ -703,7 +703,9 @@ impl Run<'_, '_> {
                 let found = self.desktop.find_windows(app);
                 // Title words find windows here but do not decide: a limited task takes the first one inside its limit.
                 let inside = found.iter().find(|(_, w)| policy::outside(w, self.ctx.only).is_none());
-                let Some((window, info)) = inside.or(found.first()) else {
+                // Among several of one program the one that is meant.
+                let named = found.iter().find(|(id, w)| a["window"].as_i64() == Some(*id as i64) && policy::outside(w, self.ctx.only).is_none());
+                let Some((window, info)) = named.or(inside).or(found.first()) else {
                     return Err(Halt::Failed(format!("no open window of {app}")));
                 };
                 self.window_ok(info)?;

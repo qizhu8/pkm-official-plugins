@@ -5,6 +5,8 @@
 - **A learning run says what came of it**: "+1 · now 10 · 21 buttons not tried yet" with a bar for how much of the program was used, what it can do now in plain words, and *Try it* with a small task on the spot. A frame shows the button that is pressed next.
 - **Agent explores proves first that its page is empty**, by what the program itself says, before the first key or click that changes something: every text is read to its end, every point of the paper is compared. When a program does not tell, that counts as not empty, and PKM asks. "Use this one" is offered only for a text that PKM can put back exactly, and long texts are checked to their end.
 - **I'll show it** says how long to wait before you talk, lets you choose between several microphones, and has *Test* in its bar as well. Nothing of a test is recorded or kept.
+- **What exploring cannot learn stands in one line** at the end of a program: *Not by exploring · 6*. In it: what only you can do, such as signing in, what reaches outside of the program, and what PKM found
+  no way for. You can show each of them; PKM never tries the first two by itself, not even to practise.
 - **A program in a new version**: when its manual goes with it to another folder, what was proven in the version before is marked *check again* at once.
 - **Drop a program on the dock** from the file list of VS Code, or as a path. Windows does not tell PKM where a file from its own Explorer is: then paste its path.
 - **Drawing is three Actions now**: *Get a picture* (its name, a file, the clipboard), *Draw a picture*, and *Compare a drawing, and mend it*. Use them in any Recipe; agents and tasks use the same
@@ -60,6 +62,11 @@
   that one again. You show it once, PKM practises it once at another place and checks it: then it is learned.
 - **Programs by the names you use**: a program is looked up in Windows' own list, with its icon. If the name fits none or several, PKM asks once and keeps your name for it. No list of
   program names is built in any more.
+- **A task across programs.** "Work out 18 % of 2,450 and write it in Notepad with today's date": each part is done in its program, from its manual. A sum is worked out by PKM as well and compared
+  with the display; the number is read from the program, the date is the day's. The same words again need no model.
+- **Let me show you.** A part of your own task that PKM cannot do: show it once, it is written into the manual, and the task goes on. Without an answer PKM looks for a way itself after a minute.
+- **Keep in Automation.** A task that was done from the manual can become a Recipe of yours with one click, for a schedule or as a step; new Action *Do a task in a program*.
+- **What you start meanwhile waits its turn**, on the page and in the bar, one line each. Stop holds the rest until you say so.
 - **It says beforehand what it cannot do.** The card shows the parts of the task before anything is done. A painting needs a picture to go by: PKM finds it by its name (free pictures on Wikimedia,
   only after your click), takes yours, or draws a simple sketch; after two parts of a sketch it looks once and asks if it goes wrong. How good a picture became is measured on the paper.
 - **The bar never is silent.** Opening, *Looking at the buttons · 91 buttons found*, *Thinking what to try · 6 s*, *Trying: Square root (3 of 12)*: also while it learns a program. No line is there twice; with

@@ -18,7 +18,7 @@ export async function setup(t, script, { lang = "en", timing = {}, needs, plugin
   const definition = createPlugin({
     ...(opened ? { opened } : {}),
     lang,
-    timing: { approveTimeoutMs, grantTimeoutMs: 5000, recheckMs: 50, pace: { follow: 0, fast: 0 }, noticeMs: 0, wholeScreen: true, ...timing },
+    timing: { quick: false, approveTimeoutMs, grantTimeoutMs: 5000, recheckMs: 50, pace: { follow: 0, fast: 0 }, noticeMs: 0, wholeScreen: true, ...timing },
     link: async () => { const l = wrap(stdioLink(bin)); links.push(l); await l.ready; return l; },
   });
   const model = fakeModel(script, usage);

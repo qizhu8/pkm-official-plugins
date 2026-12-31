@@ -34,7 +34,7 @@ pub struct Basics {
     tab: usize,
     asks: bool,
     pub paper: Vec<[u8; 3]>,
-    history: Vec<Vec<[u8; 3]>>,
+    pub history: Vec<Vec<[u8; 3]>>,
     pub tool: String,
     pub colour: [u8; 3],
     last: Option<Point>,
@@ -356,7 +356,7 @@ impl SimDesktop {
             return;
         }
         // A shape that is still chosen: a click beside it only lets it go.
-        if b.real.as_mut().is_some_and(|r| r.picked.take().is_some_and(|p| !p.contains(q))) && matches!(b.tool.as_str(), "Line" | "Oval" | "Rectangle") {
+        if b.real.as_mut().is_some_and(|r| r.picked.take().is_some_and(|p| !p.contains(q))) && (matches!(b.tool.as_str(), "Line" | "Oval" | "Rectangle") || super::paint11::SHAPES.iter().any(|s| s.0 == b.tool)) {
             return;
         }
         b.history.push(b.paper.clone());
@@ -378,6 +378,7 @@ impl SimDesktop {
             "Text" => b.real.iter_mut().for_each(|r| r.text_box()),
             "Eraser" if b.real.is_some() => { b.last = Some(q); b.dot(q) }
             "Line" | "Oval" | "Rectangle" => { b.from = Some(q); b.last = Some(q) }
+            t if super::paint11::SHAPES.iter().any(|s| s.0 == t) => { b.from = Some(q); b.last = Some(q) }
             _ => {}
         }
     }
@@ -404,6 +405,13 @@ impl SimDesktop {
                     match b.tool.as_str() {
                         "Line" => b.dot(mix(t, t)),
                         "Oval" => b.dot(mix(0.5 + 0.5 * (t * std::f64::consts::TAU).cos(), 0.5 + 0.5 * (t * std::f64::consts::TAU).sin())),
+                        n if super::paint11::SHAPES.iter().any(|s| s.0 == n) => {
+                            let c = super::paint11::SHAPES.iter().find(|s| s.0 == n).map_or(&[][..], |s| s.1);
+                            let at = t * c.len() as f64;
+                            let (i, part) = (at as usize % c.len(), at.fract());
+                            let (p, q) = (c[i], c[(i + 1) % c.len()]);
+                            b.dot(mix((p.0 as f64 + (q.0 - p.0) as f64 * part) / 100.0, (p.1 as f64 + (q.1 - p.1) as f64 * part) / 100.0));
+                        }
                         _ => [mix(t, 0.0), mix(t, 1.0), mix(0.0, t), mix(1.0, t)].into_iter().for_each(|p| b.dot(p)),
                     }
                 }

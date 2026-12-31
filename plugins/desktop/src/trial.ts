@@ -14,8 +14,8 @@ export interface Thing { /** The named group of the window it stands in. */ grou
 export type Spot = [number, number];
 /** Places are parts of the paper, from 0,0 at its upper left to 1,1. */
 export type Step = { press: string } | { key: string } | { drag: Spot[] } | { point: Spot } | { type: string } | { set: string; to: number } | { wait: number };
-export type Shape = "drag" | "line" | "rectangle" | "ellipse" | "point" | "area";
-export type Check = { ink: Shape; colour?: string; filled?: boolean } | { gone: true } | { selected: string } | { text: string; in?: string } | { size: true } | { opens: string } | { width: "more" | "less" } | { value: string; is: "more" | "less" } | { changes: string };
+export type Shape = "drag" | "line" | "rectangle" | "ellipse" | "point" | "area" | "shape";
+export type Check = { ink: Shape; colour?: string; filled?: boolean } | { gone: true } | { picture: string } | { selected: string } | { text: string; in?: string } | { size: true } | { opens: string } | { width: "more" | "less" } | { value: string; is: "more" | "less" } | { changes: string };
 export interface Plan { name: string; zh?: string; area: string; role?: string; expect: string; before?: Step[]; steps: Step[]; check: Check; undo?: Step[]; cautions?: Array<{ kind?: string; text: string }>; from?: string }
 /** `blocked`: it could not even be done, which says nothing about the function. */
 export type Verdict = "proven" | "partly" | "not-seen" | "not-tried" | "blocked" | "stopped";
@@ -349,7 +349,7 @@ export class Stage {
     }
   }
   /** Until the window stands still: its picture is there before it says what is in it, and what is judged then is judged wrongly. */
-  private async settled(ms = 8000) {
+  async settled(ms = 8000) {
     await this.rest(150);
     let was = -1, same = 0;
     for (const end = Date.now() + ms; Date.now() < end; await this.rest(150)) {
@@ -676,7 +676,7 @@ export class Stage {
     else if ("set" in s) { if (!this.slid.has(s.set)) { const n = await this.numberOf(s.set); if (n !== undefined) this.slid.set(s.set, n); } await this.slide(s.set, s.to); }
     else if ("key" in s) await this.send({ type: "keypress", keys: chord(s.key) });
     else if ("type" in s) await this.send({ type: "type", text: s.type });
-    else if ("wait" in s) await new Promise(r => setTimeout(r, Math.min(3000, Math.max(0, Number(s.wait) || 0))));
+    else if ("wait" in s) await this.rest(Math.min(3000, Math.max(0, Number(s.wait) || 0)));
     else if ("point" in s) { const p = await this.needPaper(), [x, y] = this.spot(p, s.point); this.over = true; await this.send({ type: "click", x, y, space: "screen" }); }
     else { this.over = true; const p = await this.needPaper(), way = s.drag.map(q => this.spot(p, q)), path = way.slice(1).flatMap((b, i) => Array.from({ length: 24 }, (_, n) => [Math.round(way[i][0] + (b[0] - way[i][0]) * n / 24), Math.round(way[i][1] + (b[1] - way[i][1]) * n / 24)]));
       // Straight, and held at both ends: a shape begins where the button went down and stays where the hand stood still.
@@ -689,6 +689,24 @@ export class Stage {
   way(steps: Step[]): Spot[] { const s = steps.findLast(x => "drag" in x || "point" in x); return !s ? [] : "drag" in s ? s.drag : "point" in s ? [s.point] : []; }
   /** The colours at the places a check will look at, to be taken before the steps. */
   async was(plan: Plan): Promise<Array<number[] | null>> { const c = plan.check, way = this.way(plan.steps), p = await this.paper(); if (!p.paper || !way.length || !("ink" in c)) return []; const w = wanted(c.ink, way, c.filled === true); return (await this.paper([...w.ink, ...w.bare].map(s => this.spot(p, s)))).at; }
+  /** What its check has to know of before. */
+  async notes({ check: c }: Plan): Promise<Omit<Start, "texts">> {
+    const out: Omit<Start, "texts"> = {};
+    if ("value" in c) { out.number = await this.numberOf(c.value); out.numbers = await this.numbers(c.value); }
+    if ("size" in c) out.size = (await this.paper()).paper ?? undefined;
+    if ("changes" in c || "opens" in c) { out.there = await this.look(); if ("changes" in c) { const x = this.nowOf(out.there, this.thing(c.changes)); if (x) out.told = sayingOf(x); } }
+    return out;
+  }
+  /** The colours at any places of the screen, inside of the window in front. */
+  async colours(points: number[][]): Promise<Array<number[] | null>> { return (await this.ask<Paper>("paper", { points }, 20_000)).at; }
+  /** Its own window comes back to the front, after another program was at work. */
+  async front(): Promise<void> { await this.send({ type: "focus_app", app: this.app, window: this.window }); await this.settled(); }
+  /** The number that stands there, as the program writes it; `like`: how it has to begin. */
+  async reads(like: string, k?: string): Promise<string | null> {
+    const all = await this.look(), first = k ? this.nowOf(all, this.thing(k)) : undefined, plain = (t: string) => t.replace(/(\d)[,\u00a0\u202f ](?=\d{3})/g, "$1");
+    for (const t of [...first ? [first] : [], ...all]) for (const m of `${t.value ?? ""} ${t.name}`.matchAll(/-?\d+(?:[,\u00a0\u202f ]\d{3})*(?:\.\d+)?(?:e[+-]?\d+)?/gi)) if (plain(m[0]).startsWith(like)) return m[0];
+    return null;
+  }
   /** Whether it is so now, and in words what was read. */
   async is(plan: Plan, start: { size?: number[]; /** How wide the same line is without what is new. */ width?: number; number?: number; numbers?: Map<string, number>; /** All that was there, and what one control said. */ there?: Thing[]; told?: string; texts: string[]; /** What `was(plan)` said before the steps: in a task there is other ink already, and only what changed counts. */ was?: Array<number[] | null> }): Promise<{ yes: boolean; saw: string; measured?: Record<string, unknown> }> {
     const c = plan.check;
@@ -706,6 +724,7 @@ export class Stage {
       const hue = c.colour ? HUES[c.colour.toLowerCase()] : undefined;
       return { yes: on >= w.ink.length * .8 && off <= w.bare.length * .15 && (!c.colour || !!mid && !!hue?.(mid[0], mid[1], mid[2])), saw: `${saw}${c.colour && mid ? hue ? hue(mid[0], mid[1], mid[2]) ? ` (${c.colour})` : ` (not ${c.colour})` : ` (“${c.colour}” cannot be measured)` : ""}`, measured };
     }
+    if ("picture" in c) return { yes: false, saw: "" };
     if ("size" in c) { const p = await this.paper(), same = !p.paper || !start.size || Math.abs(p.paper[2] - start.size[2]) < 3 && Math.abs(p.paper[3] - start.size[3]) < 3; return { yes: !same, saw: `paper ${p.paper ? `${p.paper[2]} × ${p.paper[3]}` : "not found"}`, measured: { size: p.paper } }; }
     if ("width" in c) {
       const p = await this.paper(), way = this.way(plan.steps);
@@ -758,7 +777,11 @@ export class Stage {
   private renamed(b: Thing, x: Thing) { let i = 0; while (i < b.name.length && b.name[i] === x.name[i]) i++; return b.role === x.role && i > 3 && b.rect.length > 0 && Math.abs(b.at[0] - x.at[0]) + Math.abs(b.at[1] - x.at[1]) < 6; }
   private readonly used = new Set<string>();
   private appeared(by: string, now: Thing[]) { for (const x of now) if (PRESSABLE.test(x.role) && x.name && !this.covers(x, x) && !this.things.some(b => this.same(b, x) || !b.via && (this.like(b, x) || this.renamed(b, x)))) this.things.push({ ...x, k: this.number(), via: by }); }
-  private nowOf(now: Thing[], t: Thing): Thing | undefined { return now.find(y => this.same(y, t)) ?? now.find(y => this.like(y, t)) ?? now.find(y => y.role === t.role && t.rect.length > 0 && Math.abs(y.at[0] - t.at[0]) + Math.abs(y.at[1] - t.at[1]) < 8); }
+  private nowOf(now: Thing[], t: Thing): Thing | undefined {
+    // "0 characters" is "7 characters" by now: a line that counts is the same line.
+    const bare = (s: string) => s.replace(/\d+(?:[.,:]\d+)*/g, "#"), counts = /\d/.test(t.name) ? now.filter(y => y.role === t.role && bare(y.name) === bare(t.name)) : [];
+    return now.find(y => this.same(y, t)) ?? now.find(y => this.like(y, t)) ?? now.find(y => y.role === t.role && t.rect.length > 0 && Math.abs(y.at[0] - t.at[0]) + Math.abs(y.at[1] - t.at[1]) < 8) ?? (counts.length === 1 ? counts[0] : undefined);
+  }
 
   /** What is different now; what was not there before gets a number, and stands behind what was pressed last. */
   private learnt(plan: Plan, now: Thing[]) {
@@ -819,6 +842,7 @@ export class Stage {
     if ("ink" in plan.check) return this.came(plan);
     // Of what was drawn hardly anything is left.
     if ("gone" in plan.check) { const n = await this.inks(), was = start.ink ?? 0; return { yes: was > 0 && n <= was * .1, saw: `${n} of ${was} ${this.flat ? "letters" : "pixels"} of it are left`, measured: { left: n, was } }; }
+    if ("picture" in plan.check) { const r = (await this.ask<{ relation?: { off: Record<string, number> } | null }>("paper", { points: [], against: true })).relation, off = r?.off[plan.check.picture]; return { yes: off !== undefined && off < .03 && (r!.off.same ?? 1) > .06, saw: off === undefined ? "no picture to compare" : `${Math.round((1 - off) * 100)} % of the picture is ${plan.check.picture}, ${Math.round((1 - (r!.off.same ?? 1)) * 100)} % is as it was` }; }
     return this.is(plan, start);
   }
   /** A press that nothing in the program confirms: neither is it chosen now, nor does anything say its name, nor could the result come from what was chosen before. */
@@ -847,7 +871,7 @@ export class Stage {
 
   /** One try: a picture before, the steps, a picture after; what is new is the result. */
   async run(plan: Plan): Promise<Tried> {
-    const at = Date.now(), no = this.refuses(plan), done = (t: Omit<Tried, "ms">): Tried => ({ ...t, ms: Date.now() - at }), c = plan.check, draws = "ink" in c || "gone" in c || "width" in c;
+    const at = Date.now(), no = this.refuses(plan), done = (t: Omit<Tried, "ms">): Tried => ({ ...t, ms: Date.now() - at }), c = plan.check, draws = "ink" in c || "gone" in c || "width" in c || "picture" in c;
     if (no) return done({ verdict: "not-tried", say: { is: "mayHarm", ...nameIn(no) }, why: no, saw: "", before: "", back: "" });
     this.byName.clear();
     // Wider by the slider says nothing of a brush that is new as well: one new thing at a time.
@@ -861,8 +885,7 @@ export class Stage {
     try {
       await this.into([...plan.before ?? [], ...plan.steps][0]);
       for (const s of plan.before ?? []) await this.step(s);
-      if ("value" in c) { start.number = await this.numberOf(c.value); start.numbers = await this.numbers(c.value); }
-      if ("changes" in c || "opens" in c) { start.there = await this.look(); if ("changes" in c) { const x = this.nowOf(start.there, this.thing(c.changes)); if (x) start.told = sayingOf(x); } }
+      Object.assign(start, await this.notes(plan));
       if (!draws) { const b = await this.is(plan, start); before = b.saw; if (b.yes) return done({ verdict: "partly", say: { is: "before" }, why: "it was so before anything was done, so nothing is proven", saw: b.saw, before, back: await this.back(plan, start) }); }
       if ("width" in c) {
         // The same line without what is new, once: wider than what?
@@ -870,14 +893,15 @@ export class Stage {
         if (less) { for (const s of less.steps) await this.step(s); const r = await this.is(plan, start); start.width = Number(r.measured?.width) || undefined; before = r.saw; await this.back(plan, start); }
       }
       if (draws) await this.paper([], { keep: true });
-      const was = "ink" in c && plan.steps.some(s => "press" in s && !this.known.has(this.sign(s))) ? await this.look() : [], steps = [...plan.steps], last = "gone" in c ? steps.pop()! : null;
+      const was = "ink" in c && plan.steps.some(s => "press" in s && !this.known.has(this.sign(s))) ? await this.look() : [], steps = [...plan.steps], last = "gone" in c || "picture" in c ? steps.pop()! : null;
       for (const s of steps) {
         const fresh = "press" in s && !this.used.has(s.press);
         await this.step(s);
         // The first press of a control may bring others into sight, which the next step closes again.
         if (fresh && this.flat) { this.used.add((s as { press: string }).press); await this.rest(60); this.appeared((s as { press: string }).press, await this.look()); }
       }
-      if (last) {
+      if (last && "picture" in c) { await this.home(); await this.aside(true); await this.paper([], { keep: true }); await this.step(last); }
+      else if (last) {
         // First that it is there, then that it is gone.
         for (const end = Date.now() + 1200; !(start.ink = await this.inks()) && Date.now() < end;) await this.rest(200);
         before = `${start.ink} ${this.flat ? "letters" : "pixels"} were there`;
@@ -938,8 +962,9 @@ export class Stage {
     });
   }
   checkWords(c: Check): string {
-    if ("ink" in c) return `${{ drag: "ink along the way that was drawn", line: "a straight line between both ends", rectangle: "the four sides of a rectangle, nothing inside", ellipse: "an oval, nothing inside", point: "ink at that place", area: "colour all around the place that was clicked" }[c.ink]}${c.filled ? ", filled" : ""}${c.colour ? `, in ${c.colour}` : ""}`;
+    if ("ink" in c) return `${{ drag: "ink along the way that was drawn", line: "a straight line between both ends", rectangle: "the four sides of a rectangle, nothing inside", shape: "a closed shape from one corner to the other", ellipse: "an oval, nothing inside", point: "ink at that place", area: "colour all around the place that was clicked" }[c.ink]}${c.filled ? ", filled" : ""}${c.colour ? `, in ${c.colour}` : ""}`;
     if ("gone" in c) return "what was drawn last is gone";
+    if ("picture" in c) return `the picture is ${c.picture}`;
     if ("selected" in c) return `“${this.thing(c.selected).name}” is chosen`;
     if ("value" in c) return `“${this.thing(c.value).name}” shows ${c.is === "more" ? "more" : "less"} than before`;
     if ("width" in c) return `the line is ${c.width === "more" ? "wider" : "thinner"} than before`;

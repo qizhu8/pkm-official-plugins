@@ -14,7 +14,7 @@ const STORED = fs.readFileSync(new URL("./fixtures/paint-2026-12-30.json", impor
 const TWO = () => parts([{ name: "Red rectangle", do: "shapes/draw-a-rectangle-shape", at: [[[.25, .2], [.75, .5]]], colour: "red", shape: "rectangle" }, { name: "Blue line below the rectangle", do: "shapes/draw-a-straight-line", at: [[[.25, .7], [.75, .7]]], colour: "blue", shape: "line" }]);
 const RED = "237,28,36", BLUE = "63,72,204", PLACES = [[.5, .2], [.25, .35], [.75, .35], [.5, .5], [.4, .7], [.6, .7]];
 async function go(t, script, goal, { start = "page", scene = {}, answer = "allow", names, pick, during, ...more } = {}) {
-  const env = await setup(t, script, { timing: { drawS: Number(process.env.DRAW ?? 12) } }), dir = path.join(env.host.dataDir("pkm.desktop"), "user-manuals/mspaint/_data");
+  const env = await setup(t, script, { timing: { drawS: Number(process.env.DRAW ?? 12), showMs: 50 } }), dir = path.join(env.host.dataDir("pkm.desktop"), "user-manuals/mspaint/_data");
   fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "desktop.json"), names ? JSON.stringify({ ...JSON.parse(STORED), data: { ...JSON.parse(STORED).data, names } }) : STORED);
   const call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER), taskId = start === "page" ? (await call("user.start", { goal, ...more })).taskId : (await env.start(goal, more)).taskId;
   await env.helper().request("sim.scene", { show: "basics", real: true, ...scene });

@@ -24,7 +24,7 @@ const SAYS = { ...Object.fromEntries(DIGITS.map((n, i) => [n, `append ${i}`])), 
   "Left parenthesis": "bracket (", "Right parenthesis": "bracket )", "Degrees toggle": "switch", "Inverse function": "switch", Trigonometry: "opens", Sine: "sin(x)", Cosine: "cos(x)", "Programmer Calculator": "switch" };
 
 test("a scientific calculator: digits, functions, two numbers, memory, brackets, modes, in one round without a question for each", { skip, timeout: 60_000 }, async t => {
-  const env = await learn(t, "Calculator", names(SAYS, { "Enter numbers": DIGITS }), { scene: { calc: true, sci: true }, limit: 1 });
+  const env = await learn(t, "Calculator", names(SAYS, { "Enter numbers": DIGITS }), { scene: { calc: true, sci: true }, limit: 1, quick: true });
   const want = [...Object.keys(SAYS).filter(n => !DIGITS.includes(n)), "Enter numbers"];
   assert.deepEqual(want.filter(n => env.of[n] !== "proven"), [], JSON.stringify(env.s.items.filter(i => i.state !== "proven")));
   const saw = n => env.s.items.find(i => i.name === n).saw;
@@ -35,8 +35,26 @@ test("a scientific calculator: digits, functions, two numbers, memory, brackets,
 });
 
 test("a dead key, two wrong ones and a late one: none is called proven that is not", { skip, timeout: 60_000 }, async t => {
-  const env = await learn(t, "Calculator", names(SAYS), { scene: { calc: true, sci: true, faulty: true }, limit: 1 });
+  const env = await learn(t, "Calculator", names(SAYS), { scene: { calc: true, sci: true, faulty: true }, limit: 1, quick: true });
   for (const n of ["Log", "Square root", "Reciprocal"]) assert.notEqual(env.of[n], "proven", n);
   assert.deepEqual([env.of["Natural log"], env.of.Square, env.of.Factorial], ["proven", "proven", "proven"], "the late one is waited for");
   assert.match(env.s.items.find(i => i.name === "Reciprocal").why, /should be 1\.66/);
+});
+
+const COLOURS = ["Black", "Gray", "Dark red", "Red", "Orange", "Yellow", "Green", "Turquoise", "Indigo", "Purple", "White", "Light gray", "Brown", "Rose", "Gold", "Light yellow", "Lime", "Light turquoise", "Blue-gray", "Lavender"];
+const SHAPES = ["Triangle", "Right triangle", "Diamond", "Pentagon", "Hexagon", "Right arrow", "Left arrow", "Up arrow", "Down arrow", "Four-point star", "Five-point star", "Six-point star", "Rounded rectangle", "Rectangular callout", "Oval callout", "Cloud callout", "Heart", "Lightning"];
+const PAINT = { Pencil: "draws freehand", Eraser: "erases", Fill: "fills", "Color picker": "?", Magnifier: "zoom", Text: "?", Brushes: "opens", Line: "draws line", Oval: "draws oval", Rectangle: "draws rectangle", ...Object.fromEntries(SHAPES.map(n => [n, "draws shape"])), ...Object.fromEntries(COLOURS.map(c => [c, `colour ${c.toLowerCase()}`])),
+  "Zoom in": "zoom", Undo: "undoes", Rotate: "opens", Flip: "opens", "Rotate 180°": "paper", "Flip horizontal": "paper", "Flip vertical": "paper", Marker: "draws freehand" };
+
+test("a paint program: every tool, shape and colour in a cell of its own on one paper, then what turns and mirrors it; a dead shape is found", { skip, timeout: 120_000 }, async t => {
+  const env = await learn(t, "Paint", names(PAINT, { "Choose a colour": COLOURS }), { scene: { real: true, gallery: true, boxes: true, dead: true }, limit: 1, quick: true, ms: 110_000 });
+  const bad = ["Color picker", "Magnifier", "Text", "Hexagon"], want = [...Object.keys(PAINT).filter(n => !COLOURS.includes(n) && !bad.includes(n)), "Choose a colour"];
+  assert.deepEqual(want.filter(n => env.of[n] !== "proven"), [], JSON.stringify(env.s.items.filter(i => i.state !== "proven")));
+  assert.notEqual(env.of.Hexagon, "proven", "it leaves the shape that was chosen before");
+  const saw = n => env.s.items.find(i => i.name === n).saw, log = JSON.parse(/\{"id":[\s\S]*\}\s*$/.exec((await env.call("learn.copy")).text)[0]).log;
+  assert.deepEqual([saw("Flip horizontal"), saw("Flip vertical"), saw("Rotate 180°"), saw("Fill"), saw("Undo")], ["the picture is mirrored", "the picture is upside down", "the picture is turned half", "the inside is black 0,0,0", "0 of 108 points are left"]);
+  assert.match(saw("Choose a colour"), /red 136,0,21; red 237,28,36/);
+  const time = log.find(x => x.what === "time in seconds"), round = log.find(x => x.what === "quick round");
+  assert.equal(time.papers, 1, "one paper");
+  t.diagnostic(`${round.proven} functions in ${round.seconds} s`);
 });

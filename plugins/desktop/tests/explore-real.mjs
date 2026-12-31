@@ -16,7 +16,7 @@ const call = (m, a = {}) => host.call("pkm.desktop", m, a, undefined, USER), fro
 // RUNS: so many in a row, each goes on where the one before ended.
 for (let n = 1; n <= Number(process.env.RUNS ?? 1); n++) {
   const at = Date.now(), was = nano;
-  await call("learn.start", { app, limit: Number(process.env.LIMIT ?? 100) }); await links.at(-1).request("sim.scene", { show: "basics", real: process.env.REAL === "1", calc: true, sci: process.env.SCI === "1", note: true, alone: true }); await links.at(-1).request("sim.physical", { kind: "card", card: "grant", button: "allow" });
+  await call("learn.start", { app, limit: Number(process.env.LIMIT ?? 100) }); await links.at(-1).request("sim.scene", { show: "basics", real: process.env.REAL === "1", gallery: process.env.REAL === "1", calc: true, sci: process.env.SCI === "1", note: true, alone: true }); await links.at(-1).request("sim.physical", { kind: "card", card: "grant", button: "allow" });
   let s; do { await new Promise(r => setTimeout(r, 200)); s = (await call("learn.get")).session; } while (!["done", "failed", "stopped"].includes(s.state) && Date.now() - at < Number(process.env.MOST_S ?? 1200) * 1000);
   console.log(`${MODEL}, ${app}, run ${n}: ${s.state}${s.why ? ` (${s.why})` : ""}: new ${s.fresh}, confirmed ${s.confirmed}, before ${s.before}, given up ${s.given ?? 0}, ${s.cover?.used} of ${s.cover?.of} buttons used (${s.cover?.tried} tried) · ${((nano - was) / 1e9).toFixed(3)} credits, ${s.calls} calls · ${((Date.now() - at) / 1000).toFixed(1)} s${s.next?.length ? ` · nothing tried yet in: ${s.next.join(", ")}` : ""}`);
   if (s.cover?.left.length) console.log(`  left: ${s.cover.left.join(", ")}`); if (s.example) console.log(`  try: ${s.example.en} / ${s.example.zh}`);

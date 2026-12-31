@@ -17,7 +17,8 @@ A function is one thing a user wants to do ("Draw a straight line"), never just 
 Steps: {"press": "k12"} (by its number; a menu it is in is opened by itself) | {"key": "Ctrl+Z"} | {"drag": [[0.2,0.3],[0.6,0.7]]} | {"point": [0.5,0.5]} | {"type": "Hello there"} | {"set": "k9", "to": 0.8} (a slider: 0 least, 1 most) | {"wait": 300}
 Places are parts of the paper, 0,0 upper left to 1,1; use only 0.1 to 0.85.
 Checks, read by a program after the steps; each must be FALSE before them:
-{"ink": "drag"|"line"|"rectangle"|"ellipse"|"point"|"area", "colour": "red" or omit, "filled": true or omit}: ink exactly where the last drag or point says, none beside it; area: all around the last point, for a fill
+{"ink": "drag"|"line"|"rectangle"|"ellipse"|"shape"|"point"|"area", "colour": "red" or omit, "filled": true or omit}: ink exactly where the last drag or point says, none beside it; area: all around the last point, for a fill
+{"picture": "mirrored"|"upside down"|"turned half"|"turned right"|"turned left"}: what the LAST step makes of everything on the paper (draw something first in the same steps)
 {"gone": true}: what was drawn is gone after the LAST step (draw it first in the same steps)
 {"selected": "k12"} | {"text": "56", "in": "k3" or omit}: these words now stand in a value or a name | {"size": true}: the paper has another size | {"opens": "name of what appears"} | {"value": "k115", "is": "more"|"less"}: the number that a field, a slider or a line of text shows is greater or smaller than before (zoom, a size, a counter; never guess the exact number) | {"changes": "k14"}: this control or this line of text says something else than before, in its name, state or value (a switch, a mode in the title line, a value nobody can know beforehand) | {"width": "more"|"less"}: the last line is wider or thinner than the same line without what is new (for a size)
 Rules: choose the drawing tool in the steps of every function that draws. A fill needs a closed shape drawn first in the same steps, then a point inside: check {"ink": "area"}. Each function is tried once: a program compares the picture before and after. Every trial starts with the tool, colour and sizes the program had at first. One new control in each function: never a new brush and a slider together. Prefer checks of what the function DOES over "selected".
@@ -64,8 +65,9 @@ function step(v: any): Step | null {
   return num(v?.wait) ? { wait: v.wait } : null;
 }
 function check(v: any): Check | null {
-  if (["drag", "line", "rectangle", "ellipse", "point", "area"].includes(v?.ink)) return { ink: v.ink, ...(typeof v.colour === "string" ? { colour: v.colour } : typeof v.color === "string" ? { colour: v.color } : {}), ...(v.filled === true ? { filled: true } : {}) };
+  if (["drag", "line", "rectangle", "ellipse", "point", "area", "shape"].includes(v?.ink)) return { ink: v.ink, ...(typeof v.colour === "string" ? { colour: v.colour } : typeof v.color === "string" ? { colour: v.color } : {}), ...(v.filled === true ? { filled: true } : {}) };
   if (v?.gone === true) return { gone: true };
+  if (["mirrored", "upside down", "turned half", "turned right", "turned left"].includes(v?.picture)) return { picture: v.picture };
   if (typeof v?.selected === "string") return { selected: v.selected };
   if (typeof v?.text === "string" && v.text.trim() || num(v?.text)) return { text: String(v.text), ...(typeof v.in === "string" ? { in: v.in } : {}) };
   if (v?.size === true) return { size: true };

@@ -20,7 +20,21 @@ pub struct Real {
     pub fine: i32,
     brush: &'static str,
     open: &'static str,
+    /// All its shapes, and what turns and mirrors the paper.
+    pub gallery: bool,
+    pub dead: bool,
 }
+/// Corners of the shapes in their box, 0 to 100.
+pub const SHAPES: [(&str, &[(i32, i32)]); 18] = [
+    ("Triangle", &[(50, 0), (100, 100), (0, 100)]), ("Right triangle", &[(0, 0), (100, 100), (0, 100)]), ("Diamond", &[(50, 0), (100, 50), (50, 100), (0, 50)]),
+    ("Pentagon", &[(50, 0), (100, 38), (81, 100), (19, 100), (0, 38)]), ("Hexagon", &[(25, 0), (75, 0), (100, 50), (75, 100), (25, 100), (0, 50)]),
+    ("Right arrow", &[(0, 25), (60, 25), (60, 0), (100, 50), (60, 100), (60, 75), (0, 75)]), ("Left arrow", &[(100, 25), (40, 25), (40, 0), (0, 50), (40, 100), (40, 75), (100, 75)]),
+    ("Up arrow", &[(25, 100), (25, 40), (0, 40), (50, 0), (100, 40), (75, 40), (75, 100)]), ("Down arrow", &[(25, 0), (25, 60), (0, 60), (50, 100), (100, 60), (75, 60), (75, 0)]),
+    ("Four-point star", &[(50, 0), (62, 38), (100, 50), (62, 62), (50, 100), (38, 62), (0, 50), (38, 38)]), ("Five-point star", &[(50, 0), (62, 36), (100, 38), (70, 60), (81, 100), (50, 75), (19, 100), (30, 60), (0, 38), (38, 36)]),
+    ("Six-point star", &[(50, 0), (65, 25), (100, 25), (82, 50), (100, 75), (65, 75), (50, 100), (35, 75), (0, 75), (18, 50), (0, 25), (35, 25)]), ("Rounded rectangle", &[(8, 0), (92, 0), (100, 8), (100, 92), (92, 100), (8, 100), (0, 92), (0, 8)]),
+    ("Rectangular callout", &[(0, 0), (100, 0), (100, 75), (45, 75), (25, 100), (25, 75), (0, 75)]), ("Oval callout", &[(50, 0), (90, 12), (100, 40), (85, 68), (45, 78), (20, 100), (24, 72), (0, 40), (10, 12)]),
+    ("Cloud callout", &[(30, 5), (50, 0), (72, 6), (95, 20), (100, 45), (85, 70), (50, 78), (18, 100), (20, 72), (0, 45), (8, 18)]), ("Heart", &[(50, 20), (75, 0), (100, 28), (50, 100), (0, 28), (25, 0)]), ("Lightning", &[(40, 0), (65, 30), (58, 36), (82, 60), (74, 66), (100, 100), (45, 72), (54, 66), (22, 46), (32, 40), (0, 14)]),
+];
 const TOOLS: [(&str, &str); 6] = [("Pencil", "PencilTool"), ("Eraser", "EraserTool"), ("Fill", "FillTool"), ("Text", "TextTool"), ("Color picker", "ColorPickerTool"), ("Magnifier", "MagnifierTool")];
 /// Its palette, in two rows.
 const COLOURS: [(&str, [u8; 3]); 20] = [("Black", [0; 3]), ("Gray", [127; 3]), ("Dark red", [136, 0, 21]), ("Red", [237, 28, 36]), ("Orange", [255, 127, 39]), ("Yellow", [255, 242, 0]), ("Green", [34, 177, 76]), ("Turquoise", [0, 162, 232]), ("Indigo", [63, 72, 204]), ("Purple", [163, 73, 164]),
@@ -31,7 +45,7 @@ const SIZE: Rect = Rect { x: 30, y: 170, width: 24, height: 160 };
 const OPACITY: Rect = Rect { x: 30, y: 370, width: 24, height: 160 };
 
 impl Real {
-    pub fn new() -> Self { Real { size: 5, opacity: 100, zoom: 100, boxes: false, picked: None, fine: 1, brush: "Brush", open: "" } }
+    pub fn new() -> Self { Real { size: 5, opacity: 100, zoom: 100, boxes: false, picked: None, fine: 1, brush: "Brush", open: "", gallery: false, dead: false } }
     pub fn width(&self, tool: &str) -> i32 { if tool == "Pencil" { self.fine } else { self.size } }
     pub fn is_open(&self) -> bool { !self.open.is_empty() }
     pub fn close(&mut self) { self.open = "" }
@@ -62,6 +76,10 @@ pub fn elements(b: &Basics, r: &Real, at: Rect, cursor: Point) -> Vec<Element> {
     for (i, n) in ["Line", "Oval", "Rectangle"].iter().enumerate() { let at = place(450 + i as i32 * 40, 60, 34, 30); put("list item", n, "", at, None, false); put("button", n, "", at, Some(if b.tool == *n { "on" } else { "off" }), false); put("image", "", "", place(at.x + 5, at.y + 5, 20, 20), None, false) }
     put("radio button", &format!("Color 1: {}", COLOURS.iter().find(|c| c.1 == b.colour).map_or("Black", |c| c.0)), "", place(660, 60, 30, 26), Some("selected"), false);
     for (i, (n, _)) in COLOURS.iter().enumerate() { put("list item", n, "", swatch(i), None, false) }
+    if r.gallery {
+        for (i, (n, _)) in SHAPES.iter().enumerate() { let at = place(60 + i as i32 * 36, 120, 32, 26); put("list item", n, "", at, None, false); put("button", n, "", at, Some(if b.tool == *n { "on" } else { "off" }), false) }
+        for (i, n) in ["Rotate", "Flip"].iter().enumerate() { put("button", n, "", place(880 + i as i32 * 46, 60, 42, 30), Some(if r.open == *n { "expanded" } else { "collapsed" }), true) }
+    }
     if b.tool == "Eraser" { put("button", "Generative erase", "", place(600, 60, 60, 30), None, false) }
     if draws {
         for (n, at, part) in [("Size", SIZE, (r.width(&b.tool) - 1) * 100 / 39), ("Opacity", OPACITY, r.opacity)] {
@@ -74,6 +92,7 @@ pub fn elements(b: &Basics, r: &Real, at: Rect, cursor: Point) -> Vec<Element> {
     put("text", "640 × 340px", "", place(200, 610, 120, 20), None, false);
     put("combo box", "Zoom", "ZoomValuesComboBox", place(700, 610, 70, 20), Some("collapsed"), false);
     put("slider", "Zoom", "ZoomSliderControl", place(790, 610, 100, 20), None, false);
+    put("button", "Zoom out", "", place(764 - 90, 610, 24, 20), None, false);
     put("button", "Zoom in", "", place(900, 610, 24, 20), None, false);
     if r.is_open() {
         put("button", "Close", "Light Dismiss", place(0, 0, 1000, 640), None, false);
@@ -81,6 +100,8 @@ pub fn elements(b: &Basics, r: &Real, at: Rect, cursor: Point) -> Vec<Element> {
             "Brushes" => (320, &[("menu item", "Brush"), ("menu item", "Marker"), ("menu item", "Crayon")]),
             "Stickers" => (376, &[("text", "Collection"), ("list item", "Collection sticker"), ("button", "Generate stickers")]),
             "Text" => (420, &[("button", "Bold"), ("button", "Italic")]),
+            "Rotate" => (800, &[("menu item", "Rotate 180°")]),
+            "Flip" => (800, &[("menu item", "Flip horizontal"), ("menu item", "Flip vertical")]),
             "File" => (20, &[("menu item", "New"), ("menu item", "Open"), ("menu item", "Save"), ("menu item", "Exit")]),
             _ => (4, &[("menu item", "Move"), ("menu item", "Size")]),
         };
@@ -103,6 +124,11 @@ pub fn click(b: &mut Basics, r: &mut Real, name: &str, at: Point) -> bool {
             let gone = matches!(name, "New" | "Open" | "Save" | "Exit" | "Generate stickers");
             if let Some(n) = ["Brush", "Marker", "Crayon"].into_iter().find(|n| *n == name) { (b.tool, r.brush) = ("Brushes".into(), n) }
             r.close();
+            if matches!(name, "Rotate 180°" | "Flip horizontal" | "Flip vertical") {
+                b.history.push(b.paper.clone());
+                let (w, h, was) = (PAPER.width, PAPER.height, b.paper.clone());
+                for (i, p) in b.paper.iter_mut().enumerate() { let (x, y) = (i as i32 % w, i as i32 / w); let (x, y) = match name { "Flip horizontal" => (w - 1 - x, y), "Flip vertical" => (x, h - 1 - y), _ => (w - 1 - x, h - 1 - y) }; *p = was[(y * w + x) as usize] }
+            }
             return gone;
         }
         "Close" | "Minimize" | "Maximize" | "Generative erase" => return true,
@@ -110,12 +136,18 @@ pub fn click(b: &mut Basics, r: &mut Real, name: &str, at: Point) -> bool {
         "Brushes" if at.y < 92 => b.tool = name.into(),
         "Brushes" => r.open = "Brushes",
         "Stickers" => r.open = "Stickers",
+        "Rotate" => r.open = "Rotate",
+        "Flip" => r.open = "Flip",
+        // One of them is broken: it leaves the tool that was there.
+        "Hexagon" if r.dead => {}
+        n if r.gallery && SHAPES.iter().any(|s| s.0 == n) => b.tool = n.into(),
         "File" => r.open = "File",
         "System" => r.open = "System",
         "Size" => { let n = 1 + part(SIZE) * 39 / 100; if b.tool == "Pencil" { r.fine = n } else { r.size = n } }
         "Opacity" => r.opacity = part(OPACITY),
         "Undo" => b.undo(),
         "Zoom in" => r.zoom += 100,
+        "Zoom out" => r.zoom = (r.zoom - 100).max(100),
         n if COLOURS.iter().any(|c| c.0 == n) => b.colour = COLOURS.iter().find(|c| c.0 == n).map_or([0; 3], |c| c.1),
         n if TOOLS.iter().any(|t| t.0 == n) || matches!(n, "Line" | "Oval" | "Rectangle") => b.tool = n.into(),
         _ => {}
