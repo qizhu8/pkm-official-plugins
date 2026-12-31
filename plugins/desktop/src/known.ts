@@ -10,7 +10,7 @@ import { again, type Caution, type Fn, groups, idOf, type Manual, type Way } fro
 export type StageName = "where" | "use" | "result" | "undo" | "settings" | "limits";
 export interface Stage { stage: StageName; state: "open" | "said" | "proven"; text?: string; at?: number; saw?: string; version?: string }
 /** Why something did not work, as a code with a name; the words are the page's. The technical reason stands beside it, for "Copy result" only. */
-export interface Say { is: "covered" | "notSure" | "gone" | "nothing" | "before" | "mayHarm" | "notThere" | "notEmpty" | "limit" | "you" | "ended" | "taken" | "noPlan" | "other"; name?: string; /** It ended the run. */ twice?: true }
+export interface Say { is: "covered" | "notSure" | "gone" | "nothing" | "before" | "mayHarm" | "notThere" | "notEmpty" | "openAlready" | "noWindow" | "limit" | "you" | "ended" | "taken" | "noPlan" | "other"; name?: string; /** It ended the run. */ twice?: true }
 export interface Known {
   id: string; kind: "app" | "area" | "fn" | "part"; name: string; zh?: string; stages?: Stage[]; done?: { proven: number; of: number };
   cautions: Caution[]; /** In it and under it. */ warns: number; does: Way[]; autos: number;
@@ -29,6 +29,8 @@ export function sayOf(why: string): Say {
   if (/was so before anything/.test(t)) return say("before");
   if (/may save, open, close or send|may (change|save|send)|asks? you first/.test(t)) return say("mayHarm");
   if (/^no control|no way found|not in this version/.test(t)) return say("notThere");
+  if (/open already/.test(t)) return say("openAlready");
+  if (/opened no window/.test(t)) return say("noWindow");
   if (/window is not empty|made empty again/.test(t)) return say("notEmpty");
   if (/window is gone|closed/.test(t)) return say("gone");
   if (/^limit$|limit is reached/.test(t)) return say("limit");

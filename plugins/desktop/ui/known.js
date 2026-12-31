@@ -56,7 +56,7 @@ const Known = (() => {
 
   // ---- on the right ----
   const head = (name, more, ...buttons) => el("div", { className: "dc-head" }, el("div", {}, el("h3", { textContent: name, dir: "auto" }), more ? el("span", { className: "pkm-muted", textContent: more, dir: "auto" }) : null), ...buttons);
-  const limit = () => Math.max(1, Math.round(Number($("learn-limit").value)) || 100), learn = async (app, o) => { await call("learn.start", { app, limit: limit(), mode: "own", ...o }); await follow(); };
+  const limit = () => Math.max(1, Math.round(Number($("learn-limit").value)) || 100), learn = async (app, o) => { const r = await call("learn.start", { app, limit: limit(), mode: "own", ...o }); await follow(r?.attempt); };
   const options = more => ({ size: "large", editing, changed: host.changed, edit: (n, c) => { editing = n ? { n: n.id, text: c?.text ?? null } : null; host.changed(); $("app").querySelector(".dc-in form input")?.focus(); },
     /** Only this one, for the credits in the field above. */
     learn: n => { const root = trees.find(r => n.id.startsWith(`${r.id}/`)); void does(() => learn(root.name, { want: [n.id.slice(root.id.length + 1)] }))(); },
@@ -120,8 +120,8 @@ const Known = (() => {
     host?.changed();
   }
   function show(which) { page = which; try { localStorage.setItem("pkm.desktop.known", page); } catch { /* as above */ } host.changed(); }
-  /** Something began: it is what he sees now. */
-  async function follow() { at = null; one = null; await refresh(); if (isRun(at)) show("attempts"); }
+  /** Something began: it is what he sees now, also when it is over a moment later; then it says why. */
+  async function follow(id) { at = id ?? null; one = null; await refresh(); if (isRun(at)) show("attempts"); }
   $("known-pages").onclick = e => { const b = e.target.closest("button"); if (b) show(b.dataset.value); };
   $("known-find").oninput = () => { find = $("known-find").value.trim(); side(); };
   $("known-filter").onclick = e => filter(e.currentTarget);
