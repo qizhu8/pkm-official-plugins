@@ -1,5 +1,3 @@
-import os from "node:os";
-import path from "node:path";
 /**
  * pkm.desktop — Desktop Control (Preview, Windows): PKM Chat uses the user's screen, mouse and keyboard to do a task
  * while the user watches, only during a session the user allows on the screen.
@@ -15,7 +13,6 @@ import path from "node:path";
  *
  * One task at a time (the desktop is one). The helper runs per task, in a kernel execution.
  */
-import { mkdir, stat } from "node:fs/promises";
 import { definePlugin, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { checkParamsV2, type ActionV2 } from "@pkm/sdk/contracts/computer-v2";
 import { appNames } from "./apps.js";
@@ -807,19 +804,19 @@ export function createPlugin(options: Options = {}) {
   }
 
   /** The drawing engine as Actions (drawing.ts). */
+  /** A helper for one question, outside of any task. */
+  async function forAMoment<T>(use: (link: HelperLink) => Promise<T>): Promise<T> { const { link } = await readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays })); try { return await use(link); } finally { await link.close().catch(() => undefined); } }
   const drawing = new Drawing({
     ctx: () => ctx, lang: () => lang, find: id => find(id), hands: task => own.get(task.id), finished: (run, output) => finished(run, output),
-    helper: async use => { const { link } = await readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays })); try { return await use(link); } finally { await link.close().catch(() => undefined); } },
+    helper: use => forAMoment(use),
     open: () => [...tasks.values()].find(t => !t.final && own.has(t.id)) ?? null,
     begin: async (goal, program, info) => startOwn({ goal, apps: [program] }, false, info ? await whoAsks(ctx, info, lang) : undefined),
     keep: async (run, open) => { if (open) begunHere.add(run.work); await ctx.store.commit({ changes: [{ key: `${KEPT}${run.work}`, value: open ? { run: run.id, at: Date.now(), parts: [], once: false } : null }] }); },
   });
   /** A task of his that was kept in Automation, or a step of a Recipe: the same as in his box, and the run learns what came of it. */
   async function ownPlace(name: string): Promise<string> {
-    const home = os.homedir(), docs = path.join(home, "Documents"), top = path.join(await stat(docs).then(s => s.isDirectory(), () => false) ? docs : home, "PKM"), day = new Date(), two = (n: number) => String(n).padStart(2, "0");
-    const dir = path.join(top, `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())} ${two(day.getHours())}.${two(day.getMinutes())}.${two(day.getSeconds())}`);
-    await mkdir(dir, { recursive: true });
-    return path.join(dir, name);
+    const day = new Date(), two = (n: number) => String(n).padStart(2, "0"), folder = `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())} ${two(day.getHours())}.${two(day.getMinutes())} ${name.replace(/\.\w+$/, "")}`;
+    return (await forAMoment(l => l.request<{ file: string }>("place.make", { folder, name }, 10_000))).file;
   }
   async function keptRun(args: any): Promise<Record<string, unknown>> {
     const { $run: run, task: goal, app, credits, values: given, file: asked } = args as { $run?: { id: string; work: string; goesOn?: boolean }; task?: string; app?: string; credits?: number; values?: Values; file?: string };
@@ -843,8 +840,8 @@ export function createPlugin(options: Options = {}) {
       const summary = clean(task.record.result?.summary ?? task.record.reason, 600);
       // A file it was to make counts when it is there, not empty, and new: whatever was said about it.
       if (task.state === "done" && file) {
-        const s = await stat(file).catch(() => null);
-        if (!s?.isFile() || !s.size || s.mtimeMs < from - 2000) { if (own) await wrongWay(ctx, template); return failed("not-done", !s ? `it said it is done, but there is no file ${file}` : !s.size ? `the file ${file} is empty` : `the file ${file} is older than this run`); }
+        const s = await forAMoment(l => l.request<{ size: number; modified?: number } | null>("file.look", { path: file }, 10_000)).catch(() => null);
+        if (!s?.size || (s.modified ?? Infinity) < from - 2000) { if (own) await wrongWay(ctx, template); return failed("not-done", !s ? `it said it is done, but there is no file ${file}` : !s.size ? `the file ${file} is empty` : `the file ${file} is older than this run`); }
       }
       const kind = /\.(fcstd|step|stp|iges|igs|brep|stl|obj|sldprt|sldasm|ipt)$/i.test(file ?? "") ? "part" : /\.(odt|docx?|pdf|rtf|txt|md|xlsx?|ods|pptx?|odp)$/i.test(file ?? "") ? "document" : /\.(png|jpe?g|bmp|gif|webp|tiff?)$/i.test(file ?? "") ? "image" : null;
       return task.state === "done" ? { summary, ...(file ? { file, ...(kind ? { [kind]: file } : {}) } : {}), $changed: file ? [file] : [task.record.appNames ? Object.values(task.record.appNames)[0] : "window"] } : failed(task.state === "denied" ? "needs-ok" : task.state === "stopped" ? "stopped" : "not-done", summary);

@@ -1614,6 +1614,20 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             Ok(crate::core::rows::rows(&desktop.capture(area)?))
         })(),
         // Every field and text of the program in front, whole: for PKM itself, to know whether something of his is in it, and whether it is as it was.
+        // A folder of its own for what a run makes, among his documents: nothing of his is ever overwritten. The plugin itself cannot look there.
+        "place.make" => (|| {
+            let plain = |v: &Value| v.as_str().unwrap_or("").chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') && !c.is_control()).collect::<String>().trim_matches(['.', ' ']).to_string();
+            let (folder, name) = (plain(&p["folder"]), plain(&p["name"]));
+            if folder.is_empty() || name.is_empty() { return Err("a folder and a name".into()); }
+            let top = documents().join("PKM");
+            let dir = (1..1000).map(|n| top.join(if n == 1 { folder.clone() } else { format!("{folder} ({n})") })).find(|d| !d.exists()).ok_or("no free folder")?;
+            std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            Ok(json!({ "file": dir.join(name).to_string_lossy() }))
+        })(),
+        "file.look" => {
+            let m = std::fs::metadata(p["path"].as_str().unwrap_or("")).ok().filter(|m| m.is_file());
+            Ok(m.map_or(Value::Null, |m| json!({ "size": m.len(), "modified": m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64) })))
+        }
         "front" => Ok(lock(&shared.desktop).front().map_or(Value::Null, |f| json!({ "window": [f.rect.x, f.rect.y, f.rect.width, f.rect.height] }))),
         "texts" => (|| {
             let desktop = lock(&shared.desktop);
@@ -1906,6 +1920,15 @@ fn teams(chat: &str, backend: &str, requests: mpsc::Receiver<String>) {
             Err(error) => json!({ "id": msg["id"], "ok": false, "error": error }),
         });
     }
+}
+
+/// His documents, wherever Windows has them.
+fn documents() -> std::path::PathBuf {
+    #[cfg(windows)]
+    if let Some(d) = win::documents() { return d.into(); }
+    let home = std::path::PathBuf::from(std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).unwrap_or_else(|_| ".".into()));
+    let docs = home.join("Documents");
+    if docs.is_dir() { docs } else { home }
 }
 
 fn main() {
