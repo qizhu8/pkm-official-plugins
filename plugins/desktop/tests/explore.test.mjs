@@ -52,7 +52,7 @@ test("a drawing program: what works is proven by its ink, what does nothing or s
   assert.deepEqual(fn("draw/draw-a-free-line").stages.map(s => [s.stage, s.state]), [["where", "proven"], ["use", "proven"], ["result", "proven"], ["undo", "proven"]], "it was taken back when it was tried, and that was seen");
   assert.deepEqual([fn("draw/draw-a-free-line").run.is, fn("file/save-it").run.say.is, fn("draw/draw-text").run.is], ["added", "mayHarm", "next"]);
   assert.deepEqual([stage(fn("colour/choose-blue"), "where"), stage(fn("colour/choose-blue"), "use")], ["proven", "said"]);
-  const buttons = tree.children.at(-1);
+  const buttons = tree.children.find(c => c.id === "mspaint/#seen");
   assert.ok(buttons.id === "mspaint/#seen" && buttons.children.flatMap(c => c.also).includes("Eraser") && !buttons.children.flatMap(c => c.also).includes("Pencil"), "seen, and part of no function yet");
 
   // His own caution stands first in the function and in its text, as his; changed and taken away by him only.

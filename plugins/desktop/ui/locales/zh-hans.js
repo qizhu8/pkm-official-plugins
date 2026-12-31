@@ -323,6 +323,7 @@ PKM.i18n.register("zh-hans", {
   "dc.which.nearest": "没有叫“{name}”的程序。最接近的：",
   "dc.which.none": "这里没有安装或打开叫“{name}”的程序。",
   "dc.which.known": "{of} 项里验证了 {proven} 项",
+  "dc.which.packed": "打开你的文件",
   "dc.which.store": "应用商店的应用",
   "dc.which.never.system": "Windows 的安全窗口",
   "dc.which.never.blocked": "在你的禁止列表里",

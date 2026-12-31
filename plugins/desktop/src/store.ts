@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { PluginContext } from "@pkm/sdk";
-import { mask } from "./mask.js";
+import { isHis, mask } from "./mask.js";
 import { made } from "./made.js";
 import { clean } from "./request.js";
 import { type Stage, stagesOf } from "./known.js";
@@ -56,7 +56,14 @@ export const again = (f: Fn, version?: string) => f.state === "proven" && !!f.pr
 let writing: Promise<unknown> = Promise.resolve();
 const inTurn = <T>(work: () => Promise<T>): Promise<T> => { const next = writing.then(work); writing = next.catch(() => undefined); return next; };
 
-const tools: pkm.Tools = { idOf, digestOf, stagesOf: f => stagesOf({ ...f, stages: undefined }) };
+const selfNames = new WeakMap<PluginContext["store"], Map<string, pkm.Says>>();
+/** What the program says of itself, where somebody has just asked it. In memory only; `app`: the file its manual is kept under, never that of a packed one. */
+export function says(ctx: PluginContext, app: string, what: pkm.Says): void {
+  const all = selfNames.get(ctx.store) ?? new Map<string, pkm.Says>(), clean = Object.fromEntries((["product", "says", "publisher"] as const).flatMap(k => what[k]?.trim() ? [[k, what[k]!.trim().slice(0, 120)]] : []));
+  selfNames.set(ctx.store, all);
+  if (idOf(app) && Object.keys(clean).length) { all.delete(idOf(app)); all.set(idOf(app), clean); if (all.size > 300) all.delete(all.keys().next().value!); }
+}
+const tools: pkm.Tools = { idOf, digestOf, stagesOf: f => stagesOf({ ...f, stages: undefined }), saysOf: (ctx, app) => selfNames.get(ctx.store)?.get(idOf(app)) };
 /** What this process knows of the Library: asked once while it is there, again after 5 s while it is not. */
 const library = new WeakMap<PluginContext["store"], { at: number; gone?: true; there: Promise<boolean> }>();
 /** Whether the manuals stand in PKM's Library. What was written here before, or while it was away for an update, is carried over first. */
@@ -156,7 +163,7 @@ export const learn = (ctx: PluginContext, app: string, more: { name?: string; ma
   if (more.name) m.name = clean(more.name, 120);
   if (more.about) m.about = clean(more.about, 600);
   if (more.version) m.version = more.version;
-  m.match = [...new Set([...m.match, ...more.match ?? []])];
+  m.match = [...new Set([...m.match, ...(more.match ?? []).filter(x => !isHis(x))])];
   for (const c of more.cautions ?? []) if (!m.cautions.some(x => x.text === c.text)) m.cautions.push(c);
   for (const { task, replace: _r, apart, ...f } of more.functions ?? []) {
     const id = `${idOf(f.area) || "other"}/${idOf(f.name)}`, was = m.functions.find(isIt(id));
@@ -193,7 +200,7 @@ async function tidyHere(ctx: PluginContext): Promise<void> {
   }
 }
 /** What it is called when he chose it, and by what it is found. */
-export const called = (ctx: PluginContext, app: string, name: string, match: string[]) => change(ctx, app, m => { m.name = clean(name, 120) || m.name; m.match = [...new Set([...m.match, ...match])]; });
+export const called = (ctx: PluginContext, app: string, name: string, match: string[]) => change(ctx, app, m => { m.name = clean(name, 120) || m.name; m.match = [...new Set([...m.match, ...match.filter(x => !isHis(x))])]; });
 /** He begins anew: what PKM found by itself goes, what he showed or wrote stays. */
 export async function restart(ctx: PluginContext, app: string): Promise<void> {
   const m = await manual(ctx, app);

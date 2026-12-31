@@ -128,6 +128,14 @@ test("kinds found out while PKM could not keep them are told to the newer one", 
   assert.deepEqual(facts((await store.manual(w.ctx, "calc")).functions[0]), facts(TABLE), "read by the newer one"); await store.setData(w.ctx, "calc", { looked: 1 }); assert.match(w.page("Calc/insert/insert-a-table.md"), /\nValue: \{columns\}/); assert.deepEqual(facts((await store.manual(w.ctx, "calc")).functions[0]), facts(TABLE));
 });
 
+test("a manual under another file: found by the product the program says it is, and learned into; an older PKM goes by the file", { skip }, async t => {
+  const w = await open(t, scratch(t), true); await w.library("create", { name: "eDrawings Viewer", labels: ["eDrawings"], match: ["edrawings.exe", "edrawings viewer"], ways: ["desktop"] }); await w.library("create", { name: "Azure ML", ways: ["web"] });
+  assert.equal(await store.manual(w.ctx, "emodelviewer.exe"), null); store.says(w.ctx, "emodelviewer.exe", { product: "eDrawings 2025", publisher: "Dassault Systèmes" }); const byProduct = /operating system/.test(fs.readFileSync(path.join(pkmRepo, "plugins/knowledge/dist/index.js"), "utf8"));
+  assert.equal((await store.manual(w.ctx, "emodelviewer.exe"))?.name, byProduct ? "eDrawings Viewer" : undefined);
+  const m = await store.learn(w.ctx, "emodelviewer.exe", { name: "eDrawings", functions: [{ name: "Zoom", area: "Look", ...steps("F", "it fits") }] }); assert.equal(m.functions.length, 1); assert.equal((await w.library("list")).manuals.length, 2, "no second manual of it");
+  store.says(w.ctx, "other.exe", { product: "Other" }); assert.equal(await store.manual(w.ctx, "other.exe"), null, "never just the first one");
+});
+
 test("what the user writes in the Library counts here, and is not written over", { skip }, async t => {
   const w = await open(t, scratch(t), true); await learned(w.ctx);
   const fn = { id: "Paint", function: "draw/draw-a-free-line" }, page = await w.library("page.function", fn), line = async () => (await store.manual(w.ctx, "mspaint")).functions.find(f => f.id === "draw/draw-a-free-line");

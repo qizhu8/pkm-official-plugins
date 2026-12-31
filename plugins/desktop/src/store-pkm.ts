@@ -10,7 +10,7 @@ import type { Stage } from "./known.js";
 import type { Caution, Facts, Fn, Manual, Proof } from "./store.js";
 
 /** What the store hands in, so that neither file needs the other to load. */
-export interface Tools { idOf(name: string): string; digestOf(steps: string[], check: string): string; /** What this plugin itself knows of each stage. */ stagesOf(f: Fn): Stage[] }
+export interface Tools { idOf(name: string): string; digestOf(steps: string[], check: string): string; /** What this plugin itself knows of each stage. */ stagesOf(f: Fn): Stage[]; /** What this program said of itself (store.ts `says`). */ saysOf(ctx: PluginContext, app: string): Says | undefined }
 type State = "none" | "described" | "proven" | "again" | "expected" | "absent";
 interface PageStage { stage: Stage["stage"]; state: Stage["state"]; text?: string; digest?: string; proof?: { at: string; version: string; saw: string }; again?: "text" | "version" }
 interface PageFn { kind?: Facts["kind"]; apart?: Facts["apart"]; /** PKM 5.1.63. */ facts?: { desktop?: Omit<Facts, "kind" | "effect"> }; stages?: { desktop?: PageStage[] }; parts?: Array<{ id?: string; title: string }>; id: string; area: string; title: string; line: string; state: State; labels: string[]; ways: string[]; text?: string; digests?: Record<string, string>; updated?: string }
@@ -107,13 +107,20 @@ function manualFrom({ page, kept }: Read, t: Tools): Manual {
 // ---- reading ----
 
 const all = async (ctx: PluginContext) => (await call<{ manuals: Brief[] }>(ctx, "find", {})).manuals;
+/** What a program says of itself: the names in its file (ProductName, FileDescription, CompanyName). PKM's Library knows what to make of a suite or of Windows. */
+export interface Says { product?: string; says?: string; publisher?: string }
+/** The manual of this program: by the file it is kept under, else by the product it says it is. An older PKM goes by the file only. */
+async function one(ctx: PluginContext, app: string, t: Tools): Promise<Brief | undefined> {
+  const by = (await all(ctx)).find(m => isApp(m, app, t)), says = by ? undefined : t.saysOf(ctx, app);
+  return by ?? (says && (says.product || says.says) ? (await call<{ manuals: Brief[] }>(ctx, "find", { program: /\.exe$/i.test(app) ? app : `${app}.exe`, ...says })).manuals[0] : undefined);
+}
 const isApp = (m: Brief, app: string, t: Tools) => [...m.match, m.id, m.name].some(n => t.idOf(n) === t.idOf(app));
 async function read(ctx: PluginContext, m: Brief, t: Tools): Promise<Read> {
   const [page, { data }] = await Promise.all([call<Page>(ctx, "read", { id: m.id }), call<{ data: Partial<Kept> | null }>(ctx, "data.get", { id: m.id })]);
   return { page, kept: { v: 1, at: 0, ...data, app: data?.app ?? keyOf(page, t), functions: data?.functions ?? {}, data: data?.data ?? {} } };
 }
 export async function manual(ctx: PluginContext, app: string, t: Tools): Promise<Manual | null> {
-  const m = (await all(ctx)).find(x => isApp(x, app, t));
+  const m = await one(ctx, app, t);
   return m ? manualFrom(await read(ctx, m, t), t) : null;
 }
 /** Those of programs with a window; a manual of a web page or a command is not this plugin's. */
@@ -123,7 +130,7 @@ export async function manuals(ctx: PluginContext, t: Tools): Promise<Manual[]> {
 }
 /** By the user's click: to PKM's Trash. */
 export async function forget(ctx: PluginContext, app: string, t: Tools): Promise<void> {
-  const m = (await all(ctx)).find(x => isApp(x, app, t));
+  const m = await one(ctx, app, t);
   if (m) await call(ctx, "remove", { id: m.id });
 }
 
@@ -149,7 +156,7 @@ type Learned = { manual: string; function: string | null; digest: string; change
 
 /** `asked`: the steps he saw there and wants replaced, by our digest, for each function (store.ts `Learned.replace`). */
 export async function change(ctx: PluginContext, app: string, how: (m: Manual) => void, t: Tools, asked: Map<string, string> = new Map()): Promise<{ manual: Manual; changes: Changes }> {
-  const known = (await all(ctx)).find(x => isApp(x, app, t)), was = known ? await read(ctx, known, t) : null, changes: Changes = [];
+  const known = await one(ctx, app, t), was = known ? await read(ctx, known, t) : null, changes: Changes = [];
   const old = was ? manualFrom(was, t) : { app: t.idOf(app), name: app.replace(/\.exe$/i, ""), match: [], at: 0, about: "", cautions: [], functions: [], data: {} } as Manual, m = structuredClone(old);
   how(m);
   const tell = <T extends { changes?: Changes }>(r: T): T => { changes.push(...r.changes ?? []); return r; };
@@ -157,7 +164,7 @@ export async function change(ctx: PluginContext, app: string, how: (m: Manual) =
   const cautions = (list: Caution[], before: Caution[]) => list.filter(c => !before.some(b => careLine(b) === careLine(c))).map(c => ({ ...(c.kind ? { kind: c.kind } : {}), text: careText(c) }));
   let id = known?.id ?? "";
   if (!id || more.length || careful.length || about || m.version && m.version !== old.version)
-    id = tell(await call<Learned>(ctx, "learn", { ...(id ? { id } : {}), app: { name: m.name, ...(m.about ? { about: m.about } : {}), match, ways: ["desktop"] }, ...(m.version ? { version: m.version } : {}), app_cautions: cautions(m.cautions, old.cautions) })).manual;
+    id = tell(await call<Learned>(ctx, "learn", { ...(id ? { id } : {}), app: { name: m.name, ...(m.about ? { about: m.about } : {}), match, ...t.saysOf(ctx, app), ways: ["desktop"] }, ...(m.version ? { version: m.version } : {}), app_cautions: cautions(m.cautions, old.cautions) })).manual;
   const names = (x: Manual) => (Array.isArray(x.data.names) ? x.data.names : []).map(String);
   if (known && m.name !== old.name || !same(names(m), names(old))) await call(ctx, "save", { id, ...(m.name !== old.name ? { name: m.name } : {}), labels: names(m) });
   const less = not(old.cautions.map(careLine), m.cautions.map(careLine)); if (less.length) await without(ctx, id, undefined, less);

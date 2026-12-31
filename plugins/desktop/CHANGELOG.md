@@ -2,6 +2,7 @@
 
 ## 0.7.0-beta.26
 
+- **PKM knows a program by what it is, not by its file's name.** A file that packs a viewer with one of your models is shown as that viewer ("eDrawings Viewer · opens your file") and uses the manual that is there. The file's own name goes to no model, to no web search, into no manual and into no Copy result; what it unpacks and starts is worked in, too.
 - **A learning run says what came of it**: "+1 · now 10 · 21 buttons not tried yet" with a bar for how much of the program was used, what it can do now in plain words, and *Try it* with a small task on the spot. A frame shows the button that is pressed next.
 - **Agent explores proves first that its page is empty**, by what the program itself says, before the first key or click that changes something: every text is read to its end, every point of the paper is compared. When a program does not tell, that counts as not empty, and PKM asks. "Use this one" is offered only for a text that PKM can put back exactly, and long texts are checked to their end.
 - **I'll show it** says how long to wait before you talk, lets you choose between several microphones, and has *Test* in its bar as well. Nothing of a test is recorded or kept.
