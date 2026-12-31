@@ -14,6 +14,8 @@ use serde_json::{json, Value};
 const WAYS: [&str; 3] = ["dots", "outlines", "sketch"];
 /// One picture in four parts, four pictures: a way for each, at the same time (four.rs).
 const SEVERAL: [&str; 2] = ["parts", "papers"];
+/// Several papers need one bar for all of them; until the window has it (win/board.rs), only the first is offered.
+const OFFERED: usize = 1;
 const TIMES: [u64; 3] = [30, 60, 120];
 /// Nobody decides for so long: the window closes.
 const FORGOTTEN: u64 = 30 * 60_000;
@@ -232,8 +234,8 @@ impl Test<'_> {
                 let top = (to.y + (to.height - row * 9) / 2).clamp(0, (area.1 - row * 9).max(0));
                 let mut buttons: Vec<Value> = WAYS.iter().enumerate().map(|(i, w)| json!({ "id": format!("way:{w}"), "text": self.way(w), "at": [x, top + i as i32 * row, wide, row - px(6.0)], "size": 22, "radio": true, "on": choice.way == *w })).collect();
                 // Several ways at the same time: on one paper, or each on a paper of its own.
-                let half = (wide - px(6.0)) / 2;
-                buttons.extend(SEVERAL.iter().enumerate().map(|(i, w)| json!({ "id": format!("way:{w}"), "text": self.way(w), "at": [x + i as i32 * (half + px(6.0)), top + 3 * row, half, row - px(6.0)], "size": 18, "radio": true, "on": choice.way == *w })));
+                let half = (wide - px(6.0) * (OFFERED as i32 - 1)) / OFFERED as i32;
+                buttons.extend(SEVERAL[..OFFERED].iter().enumerate().map(|(i, w)| json!({ "id": format!("way:{w}"), "text": self.way(w), "at": [x + i as i32 * (half + px(6.0)), top + 3 * row, half, row - px(6.0)], "size": if OFFERED > 1 { 18 } else { 22 }, "radio": true, "on": choice.way == *w })));
                 let third = (wide - px(12.0)) / 3;
                 buttons.extend(TIMES.iter().enumerate().map(|(i, s)| json!({ "id": format!("time:{s}"), "text": self.words["picture"]["times"][i].as_str().unwrap_or("?"), "at": [x + i as i32 * (third + px(6.0)), top + row * 9 / 2, third, row - px(6.0)], "size": 20, "radio": true, "on": choice.seconds == *s })));
                 buttons.push(json!({ "id": "draw", "text": self.say("draw", &[]), "at": [x, top + row * 6, wide, row * 3 / 2 - px(6.0)], "size": 32, "first": true }));
@@ -508,6 +510,8 @@ mod tests {
             assert_eq!((bars.len(), &bars[0]["papers"]), (2, &json!(if way == "papers" { 4 } else { 1 })), "{way}");
             let ids: Vec<Vec<&str>> = shown.iter().filter_map(|s| s["buttons"].as_array()).map(|b| b.iter().filter_map(|b| b["id"].as_str()).collect()).collect();
             assert_eq!(ids.iter().filter(|b| b.contains(&"whole:close")).count(), 1);
+            let offered = |id: &str| ids.iter().any(|b| b.contains(&id));
+            assert!(offered("way:parts") && !offered("way:papers"), "his window has no bar for several papers yet");
             assert_eq!(shown.iter().filter(|s| s["op"] == "named" && s["name"].as_str().is_some_and(|n| n.contains(" % · "))).count(), if way == "papers" { 4 } else { 0 });
             assert!(desktop.held().is_empty());
         }

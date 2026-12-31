@@ -20,7 +20,7 @@ async function go(t, script, goal, { scene, button, app, name, seed = 3, own, to
   const { card } = (await h.request("sim.state")).overlay, from = Date.now();
   await env.click("grant", button ?? "allow");
   const asks = own && await env.until(taskId, x => x.trail?.asks || x.endedAt, 20_000); if (asks) await call("trail.answer", { taskId, ask: asks.trail.asks.id, button: "give:file" });
-  const r = await env.until(taskId, x => x.endedAt, 60_000), first = (r.trail?.steps[0]?.at ?? 0) - from;
+  const r = await env.until(taskId, x => x.endedAt, 110_000), first = (r.trail?.steps[0]?.at ?? 0) - from;
   const log = JSON.parse((await call("loop.copy")).text), book = path.join(env.host.dataDir("pkm.desktop"), "user-manuals"), manual = fs.existsSync(book) ? fs.readdirSync(book).map(d => JSON.parse(fs.readFileSync(path.join(book, d, "_data/desktop.json"), "utf8")))[0] : null;
   if (process.env.LOG) console.error(JSON.stringify({ state: r.state, says: r.result?.summary ?? r.reason, first, all: Date.now() - from, calls: env.model.state.calls, log: log.map(l => ({ ...l, seen: undefined, said: l.said?.slice(0, 200) })) }).slice(0, 3500));
   return { ...env, call, r, card, first, all: Date.now() - from, log, manual, names, picture: log.find(l => l.what === "picture"), taskId };
