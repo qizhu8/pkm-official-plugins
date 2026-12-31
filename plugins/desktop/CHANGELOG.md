@@ -24,6 +24,7 @@
 - **"Use this one"**, when you let PKM learn in a window with your text: it keeps your whole text in memory first, never takes back more than it typed, stops as soon as the text is yours again, and leaves alone what you type meanwhile. Should the text differ in the end, it says so, and *Copy my text* gives you yours. No sample text is put over your words any more.
 - **What a program is for, in one line under its name**: "Looks at 3D models · turn, measure, cut open". PKM proposes it while it learns and tries what stands first first; a click changes it, and your words stay.
 - **PKM examines itself**: after the quick round each page of a program gets one small task (“18 % of 2,450”), done with the manual only. PKM's program works out what is right and reads the window; an answer typed in by the model does not count. A sign in the tree says passed or not, with both numbers in the hover; *Test it* in the “…” asks again with other values. Where a program cannot check the result there is no exam, and it says so.
+- **Several ways of drawing at the same time**: in the Showroom, "One picture in four ways" lets four ways grow in one picture, and one click then draws the whole picture in the way you like. When a task draws a picture in several ways in a paint program, it opens four windows side by side and draws in all of them at once, if your screen has room for them; else one after the other. Not yet tried on Windows.
 
 ## 0.7.0-beta.26
 
