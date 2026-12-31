@@ -1830,7 +1830,7 @@
             "properties": {
               "picture": {
                 "type": "string",
-                "kind": "file",
+                "kind": "image",
                 "minLength": 1,
                 "maxLength": 1000,
                 "title": "Picture",
@@ -1858,7 +1858,8 @@
                 "title": "Way of drawing",
                 "titles": {
                   "zh-hans": "画法"
-                }
+                },
+                "description": "sketch: thin lines, quick; outlines: lines and areas; dots: colours by dots; close: as near as it gets"
               },
               "seconds": {
                 "type": "integer",
@@ -1867,21 +1868,24 @@
                 "title": "Seconds",
                 "titles": {
                   "zh-hans": "秒数"
-                }
+                },
+                "description": "How long it may draw"
               },
               "goes_on": {
                 "type": "boolean",
                 "title": "Draw over what is there",
                 "titles": {
                   "zh-hans": "在已有内容上继续画"
-                }
+                },
+                "description": "Only when he wants it on top of what is drawn there already"
               },
               "more": {
                 "type": "boolean",
                 "title": "Another step follows here",
                 "titles": {
                   "zh-hans": "后面还有步骤"
-                }
+                },
+                "description": "Only inside of a longer desktop task"
               },
               "tools": {
                 "type": "object",
@@ -1907,7 +1911,8 @@
                 }
               },
               "task": {
-                "type": "string"
+                "type": "string",
+                "description": "Only the id of a desktop task that is open now, never words"
               },
               "file": {
                 "type": "string",
@@ -2090,7 +2095,8 @@
                 }
               },
               "task": {
-                "type": "string"
+                "type": "string",
+                "description": "Only the id of a desktop task that is open now, never words"
               },
               "file": {
                 "type": "string",

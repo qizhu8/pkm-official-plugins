@@ -154,7 +154,32 @@ def read(f):
     clean = lambda t: re.sub(r'[ \t]+', ' ', html.unescape(re.sub(r'<[^>]+>', '', re.sub(r'<text:s( [^>]*)?/>|<text:tab/>|<w:tab/>', ' ', re.sub(r'</text:p>|</w:p>|</text:h>|<text:line-break/>|<w:br/>', '\n', t))))).strip()
     R, C = ('table:table-row', 'table:table-cell') if odt else ('w:tr', 'w:tc'); rows = [[clean(c) for c in re.findall(rf'<{C}[ >].*?</{C}>', r, re.S)] for r in re.findall(rf'<{R}[ >].*?</{R}>', x, re.S)]
     body = x[x.find('<office:body'):] if odt else x; media = {n: z.read(n) for n in names if re.match(r'(Pictures|media|word/media)/', n)}; used = [n for n in media if os.path.basename(n) in body or not odt]
-    return rows, clean(body), clean(extra), [media[n] for n in used], len(re.findall(r'<table:table[ >]|<w:tbl>', x))
+    # How large each lies on the page (cm); None: not said, or only a part of it is shown.
+    size = {}; cm = lambda t: (lambda m: float(m.group(1)) * {'cm': 1, 'mm': .1, 'in': 2.54, 'pt': 2.54 / 72}[m.group(2)] if m else None)(re.match(r'([\d.]+)(cm|mm|in|pt)$', t or ''))
+    if odt:
+        for fr in re.findall(r'<draw:frame[ >].*?</draw:frame>', x, re.S):
+            a = dict(re.findall(r'(svg:width|svg:height|xlink:href)="([^"]*)"', fr)); size[os.path.basename(a.get('xlink:href', ''))] = (cm(a.get('svg:width')), cm(a.get('svg:height')))
+        if re.search(r'fo:clip="rect\((?!0[a-z]*, 0[a-z]*, 0[a-z]*, 0)', x): size = {}
+    else:
+        names_ = {i: n for i, n in re.findall(r'<Relationship (?=[^>]*Id="([^"]*)")(?=[^>]*Target="(?:[^"]*/)?([^"/]*)")', z.read('word/_rels/document.xml.rels').decode('utf8'))}
+        for d in re.findall(r'<w:drawing>.*?</w:drawing>', x, re.S):
+            e, b = re.search(r'<wp:extent [^>]*cx="(\d+)"[^>]*cy="(\d+)"', d), re.search(r'r:embed="([^"]*)"', d)
+            if e and b and '<a:srcRect ' not in d: size[names_.get(b.group(1), '')] = (int(e.group(1)) / 360000, int(e.group(2)) / 360000)
+    return rows, clean(body), clean(extra), [media[n] for n in used], len(re.findall(r'<table:table[ >]|<w:tbl>', x)), [size.get(os.path.basename(n)) for n in used]
+DPI, SEEN = 90, .85
+def on_page(pages, m, size):
+    """how much this picture is found on the drawn page, 0 to 1, in the size the document gives it; None: that cannot be said"""
+    from scipy.signal import fftconvolve
+    if not pages or not size or not size[0] or not size[1]: return None
+    im = Image.open(m).convert('RGBA'); w = Image.new('RGBA', im.size, 'white'); w.alpha_composite(im); w = w.convert('L'); n = (round(size[0] / 2.54 * DPI), round(size[1] / 2.54 * DPI))
+    if min(n) < 12: return None
+    t = ni.gaussian_filter(np.asarray(w.resize(n, 3)).astype(float), 1.); t -= t.mean(); e = (t ** 2).sum()
+    if e / t.size < 1: return None
+    best = 0
+    for p in pages:
+        if p.shape[0] < t.shape[0] or p.shape[1] < t.shape[1]: continue
+        p = ni.gaussian_filter(p, 1.); one = np.ones_like(t); a = fftconvolve(p, one, 'valid') / t.size; v = fftconvolve(p ** 2, one, 'valid') - a ** 2 * t.size; c = fftconvolve(p, t[::-1, ::-1], 'valid') / np.sqrt(np.maximum(v, t.size) * e); best = max(best, float(c.max()))
+    return best
 def same_picture(a, b):
     try: p, q = [np.asarray(Image.open(i).convert('RGB').resize((500, 375), 3)).astype(float) for i in (a, b)]
     except Exception: return None
@@ -163,11 +188,11 @@ def sheet():
     import io
     f = there('sheet')
     if not f: return
-    try: rows, text, extra, media, tables = read(f)
+    try: rows, text, extra, media, tables, sizes = read(f)
     except Exception as e: say('sheet', 'it can be opened', False, e); return
     tmp = tempfile.mkdtemp(); env = {k: v for k, v in os.environ.items() if k not in ('PYTHONPATH', 'LD_LIBRARY_PATH', 'PYTHONHOME')}; pages = None
-    try: subprocess.run(['soffice', f'-env:UserInstallation=file://{tmp}/o', '--headless', '--convert-to', 'pdf', '--outdir', tmp, f], capture_output=True, timeout=120, env=env); pdf = os.path.join(tmp, os.path.splitext(os.path.basename(f))[0] + '.pdf'); pages = len(re.findall(rb'/Type\s*/Page[^s]', open(pdf, 'rb').read()))
-    except Exception: pass
+    try: subprocess.run(['soffice', f'-env:UserInstallation=file://{tmp}/o', '--headless', '--convert-to', 'pdf', '--outdir', tmp, f], capture_output=True, timeout=120, env=env); drawn = []; pdf = os.path.join(tmp, os.path.splitext(os.path.basename(f))[0] + '.pdf'); pages = len(re.findall(rb'/Type\s*/Page[^s]', open(pdf, 'rb').read())); subprocess.run(['pdftoppm', '-r', str(DPI), '-gray', '-l', '4', '-png', pdf, os.path.join(tmp, 'page')], capture_output=True, timeout=60, env=env); drawn = [np.asarray(Image.open(os.path.join(tmp, q)).convert('L')).astype(float) for q in sorted(os.listdir(tmp)) if q.startswith('page')]
+    except Exception: drawn = []
     say('sheet', 'one page', None if not pages else pages == 1, pages); first = next((l for l in text.split('\n') if l.strip()), ''); say('sheet', 'it has a title that names the part', bool(re.search(r'flan|法兰', first, re.I)), first[:60]); say('sheet', 'it has a table', tables > 0, tables)
     s = shape(); vol = s.Volume if s else None; rho = P.get('density'); know = {k: float(IN[k]) for k in ('diameter', 'bore', 'thickness', 'holes', 'circle', 'hole') if k in IN}
     for k, i in (('circle', 'hole_circle'), ('hole', 'bolt_hole')):
@@ -218,6 +243,8 @@ def sheet():
         if not g or not os.path.isfile(g): say(f'{k} > sheet', f'the {k} is in it', None if not P.get(k) else False, 'there is no such file'); continue
         d = sorted((x, i) for i, m in enumerate(media) for x in [same_picture(io.BytesIO(m), g)] if x is not None); hit = d and d[0][0] < .004; say(f'{k} > sheet', f'the {k} is in it, this very one', bool(hit), f'{len(media)} pictures; the nearest differs in {d[0][0]:.1%}' if d else f'{len(media)} pictures')
         if hit: taken.add(d[0][1]); ok, at, seen = (see_picture if k == 'picture' else see_drawing)(io.BytesIO(media[d[0][1]]))[:3]; say(at, f'the {k} in the sheet is {"a picture of this part" if k == "picture" else "drawn in lines, not blank"}', ok, seen)
+        # In the file is not yet on the page: one can lie on top of the other.
+        if hit: c = on_page(drawn, io.BytesIO(media[d[0][1]]), sizes[d[0][1]]); say('sheet', f'the {k} can be seen on the page', None if c is None else c > SEEN, 'its size is not said, or the page could not be drawn' if c is None else f'{c:.0%} of it is found there')
     for i, m in enumerate(media):
         if i not in taken: say('sheet', 'no other picture in it', None if P.get('drawing') is None or P.get('picture') is None else False, f'picture {i + 1} is not of this piece')
     if P.get('date'):

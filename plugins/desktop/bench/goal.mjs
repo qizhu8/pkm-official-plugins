@@ -87,7 +87,10 @@ export default { capabilities: { "pkm.model": { describe: () => ({ kind: "copilo
     return `"${path.join(out, "home", path.basename(file))}"`;
   };
   const all = [];
-  for (const [i, goal] of args.entries()) {
+  // His files: --put a.png,b.csv lie in his home; {home} in a sentence is that folder.
+  for (const f of (flags.put ?? "").split(",").filter(Boolean)) fs.copyFileSync(f, path.join(display.home, path.basename(f)));
+  for (const [i, said] of args.entries()) {
+    const goal = said.replaceAll("{home}", display.home);
     const began = Date.now(), n0 = brain.spent.nano, c0 = brain.spent.calls, dirOf = path.join(out, String(i + 1)); fs.mkdirSync(dirOf, { recursive: true });
     say("goal", goal);
     let p; const fixed = flags.with && i === args.length - 1 && i > 0;
