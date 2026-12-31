@@ -2243,14 +2243,374 @@
               "file": {
                 "type": "string",
                 "kind": "file"
+              }
+            }
+          },
+          "effects": [
+            "write-local"
+          ],
+          "again": "once",
+          "reasons": {
+            "needs-ok": {
+              "en": "You did not allow it",
+              "zh-hans": "你没有允许"
+            },
+            "not-done": {
+              "en": "It was not all done",
+              "zh-hans": "没有全部完成"
+            },
+            "busy": {
+              "en": "Another task is at work on the screen",
+              "zh-hans": "屏幕上正在做另一件事"
+            }
+          },
+          "runs": {
+            "platforms": [
+              "windows"
+            ],
+            "longest": 3600,
+            "stage": [
+              "mouse"
+            ]
+          }
+        }
+      },
+      {
+        "calls": {
+          "capability": "pkm.desktop",
+          "method": "kept"
+        },
+        "card": {
+          "name": "make_part_on_screen",
+          "title": {
+            "en": "Make a 3D part in a program",
+            "zh-hans": "在程序里做一个三维零件"
+          },
+          "about": {
+            "en": "Does it once with mouse and keyboard in a Windows program; with other values the same way again, without a model.",
+            "zh-hans": "在 Windows 程序里用鼠标键盘做一次；换别的数值时照原路再做，不用模型。"
+          },
+          "version": "1.0",
+          "when": "Use this as a step of a Recipe for one 3D part that is modelled in a CAD program, with its sizes, and saved as a file, when nothing makes it without the screen.",
+          "notWhen": "The user asks for it now in a Chat or session: use desktop_task.",
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "task",
+              "file"
+            ],
+            "properties": {
+              "task": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "title": "Task",
+                "titles": {
+                  "zh-hans": "任务"
+                },
+                "description": "What is to be done, with the name of the program. {name} stands for one of the values"
+              },
+              "app": {
+                "type": "string",
+                "maxLength": 80,
+                "title": "Only in this program",
+                "titles": {
+                  "zh-hans": "只用这个程序"
+                },
+                "description": "Its name or .exe; without it any program that is not blocked"
+              },
+              "credits": {
+                "type": "number",
+                "minimum": 0,
+                "default": 20,
+                "title": "Credits at most",
+                "titles": {
+                  "zh-hans": "最多额度"
+                }
+              },
+              "values": {
+                "type": "object",
+                "additionalProperties": true,
+                "title": "Values",
+                "titles": {
+                  "zh-hans": "数值"
+                },
+                "description": "The sizes, counts and texts of the task by name. With other values the same way goes again without a model"
+              },
+              "file": {
+                "type": "string",
+                "kind": "file",
+                "maxLength": 1000,
+                "title": "Save it as",
+                "titles": {
+                  "zh-hans": "保存为"
+                },
+                "description": "The name of the file it makes, or its whole path; it counts as done only when this file is there, new and not empty. A name alone gets a folder of its own among the documents"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "part"
+            ],
+            "properties": {
+              "summary": {
+                "type": "string"
+              },
+              "file": {
+                "type": "string",
+                "kind": "file"
               },
               "part": {
                 "type": "string",
                 "kind": "part"
+              }
+            }
+          },
+          "effects": [
+            "write-local"
+          ],
+          "again": "once",
+          "reasons": {
+            "needs-ok": {
+              "en": "You did not allow it",
+              "zh-hans": "你没有允许"
+            },
+            "not-done": {
+              "en": "It was not all done",
+              "zh-hans": "没有全部完成"
+            },
+            "busy": {
+              "en": "Another task is at work on the screen",
+              "zh-hans": "屏幕上正在做另一件事"
+            }
+          },
+          "runs": {
+            "platforms": [
+              "windows"
+            ],
+            "longest": 3600,
+            "stage": [
+              "mouse"
+            ]
+          }
+        }
+      },
+      {
+        "calls": {
+          "capability": "pkm.desktop",
+          "method": "kept"
+        },
+        "card": {
+          "name": "make_document_on_screen",
+          "title": {
+            "en": "Make a document in a program",
+            "zh-hans": "在程序里做一份文档"
+          },
+          "about": {
+            "en": "Does it once with mouse and keyboard in a Windows program; with other values the same way again, without a model.",
+            "zh-hans": "在 Windows 程序里用鼠标键盘做一次；换别的数值时照原路再做，不用模型。"
+          },
+          "version": "1.0",
+          "when": "Use this as a step of a Recipe for one document that is written in an office program and saved as a file, when nothing makes it without the screen.",
+          "notWhen": "The user asks for it now in a Chat or session: use desktop_task.",
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "task",
+              "file"
+            ],
+            "properties": {
+              "task": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "title": "Task",
+                "titles": {
+                  "zh-hans": "任务"
+                },
+                "description": "What is to be done, with the name of the program. {name} stands for one of the values"
+              },
+              "app": {
+                "type": "string",
+                "maxLength": 80,
+                "title": "Only in this program",
+                "titles": {
+                  "zh-hans": "只用这个程序"
+                },
+                "description": "Its name or .exe; without it any program that is not blocked"
+              },
+              "credits": {
+                "type": "number",
+                "minimum": 0,
+                "default": 20,
+                "title": "Credits at most",
+                "titles": {
+                  "zh-hans": "最多额度"
+                }
+              },
+              "values": {
+                "type": "object",
+                "additionalProperties": true,
+                "title": "Values",
+                "titles": {
+                  "zh-hans": "数值"
+                },
+                "description": "The sizes, counts and texts of the task by name. With other values the same way goes again without a model"
+              },
+              "file": {
+                "type": "string",
+                "kind": "file",
+                "maxLength": 1000,
+                "title": "Save it as",
+                "titles": {
+                  "zh-hans": "保存为"
+                },
+                "description": "The name of the file it makes, or its whole path; it counts as done only when this file is there, new and not empty. A name alone gets a folder of its own among the documents"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "document"
+            ],
+            "properties": {
+              "summary": {
+                "type": "string"
+              },
+              "file": {
+                "type": "string",
+                "kind": "file"
               },
               "document": {
                 "type": "string",
                 "kind": "document"
+              }
+            }
+          },
+          "effects": [
+            "write-local"
+          ],
+          "again": "once",
+          "reasons": {
+            "needs-ok": {
+              "en": "You did not allow it",
+              "zh-hans": "你没有允许"
+            },
+            "not-done": {
+              "en": "It was not all done",
+              "zh-hans": "没有全部完成"
+            },
+            "busy": {
+              "en": "Another task is at work on the screen",
+              "zh-hans": "屏幕上正在做另一件事"
+            }
+          },
+          "runs": {
+            "platforms": [
+              "windows"
+            ],
+            "longest": 3600,
+            "stage": [
+              "mouse"
+            ]
+          }
+        }
+      },
+      {
+        "calls": {
+          "capability": "pkm.desktop",
+          "method": "kept"
+        },
+        "card": {
+          "name": "make_image_on_screen",
+          "title": {
+            "en": "Make a picture in a program",
+            "zh-hans": "在程序里做一张图片"
+          },
+          "about": {
+            "en": "Does it once with mouse and keyboard in a Windows program; with other values the same way again, without a model.",
+            "zh-hans": "在 Windows 程序里用鼠标键盘做一次；换别的数值时照原路再做，不用模型。"
+          },
+          "version": "1.0",
+          "when": "Use this as a step of a Recipe for one picture that is made in a program and saved as a file, when nothing makes it without the screen.",
+          "notWhen": "The user asks for it now in a Chat or session: use desktop_task.",
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "task",
+              "file"
+            ],
+            "properties": {
+              "task": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "title": "Task",
+                "titles": {
+                  "zh-hans": "任务"
+                },
+                "description": "What is to be done, with the name of the program. {name} stands for one of the values"
+              },
+              "app": {
+                "type": "string",
+                "maxLength": 80,
+                "title": "Only in this program",
+                "titles": {
+                  "zh-hans": "只用这个程序"
+                },
+                "description": "Its name or .exe; without it any program that is not blocked"
+              },
+              "credits": {
+                "type": "number",
+                "minimum": 0,
+                "default": 20,
+                "title": "Credits at most",
+                "titles": {
+                  "zh-hans": "最多额度"
+                }
+              },
+              "values": {
+                "type": "object",
+                "additionalProperties": true,
+                "title": "Values",
+                "titles": {
+                  "zh-hans": "数值"
+                },
+                "description": "The sizes, counts and texts of the task by name. With other values the same way goes again without a model"
+              },
+              "file": {
+                "type": "string",
+                "kind": "file",
+                "maxLength": 1000,
+                "title": "Save it as",
+                "titles": {
+                  "zh-hans": "保存为"
+                },
+                "description": "The name of the file it makes, or its whole path; it counts as done only when this file is there, new and not empty. A name alone gets a folder of its own among the documents"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "image"
+            ],
+            "properties": {
+              "summary": {
+                "type": "string"
+              },
+              "file": {
+                "type": "string",
+                "kind": "file"
               },
               "image": {
                 "type": "string",
@@ -2280,7 +2640,10 @@
             "platforms": [
               "windows"
             ],
-            "longest": 3600
+            "longest": 3600,
+            "stage": [
+              "mouse"
+            ]
           }
         }
       }
@@ -2308,7 +2671,7 @@
   },
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
-    "bin/win32-x64/pkm-desktop-helper.exe": "235568df3da802924ba4ed5b5485f0152b7d6c16d813d7bf8b6ad754a05a45e8",
+    "bin/win32-x64/pkm-desktop-helper.exe": "14453aa1fd9f3ce55613def8bd10ae2aab4b80980e23c362df72d3b9622efa28",
     "dist/index.js": "c15fc4dc1f5ee28762c0baef29fc81ba7be3c6467b4655078cd8e3c093f984f3",
     "ui/app.js": "e28189986218a866799532f8bbf9b4c443065baf02ddb836ca8e4d8a36bdcd73",
     "ui/dock.js": "b0fb806760484a8a7d48c8b8fd8129d2d20e19ad5ae8589ec2ee13452156c6cd",
