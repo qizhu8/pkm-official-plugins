@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0-beta.27
+
+- **A whole text, formatted**: “Write a manual of Notepad in Notepad, in sections, with formatting”, or a letter, a list, a report. PKM learns once, on the empty page, what makes a title, a heading, a list, bold and italic in that program,
+  writes with the program's own functions, and reads the page back: each paragraph is there once and looks as it should. An editor that cannot format gets plain sections. The manual of a program holds only what PKM has proven.
+
 ## 0.7.0-beta.26
 
 - **A quick round first when the Agent explores**: everything that shows at once is pressed straight on and measured by the program, without a question to the model for each. A calculator gets telling numbers (never 0), a paint program gets every tool, shape and colour in a cell of its own on one paper, a text program a sample text in PKM's own page. Settings are set back. What shows nothing is not a failure: it gets a closer look afterwards.

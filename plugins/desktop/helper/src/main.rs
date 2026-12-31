@@ -1571,6 +1571,17 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             let window = desktop.front().map(|f| f.rect).unwrap_or_default();
             Ok(json!({ "window": [window.x, window.y, window.width, window.height], "texts": desktop.texts().map(|all| all.into_iter().map(|t| json!({ "role": t.role, "name": t.name, "rect": [t.rect.x, t.rect.y, t.rect.width, t.rect.height], "text": t.text, "look": t.look, "fixed": t.fixed })).collect::<Vec<_>>()) }))
         })(),
+        // How the largest text looks, piece by piece.
+        "text.runs" => (|| {
+            let desktop = lock(&shared.desktop);
+            let info = desktop.foreground();
+            let s = lock(&shared.session);
+            if let Some(why) = policy::refusal(&info, &s.blocked, &s.allowed).or_else(|| policy::outside(&info, &s.only)) {
+                return Err(why);
+            }
+            drop(s);
+            Ok(json!({ "runs": desktop.text_runs() }))
+        })(),
         // Where the paper of the drawing program in front is, and the colours at places of the screen.
         "paper" => (|| {
             let mut desktop = lock(&shared.desktop);

@@ -2,7 +2,7 @@
 //! than the program has. Outlines: a poster, few even areas with smooth borders and a dark line around the forms. Sketch: light and dark by hatching that follows
 //! the form. What is drawn is planned for the colours and pens this program has; nothing here knows a program or a picture.
 
-use super::art::{self, areas, edges, lab, nearest, parts, simpler, smooth, Painter, Pic, Stroke};
+use super::art::{self, edges, lab, nearest, parts, simpler, smooth, Painter, Pic, Stroke};
 use super::easel::Rgb;
 
 fn linear(c: Rgb) -> [f32; 3] { c.map(|v| (v as f32 / 255.0).powf(2.2)) }
@@ -162,6 +162,30 @@ impl Dots {
 pub fn off(pic: &Pic, on: &Pic) -> f64 {
     pic.blurred(2).px.iter().zip(on.blurred(2).px).map(|(a, b)| { let (a, b) = (lab(*a), lab(b)); (a[0] - b[0]).hypot((a[1] - b[1]).hypot(a[2] - b[2])) as f64 }).sum::<f64>() / on.px.len() as f64 * 100.0
 }
+/// A place on the paper that has nothing to do with the picture, as a label or a tip that lies on it: even places of some size, all of them far off, while
+/// the rest is not. A colour that this program does not have is no such thing. Where it is.
+pub fn strange(want: &Pic, seen: &Pic, palette: &[Rgb]) -> Option<super::Rect> {
+    const CELL: usize = 8;
+    let (w, h) = (want.w / CELL, want.h / CELL);
+    if w < 8 || h < 8 { return None; }
+    let can = Pic::new(want.w, want.h, want.px.iter().map(|c| palette[nearest(palette, *c)]).collect());
+    let (a, b, can) = (want.scaled(w, h), seen.scaled(w, h), can.scaled(w, h));
+    let apart = |a: Rgb, b: Rgb| { let (a, b) = (lab(a), lab(b)); (a[0] - b[0]).hypot((a[1] - b[1]).hypot(a[2] - b[2])) };
+    let far: Vec<f32> = (0..w * h).map(|k| apart(a.px[k], b.px[k]).min(apart(can.px[k], b.px[k]))).collect();
+    let usual = { let mut all = far.clone(); all.sort_by(f32::total_cmp); all[all.len() * 9 / 10] };
+    let off: Vec<bool> = far.iter().map(|v| *v > (usual * 2.0).max(0.3)).collect();
+    let (of, all) = parts(&off, w);
+    let (id, _) = all.iter().enumerate().filter(|(_, p)| p.0 && p.1 >= 6).max_by_key(|(_, p)| p.1)?;
+    let at: Vec<(usize, usize)> = (0..w * h).filter(|k| of[*k] == id as u32).map(|k| (k % w, k / w)).collect();
+    let (x0, x1) = (at.iter().map(|p| p.0).min()?, at.iter().map(|p| p.0).max()?);
+    let (y0, y1) = (at.iter().map(|p| p.1).min()?, at.iter().map(|p| p.1).max()?);
+    // Filled, as such a thing is; a thin winding part is a hard edge of the picture.
+    if at.len() * 10 < (x1 - x0 + 1) * (y1 - y0 + 1) * 6 { return None; }
+    let (l, t) = ((x0 * CELL).saturating_sub(4), (y0 * CELL).saturating_sub(4));
+    let (r, u) = (((x1 + 1) * CELL + 4).min(want.w), ((y1 + 1) * CELL + 4).min(want.h));
+    Some(super::Rect { x: l as i32, y: t as i32, width: (r - l) as i32, height: (u - t) as i32 })
+}
+
 /// Whether mixing dots makes it more like the picture than its nearest colours do, in the time there is (`most` movements): with a photo it does, with an even
 /// picture or in a few seconds it does not. Both are tried without the program.
 pub fn mixing(pic: &Pic, lit: &Pic, plain: &Painter, seen: &Pic, most: usize) -> bool {
@@ -397,6 +421,19 @@ mod tests {
             let (want, a, b) = (mean(&pic, x, y, 8), far(mean(&pic, x, y, 8), mean(&dots, x, y, 8)), far(mean(&pic, x, y, 8), mean(&plain, x, y, 8)));
             assert!(a < 0.08 && a < b * 0.6, "{x},{y}: {want:?} {a} against {b}");
         }
+    }
+    #[test]
+    fn a_label_on_the_paper_is_found_and_a_drawing_alone_has_none() {
+        let pic = scene();
+        let on = Pic::new(pic.w, pic.h, pic.px.iter().map(|c| PALETTE[nearest(&PALETTE, *c)]).collect());
+        assert!(strange(&pic, &on, &PALETTE).is_none());
+        // Without any red: the red area is far off, but it is the best there is.
+        let few: Vec<Rgb> = PALETTE.iter().copied().filter(|c| c[0] < c[1].max(c[2]) + 60).collect();
+        assert!(strange(&pic, &Pic::new(pic.w, pic.h, pic.px.iter().map(|c| few[nearest(&few, *c)]).collect()), &few).is_none());
+        let mut with = on.clone();
+        for y in 20..42 { for x in 160..216 { with.px[y * pic.w + x] = if (x / 3 + y / 5) % 4 == 0 { [0; 3] } else { [255; 3] }; } }
+        let at = strange(&pic, &with, &PALETTE).expect("it lies there");
+        assert!(at.x <= 164 && at.y <= 24 && at.x + at.width >= 212 && at.y + at.height >= 38 && at.width < 90 && at.height < 60, "{at:?}");
     }
     #[test]
     fn a_poster_has_few_colours_no_specks_and_skin_is_not_grey() {

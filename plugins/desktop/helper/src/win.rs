@@ -1219,6 +1219,41 @@ impl Desktop for WinDesktop {
         }
     }
 
+    fn text_runs(&self) -> Option<Vec<crate::core::Run>> {
+        const MOST: usize = 2000;
+        let front = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) };
+        if !self.may_ask_front() || self.0.is_mute(&window_info(front)) {
+            return None;
+        }
+        unsafe {
+            let uia = uia()?;
+            let kind = |k: UIA_CONTROLTYPE_ID| uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(k.0)).ok();
+            let both = uia.CreateOrCondition(&kind(UIA_DocumentControlTypeId)?, &kind(UIA_EditControlTypeId)?).ok()?;
+            let all = uia.ElementFromHandle(front).ok()?.FindAll(TreeScope_Descendants, &both).ok()?;
+            let area = |e: &IUIAutomationElement| e.CurrentBoundingRectangle().map_or(0, |r| (r.right - r.left) as i64 * (r.bottom - r.top) as i64);
+            let e = (0..all.Length().ok()?.min(60)).filter_map(|i| all.GetElement(i).ok()).filter(|e| !e.CurrentIsPassword().map_or(true, |p| p.as_bool()) && !e.CurrentIsOffscreen().map_or(false, |o| o.as_bool())).max_by_key(area)?;
+            let whole = e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok()?.DocumentRange().ok()?;
+            let part = whole.Clone().ok()?;
+            part.MoveEndpointByRange(TextPatternRangeEndpoint_End, &whole, TextPatternRangeEndpoint_Start).ok()?;
+            let mut out: Vec<crate::core::Run> = Vec::new();
+            while out.len() < MOST && part.MoveEndpointByUnit(TextPatternRangeEndpoint_End, TextUnit_Format, 1).ok()? > 0 {
+                let is = |a| part.GetAttributeValue(a).ok().and_then(|v| said(&v));
+                // StyleId: 70001 to 70009 are headings, 70015 and 70016 lists; a bullet is told on its own by some.
+                let style = is(UIA_StyleIdAttributeId).and_then(|s| s.parse::<i32>().ok()).and_then(|n| match n { 70001..=70011 => Some("heading"), 70015 | 70016 => Some("item"), _ => None });
+                let bullet = is(UIA_BulletStyleAttributeId).and_then(|s| s.parse::<i32>().ok()).is_some_and(|n| n > 0);
+                out.push(crate::core::Run {
+                    text: part.GetText(20_000).map(|t| t.to_string().replace('\r', "\n")).unwrap_or_default(),
+                    size: is(UIA_FontSizeAttributeId).and_then(|s| s.parse().ok()),
+                    bold: is(UIA_FontWeightAttributeId).and_then(|s| s.parse::<f64>().ok()).map(|w| w >= 600.0),
+                    italic: is(UIA_IsItalicAttributeId).map(|s| matches!(s.to_lowercase().as_str(), "true" | "-1" | "1")),
+                    style: style.or(bullet.then_some("item")).map(String::from),
+                });
+                part.MoveEndpointByRange(TextPatternRangeEndpoint_Start, &part, TextPatternRangeEndpoint_End).ok()?;
+            }
+            Some(out)
+        }
+    }
+
     fn ui_tree(&self, max_nodes: usize, depth: usize) -> Option<Vec<Node>> {
         // The same window is asked about and read, also when another one comes to the front meanwhile.
         let front = unsafe { GetForegroundWindow() };

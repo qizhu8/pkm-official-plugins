@@ -143,6 +143,11 @@ pub(super) fn win(app: &str, title: &str, rect: Rect, color: [u8; 3], elements: 
 }
 
 impl SimDesktop {
+    /// How the letters look in the editor in front.
+    pub fn written(&self) -> Option<Vec<super::Run>> {
+        self.basics.as_ref()?.runs(&self.page()?)
+    }
+    pub fn page(&self) -> Option<String> { self.windows.first()?.elements.iter().find(|e| e.role == "document").and_then(|e| e.value.clone()) }
     /// 1280×800: Mail in front, Notepad and File Explorer behind it.
     pub fn scene() -> SimDesktop {
         let mail = win("OUTLOOK.EXE", "Inbox - Outlook", Rect { x: 40, y: 30, width: 900, height: 560 }, [235, 240, 250], vec![
@@ -755,6 +760,11 @@ impl Desktop for SimDesktop {
         Some(w.elements.iter().filter(|e| matches!(e.role.as_str(), "edit" | "document") && !e.password).map(|e| super::Text { role: e.role.clone(), name: e.name.clone(), rect: e.rect, text: (!mute).then(|| e.value.clone().unwrap_or_default()), look: Some("plain".into()), fixed: Some(e.name.ends_with("log")) }).collect())
     }
 
+    fn text_runs(&self) -> Option<Vec<super::Run>> {
+        self.windows.first().filter(|w| self.ask(w))?;
+        self.written()
+    }
+
     fn ui_tree(&self, max_nodes: usize, _depth: usize) -> Option<Vec<Node>> {
         self.looks.set(self.looks.get() + 1);
         let Some(w) = self.windows.first() else { return Some(Vec::new()) };
@@ -860,8 +870,9 @@ impl Desktop for SimDesktop {
             self.canvas_down(self.cursor);
             self.paper_down(self.cursor);
             self.viewer_down(self.cursor);
+            let now = self.now();
             if let Some(e) = self.easel.as_mut() {
-                e.down(self.cursor);
+                e.down_at(self.cursor, now);
             }
             self.game_turn();
             let (p, t) = (self.cursor, self.now() / 1000);
@@ -874,8 +885,10 @@ impl Desktop for SimDesktop {
             return;
         }
         self.reach(&format!("up:{name}"), 0, 0);
+        let now = self.now();
         if let Some(e) = self.easel.as_mut() {
             e.up(self.cursor);
+            if let Some(t) = e.touchy.as_mut().filter(|t| **t > 0) { *t = now; }
         }
         self.canvas_up();
         self.paper_up();

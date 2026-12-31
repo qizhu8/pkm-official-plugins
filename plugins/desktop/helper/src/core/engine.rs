@@ -21,6 +21,9 @@ pub struct Mapping {
     pub height: i32,
 }
 
+/// KolourPaint took it for a drag in 5 of 6 runs without a pause or with half a millisecond, and in none of 15 from two on: four times that.
+const RESTS_US: u64 = 8000;
+
 impl Mapping {
     /// The screen pixel in the middle of what the picture's pixel shows; always inside the region for a pixel of the picture.
     pub fn to_screen(&self, x: f64, y: f64) -> Point {
@@ -483,6 +486,8 @@ impl Run<'_, '_> {
             return Err(Halt::Failed("strokes are lists of [x, y] on the screen".into()));
         }
         let gaps: Vec<u64> = (0..3).map(|i| a["gapUs"][i].as_u64().or(a["gapUs"].as_u64()).unwrap_or(0).min(20_000)).collect();
+        // After these the hand rests, however fast the rest goes: one that presses a colour and is on its way at once is taken for dragging that colour away.
+        let rests: Vec<usize> = a["rests"].as_array().into_iter().flatten().filter_map(|n| n.as_u64().map(|n| n as usize)).collect();
         let mut home = 0;
         self.at = 0;
         for (n, s) in all.iter().enumerate() {
@@ -512,7 +517,7 @@ impl Run<'_, '_> {
                 self.held_buttons.retain(|b| *b != Button::Left);
             }
             self.at = n + 1;
-            self.pause(gap)?;
+            self.pause(if rests.contains(&n) { gap.max(RESTS_US) } else { gap })?;
         }
         Ok(())
     }

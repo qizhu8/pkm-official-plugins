@@ -149,6 +149,7 @@ impl SimDesktop {
             if let Some(tab) = b.tabs.get_mut(at) {
                 tab.1 = t;
             }
+            if let (Some(n), Some(tab)) = (b.note.as_mut(), b.tabs.get(at)) { n.sync(at, &tab.1) }
         }
     }
 
@@ -456,6 +457,7 @@ impl SimDesktop {
 }
 
 impl Basics {
+    pub(super) fn runs(&self, text: &str) -> Option<Vec<super::Run>> { let mut n = self.note.clone().filter(|n| n.rich)?; n.sync(self.tab, text); Some(n.runs(text)) }
     pub(super) fn drawn(&self) -> bool { !self.history.is_empty() }
     pub(super) fn undo(&mut self) { self.real.iter_mut().for_each(|r| r.picked = None); if let Some(p) = self.history.pop() { self.future.push(std::mem::replace(&mut self.paper, p)) } }
     fn dot(&mut self, q: Point) {
