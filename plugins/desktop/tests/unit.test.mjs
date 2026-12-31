@@ -273,3 +273,9 @@ test("what proves a function: not the choice in a list that went along, not what
   ];
   assert.deepEqual(doubtful(all).map(f => f.id).sort(), ["a", "c", "d"]);
 });
+
+test("a number that goes on by itself is one sign for everything that was pressed meanwhile", () => {
+  const fn = (id, name) => ({ id, name, labels: [], state: "proven", by: "pkm", proof: { saw: "20 → 100; 20 → 100" }, machine: { plan: { steps: [{ press: id }], check: { changes: "k9" } } } });
+  assert.deepEqual(doubtful([fn("k1", "Select vertices"), fn("k2", "Get info")]).map(f => f.id), ["k1", "k2"]);
+  assert.deepEqual(doubtful([fn("k1", "Select vertices")]), [], "alone it may be true");
+});

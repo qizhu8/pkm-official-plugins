@@ -84,6 +84,8 @@ function take(f: any, out: Expected, names: Set<string>) {
   if (!name || names.has(name.toLowerCase())) return;
   names.add(name.toLowerCase());
   const list = (l: unknown) => (Array.isArray(l) ? l : []).map(step), steps = list(f.steps), c = check(f.check);
+  // Some models say it where the check would stand.
+  if (typeof f.absent !== "string" && typeof f.check?.absent === "string") f.absent = f.check.absent;
   if (typeof f.absent === "string" || !steps.length) { out.bare.push({ ...base, ...(typeof f.absent === "string" ? { absent: clean(f.absent, 200) } : {}) }); return; }
   if (steps.includes(null) || steps.length > 24 || !c) { out.odd.push(`${name}: a step or its check cannot be read`); out.bare.push(base); return; }
   const before = list(f.before).filter(s => s !== null), undo = list(f.undo).filter(s => s !== null);
