@@ -17,6 +17,8 @@ export interface Review { level: "ok" | ConfirmKind; kind?: SensitiveKind; label
 const WORDS: Array<[SensitiveKind, RegExp]> = [
   ["delete-permanent", /\b(delete permanently|permanently delete|empty (the )?recycle bin|shred|erase all|wipe)\b|永久删除|彻底删除|清空回收站/i],
   ["payment", /\b(pay|pay now|buy|buy now|purchase|place (your )?order|checkout|check out|confirm (order|payment)|subscribe|transfer money|send money)\b|付款|支付|购买|下单|结账|转账|订阅/i],
+  // It runs what somebody wrote, and that can do everything.
+  ["unknown", /\b(run|execute)\b.{0,12}\b(macro|script)s?\b|(运行|执行).{0,6}(宏|脚本)/i],
   ["install", /\b(install|uninstall|remove program|run as administrator)\b|安装|卸载/i],
   ["security-settings", /\b(firewall|defender|bitlocker|uac|user account control|password settings|sign-in options|privacy (&|and) security)\b|防火墙|安全中心|隐私和安全|登录选项/i],
   ["send", /\b(send|send now|send message)\b|发送/i],
