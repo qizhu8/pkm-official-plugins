@@ -68,6 +68,14 @@ export async function findTools(task: DesktopTask, tools: Tools, manual: boolean
   });
   return { placed: sizes, ...(sizes.length || pen.length ? { pens: sizes.length ? sizes.map(({ clicks, width }: { clicks: Clicks; width?: number }) => ({ ...(width ? { width } : {}), clicks: [...pen, ...clicks] })) : [{ clicks: pen }] } : {}), ...(tools.fill ? { fill: spot(tools.fill) } : {}) };
 }
+/** The colours this picture needs most, in the place of those it needs least, before the first stroke. */
+export async function ownColours(task: DesktopTask, o: { picture: number; canvas: number[]; colours: Has["colours"]; most: number; known: Mix | null; own: boolean; signal?: AbortSignal }): Promise<{ colours: Has["colours"]; own: Pick<Drawn, "mixed" | "mix" | "proof"> }> {
+  const { own: wishes } = o.most ? await task.link.request<{ own: Array<{ rgb: number[]; instead: number }> }>("paint.own", { picture: o.picture, colours: o.colours.map(c => c.rgb), most: o.most }, 20_000).catch(() => ({ own: [] })) : { own: [] };
+  if (!wishes.length) return { colours: o.colours, own: {} };
+  const mixer = new Mixer(task, o.canvas, o.signal, o.own), r = await mixer.all(o.known, wishes, o.colours, Date.now() + o.most * COLOUR_S * 1000 + 5000).catch(() => null);
+  if (mixer.broken && !(await task.myTurn())) throw new Error("the task is over");
+  return r ? { colours: r.colours, own: { mixed: r.mixed, ...(r.mix ? { mix: r.mix, proof: `#${wishes[0].rgb.map(v => v.toString(16).padStart(2, "0")).join("")}` } : {}) } } : { colours: o.colours, own: {} };
+}
 export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual | null = null): Promise<Drawn> {
   const { link } = task, seconds = Math.min(3600, Math.max(5, Math.round(wish.seconds ?? 30))), way = wish.way ?? "dots", tools = { ...toolsOf(manual), ...wish.tools };
   let app: string | undefined, taken = 0, again = 0;
@@ -83,17 +91,9 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
     if (wish.fresh && ((place.used ?? 0) > 3 || small || place.colour?.some(c => c < 235))) return { ok: false, used: true, way, app, why: "something is on this paper already: open a new one, or draw over it (goes_on)" };
     if (wish.only === "compare") { const r = await link.request<Record<string, any>>("paint.compare", { picture, canvas: place.canvas, way, tools: has }, 60_000); return { ok: true, way, app, paper, ...said(r) }; }
     if (!has.colours.length) throw new Error("no palette is seen in this window: small fields in different colours beside the paper");
-    // The colours this picture needs most, in the place of those it needs least; while something stands on the paper they stay as they are.
-    let own: Pick<Drawn, "mixed" | "mix" | "proof"> = {};
-    const room = Math.min(24, Math.floor(seconds * COLOURS_PART / COLOUR_S));
-    if (way !== "sketch" && !wish.goesOn && !wish.plain && room) {
-      const { own: wishes } = await link.request<{ own: Array<{ rgb: number[]; instead: number }> }>("paint.own", { picture, canvas: place.canvas, colours: has.colours.map(c => c.rgb), most: room }, 20_000).catch(() => ({ own: [] }));
-      if (wishes.length) {
-        const mixer = new Mixer(task, place.canvas, wish.signal, wish.own === true), r = await mixer.all(mixOf(manual), wishes, has.colours, Date.now() + seconds * COLOURS_PART * 1000 + 5000).catch(error => { mixer.why = (error as Error).message; return null; });
-        if (mixer.broken && !(await task.myTurn())) throw new Error("the task is over");
-        if (r) { has.colours = r.colours; own = { mixed: r.mixed, ...(r.mix ? { mix: r.mix, proof: `#${wishes[0].rgb.map(v => v.toString(16).padStart(2, "0")).join("")}` } : {}) }; }
-      }
-    }
+    // While something stands on the paper its colours stay as they are.
+    const mixes = way !== "sketch" && !wish.goesOn && !wish.plain ? await ownColours(task, { picture, canvas: place.canvas, colours: has.colours, most: Math.min(24, Math.floor(seconds * COLOURS_PART / COLOUR_S)), known: mixOf(manual), own: wish.own === true, signal: wish.signal }) : null, own = mixes?.own ?? {};
+    if (mixes) has.colours = mixes.colours;
     let placed: Placed[] = [];
     const others = async () => { const { placed: all, ...has } = await findTools(task, tools, wish.manual === true); placed = all; return has; };
     Object.assign(has, await others());
