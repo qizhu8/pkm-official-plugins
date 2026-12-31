@@ -10,10 +10,15 @@ export const numbers = (s: string): string[] => [...s.matchAll(NUMBER)].map(m =>
 });
 /** A field that holds one number: what it is. */
 const only = (s: string): string | null => /^\s*[-−+]?\d[\d.,\s]*\s*(%|°|["'′″]|\p{L}{1,4}[²³]?)?\s*$/u.test(s) ? numbers(s)[0] ?? null : null;
+const MM: Record<string, number> = { mm: 1, cm: 10, dm: 100, m: 1000, in: 25.4, '"': 25.4, "″": 25.4, "'": 304.8, "′": 304.8, ft: 304.8, pt: 25.4 / 72, pc: 25.4 / 6 };
 /** What a field shows instead of the number that was typed into it; null: it is that number, or no number at all. */
 export function unread(typed: string, shows: string): string | null {
   const want = only(typed), is = only(shows);
-  return want !== null && is !== null && want !== is ? shows.trim() : null;
+  if (want === null || is === null || want === is) return null;
+  const [a, b] = [typed, shows].map(s => /(%|°|["'′″]|\p{L}{1,4}[²³]?)\s*$/u.exec(s.trim())?.[1].toLowerCase() ?? "");
+  // A program may show it in a unit of its own: 6 cm are 2.36″. Where the units cannot be compared nothing is claimed.
+  if (a && b && a !== b) { const x = MM[a], y = MM[b], digits = /[.,](\d+)/.exec(shows)?.[1].length ?? 0; return x && y && Math.abs(Number(want) * x / y - Number(is)) > 0.6 * 10 ** -digits ? shows.trim() : null; }
+  return shows.trim();
 }
 
 const SETS = /\b(set|sets|setting|change|resize|enter|type|make it|give it)\b|设|改成|改为|输入|调到|调成/i;

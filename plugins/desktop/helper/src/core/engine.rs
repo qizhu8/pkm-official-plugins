@@ -1036,6 +1036,8 @@ fn number(s: &str) -> Option<(f64, &str)> {
 /// Whether a field holds just what was typed: the same number, or the same text and at most what the program adds behind it.
 fn replaced(text: &str, is: &str) -> bool {
     match (number(text), number(is)) {
+        // In another unit it is another number: 6 cm are 2.36″. Whether it is right is looked at later (claims.ts).
+        (Some((_, u)), Some((_, v))) if !u.is_empty() && !v.is_empty() && !u.eq_ignore_ascii_case(v) => true,
         (Some((a, _)), Some((b, _))) => (a - b).abs() < 1e-9 + a.abs() * 1e-6,
         (Some(_), None) => false,
         _ => is.trim_start().starts_with(text.trim()),
@@ -1113,7 +1115,7 @@ mod tests {
 
     #[test]
     fn what_is_typed_over_a_chosen_text_is_the_whole_field() {
-        for (text, is, yes) in [("50 mm", "2.00 50 mm", false), ("-1", "0.00 -1", false), ("35", "35 mm", true), ("20", "20.00 mm", true), ("12,5", "12.50", true), ("10", "510", false), ("-5", "−5 mm", true), ("30.31", "30.311 mm", false), ("Flange", "UnnamedFlange", false), ("Flange", "Flange.FCStd", true), ("Flange", "Flange", true), ("20", "20 of 30", false)] {
+        for (text, is, yes) in [("50 mm", "2.00 50 mm", false), ("-1", "0.00 -1", false), ("35", "35 mm", true), ("20", "20.00 mm", true), ("12,5", "12.50", true), ("10", "510", false), ("-5", "−5 mm", true), ("30.31", "30.311 mm", false), ("Flange", "UnnamedFlange", false), ("Flange", "Flange.FCStd", true), ("Flange", "Flange", true), ("20", "20 of 30", false), ("6 cm", "2.36″", true)] {
             assert_eq!(replaced(text, is), yes, "{text} | {is}");
         }
         // A triple click chooses nothing in this field, as in a slow program; a button follows.
