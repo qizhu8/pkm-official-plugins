@@ -92,7 +92,7 @@ pub fn asked(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String>
             let mut desktop = lock(&shared.desktop);
             let (log, looks, captured, asked) = desktop.as_sim().map(|s| (s.log.clone(), s.looks.get(), s.captured.clone(), s.asked.borrow().clone())).unwrap_or_default();
             let windows: Vec<Value> = desktop.windows().into_iter().map(|(_, w, r)| json!({ "app": w.app, "at": [r.x, r.y, r.width, r.height] })).collect();
-            Ok(json!({ "entered": desktop.as_sim().and_then(|s| s.deep.as_ref()).map(|d| d.entered.clone()), "settings": desktop.as_sim().and_then(|s| s.basics.as_ref()).and_then(|b| b.note.as_ref()).map(|n| json!({ "zoom": n.zoom, "wrap": n.wrap })), "tabs": desktop.as_sim().and_then(|s| s.notes()), "papers": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.papers.len() + 1), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
+            Ok(json!({ "entered": desktop.as_sim().and_then(|s| s.deep.as_ref()).map(|d| d.entered.clone()), "settings": desktop.as_sim().and_then(|s| s.basics.as_ref()).and_then(|b| b.note.as_ref()).map(|n| json!({ "zoom": n.zoom, "wrap": n.wrap })), "tabs": desktop.as_sim().and_then(|s| s.notes()), "runs": desktop.as_sim().and_then(|s| s.written()), "page": desktop.as_sim().and_then(|s| s.page()), "papers": desktop.as_sim().and_then(|s| s.basics.as_ref()).map(|b| b.papers.len() + 1), "overlay": shared.overlay.snapshot(), "windows": windows, "log": log, "looks": looks, "asked": asked, "captured": captured, "viewer": desktop.as_sim().and_then(|s| s.viewer.as_ref()).map(|v| json!({ "pressed": v.pressed, "shift": [v.shift.0, v.shift.1], "zoom": v.zoom })), "busy": shared.busy.load(Ordering::SeqCst) }))
         }
         // How the list looks: every stroke of it, in units.
         // The colours at parts of Paint's paper: `at` as [[x, y], …] from 0 to 1.
@@ -295,6 +295,7 @@ impl Desktop for SimBox {
     fn stops_reading(&self) { self.0.stops_reading() }
     fn may_ask_front(&self) -> bool { self.0.may_ask_front() }
     fn texts(&self) -> Option<Vec<crate::core::Text>> { self.0.texts() }
+    fn text_runs(&self) -> Option<Vec<crate::core::Run>> { self.0.text_runs() }
     fn ui_tree(&self, m: usize, d: usize) -> Option<Vec<crate::core::Node>> { self.0.ui_tree(m, d) }
     fn root_at(&self, p: Point) -> isize { self.0.root_at(p) }
     fn tree_in(&self, w: &[isize], m: usize, d: usize) -> Vec<crate::core::Node> { self.0.tree_in(w, m, d) }
@@ -417,7 +418,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             if let (Some(b), true) = (sim.basics.as_mut(), p["calc"] == true) { b.calc = Some(crate::core::calc11::Calc::new());
                 if p["sci"] == true { b.calc.iter_mut().for_each(|c| { let mut s = crate::core::calcsci::Sci::new(); s.faulty = p["faulty"] == true; c.sci = Some(s) }) }
             }
-            if let (Some(b), true) = (sim.basics.as_mut(), p["note"] == true) { b.note = Some(crate::core::note11::Note::new()) }
+            if let (Some(b), true) = (sim.basics.as_mut(), p["note"] == true) { let mut n = crate::core::note11::Note::new(); n.rich = p["rich"] == true; b.note = Some(n) }
             // His text is another one; something is on the paper; a part of the calculator says nothing of itself.
             if let (Some(b), Some(w)) = (sim.basics.as_mut(), p["words"].as_str()) { b.tabs[0].1 = w.into(); sim.basics_draw() }
             if let (Some(b), true) = (sim.basics.as_mut(), p["inked"] == true) { b.inked = true }

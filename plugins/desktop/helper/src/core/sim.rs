@@ -143,6 +143,11 @@ pub(super) fn win(app: &str, title: &str, rect: Rect, color: [u8; 3], elements: 
 }
 
 impl SimDesktop {
+    /// How the letters look in the editor in front.
+    pub fn written(&self) -> Option<Vec<super::Run>> {
+        self.basics.as_ref()?.runs(&self.page()?)
+    }
+    pub fn page(&self) -> Option<String> { self.windows.first()?.elements.iter().find(|e| e.role == "document").and_then(|e| e.value.clone()) }
     /// 1280×800: Mail in front, Notepad and File Explorer behind it.
     pub fn scene() -> SimDesktop {
         let mail = win("OUTLOOK.EXE", "Inbox - Outlook", Rect { x: 40, y: 30, width: 900, height: 560 }, [235, 240, 250], vec![
@@ -753,6 +758,11 @@ impl Desktop for SimDesktop {
         let w = self.windows.first().filter(|w| self.ask(w))?;
         let mute = self.basics.as_ref().is_some_and(|b| b.mute);
         Some(w.elements.iter().filter(|e| matches!(e.role.as_str(), "edit" | "document") && !e.password).map(|e| super::Text { role: e.role.clone(), name: e.name.clone(), rect: e.rect, text: (!mute).then(|| e.value.clone().unwrap_or_default()), look: Some("plain".into()) }).collect())
+    }
+
+    fn text_runs(&self) -> Option<Vec<super::Run>> {
+        self.windows.first().filter(|w| self.ask(w))?;
+        self.written()
     }
 
     fn ui_tree(&self, max_nodes: usize, _depth: usize) -> Option<Vec<Node>> {
