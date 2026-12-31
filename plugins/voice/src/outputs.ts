@@ -143,4 +143,11 @@ export async function machines(ctx: PluginContext): Promise<Machine[]> {
     return nodes.flatMap(n => { const hostId = n.identity?.hostId ?? n.hostId; return hostId && hostId !== self?.hostId && trust.peerTrust[hostId]?.ownership === "mine" ? [{ hostId, alias: n.identity?.alias ?? n.alias ?? hostId, os: n.identity?.os ?? n.os, online: n.presence === "online" }] : []; });
   } catch { return []; }
 }
+/** Computers that are connected in Portal and not marked Mine here: named, never asked. */
+export async function unmarked(ctx: PluginContext): Promise<string[]> {
+  try {
+    const [{ self, nodes }, trust] = await Promise.all([ctx.call<{ self?: { hostId?: string }; nodes: any[] }>("pkm.portal", "nodes.list", {}, { deadlineMs: 5000 }), ctx.call<{ peerTrust: Record<string, { ownership: string }> }>("pkm.portal", "trust.list", {}, { deadlineMs: 5000 })]);
+    return nodes.flatMap(n => { const id = n.identity?.hostId ?? n.hostId; return id && id !== self?.hostId && n.presence === "online" && trust.peerTrust[id]?.ownership !== "mine" ? [String(n.identity?.alias ?? n.alias ?? id)] : []; }).slice(0, 5);
+  } catch { return []; }
+}
 export { msOf };

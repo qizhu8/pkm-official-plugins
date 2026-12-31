@@ -339,6 +339,7 @@ export function createPlugin(options: Options = {}) {
       task.programs = Object.fromEntries(got.filter(p => p.id).map(p => [p.exe.toLowerCase(), p.id]));
       return null;
     };
+    task.entryOf = exe => programs.entry(exe, link);
     task.program = async name => {
       const limit = task.record.apps, all = (await programs.all(link).catch(() => [] as Program[])).filter(p => !p.never && (!limit?.length || limit.includes(p.exe.toLowerCase()))), hits = search(all, name).filter(p => limit?.length || fits(p, name) >= 80), exes = [...new Set(hits.map(p => p.exe.toLowerCase()))];
       if (exes.length === 1 || limit?.length && exes.length) { if (hits[0].id) await link.request("programs.use", { programs: { [exes[0]]: hits[0].id } }, 5000).catch(() => undefined); return { exe: exes[0] }; }
@@ -515,7 +516,7 @@ export function createPlugin(options: Options = {}) {
     await owns(program);
     const task = await open({ goal: fill(look ? words(lang).learnLook : words(lang).learnGoal, { app: title, limit }), apps: [app], hands: true }, s, choice.label, undefined, false, undefined, undefined, program);
     if (args?.over === true) await restart(ctx, app);
-    const mine = learning = new Explorer(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, title, limit: look ? 0 : limit * 1e9, mode, about: clean(args?.about, 300), want, look }, () => {
+    const mine = learning = new Explorer(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, title, limit: look ? 0 : limit * 1e9, mode, about: clean(args?.about, 300), want, look, ...(options.timing?.waitMs ? { waitMs: options.timing.waitMs } : {}) }, () => {
       keepLearning(mine.session, !!mine.session.endedAt);
       void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
     });

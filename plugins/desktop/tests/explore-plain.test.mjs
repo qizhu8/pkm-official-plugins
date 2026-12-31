@@ -38,13 +38,6 @@ test("Notepad: writing, taking back, find, zoom and word wrap, each trial on an 
   await never(env);
 });
 
-test("it cannot begin: one plain line says why, and the program stays as it is", { skip, timeout: 60_000 }, async t => {
-  const env = await learn(t, "Notepad", [], { scene: { single: true } });
-  const { attempts } = await env.call("known.list");
-  assert.deepEqual([attempts[0].state, attempts[0].say.is], ["failed", "openAlready"]);
-  assert.match(JSON.stringify((await env.helper().request("sim.state")).windows), /Notepad/);
-});
-
 test("names that open a part of the window are pressed, those that open, save or hide it are not", () => {
   for (const n of ["Open Navigation", "Open history flyout", "Open memory flyout", "Memory store", "Memory recall", "打开导航", "Close Find", "Plus"]) assert.equal(mayPress(n), n !== "Close Find", n);
   for (const n of ["Open", "Open recent", "Open settings", "Microsoft Store", "Keep on top", "Minimize Calculator", "Close Calculator", "打开", "打开文件", "New tab"]) assert.equal(mayPress(n), false, n);

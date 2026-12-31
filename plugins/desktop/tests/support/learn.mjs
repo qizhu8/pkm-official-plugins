@@ -10,6 +10,8 @@ export function patient(script) {
   let at = 0;
   return Array.from({ length: 60 }, () => async m => {
     if (at >= script.length) return { text: '{"functions":[]}' };
+    // What comes after the learning, for a task: the learning itself has no more ideas then.
+    if (typeof script[at] !== "function") return JSON.stringify(m).includes('\\"functions\\"') ? { text: '{"functions":[]}' } : script[at++];
     try { const a = await script[at](m); at++; return a; } catch (e) { if (!/ is in the list$/.test(e.message)) throw e; if (process.env.SHOW) console.log("waits:", e.message); return { text: '{"functions":[]}' }; }
   });
 }

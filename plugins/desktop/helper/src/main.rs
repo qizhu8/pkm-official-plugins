@@ -694,8 +694,8 @@ fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping
         let at = window.and_then(|w| w.intersect(n.element.rect)).unwrap_or(n.element.rect);
         let (size, at) = ([at.width, at.height], at.center());
         v["at"] = json!({ "x": at.x, "y": at.y });
-        // Where a place inside of it matters: a slider, a button that is a list as well.
-        if n.element.opens || matches!(n.element.role.as_str(), "slider" | "thumb") {
+        // Where a place inside of it matters, or where it ends: a slider, a button that is a list as well, a tab.
+        if n.element.opens || matches!(n.element.role.as_str(), "slider" | "thumb" | "tab item") {
             v["size"] = json!(size);
         }
         if tree["places"] == true {

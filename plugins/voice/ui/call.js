@@ -194,6 +194,13 @@
     $("used").hidden = !any;
     if (any) { $("usedText").textContent = [tokens(u), u.credits === null ? "" : t("ca.credits", { n: amount(u.credits) })].filter(Boolean).join(" · "); $("usedMore").textContent = details().join("\n"); }
   }
+  /** Always beside the microphone while another computer hears him; it changes at once when that one is gone. */
+  function place(w) {
+    const say = x => x?.[PKM.i18n.locale] ?? x?.en ?? "";
+    $("place").hidden = !w; if (!w) return;
+    $("place").textContent = w.at === "server" ? `→ ${w.name}` : t(w.at === "here" ? "ca.place.here" : "ca.place.nowhere", { name: w.name });
+    $("place").title = [...w.lines.map(say), w.ms ? t("ca.place.ms", { n: (w.ms / 1000).toLocaleString(PKM.i18n.locale, { maximumFractionDigits: 1 }) }) : ""].filter(Boolean).join("\n");
+  }
   function behind() {
     const s = S.setup, m = s && s.member === undefined && s.label;
     $("setup").hidden = !m; $("member").hidden = !s?.member;
@@ -299,7 +306,7 @@
       case "needs-you": $("needs").hidden = !m.on; return down();
       case "usage": S.usage = m; return cost();
       case "setup": S.setup = m; return behind();
-      case "heard": S.heard = m.on; return behind();
+      case "heard": S.heard = m.on; place(m.where); return behind();
       case "choices": return openMenu(m);
       case "ear":
         // Another model was chosen, or the last one removed. A page that had no microphone asks for it now.

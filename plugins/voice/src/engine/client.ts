@@ -9,13 +9,13 @@ import type { Heard, Read } from "./listen.js";
 import type { Speaker } from "../speakers.js";
 
 export interface Sound { pcm: Buffer; rate: number; ms: number; madeMs: number }
-export type EarEvent = { ev: "start" } | /** The process ended: no more from this one. */ { ev: "gone" } | /** All that was said before `flush` has its text. */ { ev: "flushed" } | { ev: "partial"; text: string } | ({ ev: "final" } & Heard);
+export type EarEvent = { ev: "start" } | /** The process ended, or his other computer, which alone listens, is `away`: no more from this one. */ { ev: "gone"; away?: string } | /** All that was said before `flush` has its text. */ { ev: "flushed" } | { ev: "partial"; text: string } | ({ ev: "final" } & Heard);
 export interface Ear { push(pcm16: Uint8Array): void; mode(mode: "free" | "hold"): void; hold(down: boolean): void; /** PKM's own voice is playing. */ speaking(on: boolean): void; drop(): void; /** The end, without waiting for a pause: answered by `flushed`. */ flush(): void; /** What to expect from now on; "auto": the model finds out. For all ears of this model. */ language(lang: string): void; close(): void }
 /** The models take about two seconds to load: worth keeping for the next sentence. */
 const IDLE_MS = 15_000;
 const outside = new AsyncResource("pkm.voice.engine");
-/** Reads a sentence again, better; null: it cannot now. */
-export type Second = (pcm: Buffer, first: Read) => Promise<Read | null>;
+/** Reads a sentence again, better; null: it cannot now. `live`: set when nobody here has read it before; true while he still speaks. */
+export type Second = (pcm: Buffer, first: Read, live?: boolean) => Promise<Read | null>;
 export const threadsHere = (cores = os.availableParallelism?.() ?? os.cpus().length) => Math.min(4, Math.max(2, Math.floor(cores / 2)));
 
 export class Engine {
@@ -24,6 +24,8 @@ export class Engine {
   readyMs = 0;
   /** Somebody is in a call: it stays although nothing is said for a while. */
   wanted: () => boolean = () => false;
+  /** It has no recognizer: each sentence is read by the `second` of its microphone. */
+  readonly alone: boolean;
   private child: ChildProcess | null = null;
   private ready: Promise<void> | null = null;
   private next = 1;
@@ -32,7 +34,7 @@ export class Engine {
   private readonly seconds = new Map<string, Second>();
   private idle: NodeJS.Timeout | null = null;
   private last = "";
-  constructor(private readonly script: string, private readonly paths: () => Paths | null, private readonly log: (line: string) => void = () => undefined, private readonly threads = threadsHere()) {}
+  constructor(private readonly script: string, private readonly paths: () => Paths | null, private readonly log: (line: string) => void = () => undefined, private readonly threads = threadsHere(), alone = false) { this.alone = alone; }
 
   get pid() { return this.child?.pid; }
   start(): Promise<void> {
@@ -72,7 +74,7 @@ export class Engine {
   private message(m: any, bytes: Buffer) {
     if (m.ev === "second") {
       const back = (read: Read | null) => this.send({ op: "second", second: m.second, read });
-      return void (this.seconds.get(m.id)?.(Buffer.from(bytes), m.first) ?? Promise.resolve(null)).then(back, () => back(null));
+      return void (this.seconds.get(m.id)?.(Buffer.from(bytes), m.first, m.live) ?? Promise.resolve(null)).then(back, () => back(null));
     }
     if (m.id !== undefined) return void this.ears.get(m.id)?.(m);
     const w = this.waiting.get(m.ev === "ready" || m.ev === "failed" ? "ready" : m.n);
@@ -103,7 +105,7 @@ export class Engine {
     const id = `ear-${this.next++}`;
     this.ears.set(id, on);
     if (second) this.seconds.set(id, second);
-    this.send({ op: "open", id, mode, turn: options, second: !!second });
+    this.send({ op: "open", id, mode, turn: options, second: !!second && !this.alone });
     return {
       push: pcm => this.send({ op: "sound", id }, pcm), mode: m => this.send({ op: "mode", id, mode: m }), hold: down => this.send({ op: "hold", id, down }),
       speaking: s => this.send({ op: "speaking", id, on: s }), drop: () => this.send({ op: "drop", id }), flush: () => this.send({ op: "flush", id }), language: lang => this.send({ op: "language", id, lang }), close: () => { this.ears.delete(id); this.seconds.delete(id); this.send({ op: "close", id }); this.touch(); },
@@ -111,7 +113,12 @@ export class Engine {
   }
   async say(text: string, options: { group?: string; speed?: number; lang?: string; who?: Speaker; on(sound: Sound): void }) { await this.start(); return this.ask({ op: "say", text, group: options.group, speed: options.speed, lang: options.lang, who: options.who }, undefined, options.on); }
   hush(group: string) { this.send({ op: "hush", group }); }
-  async read(pcm16: Uint8Array) { await this.start(); return this.ask({ op: "read" }, pcm16); }
+  async read(pcm16: Uint8Array, second?: Second) {
+    await this.start();
+    const n = String(this.next), over = () => this.seconds.delete(n);
+    if (second && this.alone) this.seconds.set(n, second);
+    return this.ask({ op: "read" }, pcm16).finally(over);
+  }
   /** The same sound, read with names in mind (`core/named.ts`); "" when the model cannot. Without sound it only gets ready. */
   async readWith(pcm16: Uint8Array, names: readonly string[]): Promise<string> { await this.start(); return (await this.ask({ op: "names", names }, pcm16)).text; }
   async memory(): Promise<number> { return (await this.ask({ op: "memory" })).rss; }

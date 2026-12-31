@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 96,
+  "sequence": 97,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -854,6 +854,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.23",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "b2874cf7fa76b56e9272ad4e0d0ea582af59472aa00e0439b6ef8347e6aafbf3",
+            "size": 2227874,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.23.tgz"
+          },
+          "manifestSha256": "673a3210c244bed4067746ab3165fc8fb73a5ed13bd9f736879c9dc3abd8d81e",
+          "changelog": "- **One list at the side for all of Desktop Control.** *Programs* and *Attempts* are the same in Tasks, Showroom and User manuals: only the right side changes. *Attempts* now has everything:\n  tasks, learning, what you showed, and the tests of the Showroom. A click opens an entry in the tab where it belongs; right-click for copy, again and delete. A past task could not be\n  opened from there in the last version; now it can.\n- **Your programs as a dock**, with their icons. The ring shows how much is proven, a dot that the program is open now. Drag them into your order, right-click to rename or take one out,\n  **+** to learn a new one.\n- **One box for a task.** Name a program that PKM has a User manual of, or click it in the dock, and it is used; × leaves it out.\n- **Draw a picture in any drawing program**: a task that names a picture file draws it stroke by stroke with the mouse and compares the result with the file. PKM finds paper and colours by\n  looking and measures the pens on the paper. It says how alike the result is, and how alike it could be at most with the colours of that program. If you take the mouse, it goes on afterwards.\n- **What came of everything can be read from elsewhere.** The tool `desktop_results` lists the newest attempts (programs learned, what you showed, tasks, Showroom runs) and gives the *Copy\n  result* text of one. It only reads; accounts, mail addresses, paths, file names and typed text are taken out, and there are no pictures. Another computer needs your permission in Portal\n  Connections, once.\n- **Copy link**: right-click an attempt or a task, a program or a function (or ⋯). The link says only which computer and which one, no name and no text. Clicked on this computer it opens that\n  run or that page; on another of your computers (both marked as yours, both with this version) it shows its text, read there. An agent takes the pasted link as it is.\n- *Copy result* is in the same menu for every kind of attempt, without accounts, paths, file names and typed text.\n- **A start that fails is no longer lost**: it is in that list with its reason, also when PKM ended before anything was written.\n- *Copy result* of something you showed no longer holds the title of the program's window.",
+          "publishedAt": "2026-12-31T00:16:08.048Z"
+        },
         {
           "version": "0.7.0-beta.22",
           "channel": "prerelease",
@@ -2329,6 +2347,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.23",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.23"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.23"
+        },
+        {
           "version": "1.1.0-beta.22",
           "channel": "prerelease",
           "plugins": {
@@ -2761,5 +2787,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-31T00:01:37.252Z"
+  "generatedAt": "2026-12-31T00:16:08.048Z"
 }
