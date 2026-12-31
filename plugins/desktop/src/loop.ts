@@ -12,7 +12,7 @@ import type { DesktopTask } from "./desktop.js";
 import { askAgain, read } from "./expect.js";
 import type { Chooser } from "./explore.js";
 import { clean } from "./request.js";
-import { follows, forgotten, measured, promised, type Part, planOf, readParts, signs, splitQuestion } from "./split.js";
+import { complete, follows, forgotten, measured, promised, type Part, planOf, readParts, signs, splitQuestion } from "./split.js";
 import { fitting, runHis, type HisRun } from "./his.js";
 import { remap } from "./goon.js";
 import { ran } from "./made.js";
@@ -47,7 +47,7 @@ export class Loop {
   private runs = "";
   readonly log: Array<Record<string, unknown>> = [];
 
-  constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { app: string; goal: string; limits: LoopLimits }, private readonly lang: Lang) { this.stage = new Stage(task); }
+  constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { app: string; goal: string; limits: LoopLimits; /** The task goes on without a manual where this one ends: nobody is asked, and what is left is handed over. `here`: its window is in front already. */ auto?: { here: boolean } }, private readonly lang: Lang) { this.stage = new Stage(task); }
   private get w() { return words(this.lang).loop; }
   private note(what: string, more: Record<string, unknown> = {}) { this.log.push({ t: Date.now() - this.from, what, ...more }); }
 
@@ -63,7 +63,8 @@ export class Loop {
   }
   private inTime() { if (Date.now() - this.from > this.o.limits.minutes * 60_000) throw new Limit(this.w.minutes); }
 
-  async run(): Promise<void> {
+  /** Null: the task is over. Else what is done and what is left, for whoever goes on. */
+  async run(): Promise<string | null> {
     let done = 0, all = 0;
     const left: string[] = [];
     try {
@@ -86,16 +87,26 @@ export class Loop {
         this.note("gone", { part: part.plan.name });
         if (await this.part(part, ids[i]) !== "done") { done--; left.push(part.plan.name); }
       }
+      // What is left, or has to be proven in another way, is done as in any other task.
+      if (this.o.auto && !this.task.final && (left.length || this.missed.length || this.task.record.checks?.some(c => !c.proof))) return this.rest(parts.filter(p => this.did.includes(p) && !left.includes(p.plan.name)).map(p => p.plan.name), left);
       // With one of his own in it the same words may mean something new the next time.
       if (!left.length && !this.missed.length && !parts.some(p => p.his)) await setData(this.ctx, this.o.app, { tasks: { ...(this.m.data.tasks as object ?? {}), [this.key()]: this.did.map(p => ({ ...p, signs: this.signs(p.plan) })) } });
       const says = `${left.length ? fill(this.w.left, { done, all, left: left.join(", ") }) : fill(this.w.done, { all })}${this.missed.length ? ` ${fill(this.w.look, { what: this.missed.join(", ") })}` : ""}`;
       if (!this.task.final) await this.task.end(left.length || this.missed.length ? "failed" : "done", says, says);
+      return null;
     } catch (error) {
       this.note("ended", { why: (error as Error).message });
-      if (this.task.final) return;
+      if (this.task.final) return null;
+      if (this.o.auto && !(error instanceof Limit)) return this.rest(this.did.map(p => p.plan.name), this.queue.filter(p => !this.did.includes(p)).map(p => p.plan.name));
       const why = clean((error as Error).message, 300), text = all ? fill(this.w.ended, { done, all, why }) : why;
       await this.task.end("failed", text, text);
+      return null;
     }
+  }
+  private rest(done: string[], left: string[]): string {
+    this.task.trail.drop();
+    this.note("handed over", { done, left });
+    return done.length ? `Already done in ${this.title} with its manual and checked by PKM, do not do it again: ${done.join("; ")}.${left.length ? ` Still to do: ${left.join("; ")}.` : " Only prove what is asked for."} Go on in the window that is open.` : "";
   }
 
   /**
@@ -126,6 +137,12 @@ export class Loop {
   private key() { return this.o.goal.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 300); }
   /** A new window, else the one that is there; what is in it is his until he says so. */
   private async open() {
+    if (this.o.auto?.here) {
+      const mine = (await this.stage.windows()).find(w => w.front);
+      if (!mine) throw new Error("no window is in front");
+      [this.stage.window, this.stage.app] = [mine.window!, mine.app];
+      return this.begin();
+    }
     const there = (await this.stage.windows()).some(w => this.m.match.some(a => a.toLowerCase() === w.app.toLowerCase()));
     // One that is open may only get another tab.
     try { await this.stage.open(this.o.app, there ? 4000 : 15_000); } catch (error) {
@@ -133,10 +150,15 @@ export class Loop {
       if (!mine || this.task.final) throw error;
       [this.stage.window, this.stage.app] = [mine.window!, mine.app];
     }
+    await this.begin();
+  }
+  private async begin() {
     this.stage.things = (this.m.data.elements as Thing[] ?? []).map(t => ({ ...t, at: [0, 0], rect: [] }));
     const full = await this.stage.isEmpty(true);
     await this.stage.keepPaper();
     this.paper = !!(await this.stage.paper()).paper;
+    // Something is in it: whether it is meant, a look tells better than a question.
+    if (full && this.o.auto) throw new Error(full);
     if (full && (await this.task.trail.ask(fill(this.w.full, { app: this.title }), [{ id: "yes", label: this.w.useIt, main: true }, { id: "no", label: this.w.stop }])) !== "yes") throw new Halt(this.w.stopped);
   }
 
@@ -155,6 +177,7 @@ export class Loop {
     missed = forgotten(this.o.goal, r.parts);
     if (missed.length && !r.cannot.length) { this.note("left out", { missed }); const other = readParts(await ask(), this.m, his), still = forgotten(this.o.goal, other.parts); if (other.parts.length && !other.odd.length && !other.cannot.length && still.length <= missed.length) [r, missed] = [other, still]; }
     this.missed = missed;
+    complete(r.parts, this.m, this.stage.things);
     if (r.cannot.length) throw new Error(fill(this.w.cannot, { what: r.cannot.join(", ") }));
     if (!r.parts.length || r.odd.length) throw new Error(this.w.noPlan);
     return r.parts;
@@ -210,6 +233,7 @@ export class Loop {
           if (await another(!looked)) { looked = true; trail.turn(id, this.w.otherWay, this.how(part)); continue; }
         }
       } catch (error) { if (!(error instanceof Limit)) throw error; this.note("limit"); }
+      if (this.o.auto) { trail.end(id, { state: "failed", why: came.why ?? came.saw, nano: this.spent - nano }); return "left"; }
       const answer = await trail.ask(fill(this.w.stuck, { what: part.plan.name, saw: clean(came.why ?? came.saw, 140) }), [{ id: "again", label: this.w.tryAgain, main: true }, { id: "skip", label: this.w.skip }, { id: "stop", label: this.w.stop }]);
       if (answer === "again" && tries < 99) { tries = MORE_TRIES; continue; }
       trail.end(id, { state: "failed", why: came.why ?? came.saw, nano: this.spent - nano });
@@ -286,7 +310,10 @@ export class Loop {
 
   /** A window or a message that nobody asked for is closed when it only tells something. Null: nothing was in the way. */
   private async clear(): Promise<string | null> {
-    const now = await this.stage.look(), news = now.filter(x => !this.stage.things.some(b => same(b, x))), ok = news.find(x => /button/.test(x.role) && CLOSES.test(x.name.trim()));
+    const now = await this.stage.look(), news = now.filter(x => !this.stage.things.some(b => like(b, x) || b.role === x.role && b.name === x.name)),
+      // The buttons of the window itself are no answer to a message: beside "Minimize", or up in its title.
+      own = now.filter(x => /^(minimi[sz]e|maximi[sz]e|restore( down)?|最小化|最大化|还原|向下还原)$/i.test(x.name.trim())), bar = (x: Thing) => own.some(o => Math.abs(o.at[1] - x.at[1]) < 12),
+      ok = news.find(x => /button/.test(x.role) && CLOSES.test(x.name.trim()) && !bar(x) && (own.length > 0 || !/^(close|关闭)$/i.test(x.name.trim())));
     if (!ok) { await this.stage.home(); return null; }
     const text = news.filter(x => x.role === "text").map(x => x.name).join(" ");
     if (/[?？]\s*$/.test(text.trim())) {
