@@ -86,7 +86,7 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   await page.evaluate(([b, c, n]) => { c["learn:s"].can = n; window.tries = b; window.runsOf = c; event("desktop.learn.changed"); }, [list(done), one({ ...done, depth: { of: 3, at: 3, deeper: 7, next: 5, closed: ["Fonts"], next1: { controls: 40, ms: 240_000, nano: 1.2e9 } } }, PAINT), over1["learn:s"].can]);
   await app.getByText(en ? "3 levels are learned. 7 more things open below." : "3 层学完了，下面还有 7 处可以打开。").hover();
   assert.match(await view.locator("[role=tooltip]").innerText(), /10.*Fonts/);
-  await app.getByRole("button", { name: en ? "Go deeper" : "继续往下学" }).hover(); await app.locator("#dc-tip").getByText(en ? "about 4 min and 1.2 credits or more" : "大约 4 分钟、1.2 credits 起").waitFor();
+  await app.getByRole("button", { name: en ? "Go deeper" : "继续往下学" }).hover(); await view.locator("#dc-tip").getByText(en ? "about 4 min and 1.2 credits or more" : "大约 4 分钟、1.2 credits 起").waitFor();
   await e.picture("depth-2-deeper"); await e.fits();
   await page.evaluate(() => { window.started = { attempt: "learn:s" }; });
   await app.getByRole("button", { name: en ? "Go deeper" : "继续往下学" }).click();
