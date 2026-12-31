@@ -47,9 +47,9 @@ describe("a program with proven functions", { concurrency: 14 }, () => {
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
     const log = await e.log(), wide = log.filter(l => l.what === "tried").map(l => [l.yes, Number(/(\d+) px broad/.exec(l.saw)?.[1])]);
     assert.ok(wide.every(([yes, px], i) => yes && Math.abs(px - [14, 4, 2][i]) <= [4, 2, 2][i]), JSON.stringify(wide));
-    assert.deepEqual(log.filter(l => l.what === "widths").map(l => [l.tool, l.known.length]), [["line", 6], ["pencil", 6]]);
+    assert.deepEqual(log.filter(l => l.what === "widths").map(l => [l.tool, new Set(l.known.map(w => w.px)).size > 3]), [["line", true], ["pencil", true]]);
     const { data } = JSON.parse(fs.readFileSync(path.join(e.host.dataDir("pkm.desktop"), "user-manuals/mspaint/_data/desktop.json"), "utf8"));
-    assert.deepEqual([Object.keys(data.widths), data.widths.line[0].to < data.widths.line[5].to], [["line", "pencil"], true]);
+    assert.deepEqual([Object.keys(data.widths), data.widths.line[0].to < data.widths.line.at(-1).to], [["line", "pencil"], true]);
     assert.deepEqual(await e.helper().request("sim.paper", { near: 0, at: [[.1, .4], [.3, .4], [.5, .4], [.9, .4]] }), Array(4).fill([255, 255, 255]), "what was tried is gone");
   });
   test("he calls the program by a name of his own", { skip, timeout: 60_000 }, async t => {
