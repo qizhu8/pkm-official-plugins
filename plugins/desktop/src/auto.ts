@@ -8,7 +8,9 @@ import type { TaskRecord } from "./desktop.js";
 export const usable = (m: Manual | null): m is Manual => !!m && m.functions.some(f => f.state === "proven" && planOf(f));
 const bare = (s: string) => s.toLowerCase().normalize("NFKC").replace(/\.exe$/, "").trim();
 /** What stands in its own window already is meant: that is looked at with eyes, not begun on a new sheet. */
-const THERE = /\b(this|these|current(ly)?|existing|open(ed)?|already|selected|my) (picture|image|drawing|photo|document|file|text|note|window|tab)\b|(这|现在|当前|已有|打开的|选中的|我的)[^，。,.]{0,6}(图|画|照片|文档|文件|文字|窗口|标签)/i;
+const THERE = /\b(this|these|current(ly)?|existing|open(ed)?|already|selected|my) (picture|image|drawing|photo|document|file|text|note|window|tab)\b|(这|现在|当前|已有|打开的|选中的|我的)[^，。,.]{0,6}(图|画|照片|文档|文件|文字|窗口|标签)|\b(have|has|is|are|left) (now |already |currently |still )?open(ed)?\b(?! to\b)|(开着|打开着|打开了)的/i;
+/** He said that nothing more is to be opened: that binds, whatever a model thinks of it. */
+export const NO_OTHER = /\b(do not|don['’]?t|never|without) open(ing)? (up )?(another|any(thing| other)?|a (new|second|different|fresh)|(new|more|other)\b)|(不要|别|不用|不必|勿)(再|另外?|重新|新)?(打)?开(一个)?(新的?|别的|另外?|其他|第二)|(不要|别|不用|不必)(再|另|新|重新)(打)?开/i;
 /** Names of a program, his own too, as whole words; Chinese has no spaces. */
 const names = (m: Manual) => [...new Set([m.name, m.app, ...m.match, ...namesOf(m)].map(bare).filter(n => n.length > 1))];
 const says = (goal: string, name: string) => /[\u3400-\u9fff]/.test(name) ? goal.includes(name) : new RegExp(`(^|[^\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "iu").test(goal);
@@ -20,7 +22,7 @@ export const draws = (m: Manual) => usable(m) && m.functions.some(f => f.role ==
 /** As Windows starts it. */
 export const exe = (m: Manual) => m.match.find(x => /\.exe$/i.test(x)) ?? m.app;
 /** Only an ordinary task: no table, no page, no way that was asked for. */
-export const ordinary = (r: TaskRecord) => r.kind === "task" && !r.job && !r.web && !r.hands && !r.ways && !THERE.test(r.goal);
+export const ordinary = (r: TaskRecord) => r.kind === "task" && !r.job && !r.web && !r.hands && !r.ways && !THERE.test(r.goal) && !NO_OTHER.test(r.goal);
 /** The program that is named, in the task or as its only one, and the others with a manual that may do a part of it; null: none is. */
 export async function meant(ctx: PluginContext, r: TaskRecord): Promise<{ app: string; others: Other[] } | null> {
   if (!ordinary(r)) return null;

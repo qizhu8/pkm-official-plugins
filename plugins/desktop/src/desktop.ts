@@ -37,6 +37,7 @@ import { clock, fill, number, overlayLabels, words, type Lang } from "./text.js"
 import { byName, describe, holds, MOST_ACTIONS, needsPlan, parts, patience, type Raw } from "./plan.js";
 import type { TreeView } from "./tree.js";
 import { forItem, IN_A_ROW, outcome as jobOutcome, whole, type ItemState, type Job } from "./job.js";
+import { NO_OTHER } from "./auto.js";
 import { add, NO_LOOKS, NOTHING, total, used, type Source, type Usage, type Looks, type Used, type Spent } from "./usage.js";
 import type { Who } from "./who.js";
 import { Calls } from "./calls.js";
@@ -1527,6 +1528,7 @@ export class DesktopTask {
     if (this.waitsForUser) await this.myTurn();
     if (this.record.state !== "running" || this.open || this.handing) return { status: "paused", results: [], reason: `the task is ${this.record.state}` };
     if (!frame) return { status: "failed", results: [], reason: "observe the screen first" };
+    if (NO_OTHER.test(this.record.goal) && (actions as Array<{ type: string }>).some(a => a.type === "open")) { const why = "the user said that nothing else is to be opened: work in the window that is there (focus_app)"; this.stepEnds(this.begins(intent, "open", false), why); return { status: "failed", results: [], reason: why }; }
     for (const a of actions as Array<{ type: string; app?: string }>) if (a.type === "open" && a.app && !/[\\/]|\.exe$/i.test(a.app) && this.program) {
       const p = await this.program(a.app);
       if ("why" in p) { this.stepEnds(this.begins(intent, `open ${a.app}`, false), p.why); return { status: "failed", results: [], reason: p.why }; }
