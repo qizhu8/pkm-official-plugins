@@ -1125,7 +1125,9 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 }
             } else {
                 let mut desktop = lock(&shared.desktop);
-                engine::run(desktop.as_mut(), &actions, &ctx)
+                let o = engine::run(desktop.as_mut(), &actions, &ctx);
+                lock(&shared.still).unwatched();
+                o
             };
             shared.ways.opened(&actions, &outcome.results);
             json!({ "seen": seen, "status": outcome.status, "results": outcome.results, "reason": outcome.reason,

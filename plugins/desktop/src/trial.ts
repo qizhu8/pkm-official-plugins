@@ -87,6 +87,8 @@ export function wanted(shape: Shape, way: Spot[], filled = false): { ink: Spot[]
 
 /** A press by the program's own interface; nobody waits after it but who looks for what it did. `size`: for the frame around it. */
 export const byInterface = (t: Thing): Record<string, unknown> => ({ type: "press_element", x: t.at[0], y: t.at[1], space: "screen", role: t.role, name: t.rel ? "" : t.name, id: t.id ?? "", ...(t.size ? { size: t.size } : {}), waitMs: 0 });
+/** What the helper saw after an input. */
+interface Seen { changed: boolean; stillMs: number }
 const placed = (t: Thing) => `${t.role}|${t.name}|${t.id ?? ""}|${t.state ?? ""}|${t.at.join()}`;
 interface Start { there?: Thing[]; told?: string; size?: number[]; width?: number; number?: number; numbers?: Map<string, number>; /** Pixels that were drawn before they had to go. */ ink?: number; texts: string[] }
 
@@ -109,9 +111,25 @@ export class Stage {
   async rest(ms: number) { const at = performance.now(); await new Promise<void>(r => setTimeout(r, ms)); this.time.count("waits", performance.now() - at); }
   async ask<T>(op: string, p: Record<string, unknown> = {}, ms = 20_000): Promise<T> {
     if (this.task.final) throw new Halt("the task is over");
-    const at = performance.now();
-    try { return await this.task.link.request<T>(op, p, ms); } finally { this.time.count(op === "act" ? "hands" : op === "paper" ? "pictures" : "elements", performance.now() - at); }
+    return this.counted(op, () => this.task.link.request<T>(op, p, ms));
   }
+  /** What the helper waited itself is no work of the hand. */
+  private async counted<T>(op: string, act: () => Promise<T>): Promise<T> {
+    const at = performance.now();
+    let still = 0;
+    try { const r = await act(), a = r as { seen?: Seen | null; ms?: { look?: number } } | null; still = (op === "act" ? a?.seen?.stillMs : op === "batch" ? a?.ms?.look : 0) ?? 0; return r; }
+    finally {
+      const all = performance.now() - at, waits = Math.min(all, still);
+      this.time.count(op === "act" || op === "batch" ? "hands" : op === "paper" ? "pictures" : "elements", all - waits);
+      if (waits) this.time.count("waits", waits);
+    }
+  }
+  /** The next input is over when something has changed and stands still, or nothing has within `mostMs`; the helper looks at the picture for that. */
+  private watch: { mostMs?: number; expect?: "state" } | null = null;
+  private seen: Seen | null = null;
+  private async watched<T>(w: Stage["watch"], act: () => Promise<T>): Promise<T> { this.watch = w; try { return await act(); } finally { this.watch = null; } }
+  /** Ctrl+Z, and what it takes back is gone. */
+  private async takesBack() { await this.watched(this.pace === "brisk" ? { mostMs: 180 } : null, () => this.send({ type: "keypress", keys: ["CTRL", "Z"] })); if (!this.seen) await this.rest(180); }
   /** `brisk` while a program is learned: the mouse is there at once, and the frame around what is pressed shows what happens. */
   pace: "fast" | "brisk" = "fast";
   /** Pressed by the program's own interface in this run already, and it did what a press does: no way for the mouse. */
@@ -125,7 +143,10 @@ export class Stage {
     if (this.guarded && !this.proven && !this.toTab && actions.some(a => !/^(move|wait|open)$/.test(String(a.type)))) throw new Lost("unsure", UNSURE);
     if (this.last) this.last.old = true;
     if (this.his !== null) for (const a of actions) if (a.type === "type") this.typed.push(String(a.text ?? ""));
-    const at = performance.now(), r = await this.task.acts<{ status: string; reason?: string; results?: Array<{ error?: string }> }>({ actions, speed: this.pace }, 60_000, this.asksConsole).finally(() => this.time.count("hands", performance.now() - at));
+    const w = this.watch;
+    this.seen = null;
+    const r = await this.counted("act", () => this.task.acts<{ status: string; reason?: string; seen?: Seen | null; results?: Array<{ error?: string }> }>({ actions, speed: this.pace, ...(w ? { until: "changed+still", ...w } : {}) }, 60_000, this.asksConsole));
+    this.seen = r.seen && typeof r.seen.changed === "boolean" ? r.seen : null;
     if (r.status === "interrupted" || r.status === "paused") throw new Interrupted("you took the mouse or the keyboard");
     if (r.status !== "completed") {
       const why = r.results?.map(x => x.error).find(Boolean) ?? r.reason ?? r.status, done = Math.max(0, r.results?.findIndex(x => x.error) ?? 0);
@@ -493,7 +514,7 @@ export class Stage {
     const spots = this.places(plan);
     for (let n = 0; n < 9; n++) {
       if (await this.bare(spots)) return true;
-      if (n < 8) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await this.rest(180); }
+      if (n < 8) await this.takesBack();
     }
     return false;
   }
@@ -797,23 +818,30 @@ export class Stage {
     }
     return null;
   }
-  step(s: Step): Promise<void> { return this.time.during("do", () => this.stepped(s)); }
-  private async stepped(s: Step) {
-    if ("press" in s) await this.press(s.press);
+  private shows = (c: Check): { expect?: "state" } => "selected" in c || "text" in c || "value" in c || "changes" in c ? { expect: "state" } : {};
+  /** All of them; the last one is judged. */
+  private async steps(all: Step[], c: Check) { for (const [i, s] of all.entries()) await this.step(s, i === all.length - 1 ? this.shows(c) : undefined); }
+  /** `last`: what it does is judged now, so that is waited for; `expect`: it may show in what the controls say and not in the picture. */
+  step(s: Step, last?: { expect?: "state" }): Promise<void> { return this.time.during("do", () => this.stepped(s, last)); }
+  private async stepped(s: Step, last?: { expect?: "state" }) {
+    // Between two steps never longer than the fixed time it was; keys and presses of a program without paper follow each other in its own queue.
+    const watch = this.pace !== "brisk" || this.flat && !last ? null : last ?? { mostMs: 120 }, look = <T>(act: () => Promise<T>) => this.watched(watch, act);
+    this.seen = null;
+    if ("press" in s) { const t = await this.find(s.press); await look(() => this.click(t)); }
     else if ("set" in s) { if (!this.slid.has(s.set)) { const n = await this.numberOf(s.set); if (n !== undefined) this.slid.set(s.set, n); } await this.slide(s.set, s.to); }
-    else if ("key" in s) await this.send({ type: "keypress", keys: chord(s.key) });
+    else if ("key" in s) await look(() => this.send({ type: "keypress", keys: chord(s.key) }));
     else if ("type" in s) {
-      await this.send({ type: "type", text: s.type });
+      await look(() => this.send({ type: "type", text: s.type }));
       const f = (await this.elements()).find(n => (n as { focused?: boolean }).focused && /^(edit|document|combo box)$/.test(n.role));
       if (f?.at) this.wrote.push({ role: f.role, at: [f.at.x, f.at.y], text: s.type });
     }
     else if ("wait" in s) await this.rest(Math.min(3000, Math.max(0, Number(s.wait) || 0)));
-    else if ("point" in s) { const p = await this.needPaper(), [x, y] = this.spot(p, s.point); this.over = true; await this.send({ type: "click", x, y, space: "screen" }); }
+    else if ("point" in s) { const p = await this.needPaper(), [x, y] = this.spot(p, s.point); this.over = true; await look(() => this.send({ type: "click", x, y, space: "screen" })); }
     else { this.over = true; const p = await this.needPaper(), way = s.drag.map(q => this.spot(p, q)), path = way.slice(1).flatMap((b, i) => Array.from({ length: 24 }, (_, n) => [Math.round(way[i][0] + (b[0] - way[i][0]) * n / 24), Math.round(way[i][1] + (b[1] - way[i][1]) * n / 24)]));
       // Straight, and held at both ends: a shape begins where the button went down and stays where the hand stood still.
       const all = [path[0], ...path, way.at(-1)!, way.at(-1)!];
-      await this.send({ type: "path", space: "screen", path: all, gapUs: all.map((_, i) => i === 1 ? 80_000 : i === all.length - 1 ? 120_000 : 6000) }); }
-    await this.rest(this.flat ? 40 : 120);
+      await look(() => this.send({ type: "path", space: "screen", path: all, gapUs: all.map((_, i) => i === 1 ? 80_000 : i === all.length - 1 ? 120_000 : 6000) })); }
+    if (!this.seen) await this.rest(this.flat ? 40 : 120);
   }
 
   /** The last thing done on the paper by these steps. */
@@ -973,7 +1001,7 @@ export class Stage {
     if (!drew) return plan.undo?.length ? `by its own way` : `nothing to undo`;
     const drawn = this.places(plan), bare = () => this.bare(drawn);
     if (await bare()) return `nothing to undo`;
-    for (let n = 1; n <= drawn.length && n <= 12; n++) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await this.rest(180); if (await bare()) return `Ctrl+Z, ${n} time${n > 1 ? "s" : ""}`; }
+    for (let n = 1; n <= drawn.length && n <= 12; n++) { await this.takesBack(); if (await bare()) return `Ctrl+Z, ${n} time${n > 1 ? "s" : ""}`; }
     return "not";
   }
 
@@ -1026,7 +1054,7 @@ export class Stage {
   /** Only then: the same without it, and once with another of its kind. */
   private async instead(plan: Plan, start: Start): Promise<{ ok: boolean; before: string; why?: string; note?: string }> {
     const less = this.without(plan), i = plan.steps.findIndex(s => "press" in s && !this.known.has(this.sign(s))), go = async (steps: Step[]) => {
-      try { await this.normal(); await this.paper([], { keep: true }); for (const s of plan.before ?? []) await this.step(s); for (const s of steps) await this.step(s); return await this.result(plan, start); } catch (e) { if (e instanceof Halt || e instanceof Interrupted || this.task.final) throw e; return null; } finally { if (!this.task.final) await this.back(plan, start).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; }); }
+      try { await this.normal(); await this.paper([], { keep: true }); for (const s of plan.before ?? []) await this.step(s); await this.steps(steps, plan.check); return await this.result(plan, start); } catch (e) { if (e instanceof Halt || e instanceof Interrupted || this.task.final) throw e; return null; } finally { if (!this.task.final) await this.back(plan, start).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; }); }
     };
     if (!less) return { ok: true, before: "" };
     const r = await go(less.steps);
@@ -1057,27 +1085,29 @@ export class Stage {
       if ("width" in c) {
         // The same line without what is new, once: wider than what?
         const less = this.without(plan);
-        if (less) { for (const s of less.steps) await this.step(s); const r = await this.is(plan, start); start.width = Number(r.measured?.width) || undefined; before = r.saw; await this.back(plan, start); }
+        if (less) { await this.steps(less.steps, c); const r = await this.is(plan, start); start.width = Number(r.measured?.width) || undefined; before = r.saw; await this.back(plan, start); }
       }
       if (draws) await this.paper([], { keep: true });
       if ("view" in c) { if (!this.view) throw new Error("no view is known in this window"); await this.ask("view", { at: this.view, keep: true }); }
       const was = "ink" in c && plan.steps.some(s => "press" in s && !this.known.has(this.sign(s))) ? await this.look() : [], steps = [...plan.steps], last = "gone" in c || "picture" in c ? steps.pop()! : null;
-      for (const s of steps) {
+      let came: Seen | null = null;
+      for (const [i, s] of steps.entries()) {
         const fresh = "press" in s && !this.used.has(s.press);
-        await this.step(s);
+        await this.step(s, i === steps.length - 1 ? this.shows(c) : undefined); came = this.seen;
         // The first press of a control may bring others into sight, which the next step closes again.
         if (fresh && this.flat) { this.used.add((s as { press: string }).press); await this.rest(60); this.appeared((s as { press: string }).press, await this.look()); }
       }
-      if (last && "picture" in c) { await this.home(); await this.aside(true); await this.paper([], { keep: true }); await this.step(last); }
+      if (last && "picture" in c) { await this.home(); await this.aside(true); await this.paper([], { keep: true }); await this.step(last, {}); came = this.seen; }
       else if (last) {
         // First that it is there, then that it is gone.
         for (const end = Date.now() + 1200; !(start.ink = await this.inks()) && Date.now() < end;) await this.rest(200);
         before = `${start.ink} ${this.flat ? "letters" : "pixels"} were there`;
         if (!start.ink) return done({ verdict: "not-seen", say: { is: "nothing" }, why: "nothing was drawn that could go", saw: "nothing new on the paper", before, back: await this.back(plan, start) });
-        await this.step(last);
+        await this.step(last, {}); came = this.seen;
       }
       let r = await this.result(plan, start);
-      for (const end = Date.now() + (this.flat ? 700 : 1500); !r.yes && Date.now() < end; r = await this.result(plan, start)) await this.time.during("judge", () => this.rest(200));
+      // The picture stood still before: only what a program says a little later than it shows is waited for.
+      for (const end = Date.now() + (came ? 400 : this.flat ? 700 : 1500); !r.yes && Date.now() < end; r = await this.result(plan, start)) await this.time.during("judge", () => this.rest(200));
       // A shape may still be chosen, with a frame and handles around it: a click beside it lets it go.
       if (!r.yes && "ink" in c && /^(rectangle|ellipse|line)$/.test(c.ink) && await this.time.during("judge", () => this.letGo(plan))) { r = await this.result(plan, start); if (r.yes) note = "It is finished by a click beside it."; }
       saw = r.saw;

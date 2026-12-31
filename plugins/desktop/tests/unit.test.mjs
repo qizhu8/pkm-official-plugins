@@ -5,8 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { helperSource } from "../scripts/helper-source.mjs";
 import { test } from "node:test";
-import { doubtful, drifted, wroteIt } from "../dist/evidence.js";
-import { add, answeredBy, bestModel, callUsage, chooseModel, exitWords, head, Lines, review, startWords, tidyActions, TreeView, used, Wire } from "../dist/index.js";
+import { add, answeredBy, bestModel, callUsage, chooseModel, doubtful, drifted, exitWords, head, Lines, review, startWords, tidyActions, TreeView, used, Wire, wroteIt } from "../dist/index.js";
 
 const click = name => ({ action: { type: "click", x: 10, y: 10 }, probe: { window: { app: "OUTLOOK.EXE" }, element: { role: "button", name } } });
 const run = (items, intent, focused = null, foreground = { app: "OUTLOOK.EXE", title: "Inbox" }) =>
