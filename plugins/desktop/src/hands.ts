@@ -66,7 +66,7 @@ function merged(old: Hands | null, run: Run): Hands {
 export class HandsTest {
   /** The window with the last result, which he has not closed yet. */
   private rests: HelperLink | null = null;
-  private running: { text: string; asked: string[]; seed?: number; link?: HelperLink; test?: string; n?: number; of?: number; ended: Record<string, boolean>; so?: Parts } | null = null;
+  private running: { text: string; asked: string[]; seed?: number; link?: HelperLink; /** He stopped it before its program had started. */ over?: boolean; test?: string; n?: number; of?: number; ended: Record<string, boolean>; so?: Parts } | null = null;
   private failed: string | null = null;
   /** The run that is going on, to its very end. */
   private whole: Promise<void> = Promise.resolve();
@@ -195,6 +195,7 @@ export class HandsTest {
     const { link, version } = await this.start(), w = words(this.lang).hands, running = this.running!;
     running.link = link;
     started(version);
+    if (running.over) { this.failed = this.says({ why: "stopped" }); await link.close().catch(() => undefined); return; }
     const off = link.onEvent(e => {
       if (e.event !== "hands") return;
       if (typeof e.text === "string") running.text = e.text;
@@ -245,5 +246,5 @@ export class HandsTest {
 
   /** Also the window with the last result. */
   async close() { await this.stop(); const { rests } = this; this.rests = null; await rests?.close().catch(() => undefined); }
-  async stop() { await this.running?.link?.request("control", { action: "stop" }, 3000).catch(() => undefined); }
+  async stop() { if (this.running && !this.running.link) this.running.over = true; await this.running?.link?.request("control", { action: "stop" }, 3000).catch(() => undefined); }
 }

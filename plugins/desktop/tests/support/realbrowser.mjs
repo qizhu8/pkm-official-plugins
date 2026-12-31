@@ -39,6 +39,9 @@ export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) 
   /** What is asked before anything is done. */
   const busy = p => !jobs.get(p.job)?.allowed ? { status: "ended", why: "not allowed" } : fake.page?.isClosed() ? { status: "gone" } : fake.state === "ok" ? null : ["login", "captcha", "mfa"].includes(fake.state) ? { status: "handoff", kind: fake.state } : { status: fake.state };
   const method = (name, fn) => async (p = {}, ctx, info) => { fake.context = ctx; calls.push([name, p, info.origin ?? null]); await fake.before[name]?.(p); return fn(p, info); };
+  /** What was looked at last, by what it is and what stands around it. */
+  const sign = e => JSON.stringify([e.role, e.name, e.type, e.field, e.near, e.in]);
+  let seen = { known: new Map() };
   /** Another page comes while it is looked at. */
   const calm = async f => { for (let i = 0; ; i++) try { return await f(); } catch (error) { if (i > 20 || !/context was destroyed|navigation/.test(error.message)) throw error; await new Promise(r => setTimeout(r, 25)); } };
   const read = values => Promise.all(values.map(async v => ({ ref: v.ref, value: await fake.page.evaluate(r => { const e = document.querySelector(`[data-ref="${r}"]`); return !e ? null : e.type === "checkbox" ? String(e.checked) : e.type === "file" ? [...e.files].map(f => f.name).join(", ") : e.tagName === "SELECT" ? e.selectedOptions[0]?.text ?? "" : e.value; }, v.ref) })));
@@ -54,16 +57,25 @@ export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) 
       if (!job(p, info).sites.includes(new URL(p.url).host)) return { status: "site", site: new URL(p.url).host };
       if (p.where === "open" && fake.open?.why) return { status: "protected", why: fake.open.why };
       const mine = p.where === "open" && fake.open;
-      if (mine) fake.page = own;
+      // The job's own tab by now: loaded like any other.
+      const had = !!fake.page && fake.page === own && jobs.get(p.job).has;
+      if (mine) { fake.page = own; jobs.get(p.job).has = true; }
       fake.page ??= await context.newPage();
-      if (!mine || fake.page.url() !== p.url) await fake.page.goto(p.url);
-      return { status: "ok", tab: "job-tab", url: p.url, title: await fake.page.title(), ...(mine ? { where: "open", pid: fake.pid ?? 77, bounds: { x: 0, y: 0, width: 1100, height: 840 } } : p.where === "window" || p.else === "window" ? { where: "window", window: "w-office", pid: fake.pid ?? 77, bounds: { x: p.place.x, y: p.place.y, width: p.place.width, height: p.place.height } } : { where: "tab" }) };
+      const loads = !mine || had || fake.page.url() !== p.url;
+      if (loads) await fake.page.goto(p.url);
+      return { status: "ok", tab: "job-tab", url: p.url, navigated: loads, title: await fake.page.title(), ...(mine ? { where: "open", pid: fake.pid ?? 77, bounds: { x: 0, y: 0, width: 1100, height: 840 } } : p.where === "window" || p.else === "window" ? { where: "window", window: "w-office", pid: fake.pid ?? 77, bounds: { x: p.place.x, y: p.place.y, width: p.place.width, height: p.place.height } } : { where: "tab" }) };
     }),
     point: method("point", async p => busy(p) ?? (p.draw === false ? { status: "ok", ref: p.ref, rect: await fake.page.locator(`[data-ref="${p.ref}"]`).boundingBox(), view: { width: 1100, height: 760 }, screen: { x: 0, y: 80, scale: 1 }, still: false } : null) ?? (await fake.page.waitForTimeout(Math.min(p.ms ?? 0, fake.most ?? 1e9)), { status: "ok" })),
     value: method("value", async p => busy(p) ?? { status: "ok", found: 1, ref: `at:${p.label}` }),
     show: method("show", p => busy(p) ?? { status: "ok", front: /^user:/.test(p.by) }),
     picture: method("picture", async p => busy(p) ?? { status: "ok", mime: "image/jpeg", width: 1100, height: 760, data: (await fake.page.screenshot({ type: "jpeg", quality: 40 })).toString("base64") }),
-    see: method("see", async p => busy(p) ?? { status: "ok", ...await calm(() => fake.page.evaluate(look, p.limit)) }),
+    see: method("see", async p => {
+      const b = busy(p);
+      if (b) return b;
+      const s = await calm(() => fake.page.evaluate(look, p.limit)), signs = s.elements.map(sign);
+      seen = { limit: p.limit, known: new Map(s.elements.flatMap((e, i) => signs.indexOf(signs[i]) === signs.lastIndexOf(signs[i]) && e.name ? [[e.ref, signs[i]]] : [])) };
+      return { status: "ok", ...s };
+    }),
     wait: method("wait", async p => {
       const b = busy(p);
       if (b) return b;
@@ -85,6 +97,12 @@ export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) 
       const results = [];
       for (const [index, a] of p.actions.entries()) {
         const at = fake.page.locator(`[data-ref="${a.ref}"]`);
+        // As Real Browser does it: drawn anew unchanged, and the only one of its kind before and now, it is the same.
+        for (let n = 0; a.ref && seen.known.has(a.ref) && n < 5 && !(await at.count()); n++) {
+          const now = (await calm(() => fake.page.evaluate(look, seen.limit))).elements.filter(e => sign(e) === seen.known.get(a.ref));
+          if (now.length !== 1) break;
+          await fake.page.evaluate(([is, was]) => document.querySelector(`[data-ref="${is}"]`)?.setAttribute("data-ref", was), [now[0].ref, a.ref]).catch(() => undefined);
+        }
         if (a.ref && !(await at.count())) return { status: "failed", results: [...results, { status: "failed", sent: "no", error: "it is not in the page any more" }] };
         const label = a.ref ? await at.innerText({ timeout: 500 }).catch(() => "") : "";
         if (a.type === "click" && /^(submit|send|pay|delete)\b/i.test(label)) {
@@ -97,9 +115,13 @@ export async function fakeRealBrowser(t, { html = HTML, look = snapshot } = {}) 
         }
         try {
           const o = { timeout: 1000 };
-          if (a.type === "click") await at.click(o); else if (a.type === "fill") await at.fill(a.text, o); else if (a.type === "choose") await at.selectOption({ label: a.option }, o); else if (a.type === "check") await at.setChecked(a.on, o); else if (a.type === "press") await fake.page.keyboard.press(a.keys[0]);
+          if (a.type === "click") { await at.evaluate(e => { e.ownerDocument.defaultView.pkmGot = false; e.addEventListener("click", () => { e.ownerDocument.defaultView.pkmGot = true; }, { capture: true, once: true }); }).catch(() => undefined); await at.click(o); } else if (a.type === "fill") await at.fill(a.text, o); else if (a.type === "choose") await at.selectOption({ label: a.option }, o); else if (a.type === "check") await at.setChecked(a.on, o); else if (a.type === "press") await fake.page.keyboard.press(a.keys[0]);
           results.push({ status: "done", sent: "yes" });
-        } catch (error) { return { status: "failed", results: [...results, { status: "failed", sent: "no", error: !/Timeout/.test(error.message) ? error.message.split("\n")[0] : await at.count() ? "something covers it" : "it is not in the page any more" }] }; }
+        } catch (error) {
+          // A click that came too late for this side may have come all the same, or its page is gone: never "no", as Real Browser says it.
+          if (a.type === "click" && await fake.page.evaluate(() => window.pkmGot ?? true).catch(() => true)) return { status: "failed", results: [...results, { status: "failed", sent: "unknown", error: "the page did not show that it got the click; look before you press again" }] };
+          return { status: "failed", results: [...results, { status: "failed", sent: "no", error: !/Timeout/.test(error.message) ? error.message.split("\n")[0] : await at.count() ? "something covers it" : "it is not in the page any more" }] };
+        }
       }
       return { status: "ok", results, url: fake.page.url() };
     }),

@@ -92,6 +92,19 @@ test("stopped at once there is nothing to keep, and he reads why", { skip: skip 
   assert.deepEqual([s.table, s.runs], [null, []], "not a table to work with");
 });
 
+// The same moment, before the helper has started and while it still waits for his hand: his Stop counts, whenever it comes.
+test("a stop that comes before the test has begun is not lost", { skip: skip || !bin, timeout: 60_000 }, async t => {
+  for (const ms of [0, 30, 80, 200]) {
+    const e = await env(t);
+    await e.call("hands.test", { tests: ["slow"] });
+    await wait(ms);
+    await e.call("hands.stop");
+    const s = await e.over();
+    assert.match(s.failed ?? "it went on to its end", /The test stopped because you used/, `after ${ms} ms`);
+    assert.deepEqual([s.table, s.runs], [null, []]);
+  }
+});
+
 // How one that prints rubbish, hangs or is only slow is told apart: helper core/apart.rs.
 test("a test window that ends at once: he gets his numbers in the second way, and what is known of the first is in what he copies", { skip: skip || !bin, timeout: 120_000 }, async t => {
   const script = "echo 'native error 0xC0000005 in user32.dll' >&2; exit 5", known = { step: "place", exitCode: 5, running: false, errors: ["native error 0xC0000005 in user32.dll"] };
