@@ -65,8 +65,9 @@ pub fn named(title: &str, app: &str) -> Option<String> {
     parts.into_iter().find(|p| !plain(p) && (sure || file_like(p)))
 }
 
+const PLACES: [&str; 13] = ["home", "start", "inbox", "settings", "help", "new tab", "主页", "开始", "收件箱", "设置", "帮助", "新标签页", ""];
 /// A page that has no name yet: "Untitled", "无标题".
-pub fn untitled(title: &str, app: &str) -> bool { let (parts, sure) = open_in(title, app, &[]); sure && parts.iter().any(|p| plain(p)) }
+pub fn untitled(title: &str, app: &str) -> bool { let (parts, sure) = open_in(title, app, &[]); sure && parts.iter().any(|p| plain(p) && !PLACES.contains(&low(p).as_str())) }
 
 /// A window whose title may name something.
 pub struct Titled { pub title: String, pub app: String, pub said: Vec<String>, pub rect: Rect, pub scale: f64, /// A program's own window, no dialog.
