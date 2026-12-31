@@ -145,10 +145,18 @@ pub fn canvas(shared: &Shared, p: &Value) -> Result<Value, String> {
     Ok(json!({ "used": other * 4000 / (r.width * r.height).max(1) as usize, "canvas": [front.rect.x + r.x, front.rect.y + r.y, r.width, r.height], "colour": colour, "window": front.id, "app": info.app, "at": [front.rect.x, front.rect.y, front.rect.width, front.rect.height] }))
 }
 
-/// `{windows: [ids]}`: side by side, without a gap and without one over another (core/parts.rs).
+/// `{windows: [ids]}`: side by side, without a gap and without one over another (core/parts.rs). `of`: only whether this one would fit there with so many.
 pub fn tile(shared: &Shared, p: &Value) -> Result<Value, String> {
     let ids: Vec<isize> = p["windows"].as_array().into_iter().flatten().filter_map(|w| w.as_i64().map(|w| w as isize)).collect();
-    parts::tile(lock(&shared.desktop).as_mut(), &ids)
+    let mut desktop = lock(&shared.desktop);
+    // Before the others are opened: whether so many of them have room.
+    if let (Some(n), [one]) = (p["of"].as_u64(), ids.as_slice()) { 
+        return parts::fits(desktop.as_mut(), *one, n.clamp(1, 9) as usize, &|d, at| {
+            // It draws itself anew at that size; a palette may have no room any more.
+            (0..5).any(|_| { std::thread::sleep(std::time::Duration::from_millis(200)); d.capture(at).ok().and_then(|b| Some(!paper::palette(&b, paper::find(&b)?.0).is_empty())).unwrap_or(false) })
+        });
+    }
+    parts::tile(desktop.as_mut(), &ids)
 }
 /// `{window}`: its paper and its colours, wherever it stands.
 pub fn sheet(shared: &Shared, p: &Value) -> Result<Value, String> {
@@ -277,9 +285,18 @@ fn draws(shared: &Shared, p: &Value) -> Result<Value, String> {
     }).collect();
     if !parts.is_empty() {
         let act = |d: &mut dyn Desktop, a: &[Value], pace: Pace| sends(d, a, pace, &may, &shared.interrupt, &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), &Shared::exactly);
+        let homes: Vec<Option<Rect>> = parts.iter().map(|s| desktop.placed(s.sheet.as_ref()?.window).map(|p| p.rect)).collect();
         let room = parts::Room { act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at };
         let done = studio.has().ok_or(End::Broken("which tools does this program have?".into())).and_then(|has| parts::draws(desktop.as_mut(), &room, &has, &pic, &parts, p["goesOn"] == true, &|_, v| shared.emit(json!({ "event": "part", "of": v }))));
         let seen = desktop.capture(at).ok().map(|b| of_screen(&b));
+        // What became of each in a window of its own, to be shown beside the picture.
+        let done = done.map(|mut r| {
+            for (i, s) in parts.iter().enumerate().filter_map(|(i, s)| Some((i, s.sheet.as_ref()?))) {
+                let to = homes[i].zip(desktop.placed(s.window)).map_or((0, 0), |(was, is)| (is.rect.x - was.x, is.rect.y - was.y));
+                if let Ok(b) = desktop.capture(Rect { x: s.at.x + to.0, y: s.at.y + to.1, ..s.at }) { r["parts"][i]["picture"] = lock(&shared.pictures).keep(of_screen(&b))["picture"].clone(); }
+            }
+            r
+        });
         drop(desktop);
         return ends(shared, done, seen, at, canvas);
     }

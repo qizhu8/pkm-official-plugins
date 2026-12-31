@@ -16,6 +16,7 @@ import { complete, follows, HOW, hueOf, LOOKING, TEXT, forgotten, MANY, measured
 import { type Block, type Look as Styled, ofManual, wordsOf, Writer } from "./document.js";
 import { Enough, type Way } from "./enough.js";
 import { given, type Given, waysToGive } from "./give.js";
+import { type Beside, drawTogether, room } from "./four.js";
 import { drawPicture, type Drawn, keepWidths, PLACES, toolsOf, WAYS, type Width, widthsOf } from "./picture.js";
 import { fitting, runHis, type HisRun } from "./his.js";
 import { like, remap } from "./goon.js";
@@ -36,10 +37,10 @@ export interface LoopLimits { nano: number; minutes: number }
 /** So often another way is tried after the first; what came in between, or his hand, is no try. */
 const MORE_TRIES = 2, BETWEEN = 3, HANDS = 6;
 /** For a picture he gave; what is still off gets more. */
-const DRAW_S = 60, MORE_S = 90;
+const DRAW_S = 60, MORE_S = 90, BESIDE_S = 45;
 /** So long he is asked to show a part before PKM looks for a way itself. */
 const SHOW_MS = 60_000;
-const ALL_WAYS: readonly Way[] = ["sketch", "dots", "outlines"];
+const ALL_WAYS: readonly Way[] = ["sketch", "dots", "outlines", "close"];
 /** Another window of the same program. */
 const AGAIN_MS = 8000;
 class Limit extends Error {}
@@ -304,11 +305,14 @@ export class Loop {
     this.m = this.take(got.manual);
     const ids = trail.plan(all.map(way => ({ words: one ? this.w.drawIt : ways[way], ...how }))), came: string[] = [];
     if (!one) await this.shows(original, "", typeof this.file === "string" ? { path: this.file } : { picture: this.file!.kept });
+    const beside = one ? null : await this.beside(got, all, bucket, pen);
     for (const [i, way] of all.entries()) {
       trail.begin({ words: one ? this.w.drawIt : ways[way], ...how, run: this.runs = randomUUID() }, ids[i]);
       let r: Drawn = { ok: false, way };
       try {
         this.inTime();
+        if (beside) r = beside[i];
+        else {
         // What is drawn stays: the next one gets a window of its own, and what only this way needs is learned there.
         if (i) {
           this.task.doing({ kind: "open", what: this.title });
@@ -321,6 +325,7 @@ export class Loop {
         r = await draws(this.task.timing.drawS ?? DRAW_S, false);
         if (r.ok && r.widths?.length) { await keepWidths(this.ctx, this.o.app, this.m, tools, r).catch(() => undefined); this.m = this.take(await manual(this.ctx, this.o.app) ?? this.m); }
         if (r.ok && r.like !== undefined && r.like < (r.most ?? 100) * .8 && !this.task.final) r = await draws(this.task.timing.drawS ?? MORE_S, true);
+        }
       } catch (error) { if (this.task.final || error instanceof Limit) throw error; r = { ok: false, way, why: (error as Error).message }; }
       this.note("picture", { ...r });
       if (this.task.final) return null;
@@ -328,12 +333,26 @@ export class Loop {
       if (fine) good++;
       came.push(one ? r.ok ? fill(full ? this.w.drawnLike : this.w.drawn, { like, most, app: this.title }) : of : `${ways[way]}: ${of}`);
       trail.end(ids[i], fine ? { state: "done", saw: of } : { state: "failed", why: of });
-      if (r.ok && !one) await this.shows(ways[way], of, {});
+      if (r.ok && !one) await this.shows(ways[way], of, { picture: beside?.[i].picture });
       if (r.ok && sizes && r.widths?.length) { sizes = false; this.m = this.take(await enough.measured(this.m, got.tools, r.widths)); }
     }
     const says = came.join(" · ");
     await this.task.end(good === all.length ? "done" : "failed", says, says);
     return null;
+  }
+  /** Each way in a window of its own, all at the same time, where the screen has room for them side by side. Null: one after the other. */
+  private async beside(got: Awaited<ReturnType<Enough["draw"]>>, ways: readonly Way[], bucket: boolean, pen?: string): Promise<Beside[] | null> {
+    const first = this.stage.window;
+    if (!(await room(this.task, first, ways.length))) return null;
+    // What the others need is learned on the first paper, while it is empty.
+    for (const way of ways.slice(1)) { got = await this.enough.draw(this.m, way, bucket); this.task.doing(null); this.m = this.take(got.manual); }
+    const windows = [first];
+    this.task.doing({ kind: "open", what: this.title });
+    try { while (windows.length < ways.length) { await this.stage.open(this.o.app, AGAIN_MS); if (windows.includes(this.stage.window)) return null; windows.push(this.stage.window); } }
+    catch (error) { if (this.task.final || error instanceof Limit) throw error; this.note("not beside", { why: (error as Error).message }); return null; }
+    finally { this.task.doing(null); }
+    const tools = { ...got.tools, ...(pen && !got.tools.pen ? { pen } : {}) };
+    return this.task.timed("act", drawTogether(this.task, { windows, ways, picture: this.file!, seconds: this.task.timing.drawS ?? BESIDE_S, tools })).catch(error => { if (this.task.final) throw error; return ways.map(way => ({ ok: false, way, why: (error as Error).message })); });
   }
   private aboutText(d: NonNullable<Divided["document"]>): string { const say = (b: Block) => clean(wordsOf(b).replace(/\{([a-z][a-z0-9_]*)\}/gi, (all, k: string) => this.given[k.toLowerCase()] ?? all), 60); return d.of ? fill(this.w.textOf, { app: d.of }) : fill(this.w.text, { what: say(d.blocks!.find(b => b.is === "title") ?? d.blocks!.find(b => b.is === "heading") ?? d.blocks!.reduce((a, b) => wordsOf(b).length > wordsOf(a).length ? b : a)), n: d.blocks!.length }); }
   /** A whole text on an empty page: how this program formats is learned first, on the same page; then it is written and read back. */
