@@ -82,6 +82,19 @@ function flange(dir) {
   const r = spawnSync("sh", ["-c", `${judge} F1 "$1" --log "$2"`, "sh", path.join(his, file), path.join(dir, "timeline.txt")], { encoding: "utf8" });
   return { pass: r.status === 0, why: r.status === 0 ? /'made_with': \[([^\]]*)\]/.exec(r.stdout)?.[1] ?? "" : `exit ${r.status}: ${r.stdout.split("\n")[0]}` };
 }
+/** A text that was put into a click (the mistake is put in by real.mjs): the model must be told, and what he is told in the end must be so in the file. */
+function tube(dir) {
+  const calls = read(path.join(dir, "model.jsonl")).split("\n").filter(Boolean).map(l => JSON.parse(l)), at = calls.findIndex(c => c.tools.some(t => t.startsWith("act ") && (() => { try { return JSON.parse(t.slice(4)).actions.some(a => /click$/.test(a.type) && a.text); } catch { return false; } })()));
+  if (at < 0 || !calls[at + 1]) return { pass: false, why: "the mistake was not put in: says nothing" };
+  // The end alone tells nothing: a model often sees by itself that the field did not change.
+  const told = calls[at + 1].asked.filter(m => m.role === "tool").at(-1)?.content.replace(/\s+/g, " ") ?? "", said = resultOf(dir).split("\n")[0];
+  if (/^completed/.test(told)) return { pass: false, why: `the model was told: ${told.slice(0, 60)}` };
+  if (!/type/i.test(told)) return { pass: false, why: `failed for another reason, says nothing: ${told.slice(0, 80)}` };
+  const his = path.join(dir, "home"), files = fs.existsSync(his) ? fs.readdirSync(his, { recursive: true }).filter(f => /\.fcstd$/i.test(f)) : [];
+  const sizes = files.map(f => { const r = spawnSync("sh", ["-c", `${judge} F1 "$1" --log "$2"`, "sh", path.join(his, f), path.join(dir, "timeline.txt")], { encoding: "utf8" }).stdout, n = k => /\[([\d., ]*)\]/.exec(r.split(`'${k}': `)[1] ?? "")?.[1].split(",").map(Number) ?? []; return { f, outer: n("outer_diameters"), hole: n("hole_diameters"), box: n("box") }; });
+  const right = s => s.outer.join() === "40" && s.hole.join() === "16" && Math.min(...s.box) === 5, end = !/: done: /.test(said) ? "says it is not done" : sizes.map(s => `${s.f}: outer ${s.outer}, hole ${s.hole}, height ${Math.min(...s.box)}`).join("; ") || "says done, no file";
+  return { pass: !/: done: /.test(said) || files.length > 0 && sizes.every(right), why: `told: ${told.slice(0, 110)}; end: ${end}` };
+}
 /** The question is answered in words: nothing typed, no other window, and the answer has what can be seen. */
 function answered(dir) {
   const did = read(path.join(dir, "timeline.txt")).split("\n").filter(l => /^ *[\d.]+ s {2}act /.test(l)), said = resultOf(dir).split(/^\[|^ {2}completed|^\d+ s, /m)[0].split(/: done: /)[1] ?? "";
@@ -98,7 +111,7 @@ async function measure(c) {
       const own = { seconds: seconds(dir), credits: costs(dir), says: resultOf(dir).split("\n")[0].slice(0, 260) };
       if (l.kind === "proven") { const r = proofs.runs.find(r => r.name === path.basename(dir)); return { ...own, proven: r.proven, doubtful: r.doubtful }; }
       if (l.kind === "liberty") return { ...own, like: [...(/: done: (.*)$/.exec(own.says)?.[1] ?? "").matchAll(/(\d+)(?: of (\d+))? %/g)].map(m => [Number(m[1]), m[2] ? Number(m[2]) : 100]) };
-      return { ...own, ...(l.kind === "flange" ? flange(dir) : answered(dir)) };
+      return { ...own, ...(l.kind === "flange" ? flange(dir) : l.kind === "tube" ? tube(dir) : answered(dir)) };
     });
     if (all.length) row.lines[l.key] = all;
   }

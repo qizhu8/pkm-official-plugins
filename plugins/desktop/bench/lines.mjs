@@ -8,10 +8,13 @@ export const LINES = [
   { key: "question", title: "A question is answered in words", kind: "answer", name: "gedit-question", numbered: true, runs: 3, credits: 1, args: ["gedit", "task", ASKS, "--open", new URL("round-his.txt", import.meta.url).pathname] },
   explore("calculator"), explore("kolourpaint"), explore("gedit"),
   { key: "F1", title: "FreeCAD F1", kind: "flange", name: "freecad-F1", numbered: true, runs: 5, credits: 4, args: ["freecad", "task", FLANGE] },
+  // By itself a model did it once in all runs: here it is put in (--fault), and the sizes in the file are known.
+  { key: "dropped", title: "A text put into a click is not lost", kind: "tube", name: "freecad-dropped", numbered: true, runs: 3, credits: 4, args: ["freecad", "task", "Make one tube in FreeCAD: outer radius 20 mm, inner radius 8 mm, height 5 mm. Save it.", "--fault", "text-in-click"] },
   explore("writer"), explore("meshlab"), explore("meshlab-nameless", 3, "--nameless", "1"),
 ];
 
 export const words = ["- A program's name: functions called proven by exploring it, in brackets how many of these proofs are doubtful (not: false).", "- F1: a flange, judged by the saved file and the log. A question: nothing typed, no other window opened, Open and Save named.",
+  "- A text put into a click: the bench puts this mistake of a model in, once. Passed: the model is told so at once, and the tube has the sizes asked for or PKM says that it has not.",
   "- Liberty: how like the painting, each part as the plugin measures it itself."];
 
 const middle = a => { const s = [...a].sort((x, y) => x - y), n = s.length; return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; };

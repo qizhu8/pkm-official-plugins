@@ -10,6 +10,7 @@
 //   --console yes  what is typed into a console of the program is allowed (no)
 //   --file path     put into his home first, as C:\<name>                     --lang en|zh-hans
 //   --open path     put into his home and open in the program before the start, as his own work
+//   --fault text-in-click   once, a text to be typed is put into the click before it, as a model did by itself (a false "done")
 //   --nameless 1    its buttons say no name, as in a program that draws them itself
 // Out come, for each lane: result.txt (what it says, in words), timeline.txt (every model call, every action, every question, with times),
 // pictures/<seconds>.jpg of the whole screen whenever it changed, sent/ (the pictures the model got), home/ (the files the program saved), manual/ (what it learned), and what "Copy result" gives.
@@ -56,7 +57,19 @@ async function lane(n, ai) {
       if (!title.includes(path.parse(file).name)) throw new Error(`${file} did not open: ${JSON.stringify(r).slice(0, 300)}, in front: “${title}”`);
       say("his", `“${title}” is open`);
     }
-    const had = new Set(), brain = ai.plugin({ most: Number(credits), said: c => {
+    let spoilt = false;
+    // {triple_click e1}, {type "20"} → {triple_click e1, text "20"}, everywhere in one answer.
+    const spoil = flags.fault !== "text-in-click" ? null : r => {
+      for (const t of r.toolCalls ?? []) {
+        if (spoilt || t.name !== "act") continue;
+        let a; try { a = JSON.parse(t.arguments); } catch { continue; }
+        const all = []; for (const x of a.actions ?? []) { const last = all.at(-1); if (x.type === "type" && !x.element && /click$/.test(last?.type) && !last.text && (last.element || typeof last.x === "number")) last.text = x.text; else if (x.type === "type" && x.element) { if (last?.type === "triple_click" && last.element === x.element) all.pop(); all.push({ ...x, type: "triple_click" }); } else all.push({ ...x }); }
+        if (!all.some(x => /click$/.test(x.type) && x.text)) continue;
+        spoilt = true; a.actions = all; t.arguments = JSON.stringify(a); say("fault", `put in: ${cut(t.arguments, 400)}`);
+      }
+      return r;
+    };
+    const had = new Set(), brain = ai.plugin({ most: Number(credits), spoil, said: c => {
       for (const p of c.pictures) if (!had.has(p.id)) { had.add(p.id); fs.mkdirSync(path.join(out, "sent"), { recursive: true }); fs.writeFileSync(path.join(out, "sent", `${at().toFixed(1).padStart(6, "0")}-${had.size}.jpg`), p.bytes); }
       say("model", `${(c.ms / 1000).toFixed(1)} s, ${c.credits.toFixed(3)} credits: ${cut(c.tools.join(" | ") || c.text, 400)}`);
       fs.appendFileSync(path.join(out, "model.jsonl"), `${JSON.stringify({ at: at(), ms: c.ms, credits: c.credits, tools: c.tools, text: c.text, asked: c.params.messages.map(m => ({ role: m.role, content: typeof m.content === "string" ? m.content : m.content.map(p => p.type === "text" ? p.text : `[${p.type}]`).join("\n") })) })}\n`);
