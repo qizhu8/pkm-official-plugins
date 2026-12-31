@@ -91,7 +91,7 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   // Everything that was done, by day; deleted, and back again.
   await side();
   await view.locator('#known-pages [data-value="attempts"]').click();
-  assert.deepEqual(await view.locator("#known-list [data-key]").evaluateAll(a => a.map(x => x.dataset.key)), ["learn:s", "task:t9"]);
+  assert.deepEqual(await view.locator("#known-list [data-key]").evaluateAll(a => a.map(x => x.dataset.key).filter(k => !k.startsWith("room:"))), ["learn:s", "task:t9"]);
   await e.picture("learn-4-attempts");
   const only = async name => { await view.locator("#known-filter").click(); await view.locator(".pkm-context").getByText(name, { exact: true }).click(); };
   await only(en ? "Tasks" : "任务");
@@ -113,7 +113,7 @@ test("a program that was tried and of which nothing is known stands there, never
   const e = await shown(t, { width: 900, before: `window.trees = ${JSON.stringify([none])};` }), { view, page } = e;
   await e.tab("apps");
   assert.match(await view.locator("#known-list").innerText(), /Paint/);
-  assert.match(await view.locator("#app").innerText(), /Paint\s+tried 2 times, nothing proven yet/);
+  assert.match(await view.locator("#app-head").innerText(), /Paint\s*tried 2 times, nothing proven yet/);
   assert.ok(await view.locator("#known-find").isHidden());
   await set(e, `window.trees = ${JSON.stringify([tree(PAINT), ...many])}; event("desktop.learn.changed")`);
   await view.locator("#known-find").waitFor();
@@ -123,12 +123,11 @@ test("a program that was tried and of which nothing is known stands there, never
 });
 
 test("a run that is over after a moment stays on the page and says why", { timeout: 60_000 }, async t => {
-  const e = await shown(t, { lang: "zh-hans", width: 760, before: `window.learn = { possible: true, modes: ["own"], session: null, manuals: [] };` }), { view, page } = e, why = "it opened no new window: it is open already. Close it first, so that PKM touches nothing of yours.";
+  const e = await shown(t, { lang: "zh-hans", width: 760, before: `window.programs = m => m === "programs.find" ? { programs: [{ id: "n", name: "Notepad", exe: "Notepad.exe" }] } : { data: null }; window.learn = { possible: true, modes: ["own"], session: null, manuals: [] };` }), { view, page } = e, why = "it opened no new window: it is open already. Close it first, so that PKM touches nothing of yours.";
   await e.tab("apps");
   const over = { ...RUN, app: "notepad.exe", title: "Notepad", state: "failed", endedAt: AT + 4300, spent: 0, items: [], why };
   // Paint is known and would be shown otherwise; the run is over before the page asks for the first time.
   await page.evaluate(([a, b, c]) => { window.trees = [a]; window.tries = b; window.runsOf = c; window.started = { attempt: "learn:s", taskId: "t" }; }, [tree(PAINT), list(over), { "learn:s": { live: false, session: { ...over, say: known.sayOf(why) }, tree: null } }]);
-  await page.evaluate(() => { window.programs = m => m === "programs.find" ? { programs: [{ id: "n!App", name: "Notepad", exe: "notepad.exe" }], more: 0 } : { data: null }; });
   await view.locator("#learn-app").fill("Notepad"); await view.locator("#which-0.on").waitFor(); await view.locator("#learn-app").press("Enter");
   await view.locator("#learn-own").click();
   await view.locator("#app .dc-state").waitFor();

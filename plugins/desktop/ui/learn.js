@@ -5,7 +5,7 @@
   const words = error => error?.message ?? String(error), show = (id, on) => { $(id).hidden = !on; }, OVER = ["done", "stopped", "failed"];
   let state = null;
   function render() {
-    show("learn", state?.possible);
+    show("learn-form", false);
     if (!state?.possible) return;
     const live = state.session && !OVER.includes(state.session.state);
     show("learn-form", !live);

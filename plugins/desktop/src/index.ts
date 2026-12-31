@@ -510,8 +510,12 @@ export function createPlugin(options: Options = {}) {
     // One that was tried and of which nothing is known yet stands there too.
     for (const a of tried) if (a.app && a.kind !== "task" && !keys.has(a.app)) keys.set(a.app, a.program);
     if (run && !keys.has(idOf(run.app))) keys.set(idOf(run.app), run.title);
-    const trees = [...keys].map(([app, name]) => { const m = books.find(b => b.app === app) ?? null, t = told.find(x => idOf(x.app) === app) ?? null, its = tried.filter(a => a.app === app); return { ...knownTree(app, name, m, t, run && idOf(run.app) === app ? run : null), tried: its.length, learned: its.filter(a => a.kind !== "task").length, at: Math.max(m?.at ?? 0, t?.at ?? 0, its[0]?.at ?? 0), app: t?.app ?? app, version: m?.version ?? t?.version, names: m ? names(m) : [], mine: !!m, told: !!t }; }).sort((a, b) => b.at - a.at);
-    return { trees, attempts: tried };
+    const trees = [...keys].map(([app, name]) => { const m = books.find(b => b.app === app) ?? null, t = told.find(x => idOf(x.app) === app) ?? null, its = tried.filter(a => a.app === app); return { ...knownTree(app, name, m, t, run && idOf(run.app) === app ? run : null), tried: its.length, learned: its.filter(a => a.kind !== "task").length, at: Math.max(m?.at ?? 0, t?.at ?? 0, its[0]?.at ?? 0), app: t?.app ?? app, version: m?.version ?? t?.version, names: m ? names(m) : [], ...(m?.data.program ? { program: m.data.program } : {}), mine: !!m, told: !!t }; }).sort((a, b) => b.at - a.at);
+    const dock = (await ctx.store.get<{ order: string[]; gone: string[] }>("dock").catch(() => null))?.value ?? { order: [], gone: [] };
+    // A new one comes at the end and stays where it is, whatever is learned in the others.
+    const fresh = trees.filter(r => r.mine && !dock.order.includes(r.id)).sort((a, b) => a.at - b.at).map(r => r.id);
+    if (fresh.length) { dock.order = [...dock.order, ...fresh]; void ctx.store.commit({ changes: [{ key: "dock", value: dock }] }).catch(() => undefined); }
+    return { trees, attempts: tried, dock };
   }
   const tidyLogs = async () => { const all = new Set((await allTasks(1000)).map(t => t.id)); await dropLogs(ctx, id => all.has(id)).catch(() => undefined); };
   const recordings = () => { try { return showing.list(); } catch { return []; } };
@@ -1179,6 +1183,8 @@ export function createPlugin(options: Options = {}) {
           needUser(info, args);
           const goal = clean(args?.goal, 2000);
           if (!goal) throw new Error("goal is required");
+          // The program whose User manual he sees beside his words.
+          if (args?.app || args?.program) return workFromManual({ app: args.app, program: args.program, goal, credits: args.credits });
           const web = await pageFor({}, goal);
           return { taskId: (await startTask({ goal, ...(web ? { web } : {}) }, false)).id };
         },
@@ -1223,6 +1229,8 @@ export function createPlugin(options: Options = {}) {
         /** One of them: the tree with what this run tried and changed. */
         "tried.get": async (args: any, _c, info) => {
           pageOnly(info);
+          const task = String(args?.id).startsWith("task:") ? await recordOf(String(args.id).slice(5)) : null;
+          if (task && !fromTask(task)) return { id: String(args.id), task: withUsed(tasks.get(task.id)?.view() ?? task) };
           const { session, id } = await runOf(String(args?.id)), { trees } = await known(session), live = learning?.session.id === session.id && !session.endedAt;
           return { id, live, session: { ...session, log: undefined, limit: session.limit / 1e9, spent: session.spent / 1e9, ...(session.why ? { say: sayOf(session.why) } : {}) }, tree: trees.find(t => t.id === idOf(session.app)) ?? null };
         },
@@ -1243,6 +1251,8 @@ export function createPlugin(options: Options = {}) {
           return undoable(async () => { if (tasksGone) await tasksBack(tasksGone.undo); await runsBack(); for (const s of shown) s.back(); }, () => { for (const s of shown) s.forget(); void tidyLogs(); });
         },
         "tried.undo": async (args: any, _c, info) => { needUser(info, args); await putAttemptBack(String(args?.undo)); return {}; },
+        /** The row of programs on the page: his order, and which he took away from it. */
+        "known.dock": async (args: any, _c, info) => { needUser(info, args); const ids = (v: unknown) => (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string").slice(0, 300); await ctx.store.commit({ changes: [{ key: "dock", value: { order: ids(args?.order), gone: ids(args?.gone) } }] }); return {}; },
         /** A caution of the user's own, or one that he changes or takes away. */
         "known.care": async (args: any, _c, info) => {
           needUser(info, args);

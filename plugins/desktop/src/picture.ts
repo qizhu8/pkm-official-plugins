@@ -11,7 +11,7 @@ export const WAYS = ["dots", "outlines", "sketch"] as const;
 /** Names of the program's own controls. `sizes`: buttons, or one slider. */
 export interface Tools { pen?: string; sizes?: string[]; fill?: string }
 export interface Wish { /** A file on this computer (png, jpeg). */ picture: string; way?: typeof WAYS[number]; seconds?: number; tools?: Tools; /** What is on the paper stays; only what is missing is drawn. */ goesOn?: boolean; seed?: number }
-export interface Drawn { ok: boolean; why?: string; /** Of 100; a sketch has its brightness and its contours instead. */ like?: number; bright?: number; lines?: number; /** Places that stayed bare. */ bare?: number; strokes?: number; seconds?: number; way?: string; colours?: number; pens?: number; app?: string; /** The user took the mouse so often. */ taken?: number }
+export interface Drawn { ok: boolean; why?: string; /** Of 100; a sketch has its brightness and its contours instead. */ like?: number; /** The most that this program's colours allow. */ most?: number; bright?: number; lines?: number; /** Places that stayed bare. */ bare?: number; strokes?: number; seconds?: number; way?: string; colours?: number; pens?: number; app?: string; /** The user took the mouse so often. */ taken?: number }
 
 /** What its manual says: the proven functions that draw, choose a size and fill, by their role, never by their names. */
 export function toolsOf(m: Manual | null): Tools {
@@ -54,9 +54,11 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
         continue;
       }
       if (r.status !== "done") throw new Error(r.why ?? r.status);
-      const { like, bright, lines, bare, strokes, seconds: took } = r;
-      return { ok: true, way, app, colours: has.colours.length, pens: has.pens?.length ?? 1, strokes, seconds: took, ...(like === undefined ? { bright, lines } : { like, bare }), ...(taken ? { taken } : {}) };
+      const { like, most, bright, lines, bare, strokes, seconds: took } = r;
+      return { ok: true, way, app, colours: has.colours.length, pens: has.pens?.length ?? 1, strokes, seconds: took, ...(like === undefined ? { bright, lines } : { like, bare, ...(most === undefined ? {} : { most: Math.max(most, like) }) }), ...(taken ? { taken } : {}) };
     }
   } catch (error) { return { ok: false, why: (error as Error).message, way, ...(app ? { app } : {}), ...(taken ? { taken } : {}) }; }
 }
-export const pictureText = (d: Drawn) => d.ok ? `drawn: ${d.like === undefined ? `brightness ${d.bright} %, contours ${d.lines} %` : `${d.like} % like the picture`}, compared on the screen; ${d.strokes} strokes, ${d.seconds} s, ${d.colours} colours${d.taken ? `; the user had the mouse ${d.taken}×, it went on afterwards` : ""}` : `not drawn: ${d.why}`;
+/** Good enough to be called done: near what is possible here. */
+const good = (d: Drawn) => d.like === undefined || d.like >= (d.most ?? 100) * .8;
+export const pictureText = (d: Drawn) => d.ok ? `${good(d) ? "done, the whole picture is there" : "drawn, but parts are still off: goes_on true draws only what is missing"}: ${d.like === undefined ? `brightness ${d.bright} %, contours ${d.lines} %` : `${d.like} % like the picture${d.most === undefined ? "" : `, of ${d.most} % that are possible with the ${d.colours} colours of this program`}`}, compared on the screen by PKM; ${d.strokes} strokes, ${d.seconds} s${d.taken ? `; the user had the mouse ${d.taken}×, it went on afterwards` : ""}` : `not drawn: ${d.why}`;
