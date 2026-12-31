@@ -24,7 +24,7 @@ const tree = path.resolve(flags.tree ?? path.join(repo, "../linux-round")), out 
 const read = f => { try { return fs.readFileSync(f, "utf8"); } catch { return ""; } };
 
 const FLANGE = "Draw a flange in FreeCAD: a flat round disc with a round hole through its middle. Save it.";
-const run = (name, credits, ...a) => ({ name, credits, args: [...a, "--credits", String(credits), "--minutes", "8"] }), explore = (p, name = `${p}-explore`, ...more) => run(name, 2.5, p, "explore", ...more);
+const run = (name, credits, ...a) => ({ name, credits, args: [...a, "--credits", String(credits), "--minutes", "8"] }), explore = (p, name = `${p}-explore`, ...more) => run(name, 3, p, "explore", ...more);
 // What tells most comes first: what the credits do not reach is left out at the end.
 const plan = [run("kolourpaint-liberty", 1, "kolourpaint", "task", "Draw 'Liberty leads people'"), explore("calculator"), explore("kolourpaint"), explore("gedit"),
   ...Array.from({ length: Number(flags.flanges ?? 5) }, (_, i) => run(`freecad-F1-${i + 1}`, 4, "freecad", "task", FLANGE)), explore("meshlab"), explore("meshlab", "meshlab-nameless", "--nameless", "1")]
