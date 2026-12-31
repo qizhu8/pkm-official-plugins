@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { atEnd } from "../../../test-support/end.mjs";
 import { kernelHelpers, needsPkm } from "../../../test-support/pkm.mjs";
@@ -64,6 +64,7 @@ async function begin(t) {
   return { k, rb, desktop, windowId, job, sent, task, until, start, tabs: async () => (await rb("state")).windows.find(w => w.id === windowId || w.windowId === windowId).tabs };
 }
 
+describe("in the real Real Browser", { concurrency: 3 }, () => {
 test("43 uploads in the real Real Browser: one permission, one review, each once with its own values; the user's tab stays in front", { skip, timeout: 170_000 }, async t => {
   const env = await begin(t), before = await env.tabs(), from = Date.now();
   const id = await env.start(env.job.rows), first = await env.until(id, x => x.state === "confirm" && x.confirm || x.endedAt);
@@ -105,4 +106,5 @@ test("the user hides the job's tab with his yes: nothing is pressed until he sho
   await env.rb("tab.hide", { window: env.windowId, tab, on: false });
   assert.equal((await env.until(id, x => x.endedAt)).state, "done");
   assert.equal(env.sent.length, 1);
+});
 });
