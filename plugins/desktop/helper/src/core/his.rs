@@ -97,8 +97,6 @@ pub fn changes(e: &Element) -> bool { let n = low(&e.name.replace(['&', '_'], ""
 const HANDLES: [&str; 12] = ["slider", "scroll bar", "title bar", "button", "tab item", "thumb", "split button", "spinner", "header item", "menu item", "check box", "combo box"];
 /// What a paper is for Windows, when it is anything.
 const PAPERS: [&str; 7] = ["", "pane", "custom", "image", "group", "window", "unknown"];
-/// By its name a picture that is painted on.
-fn picture(name: &str) -> bool { let n = low(name); ["png", "jpg", "jpeg", "jfif", "bmp", "dib", "gif", "tif", "tiff", "webp", "heic", "avif", "ico", "tga", "xcf", "kra", "ora", "psd", "pdn", "svg"].iter().any(|e| n.strip_suffix(e).is_some_and(|r| r.ends_with('.'))) }
 /// Nothing is on this paper; its edge may have a line of its own.
 fn blank(b: &super::frame::Bgra, r: super::Rect, c: [u8; 3]) -> bool {
     let (w, h) = (b.width as i32, b.height as i32);
@@ -127,7 +125,9 @@ impl Keep {
         let (is, text) = content(d);
         // A dialog, a calculator: no document. A document that only its title tells of was there before.
         if is == Content::None || is == Content::Unknown {
-            let his = !page.name.is_empty() && f.id == f.main && self.before.iter().any(|b| *b == page) && super::cover::file_like(&page.name);
+            // Windows hides the ending as a rule ("holiday - Paint"): then it is a page when the keys go to no field, list or button.
+            let page_has_keys = || d.focused().is_none_or(|e| PAPERS.contains(&e.role.as_str()) || e.role == "document");
+            let his = !page.name.is_empty() && f.id == f.main && self.before.contains(&page) && (super::cover::file_like(&page.name) || page_has_keys());
             if !his { return None }
         }
         let say = |why: &str| Some(format!("HIS: {}\t{}\t{}\t{why}", page.window, w.app, page.name));
@@ -153,20 +153,14 @@ impl Keep {
         if known || !self.before.contains(&page) { return None }
         let (is, text) = if front { content(d) } else { (Content::Unknown, None) };
         if click && matches!(is, Content::Full | Content::Empty) { return None }
-        let named = super::cover::file_like(&page.name);
         let empty = match is {
             Content::Full => false,
             Content::Empty => true,
             // A window that calls no document: a list, settings, a calculator.
             _ if page.name.is_empty() && !super::cover::untitled(&w.title, &w.app) => return None,
-            Content::None | Content::Unknown => match d.capture(rect).ok().and_then(|b| super::paper::find(&b).map(|(r, c)| (blank(&b, r, c), r))) {
-                // A white picture that is a file is his as well.
-                Some((blank, r)) if r.contains(super::Point { x: p.x - rect.x, y: p.y - rect.y }) => blank && !named,
-                // No paper there: a view, a map, a list. Only a title that names a file says that something of his is open.
-                // A photograph larger than the window has no edge and no even colour: its name tells it, and a click on it is a dot.
-                _ if named && (!click || picture(&page.name)) => false,
-                _ => return None,
-            },
+            // Free is only a page without a name with nothing on it. One with a name is his also when it is white, with an ending or without: Windows hides
+            // it as a rule. A picture larger than its window shows no paper at all, and an empty page always does.
+            Content::None | Content::Unknown => page.name.is_empty() && d.capture(rect).ok().is_some_and(|b| super::paper::find(&b).is_some_and(|(r, c)| blank(&b, r, c))),
         };
         if empty && !self.asks { self.mine.push((page, text)); return None }
         Some(format!("HIS: {main}\t{}\t{}\t{}", w.app, page.name, if self.asks { "asks" } else { "drag" }))
@@ -306,9 +300,20 @@ mod tests {
         for e in d.windows[0].elements.iter_mut().filter(|e| e.role == "slider") { e.role = "pane".into() }
         // A photograph fills the window: no paper can be told apart in it.
         assert!(k.marks(&mut d, super::super::Point { x: at.x, y: r.y + 4 }, true).is_some_and(|w| w.ends_with("his.png\tdrag")));
-        assert!(picture("A b.JPG") && !picture("part.step") && !picture("png"));
         k.allow_front(&d);
         assert_eq!(k.marks(&mut d, at, false), None, "he said yes");
+        // Without its ending, as Windows shows it.
+        d.windows[0].title = "holiday - Paint".into();
+        k.begin(true, false, &d);
+        for click in [false, true] { assert!(k.marks(&mut d, at, click).is_some_and(|w| w.ends_with("holiday\tdrag")), "{click}") }
+        assert!(k.refuses(&d).is_some_and(|w| w.ends_with("holiday\tfull")), "nor by a key");
+        d.windows[0].title = "Untitled - Paint".into();
+        k.begin(true, false, &d);
+        for click in [false, true] { assert!(k.marks(&mut d, at, click).is_some_and(|w| w.ends_with("\t\tdrag")), "never saved, and something is on it: {click}") }
+        d.windows[0].title = "Inbox - Paint".into();
+        k.begin(true, false, &d);
+        assert_eq!(k.marks(&mut d, at, true), None, "a place of the program is no page");
+        d.windows[0].title = "his.png - Paint".into();
         k.begin(true, false, &d);
         d.windows[0].title = "new.png - Paint".into();
         assert_eq!(k.marks(&mut d, at, false), None, "it was not there before");
