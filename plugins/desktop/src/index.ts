@@ -42,7 +42,7 @@ import { HandsTest } from "./hands.js";
 import { DRAWS, draws, exe, meant as manualMeant, named, opened, ordinary } from "./auto.js";
 import type { Other } from "./split.js";
 import { Loop } from "./loop.js";
-import { attempts, dropRuns, fromTask, keepRun as keepLearned, putBack as putAttemptBack, sessions as learnRuns, undoable } from "./attempts.js";
+import { attempts, oneRow, dropRuns, fromTask, keepRun as keepLearned, putBack as putAttemptBack, sessions as learnRuns, undoable } from "./attempts.js";
 import { purposeFrom, purposeOf, purposeSaid } from "./purpose.js";
 import { copyOf, copyOfHis, Explorer, modes, type Mode, type Session } from "./explore.js";
 import { knownTree, sayOf } from "./known.js";
@@ -74,7 +74,7 @@ export { drawTogether, room as roomBeside } from "./four.js";
 export * as route from "./route.js";
 export { fetchPicture, findPictures, given, waysToGive, wikis } from "./give.js";
 export * as known from "./known.js";
-export { attempts, fromTask } from "./attempts.js";
+export { attempts, fromTask, oneRow } from "./attempts.js";
 export { copyOfTask, results, Starts } from "./results.js";
 export { linkOf, readLink } from "./links.js";
 export { review } from "./safety.js";
@@ -594,10 +594,11 @@ export function createPlugin(options: Options = {}) {
   async function known(run?: Session) {
     await (cleared ??= tidyLearned(ctx).catch(() => undefined));
     const [books, told, all, runsKept] = await Promise.all([learnedManuals(ctx), manuals.list(ctx), allTasks(), learnRuns(ctx, learning?.session)]);
-    const names = (m: { data: Record<string, unknown> }) => Array.isArray(m.data.names) ? m.data.names as string[] : [], called = (app: string) => { const m = books.find(b => b.app === app), t = told.find(x => idOf(x.app) === app); return (m && (names(m)[0] ?? m.name)) || t?.title || undefined; };
+    const own = (await ctx.store.get<Record<string, string>>("row-names").catch(() => null))?.value ?? {};
+    const names = (m: { data: Record<string, unknown> }) => Array.isArray(m.data.names) ? m.data.names as string[] : [], called = (app: string) => { const m = books.find(b => b.app === app), t = told.find(x => idOf(x.app) === app); return (m && (names(m)[0] ?? m.name)) || own[app] || t?.title || undefined; };
     let recorded: ReturnType<typeof showing.list> = [];
     try { recorded = showing.list(); } catch { /* none here */ }
-    const tried = attempts({ sessions: runsKept, recordings: recorded, tasks: all, name: called }), keys = new Map<string, string>();
+    const tried = oneRow(attempts({ sessions: runsKept, recordings: recorded, tasks: all, name: called }), books.map(b => ({ app: b.app, names: [b.name, ...names(b), ...b.match.map(x => x.replace(/\.exe$/i, ""))] }))), keys = new Map<string, string>();
     for (const b of books) keys.set(b.app, called(b.app)!);
     for (const t of told) if (!keys.has(idOf(t.app))) keys.set(idOf(t.app), called(idOf(t.app)) ?? t.app.replace(/\.exe$/i, ""));
     // One that was tried and of which nothing is known yet stands there too.
@@ -1399,7 +1400,10 @@ export function createPlugin(options: Options = {}) {
         "programs.mine": async (args: any, _c, info) => { pageOnly(info); return programs.mine((Array.isArray(args?.also) ? args.also : []).map(String).slice(0, 500)); },
         "programs.bind": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); const p = await programs.one(args?.program ?? {}), app = String(args?.app ?? idOf(p.exe)); if (idOf(p.exe) !== app) throw new Error(fill(words(lang).which.other, { name: p.name })); await programs.bind(app, p); void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined); return {}; },
         "programs.named": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); await programs.named(await programs.one(args?.program ?? {}), clean(args?.name, 80), args?.move === true); return {}; },
-        "programs.names": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); await programs.setNames(String(args?.app ?? ""), (Array.isArray(args?.names) ? args.names : []).map(String), args?.move === true); return {}; },
+        "programs.names": async (args: any, _c, info) => { pageOnly(info); needUser(info, args); const app = String(args?.app ?? ""), list = (Array.isArray(args?.names) ? args.names : []).map(String);
+          // Only tried, nothing learned yet: there is no manual to keep the name in.
+          if (args?.row === true && !(await learnedManuals(ctx)).some(m => m.app === app)) { const was = (await ctx.store.get<Record<string, string>>("row-names").catch(() => null))?.value ?? {}, name = clean(list[0], 80), next = Object.fromEntries(Object.entries({ ...was, [app]: name }).filter(([, v]) => v).slice(-200)); await ctx.store.commit({ changes: [{ key: "row-names", value: next }] }); return {}; }
+          await programs.setNames(app, list, args?.move === true); return {}; },
         "learn.purpose": async (args: any, _c, info) => {
           pageOnly(info); needUser(info, args);
           const app = clean(args?.app, 120), p = purposeFrom(String(args?.line ?? ""));

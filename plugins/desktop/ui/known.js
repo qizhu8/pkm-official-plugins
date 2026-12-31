@@ -81,7 +81,7 @@ const Known = (() => {
   const does = act => async () => { try { await act(); } catch (error) { PKM.toast(words(error), { icon: "error" }); } };
   /** Everything that is not the one thing one does here. */
   const more = items => { const b = PKM_ICON("ellipsis", "dc.tree.more", () => undefined); b.setAttribute("aria-haspopup", "menu"); b.onclick = () => PKM.menu.context(b, items); return b; };
-  async function rename(r) { const name = await PKM.prompt({ title: t("dc.dock.name", { name: r.name }), value: r.name, ok: t("dc.tree.care.keep") }); if (name?.trim()) { await call("programs.names", { app: r.id, names: [name.trim(), ...(r.names ?? []).filter(n => n !== name.trim() && n !== r.name)] }); await refresh(); } }
+  async function rename(r) { const name = await PKM.prompt({ title: t("dc.dock.name", { name: r.name }), value: r.name, ok: t("dc.tree.care.keep") }); if (name?.trim()) { await call("programs.names", { app: r.id, row: true, names: [name.trim(), ...(r.names ?? []).filter(n => n !== name.trim() && n !== r.name)] }); await refresh(); } }
   const startOver = async r => { if (await PKM.confirm({ title: t("dc.tree.over.ask", { name: r.name }), ok: t("dc.tree.over"), danger: true })) await learn(r.name, { over: true }); };
   /** "+": a program that is not there yet. */
   const fresh = () => { adding = true; host.go("apps"); $("learn-app").value = ""; Chooser.take(null); $("learn-app").focus(); };
@@ -94,10 +94,17 @@ const Known = (() => {
       pick: o.pick ?? (id => { adding = false; pick(id); }), add: fresh, order: ids => keepDock({ order: ids }),
       menu: id => { const r = trees.find(x => x.id === id); return [{ label: t("dc.dock.rename"), icon: "edit", run: does(() => rename(r)) }, { label: t("dc.tree.over"), icon: "debug-restart", run: does(() => startOver(r)) }, { label: t("dc.dock.remove"), icon: "close", run: () => keepDock({ gone: [...dock.gone, id] }) }]; } });
   }
+  /** The program with all PKM knows of it and every run: a manual that is gone while its runs stay would leave the row there. */
+  async function forget(r) {
+    const its = tries.filter(a => a.app === r.id && OVER.includes(a.state)).map(a => a.id);
+    if (!await PKM.confirm({ title: r.mine || r.told ? t("dc.manual.ask", { name: r.name }) : t("dc.jobs.deleteOne", { name: r.name }), message: its.length ? t("dc.tree.runsGo", { n: its.length }) : undefined, ok: t("dc.jobs.delete"), danger: true })) return;
+    if (r.mine) await call("learn.forget", { app: r.id }); if (r.told) await call("manuals.forget", { app: r.app });
+    if (its.length) await drop(its); else await refresh();
+  }
+  const care = r => ["-", { label: t("dc.dock.rename"), icon: "edit", run: does(() => rename(r)) }, ...(r.mine ? [{ label: t("dc.tree.over"), icon: "debug-restart", run: does(() => startOver(r)) }] : []), { label: t("dc.jobs.delete"), icon: "trash", danger: true, run: does(() => forget(r)) }];
   function program(r) {
     const o = options({ label: r.name, bare: true });
-    const forget = async () => { if (!await PKM.confirm({ title: t("dc.manual.ask", { name: r.name }), ok: t("dc.jobs.delete"), danger: true })) return; if (r.mine) await call("learn.forget", { app: r.id }); if (r.told) await call("manuals.forget", { app: r.app }); await refresh(); };
-    const top = head(r.name, "", more([Links.item(r.id), ...(r.tried ? [{ label: t("dc.tree.its"), icon: "history", run: () => { of = r.id; show("attempts"); } }] : []), ...(r.mine ? [{ label: t("dc.tree.care.add"), icon: "warning", run: () => o.edit(r) }] : []), ...folds([r], o), ...(r.mine ? ["-", Exams.item(does(() => learn(r.name, { exam: true }))), { label: t("dc.tree.look"), icon: "eye", run: does(() => learn(r.name, { look: true })) }, { label: t("dc.tree.over"), icon: "debug-restart", run: does(() => startOver(r)) }] : []), ...(r.mine || r.told ? ["-", ...(r.mine ? [{ label: t("dc.dock.rename"), icon: "edit", run: does(() => rename(r)) }] : []), ...(dock.gone.includes(r.id) ? [{ label: t("dc.dock.back"), icon: "pin", run: () => keepDock({ gone: dock.gone.filter(x => x !== r.id) }) }] : []), { label: t("dc.jobs.delete"), icon: "trash", danger: true, run: does(forget) }] : [])]));
+    const top = head(r.name, "", more([Links.item(r.id), ...(r.tried ? [{ label: t("dc.tree.its"), icon: "history", run: () => { of = r.id; show("attempts"); } }] : []), ...(r.mine ? [{ label: t("dc.tree.care.add"), icon: "warning", run: () => o.edit(r) }] : []), ...folds([r], o), ...(r.mine ? ["-", Exams.item(does(() => learn(r.name, { exam: true }))), { label: t("dc.tree.look"), icon: "eye", run: does(() => learn(r.name, { look: true })) }, { label: t("dc.tree.over"), icon: "debug-restart", run: does(() => startOver(r)) }] : []), "-", { label: t("dc.dock.rename"), icon: "edit", run: does(() => rename(r)) }, ...(dock.gone.includes(r.id) ? [{ label: t("dc.dock.back"), icon: "pin", run: () => keepDock({ gone: dock.gone.filter(x => x !== r.id) }) }] : []), { label: t("dc.jobs.delete"), icon: "trash", danger: true, run: does(() => forget(r)) }]));
     Tip.set(top.querySelector("h3"), r.sentence, r.seen ? t("dc.tree.found", { n: r.seen }) : "", r.version ? t("dc.manual.version", { v: r.version }) : "", t("dc.manual.text"));
     top.querySelector("h3").after(el("span", { className: "pkm-muted", textContent: r.done.of ? t("dc.tree.of", { n: r.done.proven, of: r.done.of }) : r.learned ? t(r.learned === 1 ? "dc.tree.triedOnce" : "dc.tree.triedTimes", { n: r.learned }) : "" })); top.classList.add("dc-one");
     return [top, ...(r.mine ? [Purpose.line(r.id, r.name, r.purpose)] : []), Tree.view([r], o)];
@@ -207,7 +214,7 @@ const Known = (() => {
     const id = row.dataset.key, a = tries.find(x => x.id === id), w = !a && !id.startsWith("job:") && where(id), link_ = id.startsWith("job:") ? [] : [Links.item(id)], open = { label: t("dc.tree.openIt"), icon: "go-to-file", run: () => pick(id) };
     const node = n ?? (w ? w.node : null), whole = node && Tree.whole(node) && !tries.some(x => !OVER.includes(x.state) && x.kind === "own") ? [{ label: t("dc.depth.all"), icon: "type-hierarchy-sub", run: () => all(node) }, "-"] : [];
     if (!w && whole.length) return whole.slice(0, 1);
-    if (w) { const root = w.above[0] ?? w.node; return [...whole, open, ...link_, ...(w.above.length || !root.mine ? [] : ["-", { label: t("dc.dock.rename"), icon: "edit", run: does(() => rename(root)) }, { label: t("dc.tree.over"), icon: "debug-restart", run: does(() => startOver(root)) }])]; }
+    if (w) { const root = w.above[0] ?? w.node; return [...whole, open, ...link_, ...(w.above.length ? [] : care(root))]; }
     if (!a) return id.startsWith("job:") ? [open] : null;
     const over = OVER.includes(a.state), copy = async () => PKM.copy((await call("result.copy", { id })).text);
     const again = !over ? null : a.kind === "own" ? { label: t("dc.tree.on"), icon: "debug-start", run: does(async () => { const { session: s } = await call("tried.get", { id }); await learn(s.title, { limit: s.limit >= 1 ? Math.round(s.limit) : limit(), ...deepOf(s) }); }) } : a.kind === "task" ? { label: t("dc.tree.again"), icon: "debug-start", run: does(async () => host.again((await call("tried.get", { id })).task)) } : null;

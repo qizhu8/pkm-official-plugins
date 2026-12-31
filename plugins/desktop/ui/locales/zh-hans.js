@@ -455,7 +455,7 @@ PKM.i18n.register("zh-hans", {
   "dc.tree.fold": "全部折叠",
   "dc.tree.reading": "请稍等…",
   "dc.tree.nothingTried": "还没试任何功能就结束了。",
-  "dc.tree.deleted": "已删除。",
+  "dc.tree.deleted": "已删除。", "dc.tree.runsGo": "它的 {n} 条尝试记录也一起删除。十秒内可以撤销。",
   "dc.tree.count": "{of} 个功能试了 {tried} 个 · 验证了 {proven} 个",
   "dc.tree.spent": "{n} / {of} credits",
   "dc.tree.of": "{n}/{of}",

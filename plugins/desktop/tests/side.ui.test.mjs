@@ -1,7 +1,7 @@
 // One list at the side for every tab, and the programs as a dock: only the right side changes; a click opens what it is in the tab where it belongs.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { known } from "../dist/index.js";
+import { known, oneRow } from "../dist/index.js";
 import { shown } from "./support/page.mjs";
 
 const AT = 1798654800000, NAMES = ["Paint", "Word", "<b>Label</b>", "Photos"];
@@ -170,5 +170,29 @@ test("what exploring does not learn: one folded line at the end, in no figure, e
   await row.getByRole("button", { name: "I'll show it" }).click();
   await page.waitForFunction(() => shows.length);
   assert.deepEqual(await page.evaluate(() => [shows[0].app, shows[0].ids]), ["p0.exe", ["file/sign-in"]]);
+  assert.deepEqual(e.errors, []);
+});
+
+test("a run that knew only the name stands with the program of that name; two of the same name, or none, stay apart", () => {
+  const run = (id, app) => ({ id, app }), books = [{ app: "calculatorapp", names: ["Calculator", "CalculatorApp"] }, { app: "a", names: ["Notes"] }, { app: "b", names: ["Notes"] }];
+  assert.deepEqual(oneRow([run(1, "calculator"), run(2, "notes"), run(3, "label-viewer"), run(4, "calculatorapp"), run(5, "")], books).map(a => a.app), ["calculatorapp", "notes", "label-viewer", "calculatorapp", ""]);
+});
+
+test("every program of the list can be renamed and deleted, also one that was only tried: its runs go with it", { timeout: 60_000 }, async t => {
+  const bare = { ...tree("Label viewer", 9), id: "p9", app: "p9", mine: false, program: undefined, tried: 2, learned: 2 }, run = n => ({ id: `learn:b${n}`, kind: "own", app: "p9", program: "Label viewer", what: "Label viewer", state: "stopped", at: AT + n, proven: 0, of: 0 });
+  const e = await shown(t, { width: 900, before: before + ` trees.push(${JSON.stringify(bare)}); tries.push(${JSON.stringify(run(1))}, ${JSON.stringify(run(2))}); localStorage.setItem("pkm.desktop.known", "programs");` }), { view, page } = e, row = view.locator('#known-list [data-key="p9"]').first(), menu = view.locator(".pkm-context");
+  await e.tab("apps");
+  await view.locator('#known-pages [data-value="programs"]').click();
+  await row.click({ button: "right" });
+  assert.deepEqual((await menu.locator('[role^="menuitem"]').allInnerTexts()).map(x => x.trim()).slice(-2), ["Rename", "Delete"]);
+  if (process.env.PKM_UI_SHOTS) await page.screenshot({ path: `${process.env.PKM_UI_SHOTS}/desktop-row-menu.png` });
+  await menu.getByText("Rename").click();
+  await view.locator(".pkm-dialog input").fill("Viewer"); await page.keyboard.press("Enter");
+  assert.match((await e.calls("programs\\.names", 1))[0], /"app":"p9","row":true,"names":\["Viewer"\]/);
+  await row.click({ button: "right" }); await menu.getByText("Delete").click();
+  assert.match(await view.locator(".pkm-dialog").innerText(), /Its 2 attempts go with it/);
+  await view.locator(".pkm-dialog").getByRole("button", { name: "Delete" }).click();
+  assert.match((await e.calls("tried\\.delete", 1))[0], /"learn:b2","learn:b1"/);
+  assert.equal((await e.calls("learn\\.forget")).length, 0, "it has no manual");
   assert.deepEqual(e.errors, []);
 });

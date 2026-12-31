@@ -11,10 +11,10 @@ import { setup, skip } from "./support/session.mjs";
 const USER = { actor: "user:local", userAction: true }, kind = p => ({ text: JSON.stringify({ picture: p }) });
 /** By the list it is given, as a model would: `is(name)` says what a name is. */
 const tools = is => m => { const all = [...m.map(x => x.content).join("\n").matchAll(/^(k\d+) (.+?) "(.*?)"/gm)].map(([, k, role, name]) => ({ k, role, name, is: is(name, role) })), of = w => all.filter(x => x.is === w).map(x => x.k); assert.match(JSON.stringify(m), /drawing tools of a program/); return { text: JSON.stringify({ pens: of("pen"), sizes: of("size"), fill: of("fill"), not: of("not") }) }; };
-async function go(t, script, goal, { scene, button, app, name, seed = 3, own, tool, limit = 60_000, spoil, env: had } = {}) {
+async function go(t, script, goal, { scene, button, app, name, seed = 3, own, tool, opacity, limit = 60_000, spoil, env: had } = {}) {
   const env = had ?? await setup(t, script, { timing: { drawS: 10, showMs: 100 } }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
   const { taskId } = await call("user.start", { goal, ...(app ? { app } : {}) }), h = env.helper(); if (spoil) { const ask = h.request.bind(h); h.request = async (op, ...more) => { const r = await ask(op, ...more); if (op === "paint.draw") spoil(r); return r; }; }
-  let names; if (scene === "paint") await h.request("sim.scene", { show: "basics", real: true, ...(tool ? { tool } : {}) }); else ({ names } = await h.request("sim.scene", { show: "atelier", seed }));
+  let names; if (scene === "paint") await h.request("sim.scene", { show: "basics", real: true, ...(tool ? { tool } : {}), ...(opacity ? { opacity } : {}) }); else ({ names } = await h.request("sim.scene", { show: "atelier", seed }));
   if (own) await h.request("sim.scene", { show: "pick", path: own });
   for (const end = Date.now() + 5000; Date.now() < end && (await h.request("sim.state")).overlay?.card?.card !== "grant";) await new Promise(r => setTimeout(r, 20));
   const { card } = (await h.request("sim.state")).overlay, from = Date.now();
@@ -26,6 +26,26 @@ async function go(t, script, goal, { scene, button, app, name, seed = 3, own, to
   return { ...env, call, r, card, first, all: Date.now() - from, log, manual, names, picture: log.find(l => l.what === "picture"), taskId };
 }
 describe("just enough for this task", { concurrency: 6 }, () => {
+  test("Paint, and a manual that takes Opacity for a size, left nearly see-through: it is made full and the picture is there", { skip, timeout: 90_000 }, async t => {
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-pic-")), "hills.png"); t.after(() => fs.rmSync(path.dirname(f), { recursive: true, force: true })); fs.writeFileSync(f, landscape(5).png);
+    const o = { scene: "paint", button: "allow:own", own: f, tool: "Brushes" }, goal = "In Paint: draw hills", again = () => ({ text: '{"needs": "picture", "subject": "hills", "from": "name", "style": "dots"}' });
+    const e = await go(t, [() => kind({ subject: "hills", from: "name", style: "dots" }), tools((n, role) => n === "Size" && role === "slider" ? "size" : n === "Brushes" ? "pen" : ""), again, again], goal, o);
+    assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
+    // As it was on his computer: what changes with Opacity had been taken for a breadth, and it stands at its thin end.
+    const book = path.join(e.host.dataDir("pkm.desktop"), "user-manuals"), at = path.join(book, fs.readdirSync(book)[0], "_data/desktop.json"), m = JSON.parse(fs.readFileSync(at, "utf8")), size = m.functions.find(x => x.role === "size"), k = m.data.elements.find(x => x.name === "Opacity").k, own = JSON.stringify(size), was = /"set":"(k\d+)"/.exec(own)[1];
+    m.functions.push({ ...JSON.parse(own.replaceAll(`"${was}"`, `"${k}"`)), id: "how-see-through", name: "How see-through a line is" }); m.data.widths = {};
+    fs.writeFileSync(at, JSON.stringify(m));
+    const two = await go(t, [], goal, { ...o, env: e, opacity: 2 });
+    assert.deepEqual([two.r.state, two.picture.ok], ["done", true], two.r.result?.summary ?? two.r.reason);
+  });
+  test("“an image I will show you” is his own: that is asked for, nothing is looked for under that name", { skip, timeout: 60_000 }, async t => {
+    for (const said of [{ subject: "the image I will show you", from: "name", style: "any" }, { subject: "", from: "user", style: "any" }]) {
+      const e = await setup(t, [() => kind(said)]), { taskId } = await e.host.call("pkm.desktop", "user.start", { goal: "In Paint: draw an image I will show you" }, undefined, USER), h = e.helper();
+      let card; for (const end = Date.now() + 8000; Date.now() < end && (card = (await h.request("sim.state")).overlay?.card)?.card !== "grant";) await new Promise(r => setTimeout(r, 20));
+      assert.match(JSON.stringify(card), /Which picture\?/); assert.doesNotMatch(JSON.stringify(card), /Find “/);
+      await e.click("grant", "deny").catch(() => undefined); await e.until(taskId, x => x.endedAt, 10_000).catch(() => undefined);
+    }
+  });
   test("my screen, in a program with nonsense names: one look, one stroke, one question, and it is drawn", { skip, timeout: 90_000 }, async t => {
     let e; const pens = new Set(["Quill", "Reed", "Bristle", "Sponge", "Feather", "Roller"]);
     e = await go(t, [() => kind({ subject: "my screen", from: "screen", style: "dots" }), tools(n => pens.has(n) ? "pen" : n === "Flood" ? "not" : "")], "In Daub: draw my screen", { button: "allow:screen", scene: "atelier" });
