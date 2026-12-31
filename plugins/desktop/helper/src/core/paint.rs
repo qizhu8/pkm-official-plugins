@@ -495,9 +495,7 @@ impl Painting<'_> {
         let seen = self.paper()?;
         let mut r = compare(way, pic, &seen);
         if let (Some(h), true) = (&has, r["like"].is_number()) {
-            // The best that these colours allow, were every point painted in the nearest one.
-            let all: Vec<Rgb> = h.colours.iter().map(|c| c.0).collect();
-            r["most"] = json!(art::likeness(pic, &Pic::new(pic.w, pic.h, pic.px.iter().map(|c| all[art::nearest(&all, *c)]).collect())).round());
+            r["most"] = json!(best(pic, &h.colours.iter().map(|c| c.0).collect::<Vec<_>>()));
         }
         for (k, v) in [("strokes", json!(count)), ("seconds", json!((took * 10.0).round() / 10.0)), ("wanted", json!(seconds)), ("perSecond", json!(rate.round())), ("gapUs", json!(takes.gaps()))] {
             r[k] = v;
@@ -557,6 +555,11 @@ pub fn compare(way: &str, pic: &Pic, seen: &Pic) -> Value {
         r["bare"] = json!(art::bare(pic, seen));
     }
     r
+}
+
+/// The best that these colours allow, were every point painted in the nearest one.
+pub fn best(pic: &Pic, all: &[Rgb]) -> f64 {
+    art::likeness(pic, &Pic::new(pic.w, pic.h, pic.px.iter().map(|c| all[art::nearest(all, *c)]).collect())).round() as f64
 }
 
 /// A plan with what the program has: for each lead and each pen the one that is nearest.
