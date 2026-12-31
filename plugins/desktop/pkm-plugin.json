@@ -2151,6 +2151,103 @@
             "longest": 14400
           }
         }
+      },
+      {
+        "calls": {
+          "capability": "pkm.desktop",
+          "method": "kept"
+        },
+        "card": {
+          "name": "do_in_program",
+          "title": {
+            "en": "Do a task in a program",
+            "zh-hans": "在程序里做一件事"
+          },
+          "about": {
+            "en": "Does what you say in a Windows program, from its User manual. The same words again need no model.",
+            "zh-hans": "按说明书在 Windows 程序里完成你说的事。同样的话再做一次不用模型。"
+          },
+          "version": "1.0",
+          "when": "Use this as a step of a Recipe, or on a schedule, for one task in a Windows program that PKM has learned: Paint, Calculator, Notepad.",
+          "notWhen": "The user asks for it now in a Chat or session: use desktop_task.",
+          "asks": [
+            "draw this in Paint every week",
+            "每周在记事本里写一行"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "task"
+            ],
+            "properties": {
+              "task": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "title": "Task",
+                "titles": {
+                  "zh-hans": "任务"
+                },
+                "description": "What is to be done, with the name of the program"
+              },
+              "app": {
+                "type": "string",
+                "maxLength": 80,
+                "title": "Only in this program",
+                "titles": {
+                  "zh-hans": "只用这个程序"
+                },
+                "description": "Its name or .exe; without it any program that is not blocked"
+              },
+              "credits": {
+                "type": "number",
+                "minimum": 0,
+                "default": 20,
+                "title": "Credits at most",
+                "titles": {
+                  "zh-hans": "最多额度"
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "summary"
+            ],
+            "properties": {
+              "summary": {
+                "type": "string"
+              }
+            }
+          },
+          "effects": [
+            "write-local"
+          ],
+          "again": "once",
+          "reasons": {
+            "needs-ok": {
+              "en": "You did not allow it",
+              "zh-hans": "你没有允许"
+            },
+            "not-done": {
+              "en": "It was not all done",
+              "zh-hans": "没有全部完成"
+            },
+            "busy": {
+              "en": "Another task is at work on the screen",
+              "zh-hans": "屏幕上正在做另一件事"
+            }
+          },
+          "runs": {
+            "platforms": [
+              "windows"
+            ],
+            "longest": 3600
+          }
+        }
       }
     ]
   },
@@ -2176,17 +2273,17 @@
   },
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
-    "bin/win32-x64/pkm-desktop-helper.exe": "e5fd1f8352aeda3cb37a96ea57913e86e3815581f2adef5df97dbd8b9fa83a43",
-    "dist/index.js": "b1952992da23b5744bf6d94fa90ab851f6b37b8e897cef29513b270224957c6e",
-    "ui/app.js": "776d7d83f7c90616126c7c375a462f0cd9c05ac1046a83e333db38ca4d28224d",
+    "bin/win32-x64/pkm-desktop-helper.exe": "b1e78108f153ad5ccfb81057ad71f45fdeb82cf3df75c082156c71aa21b8d08c",
+    "dist/index.js": "a831b494a28b43a7c3777a6429ff4d17f12d413d2e38826c88ced4f6bab42954",
+    "ui/app.js": "e28189986218a866799532f8bbf9b4c443065baf02ddb836ca8e4d8a36bdcd73",
     "ui/dock.js": "b0fb806760484a8a7d48c8b8fd8129d2d20e19ad5ae8589ec2ee13452156c6cd",
-    "ui/index.html": "f26d173fb65e455840a7b06eb69e09f999821d951ca2aafa6b2e730dc9bb3ace",
+    "ui/index.html": "582cc766e66666e574899855682d883380eaf01e04623090d8e208d20950beb0",
     "ui/known.js": "e46ba006611d07b7fac28f557dee8692f66aa87d9ea21a78d38cd03047a84f57",
     "ui/learn.js": "d01d7f0724bd34ea24a5dad6d7ff18ea14924e9c0d52ecf8f9c2adb00a7a7c5e",
     "ui/links.js": "21dd304ce1137cc94bd05369f392fee7da1cb6650de896bffc53d08177227d5b",
     "ui/locales/ar.js": "008fcc9a3b1ef84fa7e03023ab893e70f4182d275c94bc64db78d9cbceb99523",
     "ui/locales/de.js": "e5868359279c5fda7e19be6f8e45e12525d9451a8edc22011d1244f3a44d0d02",
-    "ui/locales/en.js": "b70b39aad209646466f912850b77a8333389c8c197811ed1d74a29c6087c2c35",
+    "ui/locales/en.js": "31cde00983b75a8affd80147ed99b5dcaf032e7346d7652cd4a0d378baf943f8",
     "ui/locales/es.js": "95c3b7e24d6ed153142226c87f719168b962ed6dae175142ddb53d9b01f4807a",
     "ui/locales/fr.js": "615ee806045ddcd89095ea54d2d693252c099b28e0be266bd30e8d00241eb565",
     "ui/locales/it.js": "9b5c2210cfcee093be72e6322901da6e8f9f0edad221c0f7dd79c0313900e914",
@@ -2194,8 +2291,8 @@
     "ui/locales/ko.js": "20922c4a5c78666f276beebf0d294775146ddb14c5003db1a3e8f2e5888528ab",
     "ui/locales/pt-br.js": "5ef62b5685597daafeab6cbc332a6288b9db0bd37cb64700d1cda5f9ae910a1e",
     "ui/locales/ru.js": "dcaddd69047e8cce2de0864e73673c2a84860bc6187c9151a4a647f7c0429c51",
-    "ui/locales/zh-hans.js": "93084574ceb7b3f2cafd94f51b6241d42360206ac72e2c820350d6065b02674b",
-    "ui/loop.js": "04920ef89d98024f58d325d89344e564d118246ffb837dbee492aeca91411cb3",
+    "ui/locales/zh-hans.js": "ecaa1a9a9884227259377011a4e550d800240a171e085c54fcca40580e7fe43e",
+    "ui/loop.js": "c56e8c805e67b4b23b0f053ef1f8a619f14a9d6ae4eb5436e1c93fd8b2f05e2c",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
     "ui/pkm-ui/pkm-ui.css": "ed956bd354ef5db0cfb9435edbe954bb6c81656d8d4ffaac3e635934854bb473",

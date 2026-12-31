@@ -53,6 +53,8 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 300]]) t
   await view.locator("#ask").waitFor();
   const side = view.locator('#known-list [data-key^="task:"]');
   await e.beside("p1");
+  // The box is there while a task runs, too: that it is over is seen at the side.
+  await side.nth(6).waitFor({ state: "attached" });
   assert.equal(await side.count(), 7, "all that are over");
   const past = view.locator("#one");
   assert.match(await past.innerText(), /<i>someone@example.com<\/i>[\s\S]*All three invoices are sent\./, "text, never markup");

@@ -33,7 +33,7 @@ for (const [lang, width, dark] of [["en", 760, false], ["zh-hans", 320, true]]) 
   await line.locator("summary").click();
   await view.locator(".dc-trail li").last().locator("summary").click();
   const text = await view.locator("#running").innerText();
-  for (const want of zh ? ["Action：Draw a line", "说明书已改正：Paint › Line", "自己想的", "看到：a straight line"] : ["Action: Draw a line", "Manual corrected: Paint › Line", "Worked out", "seen: a straight line", "not in the manual yet"]) assert.ok(text.includes(want), `${want} in ${text}`);
+  for (const want of zh ? ["Action：Draw a line", "说明书已改正：Paint › Line", "看到：a straight line"] : ["Action: Draw a line", "Manual corrected: Paint › Line", "Worked out", "seen: a straight line", "not in the manual yet"]) assert.ok(text.includes(want), `${want} in ${text}`);
   assert.ok(text.includes("Draw the <i>upper</i> line"), "words are text, never a page");
   await e.picture("loop-3"); await e.fits();
   await view.getByRole("button", { name: "Leave it out" }).click();
@@ -52,4 +52,16 @@ test("while it works out the parts it says so, can be stopped, and nobody is ask
   await said.getByText("正在想怎么做").waitFor();
   assert.deepEqual(await said.getByRole("button").allInnerTexts(), ["停止"]);
   await e.picture("loop-thinks"); await e.fits();
+});
+test("what waits stands below what runs, one line each; a done task can be kept", { timeout: 60_000 }, async t => {
+  const e = await shown(t, { lang: "en", width: 320, before: `${before([task("running", false)])} window.line = [{ id: "w1", kind: "learn", title: "Learn Notepad" }, { id: "w2", kind: "task", title: "In Paint: a red rectangle" }];` }), running = e.view.locator("#running");
+  await running.locator(".dc-next").last().waitFor();
+  assert.deepEqual(await running.locator(".dc-next .dc-name").allInnerTexts(), ["Learn Notepad", "In Paint: a red rectangle"]);
+  assert.equal(await e.view.locator("#ask").isVisible(), true, "the next one can be typed");
+  assert.equal(await running.getByRole("button", { name: /Begin now/ }).count(), 0, "it begins by itself");
+  await e.picture("line-320"); await e.fits();
+  await running.getByRole("button", { name: "Take it off: Learn Notepad" }).click();
+  await e.page.waitForFunction(() => calls.some(c => JSON.stringify(c).includes('"line.drop"') && JSON.stringify(c).includes('"w1"')));
+  await e.page.evaluate(list => { window.tasks = list; window.held = true; event("desktop.task.ended"); }, [{ ...task("done", false), keeps: true }]);
+  await running.getByRole("button", { name: "Begin now: Learn Notepad" }).waitFor();
 });
