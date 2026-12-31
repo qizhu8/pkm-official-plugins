@@ -521,7 +521,7 @@ export class Service {
     const f = this.far, to = this.settings.far, others = this.offers();
     const nobody = !this.ear();
     if (nobody) void this.lookForMine();
-    return { alone: this.onlyThere(), lines: to ? this.where()?.lines : undefined, ...(nobody ? { unmarked: this.notMine, silent: others.filter(o => this.looked.has(o.hostId) && !o.can).map(o => o.alias) } : {}), chosen: to && f ? { hostId: to.hostId, alias: to.alias, voice: to.voice, up: f.up, changed: f.changed, ear: f.can.ear, speaker: f.can.voice?.name ?? null } : null,
+    return { alone: this.onlyThere() || nobody, lines: to ? this.where()?.lines : undefined, ...(nobody ? { unmarked: this.notMine, silent: others.filter(o => this.looked.has(o.hostId) && !o.can).map(o => o.alias) } : {}), chosen: to && f ? { hostId: to.hostId, alias: to.alias, voice: to.voice, up: f.up, changed: f.changed, ear: f.can.ear, speaker: f.can.voice?.name ?? null } : null,
       offers: others.filter(o => o.can?.ear || o.can?.voice).map(o => ({ hostId: o.hostId, alias: o.alias, ear: o.can!.ear, speaker: o.can!.voice?.name ?? null, text: goesTo(o.alias), lines: this.lines(o.alias) })), empty: others.filter(o => o.can?.card && !o.can.ear && !o.can.voice).map(o => o.alias) };
   }
   /** His click: that computer listens and speaks for this one, or no longer. */

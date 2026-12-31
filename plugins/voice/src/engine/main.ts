@@ -220,7 +220,7 @@ async function synthesize(text: string, speed: number, lang: string, who?: Speak
 }
 const listeners = new Map<string, Listener>();
 /** The plugin has somebody who reads better: it is asked, but not for ever. */
-const SECOND_MS = 5000, ELSEWHERE_MS = 40_000, ELSEWHERE_LIVE_MS = 1200;
+const SECOND_MS = 5000, ELSEWHERE_MS = 40_000, ELSEWHERE_LIVE_MS = 800;
 const asked = new Map<string, (read: Read | null) => void>();
 let asks = 0;
 const second = (id: string, live?: boolean) => (samples: Float32Array, first: Read) => new Promise<Read | null>(resolve => {

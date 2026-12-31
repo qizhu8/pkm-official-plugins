@@ -37,7 +37,7 @@
       el("p", { role: "status", className: c.up ? "" : "pkm-form-note warn", textContent: c.changed ? t("fa.changed", { name: c.alias }) : c.up ? t(`fa.now.${!c.voice && c.ear ? "ear" : what(c)}`, { name: c.alias }) : t(f.alone ? "fa.away.alone" : "fa.away", { name: c.alias }) }),
       ...(c.changed ? [button(t("fa.again"), async () => { try { state = await call("far", { hostId: c.hostId }); } catch (error) { fail(error); } render(); })] : []),
       ...(c.speaker ? [row("far-voice", t("fa.voice", { speaker: c.speaker }), c.voice, "", voice => ({ voice }))] : [])] : []),
-      ...f.offers.map(o => row(`far-${o.hostId}`, t("fa.use", { name: o.alias }), false, c ? "" : `${t(`fa.can.${what(o)}`)} ${t("fa.text")}`, () => ({ hostId: o.hostId }), o)), ...(c ? [] : f.offers.slice(0, 1).map(o => lines(o.lines))),
+      ...f.offers.map(o => row(`far-${o.hostId}`, t("fa.use", { name: o.alias }), false, c ? "" : `${t(`fa.can.${what(o)}`)} ${t(f.alone ? "fa.text.alone" : "fa.text")}`, () => ({ hostId: o.hostId }), o)), ...(c ? [] : f.offers.slice(0, 1).map(o => lines(o.lines))),
       ...(c || f.offers.length ? [] : missing.map(text => el("p", { className: "pkm-muted", textContent: text }))), ...(c || f.offers.length ? [] : f.empty.map(name => el("p", { className: "pkm-muted", textContent: t("fa.empty", { name }) }))));
     if (focus?.startsWith("far-")) document.getElementById(focus)?.focus();
   }
