@@ -43,6 +43,7 @@ import { Loop } from "./loop.js";
 import { attempts, dropRuns, fromTask, keepRun as keepLearned, putBack as putAttemptBack, sessions as learnRuns, undoable } from "./attempts.js";
 import { copyOf, Explorer, modes, type Mode, type Session } from "./explore.js";
 import { knownTree, sayOf } from "./known.js";
+import { forgetOf as forgetWays } from "./route.js";
 import { careIs, type Danger, forget as forgetLearned, functionText, groups, idOf, manuals as learnedManuals, restart, tidy as tidyLearned } from "./store.js";
 import { again, programName, proved, RECORD, Showing, showMethods } from "./show/index.js";
 import { handsOf } from "./show/hands.js";
@@ -1359,7 +1360,7 @@ export function createPlugin(options: Options = {}) {
         /** More or less than he said first, while it runs. */
         "learn.limit": async (args: any, _c, info) => { needUser(info, args); const n = Number(args?.limit); if (!learning || learning.session.endedAt) throw new Error("nothing is being learned now"); if (!(Number.isInteger(n) && n >= 1 && n <= 1_000_000)) throw new Error("limit: a whole number of credits, 1 or more"); learning.setLimit(n * 1e9); return { limit: n }; },
         "learn.stop": async (args: any, _c, info) => { needUser(info, args); const t = learning && tasks.get(learning.session.taskId); if (t && !t.final) await t.end("stopped", "stopped by the user"); return {}; },
-        "learn.forget": async (args: any, _c, info) => { needUser(info, args); await forgetLearned(ctx, String(args?.app)); return {}; },
+        "learn.forget": async (args: any, _c, info) => { needUser(info, args); await forgetLearned(ctx, String(args?.app)); await forgetWays(ctx, String(args?.app)); return {}; },
         /** The programs with what is known of them as trees, and everything that was done ("Attempts"). */
         "known.list": async (_args: any, _c, info) => { pageOnly(info); return known(); },
         /** One of them: the tree with what this run tried and changed. */

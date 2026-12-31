@@ -1,6 +1,8 @@
 // The same task a second time: the steps that worked go by themselves, each waits for what came then, and a model only looks at the end. Where something is
 // different a model goes on from there. On the fake CAD program.
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, test } from "node:test";
 import { route as R } from "../dist/index.js";
 import { act, setup, skip } from "./support/session.mjs";
@@ -56,6 +58,26 @@ describe("in a task", { concurrency: 3 }, () => {
   test("“Find another way” on the card: nothing is repeated, and the new way takes the place of the old one", { skip, timeout: 90_000 }, async t => {
     const again = FIRST.filter((_, i) => i !== 2 && i !== 3), [, b] = await twice(t, [...FIRST, ...again], {}, ["allow", "allow:anew"]);
     assert.deepEqual([b.card.buttons.map(x => x.label), b.r.state, b.made, b.calls], [["Allow", "Find another way", "Don't allow"], "done", ["Disc", "Hole"], again.length], b.r.result?.summary ?? b.r.reason);
+  });
+  test("a kept way that sends asks again each time; without his yes nothing is sent, and what he typed stands in no manual", { skip, timeout: 90_000 }, async t => {
+    const env = await setup(t, [FIRST[0], FIRST[1], press("Make a disc", "Disc"), press("Send the part to Anna", "Send"), done, m => { assert.match(said(m), /look at the picture in the next message first.*Do step 3/s); return press("Send the part to Anna", "Send")(m); }]), out = [], cad = async () => (await env.helper().request("sim.state")).cad;
+    for (const word of ["proceed", "deny"]) {
+      const { taskId } = await env.host.call("pkm.desktop", "user.start", { goal: "In CAD make a disc and send it" }, undefined, { actor: "user:local", userAction: true });
+      await env.helper().request("sim.scene", { show: "cad", renamed: ["Hole", "Send"] });
+      for (const end = Date.now() + 5000; Date.now() < end && (await env.helper().request("sim.state")).overlay?.card?.card !== "grant";) await new Promise(r => setTimeout(r, 20));
+      const calls = env.model.state.calls; await env.click("grant", "allow");
+      const { confirm } = await env.until(taskId, x => x.confirm || x.endedAt, 40_000), before = await cad(), asked = env.model.state.calls - calls;
+      await env.click(confirm.confirmId, word);
+      const r = await env.until(taskId, x => x.endedAt || word === "deny" && x.state === "paused", 40_000);
+      out.push([before, await cad(), r.state === "done", asked]);
+    }
+    assert.deepEqual(out[0].slice(0, 3), [["Disc"], ["Disc", "Send"], true]);
+    assert.deepEqual([out[1][0], out[1][1], out[1][3]], [["Disc"], ["Disc"], 1], "the disc by itself; then a model looks, he is asked, and nothing was sent");
+    const dir = env.host.dataDir("pkm.desktop"), manual = path.join(dir, "user-manuals/cad/_data/desktop.json");
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "ways.json"), "utf8")).map(w => w.steps.at(-1).do[0].on?.name), ["Send"]);
+    assert.ok(!fs.existsSync(manual) || !/"routes"|Send the part/.test(fs.readFileSync(manual, "utf8")));
+    await env.host.call("pkm.desktop", "learn.forget", { app: "cad.exe" }, undefined, { actor: "user:local", userAction: true });
+    assert.equal(fs.readFileSync(path.join(dir, "ways.json"), "utf8"), "[]", "with its manual its ways are forgotten");
   });
   test("a model does the one step that is different, then the known way goes on by itself", { skip, timeout: 90_000 }, async t => {
     const [, b] = await twice(t, [...FIRST, m => { assert.match(said(m), /“Disc” is not there.*Do step 2/s); return press("Make a disc", "Plate")(m); }, m => { assert.match(said(m), /by itself the rest of the steps/); return done(); }], { renamed: ["Disc", "Plate"] });

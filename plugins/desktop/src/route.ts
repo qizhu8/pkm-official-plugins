@@ -1,14 +1,16 @@
 /**
- * The way that worked: what a task did in a program, kept with the program's manual, so that the same task goes by itself the next time. Kept is what was
+ * The way that worked: what a task did in a program, kept on this computer, so that the same task goes by itself the next time. Kept is what was
  * pressed (by its name, or where in the window), what was typed, and after each step what the program showed then: a new row in its tree, a dialog, another
  * title. The next time each step waits for just that. Where it does not come, a model goes on from there; and at the end a model looks once whether the goal
  * is reached, for a way is only what was done, never a proof. Private: it has what was typed; it stays in this plugin's folder.
  */
 import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import path from "node:path";
 import type { PluginContext } from "@pkm/sdk";
 import type { UiTree } from "@pkm/sdk/contracts/computer-v2";
 import { clean } from "./request.js";
-import { idOf, learn, manuals, setData } from "./store.js";
+import { idOf } from "./store.js";
 
 
 type Node = UiTree["nodes"][number] & { automationId?: string };
@@ -71,28 +73,28 @@ export class Trace {
   }
 }
 
-/** Kept in the manual of the program in which most of it was done. */
-export async function keepRoute(ctx: PluginContext, t: Trace, about: { goal: string; app: string; name: string; ms: number; nano: number }): Promise<Route | null> {
+// They are no part of a manual: that one stands in his Knowledge and may be shared. What he typed stays in this file, on this computer.
+const MOST = 100, turns = new WeakMap<PluginContext["store"], Promise<unknown>>();
+const file = (ctx: PluginContext) => path.join(ctx.dataDir, "ways.json");
+const all = async (ctx: PluginContext): Promise<Route[]> => { try { const v = JSON.parse(await readFile(file(ctx), "utf8")); return Array.isArray(v) ? v : []; } catch { return []; } };
+/** One writer after the other. */
+async function put(ctx: PluginContext, f: (was: Route[]) => Route[]): Promise<void> {
+  const turn = (turns.get(ctx.store) ?? Promise.resolve()).then(async () => { await mkdir(ctx.dataDir, { recursive: true }); await writeFile(`${file(ctx)}.new`, JSON.stringify(f(await all(ctx)).slice(0, MOST)), { mode: 0o600 }); await rename(`${file(ctx)}.new`, file(ctx)); });
+  turns.set(ctx.store, turn.catch(() => undefined));
+  await turn;
+}
+export async function keepRoute(ctx: PluginContext, t: Trace, about: { goal: string; app: string; ms: number; nano: number }): Promise<Route | null> {
   if (t.spoiled || t.steps.length < 3 || !idOf(about.app)) return null;
-  const way: Route = { id: randomUUID().slice(0, 8), goal: clean(about.goal, 400), key: keyOf(about.goal), at: Date.now(), app: about.app, steps: t.steps.slice(0, 200), ms: about.ms, nano: about.nano, went: { ok: 0, of: 0 }, need: straight(t.steps.slice(0, 200)) };
-  const m = (await manuals(ctx)).find(m => m.app === idOf(about.app)) ?? await learn(ctx, about.app, { name: about.name, match: [about.app] }), all = (m.data.routes ?? []) as Route[];
-  await setData(ctx, about.app, { routes: [way, ...all.filter(w => w.key !== way.key)].slice(0, 30) });
+  const steps = t.steps.slice(0, 200), way: Route = { id: randomUUID().slice(0, 8), goal: clean(about.goal, 400), key: keyOf(about.goal), at: Date.now(), app: about.app, steps, ms: about.ms, nano: about.nano, went: { ok: 0, of: 0 }, need: straight(steps) };
+  await put(ctx, was => [way, ...was.filter(w => w.key !== way.key)]);
   return way;
 }
-export async function routeOf(ctx: PluginContext, goal: string): Promise<Route | null> {
-  const key = keyOf(goal);
-  for (const m of await manuals(ctx).catch(() => [])) { const w = ((m.data.routes ?? []) as Route[]).find(w => w.key === key); if (w) return w; }
-  return null;
-}
+export const routeOf = async (ctx: PluginContext, goal: string): Promise<Route | null> => { const key = keyOf(goal); return (await all(ctx)).find(w => w.key === key) ?? null; };
 /** It went as before and was not right this time: nobody goes that way again. */
-export async function forget(ctx: PluginContext, w: Route) {
-  const m = (await manuals(ctx)).find(m => m.app === idOf(w.app)), all = (m?.data.routes ?? []) as Route[];
-  if (m) await setData(ctx, w.app, { routes: all.filter(x => x.id !== w.id) });
-}
-export async function change(ctx: PluginContext, w: Route) {
-  const m = (await manuals(ctx)).find(m => m.app === idOf(w.app)), all = (m?.data.routes ?? []) as Route[];
-  if (m) await setData(ctx, w.app, { routes: all.map(x => x.id === w.id ? w : x) });
-}
+export const forget = (ctx: PluginContext, w: Route) => put(ctx, was => was.filter(x => x.id !== w.id));
+export const change = (ctx: PluginContext, w: Route) => put(ctx, was => was.map(x => x.id === w.id ? w : x));
+/** With the manual of a program its ways are forgotten, too. */
+export const forgetOf = (ctx: PluginContext, app: string) => put(ctx, was => was.filter(w => idOf(w.app) !== idOf(app)));
 
 /** The steps without the detours: what led back to the very screen it began on, and was seen to do so, need not be gone again. Everything else stays as it was. */
 export function straight(steps: RouteStep[]): number[] {

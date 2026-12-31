@@ -444,8 +444,8 @@ a control that is gone is looked for again, and the manual is corrected; else on
 
 ### The same task again
 
-A task you started yourself that was done in at least three steps is kept with the manual of its program (`user-manuals/<program>/_data/desktop.json`,
-never sent anywhere): what was pressed, what was typed, and what the program showed after each step. When you write the same sentence again, the card
+A task you started yourself that was done in at least three steps is kept on this computer only (`ways.json` in the plugin's folder, not in the program's manual,
+which may be shared): what was pressed, what was typed, and what the program showed after each step. When you write the same sentence again, the card
 lists these steps and PKM repeats them without a model (`src/route.ts`).
 
 - Each step waits for what came after it the first time: a new row in the tree, a dialog, another name. Everything that was made must be there again.
