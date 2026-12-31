@@ -17,7 +17,7 @@ export interface Drawn { ok: boolean; why?: string; /** Of 100; a sketch has its
 export function toolsOf(m: Manual | null): Tools {
   const pressed = (role: RegExp) => (m?.functions ?? []).filter(f => f.role && role.test(f.role) && f.state === "proven").map(f => {
     const { plan, elements = [] } = knownOf(f), steps = plan ? [...plan.before ?? [], ...plan.steps] : [], name = (k: string) => elements.find(e => e.k === k)?.name ?? "";
-    return { free: !!plan && "ink" in plan.check && plan.check.ink === "drag", press: steps.flatMap(s => "press" in s ? [name(s.press)] : []).filter(Boolean), set: steps.flatMap(s => "set" in s ? [name(s.set)] : []).filter(Boolean) };
+    return { free: !!plan?.check && "ink" in plan.check && plan.check.ink === "drag", press: steps.flatMap(s => "press" in s ? [name(s.press)] : []).filter(Boolean), set: steps.flatMap(s => "set" in s ? [name(s.set)] : []).filter(Boolean) };
   });
   // One that follows the hand, before one that makes a line or a frame of every stroke.
   const drawers = pressed(/^(draw|tool)$/).filter(p => p.press.length), pen = (drawers.find(p => p.free) ?? drawers[0])?.press.at(-1), size = pressed(/^size$/), fill = pressed(/^fill$/).find(p => p.press.length)?.press.at(-1), sizes = [...new Set(size.flatMap(s => s.set.length ? s.set : s.press.slice(-1)))].filter(n => n !== pen);

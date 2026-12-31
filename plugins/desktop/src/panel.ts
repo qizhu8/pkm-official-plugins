@@ -2,7 +2,7 @@ import type { TaskRecord } from "./desktop.js";
 import { clean, shortOf } from "./request.js";
 import { progress, type Item } from "./job.js";
 import { fill, words, type Lang } from "./text.js";
-import { type HowShown, type TrailPanel, forBar, trailPanel } from "./bar.js";
+import { doingLine, type HowShown, type TrailPanel, forBar, trailPanel, waited } from "./bar.js";
 import { head, used } from "./usage.js";
 
 export type PanelPhase = "looking" | "choosing";
@@ -34,7 +34,7 @@ const line = (s: string) => clean(s, 500);
 const way = (s: { way?: string }, w: ReturnType<typeof words>) => s.way === "browser" ? w.web.way : "";
 
 /** What is meant and what came of it; never what is typed. Every step: the list shows all of them. */
-export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?: { tools(w: ReturnType<typeof words>["web"]["tools"]): Array<{ id: string; label: string }>; waiting: boolean }, ms = 0): PanelContent {
+export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?: { tools(w: ReturnType<typeof words>["web"]["tools"]): Array<{ id: string; label: string }>; waiting: boolean }, ms = 0, /** Since when it chooses. */ since = Date.now()): PanelContent {
   const w = words(lang);
   // A step handed to the user is not over: it is what waits now.
   // Of a job: what came of the items so far, then the steps of the one it works on.
@@ -42,7 +42,7 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
   const over: PanelContent["steps"] = (job?.items ?? []).flatMap((i): PanelContent["steps"] => i.state === "done" ? [{ state: "done" as const, text: line(i.name + (i.got ? ` · ${job!.result ? `${job!.result} ` : ""}${i.got}` : "")) }] : i.state === "check" || i.state === "failed" || i.later && i.state === "open" ? [{ state: "failed" as const, text: line(`${i.name}${w.panelResult}${i.state === "check" ? w.panelCheck : i.note ?? w.panelNotDone}`) }] : []);
   const inner = at >= 0 && !!job && job.items.length > 1 ? { inner: true } : {};
   // Nothing but the hand did it: no part of a manual, no Action.
-  const hand = job || !record.trail ? {} : { how: { kind: "hand" as const, text: w.trail.hand } };
+  const hand = job || !record.trail || record.doing ? {} : { how: { kind: "hand" as const, text: w.trail.hand } };
   const steps: PanelContent["steps"] = record.steps.filter(s => !job || s.item === at).filter(s => s.status !== "running" && s.status !== "handoff").map(s => ({
     state: s.status === "completed" ? "done" : "failed", text: line(s.status === "completed" || !s.error ? s.intent : `${s.intent}${w.panelResult}${s.error}`) + way(s, w) + (s.moved ? w.movedHere : ""), ...inner, ...hand,
   }));
@@ -57,7 +57,8 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
     : record.state === "handoff" ? w.panelLooking
     : record.state === "running" && watch?.waiting && running ? fill(w.web.stepWaits, { what: running.intent })
     : record.state === "running" && record.waiting ? record.waiting
-    : record.state === "running" ? running && `${running.intent}${way(running, w)}${running.moved ? w.movedHere : ""}` || (phase === "looking" ? w.panelLooking : w.panelChoosing)
+    : record.state === "running" && record.doing ? doingLine(record.doing, w.trail)
+    : record.state === "running" ? running && `${running.intent}${way(running, w)}${running.moved ? w.movedHere : ""}` || (phase === "looking" ? w.panelLooking : `${w.panelChoosing}${waited(since, w.trail)}`)
     : w.panelYourTurn;
   const asks = !!record.request || record.state === "confirm" || record.state === "handoff" || record.reason === "user:looks" || !!watch?.waiting;
   steps.push({ state: asks ? "waits" : "now", text: line(now) || w.panelChoosing, ...inner, ...(running && record.state === "running" && !asks ? hand : {}) });

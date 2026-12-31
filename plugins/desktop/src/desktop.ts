@@ -27,6 +27,7 @@ import { saysSame } from "./guide.js";
 import { summary as inOneLine, withHow, type Shown } from "./bar.js";
 import type { doShown, One, Wanted } from "./show/one.js";
 import type { Ahead } from "./loop.js";
+import type { Doing } from "./bar.js";
 import { Trail, type TrailData } from "./trail.js";
 import { panel, result, PanelSender, type PanelPhase } from "./panel.js";
 import { canSay, chatAsks, clean, clearNeed, lineOf, moreWords, type MoreSpec, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
@@ -155,6 +156,8 @@ export interface TaskRecord {
   request?: UserRequest | null;
   step: number;
   steps: StepRecord[];
+  /** What it does now, when no step says it (bar.ts). */
+  doing?: Doing;
   /** It works out the parts; he was not asked yet. */
   thinks?: true;
   /** What was done and how: the bar and the page show it (trail.ts). */
@@ -470,7 +473,7 @@ export class DesktopTask {
     readonly link: HelperLink,
     goal: { goal: string; context?: string; apps?: string[]; asker?: Asker; kind?: "task" | "session"; job?: Job; web?: TaskRecord["web"]; hands?: boolean; most?: TaskRecord["most"]; given?: string; checks?: Check[]; ways?: Way[] },
     private readonly settings: Settings,
-    private readonly lang: Lang,
+    readonly lang: Lang,
     readonly timing: Timing,
     private readonly onChange: (task: DesktopTask, durable: boolean) => void,
     /** PKM Chat started it: it may ask for the user's steps in Needs You itself. */
@@ -495,7 +498,15 @@ export class DesktopTask {
   /** What was read of the window in front the last time; null: nothing yet. */
   get read() { return this.tree?.nodes ?? null; }
 
+  private phaseAt = Date.now();
+  /** What goes on when no step says it: the bar shows it at once. Null: the steps speak again. */
+  doing(d: Omit<Doing, "at"> | null) {
+    const was = this.record.doing;
+    if (d) this.record.doing = { ...d, at: was?.kind === d.kind && was.what === d.what ? was.at : Date.now() }; else delete this.record.doing;
+    this.updatePanel();
+  }
   setPanelPhase(phase: PanelPhase) {
+    if (this.panelPhase !== phase) this.phaseAt = Date.now();
     this.panelPhase = phase;
     this.updatePanel();
   }
@@ -503,7 +514,7 @@ export class DesktopTask {
   private updatePanel() {
     if (this.final) { this.panelSender.close(); clearInterval(this.ticks); return; }
     if (this.record.startedAt === undefined) return;
-    this.panelSender.update(panel(this.record, this.panelPhase, this.lang, this.watch ?? undefined, this.workedMs));
+    this.panelSender.update(panel(this.record, this.panelPhase, this.lang, this.watch ?? undefined, this.workedMs, this.phaseAt));
     // The time at the top goes on while the model thinks.
     if (!this.ticks) (this.ticks = setInterval(() => { if (this.record.state === "running") this.updatePanel(); }, 1000)).unref?.();
   }

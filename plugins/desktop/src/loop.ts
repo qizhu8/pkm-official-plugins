@@ -66,8 +66,10 @@ export class Loop {
 
   private async think(messages: ChatMessage[], most: number): Promise<string> {
     if (this.o.limits.nano - this.spent <= this.dearest) throw new Limit(this.w.credits);
+    this.task.doing({ kind: "think", what: this.did.length || this.runs ? "other" : "split" });
     const stream = this.ctx.callStream<ChatResult>("pkm.model", "chat", { model: this.model.model, messages, tools: [], maxOutputTokens: most }, { provider: this.model.provider, deadlineMs: 180_000 }), at = Date.now();
     const result = await this.task.timed("model", (async () => { for await (const _ of stream as AsyncIterable<unknown>) { /* only the end counts */ } return stream.result; })());
+    this.task.doing(null);
     const u = callUsage(result, estimateInput(messages, []), false), cost = u.copilotNanoAiu ?? 0;
     this.task.spend(u);
     this.spent += cost; this.dearest = Math.max(this.dearest, cost);
@@ -108,7 +110,9 @@ export class Loop {
     try {
       this.from = Date.now();
       await this.load();
+      this.task.doing({ kind: "open", what: this.title });
       await this.open();
+      this.task.doing(null);
       const parts = await this.parts(), cannot = this.divided!.cannot;
       if (this.file) return await this.byPicture();
       all = (this.queue = parts).length;
@@ -457,7 +461,7 @@ export class Loop {
   /** What is in the window now (`whole`), and what buttons open that do not say so; under the numbers the manual has; what is new gets its own. */
   private async survey(also: string[] = [], whole = true): Promise<boolean> {
     const was = this.stage.things, names = also.map(k => was.find(t => t.k === k)).filter(t => t !== undefined);
-    if (whole) await this.stage.survey(() => undefined);
+    if (whole) { this.task.doing({ kind: "look" }); try { await this.stage.survey(n => this.task.doing({ kind: "look", n })); } finally { this.task.doing(null); } }
     // One that nobody knew yet may be the old one under a new name, or open what is missing.
     if (whole) names.push(...this.stage.things.filter(t => /button/.test(t.role) && !t.via && !was.some(b => same(b, t))).slice(0, 4));
     // A button that opens something does not always say that it can: these are pressed, and what appears belongs to them.
