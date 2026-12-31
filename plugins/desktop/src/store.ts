@@ -56,7 +56,14 @@ export const again = (f: Fn, version?: string) => f.state === "proven" && !!f.pr
 let writing: Promise<unknown> = Promise.resolve();
 const inTurn = <T>(work: () => Promise<T>): Promise<T> => { const next = writing.then(work); writing = next.catch(() => undefined); return next; };
 
-const tools: pkm.Tools = { idOf, digestOf, stagesOf: f => stagesOf({ ...f, stages: undefined }) };
+const selfNames = new WeakMap<PluginContext["store"], Map<string, pkm.Says>>();
+/** What the program says of itself, where somebody has just asked it. In memory only; `app`: the file its manual is kept under, never that of a packed one. */
+export function says(ctx: PluginContext, app: string, what: pkm.Says): void {
+  const all = selfNames.get(ctx.store) ?? new Map<string, pkm.Says>(), clean = Object.fromEntries((["product", "says", "publisher"] as const).flatMap(k => what[k]?.trim() ? [[k, what[k]!.trim().slice(0, 120)]] : []));
+  selfNames.set(ctx.store, all);
+  if (idOf(app) && Object.keys(clean).length) { all.delete(idOf(app)); all.set(idOf(app), clean); if (all.size > 300) all.delete(all.keys().next().value!); }
+}
+const tools: pkm.Tools = { idOf, digestOf, stagesOf: f => stagesOf({ ...f, stages: undefined }), saysOf: (ctx, app) => selfNames.get(ctx.store)?.get(idOf(app)) };
 /** What this process knows of the Library: asked once while it is there, again after 5 s while it is not. */
 const library = new WeakMap<PluginContext["store"], { at: number; gone?: true; there: Promise<boolean> }>();
 /** Whether the manuals stand in PKM's Library. What was written here before, or while it was away for an update, is carried over first. */

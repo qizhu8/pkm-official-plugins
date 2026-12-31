@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { PluginContext } from "@pkm/sdk";
-import { idOf, learn, type Manual, manuals, called, setData } from "./store.js";
+import { idOf, learn, type Manual, manuals, called, says, setData } from "./store.js";
 import type { HelperLink } from "./link.js";
 import { hide } from "./mask.js";
 
@@ -144,6 +144,7 @@ export class Programs {
     const mine = own || INSTALLED.test(at) || akin(stem, ...names, a?.maker) || dirs.some(d => akin(d, ...names)), like = books.find(m => m.app !== idOf(exe) && [m.name, ...m.match, ...namesOf(m), keptOf(m)?.product ?? ""].some(n => n && names.some(x => low(x) === low(n.replace(/\.exe$/i, "")))) && (!keptOf(m)?.maker || !a?.maker || low(keptOf(m)!.maker!) === low(a.maker)));
     if (!mine) hide(stem, names[0]);
     const book = own ? undefined : like?.app ?? (mine ? undefined : idOf(names[0]));
+    says(this.host.ctx(), `${book ?? idOf(exe)}.exe`, { product: a?.product, says: a?.says, publisher: a?.maker });
     return { name: names[0], product: names.at(-1)!, ...(book ? { book } : {}), packed: !mine };
   }
   /** A window he shows something in: when its file is called quite differently from the program, that program and its manual. */
@@ -181,7 +182,7 @@ export class Programs {
       if (all.some(x => x.window !== undefined && its(x))) continue;
       const p = all.find(x => x.window === undefined && !!a?.id && x.id === a.id) ?? all.find(x => x.window === undefined && its(x));
       const more = { window: w.id, title: w.title, ...(a?.version ? { version: a.version } : {}), ...(a?.maker ? { maker: a.maker } : {}), ...(w.elevated ? { never: "admin" as const } : {}) };
-      if (p) Object.assign(p, more); else all.push(await this.know({ id: "", name: [a?.says, a?.product].find(n => n && !/\.exe$/i.test(n)) || w.title || w.app.replace(/\.exe$/i, ""), exe: w.app, path: a?.path ?? "", store: false, ...more, ...(neverOf(w.app, blocked, allowed, w.elevated)) }, l, books));
+      if (p) { Object.assign(p, more); if (said(a).length) says(this.host.ctx(), `${p.book ?? idOf(p.exe)}.exe`, { product: a!.product, says: a!.says, publisher: a!.maker }); } else all.push(await this.know({ id: "", name: [a?.says, a?.product].find(n => n && !/\.exe$/i.test(n)) || w.title || w.app.replace(/\.exe$/i, ""), exe: w.app, path: a?.path ?? "", store: false, ...more, ...(neverOf(w.app, blocked, allowed, w.elevated)) }, l, books));
     }
     for (const p of all) { const m = books.find(x => x.app === idOf(p.exe)), k = m && keptOf(m); if (k?.path && (p.path || p.id) && !isOf(m!, p)) p.other = k.path; }
     for (const m of books) {
