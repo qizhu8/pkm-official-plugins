@@ -38,6 +38,14 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   await view.locator("[role=tooltip]").waitFor({ state: "detached" });
   assert.equal(await app.locator(".dc-node.now .dc-n").innerText(), en ? "Draw in red" : "用红色画");
   await e.picture("learn-2-runs"); await e.fits();
+  // Something only he can clear: the question stands here, too, as in the bar.
+  await page.evaluate(([b, c]) => { window.tries = b; window.runsOf = c; event("desktop.learn.changed"); }, (r => [list(r), one(r, PAINT)])({ ...RUN, asks: { id: "q", text: "Notepad shows your text. I need an empty one.", buttons: [{ id: "opened", label: "I opened one", main: true }, { id: "use", label: "Use this one" }, { id: "stop", label: "Stop" }] } }));
+  await app.getByRole("button", { name: "Use this one" }).waitFor();
+  await e.picture("learn-2-asks"); await e.fits();
+  await app.getByRole("button", { name: "Use this one" }).click();
+  assert.match((await e.calls("trail\\.answer", 1))[0], /"taskId":"t","ask":"q","button":"use"/);
+  await page.evaluate(([b, c]) => { window.tries = b; window.runsOf = c; event("desktop.learn.changed"); }, [list(RUN), one(RUN, PAINT)]);
+  await app.getByRole("button", { name: "Use this one" }).waitFor({ state: "detached" });
   const more = async name => { await app.getByRole("button", { name: en ? "More" : "更多", exact: true }).click(); await view.locator(".pkm-context").getByText(name, { exact: true }).click(); };
   await more(en ? "Change the limit" : "修改上限");
   await view.locator(".pkm-dialog input").fill("40");

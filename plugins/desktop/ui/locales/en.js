@@ -486,6 +486,7 @@ PKM.i18n.register("en", {
   "dc.tree.say.mayHarm": "Not tried: it may save, close or send something.",
   "dc.tree.say.notThere": "Not found in this version.",
   "dc.tree.say.notEmpty": "The new window was not empty, so PKM did nothing in it.",
+  "dc.tree.say.paused": "It waited 10 minutes for you.", "dc.learn.left": "Something PKM typed may still be in your text. Ctrl+Z there takes it back.",
   "dc.tree.say.openAlready": "It is open already. Close it first: PKM only works in a window of its own.",
   "dc.tree.say.noWindow": "The program opened no window.",
   "dc.tree.say.limit": "The limit is reached.",

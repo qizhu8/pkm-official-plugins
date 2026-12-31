@@ -15,6 +15,8 @@ pub struct Basics {
     /// Notepad as before Windows 11: one text in a window and no tabs. Or it comes up with the text of the last time.
     pub single: bool,
     pub restores: bool,
+    /// Its keys make no new tab, only the button beside the last one does.
+    pub nokeys: bool,
     /// Paint with the control tree of the real one (core/paint11.rs).
     pub real: Option<super::paint11::Real>,
     /// Calculator as Windows 11 has it (core/calc11.rs).
@@ -53,7 +55,7 @@ impl SimDesktop {
     /// VS Code is in front, his Notepad is open; the others are started.
     pub fn show_basics(&mut self, loses: Option<char>, nameless: bool) {
         self.windows.clear();
-        self.basics = Some(Basics { single: false, restores: false, real: None, calc: None, note: None, sum: Default::default(), fresh: true, display: "0".into(), tabs: vec![("mine.txt".into(), "my own words".into())], tab: 0, asks: false, paper: vec![[255; 3]; (PAPER.width * PAPER.height) as usize],
+        self.basics = Some(Basics { single: false, restores: false, nokeys: false, real: None, calc: None, note: None, sum: Default::default(), fresh: true, display: "0".into(), tabs: vec![("mine.txt".into(), "my own words".into())], tab: 0, asks: false, paper: vec![[255; 3]; (PAPER.width * PAPER.height) as usize],
             history: Vec::new(), tool: "Brushes".into(), colour: [0; 3], last: None, menu: false, loses, nameless, future: Vec::new(), notes: Default::default(), typing: false, renamed: None, tip: None, from: None });
         self.windows.push(win("Code.exe", "work - Visual Studio Code", Rect { x: 0, y: 0, width: 1280, height: 780 }, [30, 30, 30], Vec::new()));
         self.windows.push(win(NOTE, "mine.txt - Notepad", Rect { x: 60, y: 40, width: 700, height: 480 }, [250, 250, 250], Vec::new()));
@@ -114,6 +116,13 @@ impl SimDesktop {
         true
     }
 
+    pub fn his_note(&mut self, tabs: Vec<(String, String)>) {
+        if let Some(b) = self.basics.as_mut() { b.tab = tabs.len().saturating_sub(1); b.tabs = tabs; b.asks = false }
+        if let Some(i) = self.windows.iter().position(|w| w.app == NOTE) { let w = self.windows.remove(i); self.windows.insert(0, w) }
+        self.basics_draw();
+        self.focus_text();
+    }
+
     fn focus_text(&mut self) {
         let title = self.windows.iter().find(|w| w.app == NOTE).map(|w| w.title.clone());
         self.focus = title.map(|t| (t, "Text editor".into()));
@@ -147,7 +156,7 @@ impl SimDesktop {
                     let (title, text) = b.tabs.get(b.tab).cloned().unwrap_or_default();
                     w.title = format!("{title} - Notepad");
                     w.elements = b.tabs.iter().enumerate().filter(|_| !b.single).map(|(i, t)| { let mut e = el("tab item", &t.0, x + 10 + i as i32 * 110, y + 4, 100, 26); e.state = (i == b.tab).then_some("selected"); e }).collect();
-                    if !b.single { w.elements.push(el("button", "Add New Tab", x + 640, y + 4, 30, 26)); }
+                    if !b.single { w.elements.push(el("button", "Add New Tab", x + 14 + b.tabs.len() as i32 * 110, y + 4, 30, 26)); }
                     let mut e = el("document", "Text editor", x + 4, y + 70, 690, 400);
                     e.value = Some(text);
                     w.elements.push(e);
@@ -193,7 +202,7 @@ impl SimDesktop {
         let front = self.windows[0].app.clone();
         let Some(b) = self.basics.as_mut() else { return };
         b.typing = false;
-        if let Some(n) = b.note.as_mut().filter(|_| front == NOTE) {
+        if let Some(n) = b.note.as_mut().filter(|_| front == NOTE && name != "Add New Tab" && !b.asks) {
             match n.click(name) {
                 "NEVER" => self.log.push(format!("NEVER {name}")),
                 "undo" => if let Some(t) = b.notes.0.pop() { b.notes.1.push(std::mem::replace(&mut b.tabs[b.tab].1, t)) },
@@ -244,6 +253,7 @@ impl SimDesktop {
             _ => {}
         }
         self.basics_draw();
+        if name == "Add New Tab" { self.focus_text() }
         if front == NOTE {
             self.focus_text();
         }
@@ -281,6 +291,7 @@ impl SimDesktop {
             return self.basics_draw();
         }
         match (front.as_str(), chord) {
+            (NOTE, "CTRL+N" | "CTRL+VK78") if b.nokeys => {}
             (NOTE, "CTRL+N" | "CTRL+T" | "CTRL+VK78" | "CTRL+VK84") => {
                 // It would ask about his text.
                 if b.single { b.asks = true; self.basics_draw(); return }

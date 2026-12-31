@@ -95,6 +95,8 @@ export class Trail {
     this.said({ type: "asks", asks });
     return new Promise(resolve => { this.answer = id => { this.answer = null; this.asks = null; this.said({ type: "asks", asks: null }); resolve(buttons.some(b => b.id === id) ? id : null); }; });
   }
+  /** The question is no longer one. */
+  unask() { this.answer?.(""); }
   answered(askId: string, button: string): boolean { if (!this.answer || this.asks?.id !== askId) return false; this.answer(button); return true; }
   close() { this.answer?.(""); for (const s of this.steps) if (s.state === "now" || s.state === "waits") this.end(s.id, { state: "failed", why: "stopped" }); else if (s.state === "next") s.state = "skipped"; }
   data(): TrailData { return { steps: this.steps, manual: this.manual, asks: this.asks }; }
