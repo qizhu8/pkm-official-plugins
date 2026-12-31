@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 99,
+  "sequence": 100,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -872,6 +872,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.24",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "2938c0c5d447643346a853a9a945d8ebcbaa694c56ec11e2c0af1a4408f7a0eb",
+            "size": 2288021,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.24.tgz"
+          },
+          "manifestSha256": "ce46be3a790775aa00b5a6d9ae87a571e3e3e6a14ebb7494a86096f890ad5161",
+          "changelog": "- **The real icon of a program everywhere**: dock, lists, the box of a task, the bar on your screen, the permission card and every question. Its first letter only when Windows has none.\n- **Portable programs**: paste the path of an .exe, or of its folder, into the field where you choose a program. PKM finds the one with windows and shows it before you confirm. In a new folder or\n  version it asks whether it is the same program, and the manual goes with it.\n- **Notepad and your texts**: PKM works in an empty tab of its own and closes it at the end. Your tabs are never touched, and their names are told to nobody.\n- **The Agent goes through the whole program in one run**: first everything in the window, then what one opening shows, then what opens from there. It thinks and tries at the same time, and says how many of the buttons it has used. Go on continues exactly there.\n- **You are asked to show only what the Agent really could not do**, tried in two ways, each with its reason. What it has not tried yet is its own work: \"10 more to try\".\n- The list of programs has each one once, without paths; blocked ones only when you type their name.\n- **A picture to draw by its name**: PKM looks for it on Wikipedia (public domain only), or takes it from the clipboard or a file, and shows it to you before it draws.\n- Drawing goes on when the paper or the colours were moved to another place in the window: PKM looks where they are now and draws what is missing.",
+          "publishedAt": "2026-12-31T01:25:33.268Z"
+        },
         {
           "version": "0.7.0-beta.23",
           "channel": "prerelease",
@@ -2409,6 +2427,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.24",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.24"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.24"
+        },
+        {
           "version": "1.1.0-beta.23",
           "channel": "prerelease",
           "plugins": {
@@ -2865,5 +2891,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-31T01:12:59.252Z"
+  "generatedAt": "2026-12-31T01:25:33.268Z"
 }
