@@ -148,8 +148,8 @@ export class Web {
   loaded = true;
   can(feature: string) { return this.plan.features?.includes(feature) === true; }
   allowSite(site: string, by: string) { return this.call("allowSite", { site, by, at: Date.now() }); }
-  see() { return this.call<({ status: "ok" } & Page) | Stop>("see", { tab: this.tab, limit: 1500 }); }
-  do(actions: WebAction[], reviewed?: Reviewed) { return this.call<Did | Stop>("do", { tab: this.tab, actions, ...(reviewed ? { reviewed } : {}) }, 30_000); }
+  see(deadlineMs?: number) { return this.call<({ status: "ok" } & Page) | Stop>("see", { tab: this.tab, limit: 1500 }, deadlineMs); }
+  do(actions: WebAction[], reviewed?: Reviewed, deadlineMs = 30_000) { return this.call<Did | Stop>("do", { tab: this.tab, actions, ...(reviewed ? { reviewed } : {}) }, deadlineMs); }
   upload(ref: string, files: string[]) { return this.call<Uploaded | Stop>("upload", { tab: this.tab, ref, files }, 60_000); }
   /** The folder the user named, and which of these names are taken there. It is not looked into. */
   files(folder: string, names: string[], lines = false) { return this.call<{ status: "ok"; files: Array<{ name: string; exists: boolean; size?: number; lines?: number | null; bad?: string | null }> }>("files", { folder, names, lines }, 60_000); }
