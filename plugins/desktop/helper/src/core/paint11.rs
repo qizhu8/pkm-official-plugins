@@ -22,6 +22,11 @@ pub struct Real {
     open: &'static str,
 }
 const TOOLS: [(&str, &str); 6] = [("Pencil", "PencilTool"), ("Eraser", "EraserTool"), ("Fill", "FillTool"), ("Text", "TextTool"), ("Color picker", "ColorPickerTool"), ("Magnifier", "MagnifierTool")];
+/// Its palette, in two rows.
+const COLOURS: [(&str, [u8; 3]); 20] = [("Black", [0; 3]), ("Gray", [127; 3]), ("Dark red", [136, 0, 21]), ("Red", [237, 28, 36]), ("Orange", [255, 127, 39]), ("Yellow", [255, 242, 0]), ("Green", [34, 177, 76]), ("Turquoise", [0, 162, 232]), ("Indigo", [63, 72, 204]), ("Purple", [163, 73, 164]),
+    ("White", [255; 3]), ("Light gray", [195; 3]), ("Brown", [185, 122, 87]), ("Rose", [255, 174, 201]), ("Gold", [255, 201, 14]), ("Light yellow", [239, 228, 176]), ("Lime", [181, 230, 29]), ("Light turquoise", [153, 217, 234]), ("Blue-gray", [112, 146, 190]), ("Lavender", [200, 191, 231])];
+const fn swatch(i: usize) -> Rect { Rect { x: 700 + (i % 10) as i32 * 26, y: 56 + (i / 10) as i32 * 26, width: 20, height: 20 } }
+pub fn swatches() -> impl Iterator<Item = (Rect, [u8; 3])> { COLOURS.iter().enumerate().map(|(i, c)| (swatch(i), c.1)) }
 const SIZE: Rect = Rect { x: 30, y: 170, width: 24, height: 160 };
 const OPACITY: Rect = Rect { x: 30, y: 370, width: 24, height: 160 };
 
@@ -55,8 +60,8 @@ pub fn elements(b: &Basics, r: &Real, at: Rect, cursor: Point) -> Vec<Element> {
     put("image", "", "", place(326, 58, 32, 32), None, false);
     put("button", "Stickers", "", place(376, 54, 50, 60), Some(if r.open == "Stickers" { "expanded" } else { "collapsed" }), true);
     for (i, n) in ["Line", "Oval", "Rectangle"].iter().enumerate() { let at = place(450 + i as i32 * 40, 60, 34, 30); put("list item", n, "", at, None, false); put("button", n, "", at, Some(if b.tool == *n { "on" } else { "off" }), false); put("image", "", "", place(at.x + 5, at.y + 5, 20, 20), None, false) }
-    put("radio button", &format!("Color 1: {}", match b.colour { [237, ..] => "Red", [63, ..] => "Indigo", _ => "Black" }), "", place(660, 60, 30, 26), Some("selected"), false);
-    for (i, n) in ["Black", "Red", "Indigo"].iter().enumerate() { put("list item", n, "", place(700 + i as i32 * 30, 60, 26, 26), None, false) }
+    put("radio button", &format!("Color 1: {}", COLOURS.iter().find(|c| c.1 == b.colour).map_or("Black", |c| c.0)), "", place(660, 60, 30, 26), Some("selected"), false);
+    for (i, (n, _)) in COLOURS.iter().enumerate() { put("list item", n, "", swatch(i), None, false) }
     if b.tool == "Eraser" { put("button", "Generative erase", "", place(600, 60, 60, 30), None, false) }
     if draws {
         for (n, at, part) in [("Size", SIZE, (r.width(&b.tool) - 1) * 100 / 39), ("Opacity", OPACITY, r.opacity)] {
@@ -111,9 +116,7 @@ pub fn click(b: &mut Basics, r: &mut Real, name: &str, at: Point) -> bool {
         "Opacity" => r.opacity = part(OPACITY),
         "Undo" => b.undo(),
         "Zoom in" => r.zoom += 100,
-        "Black" => b.colour = [0; 3],
-        "Red" => b.colour = [237, 28, 36],
-        "Indigo" => b.colour = [63, 72, 204],
+        n if COLOURS.iter().any(|c| c.0 == n) => b.colour = COLOURS.iter().find(|c| c.0 == n).map_or([0; 3], |c| c.1),
         n if TOOLS.iter().any(|t| t.0 == n) || matches!(n, "Line" | "Oval" | "Rectangle") => b.tool = n.into(),
         _ => {}
     }

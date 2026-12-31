@@ -403,7 +403,7 @@ export function createPlugin(options: Options = {}) {
     return planWeb(ctx, { url }, [], files, true).catch(() => undefined);
   }
 
-  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan; most?: TaskRecord["most"]; given?: string; checks?: Check[]; ways?: Given[] }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
+  async function startTask(goal: { goal: string; context?: string; apps?: unknown; asker?: Asker; job?: Job; web?: WebPlan; most?: TaskRecord["most"]; given?: string; checks?: Check[]; ways?: Given[]; /** He chose it from the list, for this task. */ program?: Program }, fromChat: boolean, who?: Who, again?: (names: string[]) => Promise<void>) {
     const minutes = refused.minutes(who);
     if (minutes) throw new Error(`REFUSED_RECENTLY: the user did not allow a task of ${who!.name} just now; they are not asked again for ${minutes} min. Do not repeat the call; ask them first if it is still needed.`);
     const s = await settings();
@@ -416,20 +416,28 @@ export function createPlugin(options: Options = {}) {
       return task;
     }
     const choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model);
-    const task = await open(goal, s, choice.label, who, fromChat, again);
+    const { program, ...asked } = goal, task = await open(program ? { ...asked, apps: [program.exe.toLowerCase()] } : asked, s, choice.label, who, fromChat, again, undefined, program);
     void (async () => {
       try {
-        if (!(await task.requestGrant(choice.label, choice.source, choice.direct))) return;
         // A program whose manual has proven functions: they are taken first, from wherever the task comes. The rest goes on as in any task.
-        const byManual = async (app: string, here: boolean): Promise<boolean> => {
-          const mine = working = new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal: goal.goal, limits: { nano: s.maxCredits * 1e9, minutes: s.workMinutes }, auto: { here } }, lang), rest = await mine.run();
+        const byManual = (app: string, here: boolean) => new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal: goal.goal, limits: { nano: Math.min(s.maxCredits, goal.most?.credits ?? Infinity) * 1e9, minutes: s.workMinutes }, auto: { here } }, lang);
+        const works = async (loop: Loop): Promise<boolean> => {
+          const rest = await (working = loop).run();
           if (rest === null || task.final) return true;
           if (rest) task.record.context = [task.record.context, rest].filter(Boolean).join("\n");
           return false;
         };
-        const app = await manualMeant(ctx, task.record);
-        if (app && await byManual(app, false)) return;
-        await runTask(ctx, task, choice, lang, await wayOf(goal.job), app ? undefined : async name => await opened(ctx, task.record, name) && await byManual(name, true));
+        const app = await manualMeant(ctx, task.record), loop = app ? byManual(app, false) : null;
+        // His own words: what will be done is worked out first, so that the card can say it. For anybody else nothing is spent before he allows it.
+        if (loop && (!who || fromChat)) {
+          task.chose = word => loop.chose(word);
+          task.thinks(true);
+          try { task.ahead = await loop.ahead(); } catch (error) { ctx.log.warn(`the parts of the task: ${(error as Error).message}`); }
+          task.thinks(false);
+        }
+        if (!(await task.requestGrant(choice.label, choice.source, choice.direct))) return;
+        if (loop && await works(loop)) return;
+        await runTask(ctx, task, choice, lang, await wayOf(goal.job), app ? undefined : async name => await opened(ctx, task.record, name) && await works(byManual(name, true)));
       } catch (error) {
         await task.end("failed", (error as Error).message);
       }
@@ -1196,7 +1204,7 @@ export function createPlugin(options: Options = {}) {
           const goal = clean(args?.goal, 2000);
           if (!goal) throw new Error("goal is required");
           // The program whose User manual he sees beside his words.
-          if (args?.app || args?.program) return workFromManual({ app: args.app, program: args.program, goal, credits: args.credits });
+          if (args?.app || args?.program) { const credits = Math.min(300, Math.max(1, Number(args.credits) || 20)); return { taskId: (await startTask({ goal, program: await chosenBy(args), most: { credits } }, false)).id }; }
           const web = await pageFor({}, goal);
           return { taskId: (await startTask({ goal, ...(web ? { web } : {}) }, false)).id };
         },

@@ -230,6 +230,7 @@ PKM.i18n.register("es", {
   "dc.saw.wants": "pide verlas",
   "dc.settings": "Ajustes: velocidad, programas bloqueados, modelo, límites",
   "dc.state.needs-grant": "Espera tu permiso",
+  "dc.state.thinks": "Piensa cómo hacerlo",
   "dc.state.running": "Trabajando",
   "dc.state.waits": "Espera mientras usas el ordenador",
   "dc.state.paused": "En pausa",
