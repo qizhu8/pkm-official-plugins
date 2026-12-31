@@ -5,10 +5,13 @@
 import fs from "node:fs"; import path from "node:path"; import { execFileSync } from "node:child_process"; import { openDisplay, x11Helper, PROGRAMS } from "../tests/support/x11.mjs"; const at = process.argv.indexOf("--out"), out = at > 0 ? path.resolve(process.argv[at + 1]) : null, wait = ms => new Promise(r => setTimeout(r, ms));
 const four = ["freecad", "kolourpaint", "calculator", "writer"], VOLUME = 66758.8, d = await openDisplay({ programs: four, width: 1920, height: 1200 }), l = await d.link(x11Helper()); await l.request("session.begin", { speed: "fast" });
 const see = async name => { const o = await l.request("observe", { image: { what: "screen", maxEdge: 1920 }, uiTree: { maxNodes: 900, depth: 30 } }); if (name && out) fs.writeFileSync(path.join(out, `${name}.jpg`), Buffer.from(o.image, "base64")); return o; };
-const act = async (...a) => { const t = Date.now(), r = await l.request("act", { actions: a }); if (r.status !== "completed") console.log("PROBLEM", JSON.stringify(a).slice(0, 110), r.reason); return Date.now() - t; };
-const until = async (what, so) => { for (const t = Date.now(); Date.now() - t < 12000; await wait(150)) { const o = await see(); if (so(o)) return o; } throw new Error("not seen: " + what); };
-// A program that was just opened comes to the front once more a moment later and takes the keys.
-const front = async app => { for (let i = 0, n = 0; i < 30 && n < 3; i++) { if ((await see()).foreground.app === app) n++; else { n = 0; await act({ type: "focus_app", app }); } await wait(150); } }, mid = e => ({ x: Math.round(e.rect.x + e.rect.width / 2), y: Math.round(e.rect.y + e.rect.height / 2) });
+let turn = ""; const send = a => l.request("act", { actions: a });
+/** A step of the program whose turn it is: refused when another one has come to the front, then once more. */
+const act = async (...a) => { for (let i = 0; ; i++) { const r = await send(a); if (r.status === "completed") return; if (i > 5 || !turn || !/not one of the apps/.test(r.reason ?? "")) { console.log("PROBLEM", JSON.stringify(a).slice(0, 110), r.status, r.reason); return; } console.log("REFUSED, again:", r.reason); await front(turn); } };
+const until = async (what, so) => { for (const t = Date.now(); Date.now() - t < 12000; await wait(150)) { const o = await see(); if (o.foreground.app === turn && so(o)) return o; if (o.foreground.app !== turn) await send([{ type: "focus_app", app: turn }]); } throw new Error("not seen: " + what); };
+// A program that was just opened comes to the front once more a moment later and takes the keys, also between a look and the next key (1 of 3 runs: Writer
+// saved itself as sketch.png.odt). So each step may only work in its own program: the helper refuses the key, and the step is done again.
+const front = async app => { turn = app; await l.request("session.begin", { speed: "fast", only: [app] }); for (let i = 0, n = 0; i < 30 && n < 3; i++) { if ((await see()).foreground.app === app) n++; else { n = 0; await send([{ type: "focus_app", app }]); } await wait(150); } }, mid = e => ({ x: Math.round(e.rect.x + e.rect.width / 2), y: Math.round(e.rect.y + e.rect.height / 2) });
 let ok = false; if (out) fs.mkdirSync(out, { recursive: true });
 try {
   for (const p of four) await act({ type: "open", app: PROGRAMS[p].exe, reviewed: true });
