@@ -206,6 +206,8 @@ pub struct Shared {
     backend: &'static str,
     /// The steps from data that are being done or can go on, and whether they are to stop at the next safe point.
     stretch: Mutex<Option<crate::core::stretch::Stretch>>,
+    /// The steps of the last batch, with their places before and after; only in memory.
+    batch: Mutex<Vec<core::batch::Did>>,
     /// What is to be drawn (paint.rs).
     pictures: Mutex<paint::Pictures>,
     stretch_stop: AtomicBool,
@@ -981,6 +983,27 @@ fn probe(shared: &Shared, p: &Value) -> Value {
     json!({ "targets": targets, "focused": desktop.focused().filter(|_| !policy::blind(window.pid)).map(|e| element_json(&map, &e)), "foreground": foreground })
 }
 
+struct Real<'a>(&'a mut dyn Desktop, &'a engine::Context<'a>);
+impl core::batch::Bench for Real<'_> {
+    fn shoot(&mut self, r: Rect) -> Result<core::frame::Bgra, String> { self.0.capture(r) }
+    fn act(&mut self, actions: &[Value]) -> engine::Outcome { engine::run(self.0, actions, self.1) }
+    fn text(&mut self, p: Point) -> Option<String> { self.0.element_at(p).filter(|e| !e.password).map(|e| e.value.filter(|v| !v.is_empty()).unwrap_or(e.name)) }
+    fn now(&self) -> u64 { now_ms() }
+    fn sleep(&mut self, ms: u64) { std::thread::sleep(std::time::Duration::from_millis(ms)); }
+    fn window(&self) -> Option<Rect> { self.0.front().map(|f| f.rect) }
+}
+/// `{only?: [ids], before?: true}`: the places of the last batch in one picture, numbered, for whoever has to look at the doubtful ones.
+fn batch_sheet(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let only = strings(&p["only"]);
+    let all = lock(&shared.batch);
+    let some: Vec<_> = all.iter().filter(|d| d.after.is_some() && (only.is_empty() || only.contains(&d.id))).take(40).collect();
+    if some.is_empty() { return Err("there is no picture of these".into()); }
+    let cells: Vec<_> = some.iter().enumerate().map(|(i, d)| core::survey::Cell { n: i + 1, icon: d.before.clone().filter(|_| p["before"] == true), came: d.after.clone() }).collect();
+    let s = core::survey::sheet(&cells);
+    let jpeg = core::frame::encode_jpeg(&s, 80)?;
+    Ok(json!({ "ids": some.iter().map(|d| d.id.clone()).collect::<Vec<_>>(), "width": s.width, "height": s.height, "mime": "image/jpeg", "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, jpeg) }))
+}
+
 fn act(shared: Arc<Shared>, id: Value, p: Value) {
     if shared.busy.swap(true, Ordering::SeqCst) {
         shared.emit(json!({ "id": id, "ok": false, "error": "busy: another batch is running" }));
@@ -1002,7 +1025,9 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
             if lock(&shared.user).is_busy() {
                 return json!({ "status": "interrupted", "reason": "takeover", "results": [] });
             }
-            let actions: Vec<Value> = p["actions"].as_array().cloned().unwrap_or_default();
+            // Many steps, each looked at by itself (core/batch.rs), or one.
+            let steps = p["steps"].as_array();
+            let actions: Vec<Value> = steps.map_or_else(|| p["actions"].as_array().cloned().unwrap_or_default(), |s| s.iter().flat_map(|s| s["do"].as_array().cloned().unwrap_or_default()).collect());
             if let Some(why) = shared.ways.refuses(&actions) {
                 return json!({ "status": "other-way", "reason": why, "results": [] });
             }
@@ -1031,6 +1056,15 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 home, opening: &|app, before| { lock(&shared.workplace).0.opening(app, before); overlay.opening(true) },
                 bring: &|desktop, id| shared.uses(desktop, id), arrived: &|desktop| drop(shared.follow(desktop)), make_way: &|targets| overlay.make_way(targets), held: &|| overlay.held(),
                 sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)) };
+            if let Some(steps) = steps {
+                let mut desktop = lock(&shared.desktop);
+                desktop.leave_out(true);
+                let (r, did) = core::batch::run(&mut Real(desktop.as_mut(), &ctx), steps);
+                desktop.leave_out(false);
+                drop(desktop);
+                *lock(&shared.batch) = did;
+                return r;
+            }
             let outcome = {
                 let mut desktop = lock(&shared.desktop);
                 engine::run(desktop.as_mut(), &actions, &ctx)
@@ -1517,7 +1551,8 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             return None;
         }
         "ways" => Ok(shared.ways.told()),
-        "act" => {
+        "batch.sheet" => batch_sheet(shared, p),
+        "act" | "batch" => {
             act(shared.clone(), id.clone(), p.clone());
             return None;
         }
@@ -1808,7 +1843,7 @@ fn build(backend: &'static str) -> Result<Shared, String> {
         ways: ways.clone(), out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()), show: show::Stand::default(),
         desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
         snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false), unlisted: AtomicBool::new(false),
-        mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), pictures: Mutex::default(), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,
+        mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), batch: Mutex::default(), pictures: Mutex::default(), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,
     };
     #[cfg(windows)]
     if backend == "win" {
