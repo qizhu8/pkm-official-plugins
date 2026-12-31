@@ -448,7 +448,7 @@ mod tests {
         let on = Pic::new(pic.w, pic.h, pic.px.iter().map(|c| PALETTE[nearest(&PALETTE, *c)]).collect());
         assert!(strange(&pic, &on, &PALETTE).is_none());
         // Without any red: the red area is far off, but it is the best there is.
-        let few: Vec<Rgb> = PALETTE.iter().copied().filter(|c| c[0] < c[1].max(c[2]) + 60).collect();
+        let few: Vec<Rgb> = PALETTE.iter().copied().filter(|c| i32::from(c[0]) < i32::from(c[1].max(c[2])) + 60).collect();
         assert!(strange(&pic, &Pic::new(pic.w, pic.h, pic.px.iter().map(|c| few[nearest(&few, *c)]).collect()), &few).is_none());
         let mut with = on.clone();
         for y in 20..42 { for x in 160..216 { with.px[y * pic.w + x] = if (x / 3 + y / 5) % 4 == 0 { [0; 3] } else { [255; 3] }; } }
