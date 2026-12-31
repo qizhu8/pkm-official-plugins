@@ -453,6 +453,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         "password" => sim.show_password_dialog(),
         "uac" => sim.show_uac(),
         "vscode" => sim.show_vscode(),
+        "console" => sim.show_console(),
         "secure" => sim.secure = true,
         // Screens as `[{name, x, y, width, height, scale}]`; a window or the pointer somewhere; a screen unplugged.
         "screens" => {
