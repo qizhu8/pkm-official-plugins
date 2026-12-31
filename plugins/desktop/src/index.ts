@@ -1500,6 +1500,7 @@ export { programName } from "./show/index.js";
 export { how as shownHow, sentence, markdown, outcome, then as shownThen, asks as shownAsks } from "./show/words.js";
 export { TreeView } from "./tree.js";
 export { Talk } from "./talk.js";
+export { doubtful, drifted, wroteIt } from "./evidence.js";
 export { answeredBy, bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";
 export { add, callUsage, estimateInput, pictureTokens, head, used } from "./usage.js";
 export { grantCard } from "./desktop.js";

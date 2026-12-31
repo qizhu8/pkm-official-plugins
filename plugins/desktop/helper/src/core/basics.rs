@@ -297,6 +297,10 @@ impl SimDesktop {
         true
     }
     pub(super) fn basics_keys(&mut self, chord: &str) {
+        if chord == "ESC" && self.windows.first().is_some_and(|w| w.app == super::solid::SOLID) {
+            self.solid.iter_mut().for_each(|d| d.escape());
+            return self.solid_draw();
+        }
         if chord == "ESC" && self.windows.first().is_some_and(|w| w.app == super::deep::DEEP) {
             self.deep.iter_mut().for_each(|d| d.escape());
             return self.deep_draw();
@@ -429,6 +433,7 @@ impl SimDesktop {
     }
     pub(super) fn paper_paint(&self, app: &str, home: Rect, paint: &mut dyn FnMut(Rect, [u8; 3])) {
         if let Some(c) = self.basics.as_ref().filter(|_| app == CALC).and_then(|b| b.calc.as_ref()) { return c.paint(home, paint) }
+        if let Some(d) = self.solid.as_ref().filter(|_| app == super::solid::SOLID) { return d.paint(home, paint) }
         if let Some((n, t)) = self.basics.as_ref().filter(|_| app == NOTE).and_then(|b| b.note.as_ref().zip(b.tabs.get(b.tab))) { return n.paint(home, &t.1, paint) }
         let Some(b) = self.basics.as_ref().filter(|_| app == PAINT) else { return };
         paint(Rect { x: home.x, y: home.y + 150, width: home.width, height: home.height - 190 }, [205, 214, 226]);

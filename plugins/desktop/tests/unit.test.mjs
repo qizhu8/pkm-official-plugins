@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { helperSource } from "../scripts/helper-source.mjs";
 import { test } from "node:test";
-import { add, answeredBy, bestModel, callUsage, chooseModel, exitWords, head, Lines, review, startWords, tidyActions, TreeView, used, Wire } from "../dist/index.js";
+import { add, answeredBy, bestModel, callUsage, chooseModel, doubtful, drifted, exitWords, head, Lines, review, startWords, tidyActions, TreeView, used, Wire, wroteIt } from "../dist/index.js";
 
 const click = name => ({ action: { type: "click", x: 10, y: 10 }, probe: { window: { app: "OUTLOOK.EXE" }, element: { role: "button", name } } });
 const run = (items, intent, focused = null, foreground = { app: "OUTLOOK.EXE", title: "Inbox" }) =>
@@ -255,4 +255,21 @@ test("the model that answered is named only when the source says it", () => {
 test("the program for Windows is built from the source beside it", () => {
   const plugin = fileURLToPath(new URL("..", import.meta.url));
   assert.ok(fs.readFileSync(path.join(plugin, "bin/win32-x64/pkm-desktop-helper.exe")).includes(helperSource(plugin)), "the helper's source changed since the program was built: node scripts/build-helper.mjs, then npm run build");
+});
+
+test("what proves a function: not the choice in a list that went along, not what PKM typed, not one sign for two functions", () => {
+  assert.equal(drifted("list item", "Layer 0", "Layer 0 · selected"), true);
+  assert.equal(drifted("list item", "Layer 0", "Layer 1 · selected"), false);
+  assert.equal(drifted("button", "Bold", "Bold · selected"), false);
+  const typed = { steps: [{ press: "k1" }, { type: "dog" }, { press: "k2" }], check: { text: "dog" } };
+  assert.equal(wroteIt(typed, "“dog” stands in edit"), true, "the search field");
+  assert.equal(wroteIt(typed, "“dog” stands in document"), false);
+  assert.equal(wroteIt({ ...typed, steps: typed.steps.slice(0, 2) }, "“dog” stands in edit"), false, "typing itself was to be shown");
+  const fn = (id, name, saw, check, steps = [{ press: "k1" }]) => ({ id, name, labels: [], state: "proven", by: "pkm", proof: { saw }, machine: { plan: { steps, check } } });
+  const all = [
+    fn("a", "Measure", "0 → 0 · selected", { changes: "k9" }), fn("b", "Slice", "new: Slice settings", { opens: "Slice settings" }), fn("c", "Paint bucket", "new: Slice settings", { opens: "Slice settings" }),
+    fn("d", "Replace a word", "“dogdog” stands in edit", { text: "dogdog" }, [{ type: "dogdog" }, { press: "k3" }]), fn("e", "Square", "9", { result: "9" }), fn("f", "Add", "9", { result: "9" }),
+    { ...fn("g", "His own", "0 → 0 · selected", { changes: "k9" }), by: "you" },
+  ];
+  assert.deepEqual(doubtful(all).map(f => f.id).sort(), ["a", "c", "d"]);
 });

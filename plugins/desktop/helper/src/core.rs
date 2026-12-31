@@ -3,6 +3,8 @@
 //! fake desktop (`sim`) implement `Desktop`.
 
 pub mod rows;
+#[cfg(any(test, not(windows)))]
+pub mod solid;
 pub mod apart;
 pub mod art;
 #[cfg(any(test, feature = "fake"))]
