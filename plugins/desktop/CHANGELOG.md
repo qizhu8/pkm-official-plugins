@@ -1,12 +1,16 @@
 # Changelog
 
+## 0.7.0-beta.26
+
+- **I'll show it** says how long to wait before you talk, lets you choose between several microphones, and has *Test* in its bar as well. Nothing of a test is recorded or kept.
+- **A program in a new version**: when its manual goes with it to another folder, what was proven in the version before is marked *check again* at once.
+- **Drop a program on the dock** from the file list of VS Code, or as a path. Windows does not tell PKM where a file from its own Explorer is: then paste its path.
+
 ## 0.7.0-beta.25
 
-- **Your text in Notepad is safe.** In beta.24, PKM could take a window for empty and type into your text when Notepad gave no new tab. Now it types only where an empty page of its own is proven to be.
-  When it gets none, it asks you and waits, without credits: *I opened one*, *Use this one*, *Stop*. The same when a program does not open or was closed.
-- **I'll show it: PKM makes sure that it hears you.** The first time, you say one short sentence, see that you are heard, and it begins. If not, one line says what is wrong, with the way to Windows'
-  settings. With several microphones you choose one. *Test* is in the bar, too; nothing of a test is recorded or kept.
-- **Another computer of yours can listen** (Voice 0.4.0-beta.14 or later): asked once, and the bar says where: "Mic on → A6000". It also says how long to wait before you talk.
+- **Never into your text**: when a program came up with your text and gave no empty page, beta.24 could take the window for empty and work in it. PKM now types and presses nothing until an empty page is proven.
+- **When something is in the way, PKM asks and waits** instead of ending: a program that shows your text and gives no empty page, one that does not open, one that was closed. It first tries by itself, sees by itself when you have cleared it, and costs nothing while it waits.
+- **I'll show it with your voice, also when this computer has no voice model**: another computer of yours can listen, after your yes. The bar says where you are heard, and tries the microphone first.
 
 ## 0.7.0-beta.24
 
@@ -15,7 +19,6 @@
   version it asks whether it is the same program, and the manual goes with it.
 - **Notepad and your texts**: PKM works in an empty tab of its own and closes it at the end. Your tabs are never touched, and their names are told to nobody.
 - **The Agent goes through the whole program in one run**: first everything in the window, then what one opening shows, then what opens from there. It thinks and tries at the same time, and says how many of the buttons it has used. Go on continues exactly there.
-- **When something is in the way, PKM asks and waits** instead of ending: a program that shows your text and gives no empty page, one that does not open, one that was closed. It first tries by itself, sees by itself when you have cleared it, and costs nothing while it waits.
 - **You are asked to show only what the Agent really could not do**, tried in two ways, each with its reason. What it has not tried yet is its own work: "10 more to try".
 - The list of programs has each one once, without paths; blocked ones only when you type their name.
 - **A picture to draw by its name**: PKM looks for it on Wikipedia (public domain only), or takes it from the clipboard or a file, and shows it to you before it draws.

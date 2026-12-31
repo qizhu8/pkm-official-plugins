@@ -138,3 +138,15 @@ test("a pasted path: the program of the folder with its icon; one that is known 
   assert.match((await e.calls("learn\\.start", 1))[0], /freecad\.exe/);
   assert.deepEqual(e.errors, []);
 });
+
+test("a program let go over the dock: by its path from the list of files; with only a name he is told what to do", { timeout: 60_000 }, async t => {
+  const e = await shown(t, { width: 900, before: before + ` window.programs = (m, a) => m === "programs.mine" ? real : m === "programs.icon" ? { data: null } : m === "programs.find" ? { programs: a.q.includes("freecad") ? [{ id: a.q, name: "freecad", exe: "freecad.exe", path: a.q }] : [], more: 0, path: a.q } : {};` }), { view } = e;
+  await e.tab("apps");
+  const drop = data => view.locator("#dock").evaluate((bar, data) => { const d = new DataTransfer(); for (const [k, v] of Object.entries(data)) if (k === "file") d.items.add(new File(["MZ"], v)); else d.setData(k, v); for (const kind of ["dragover", "drop"]) bar.dispatchEvent(new DragEvent(kind, { dataTransfer: d, bubbles: true, cancelable: true })); return bar.classList.contains("drop"); }, data);
+  assert.equal(await drop({ "text/uri-list": "file:///c%3A/T/Free%20CAD/bin/freecad.exe" }), false);
+  await view.locator("#which-0").getByText("freecad").waitFor();
+  assert.equal(await view.locator("#learn-app").inputValue(), "c:\\T\\Free CAD\\bin\\freecad.exe");
+  await drop({ file: "viewer.exe" });
+  await view.getByText(/does not say where “viewer\.exe” is/).waitFor();
+  assert.deepEqual(e.errors, []);
+});

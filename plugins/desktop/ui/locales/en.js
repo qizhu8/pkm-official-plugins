@@ -327,6 +327,7 @@ PKM.i18n.register("en", {
   "dc.which.never.admin": "runs as administrator",
   "dc.which.more": "{n} more: go on typing",
   "dc.which.file": "A program that isn’t in the list… (portable)",
+  "dc.which.dropped": "Windows does not say where “{name}” is. Paste its path here (Shift + right-click › Copy as path).",
   "dc.which.path": "There is no program at {path}.",
   "dc.which.same": "“{name}”: is this the same program, moved or in a new version? Its manual then goes with it.",
   "dc.which.looks": "Looking at what is installed…",

@@ -239,6 +239,7 @@ impl Desktop for SimBox {
     fn program_file(&self) -> Option<crate::core::programs::Program> { self.0.program_file() }
     fn folder(&self, path: &str) -> Option<Vec<crate::core::portable::Exe>> { self.0.folder(path) }
     fn about(&self, pid: u32) -> Option<Value> { self.0.about(pid) }
+    fn about_file(&self, path: &str) -> Option<Value> { self.0.about_file(path) }
     fn pressed(&self) -> Vec<String> { self.0.pressed() }
     fn move_to(&mut self, p: Point) {
         if self.1.sends(Sent::Move, 1) { self.0.move_to(p) }

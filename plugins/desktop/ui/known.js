@@ -79,13 +79,15 @@ const Known = (() => {
   const more = items => { const b = PKM_ICON("ellipsis", "dc.tree.more", () => undefined); b.setAttribute("aria-haspopup", "menu"); b.onclick = () => PKM.menu.context(b, items); return b; };
   async function rename(r) { const name = await PKM.prompt({ title: t("dc.dock.name", { name: r.name }), value: r.name, ok: t("dc.tree.care.keep") }); if (name?.trim()) { await call("programs.names", { app: r.id, names: [name.trim(), ...(r.names ?? []).filter(n => n !== name.trim() && n !== r.name)] }); await refresh(); } }
   const startOver = async r => { if (await PKM.confirm({ title: t("dc.tree.over.ask", { name: r.name }), ok: t("dc.tree.over"), danger: true })) await learn(r.name, { over: true }); };
+  /** "+": a program that is not there yet. */
+  const fresh = () => { adding = true; host.go("apps"); $("learn-app").value = ""; Chooser.take(null); $("learn-app").focus(); };
   const keepDock = change => { dock = { ...dock, ...change }; host.changed(); void call("known.dock", dock).catch(error => PKM.toast(words(error), { icon: "error" })); };
   const docked = () => { const n = id => { const i = dock.order.indexOf(id); return i < 0 ? 1e6 : i; }; return trees.filter(r => r.mine && !dock.gone.includes(r.id)).sort((a, b) => n(a.id) - n(b.id) || a.at - b.at); };
   /** On top of the right side. `chosen`, `pick`: another tab uses the same row for something else. */
   function row(bar, o = {}) {
     const mine = docked(), root = !isRun(here) && here ? trees.find(r => here === r.id || here.startsWith(`${r.id}/`)) : null;
     Dock.draw(bar, { items: mine.map(r => ({ id: r.id, name: r.name, proven: r.done.proven, of: r.done.of, program: real[r.id]?.program ?? r.program, open: !!real[r.id]?.open, gone: !!real[r.id]?.gone, asks: done.some(a => a.app === r.id && a.state === "asks") })), chosen: "chosen" in o ? o.chosen : adding ? null : root?.id, adding: !o.pick && adding,
-      pick: o.pick ?? (id => { adding = false; pick(id); }), add: () => { adding = true; host.go("apps"); $("learn-app").value = ""; Chooser.take(null); $("learn-app").focus(); }, order: ids => keepDock({ order: ids }),
+      pick: o.pick ?? (id => { adding = false; pick(id); }), add: fresh, order: ids => keepDock({ order: ids }),
       menu: id => { const r = trees.find(x => x.id === id); return [{ label: t("dc.dock.rename"), icon: "edit", run: does(() => rename(r)) }, { label: t("dc.tree.over"), icon: "debug-restart", run: does(() => startOver(r)) }, { label: t("dc.dock.remove"), icon: "close", run: () => keepDock({ gone: [...dock.gone, id] }) }]; } });
   }
   function program(r) {
@@ -202,7 +204,7 @@ const Known = (() => {
   void looks();
   let soon = null;
   PKM.events(["desktop.learn.changed", "desktop.show.changed", "desktop.task.ended", "desktop.task.changed"], e => { if ((e?.topic ?? e?.event?.topic) === "desktop.task.changed" && $("known-side").hidden) return; soon ??= setTimeout(() => { soon = null; void refresh(); }, 700); });
-  return { row, /** The program of a manual or an attempt, as it is on this computer. */ real: id => real[id]?.program ?? trees.find(r => r.id === id)?.program ?? null, mount: h => { host = h; void refresh(); }, render, ready, side, refresh, follow, drop, program: id => trees.find(r => r.id === id) ?? null, /** The entry that is chosen, and in which tab it is shown. */ get at() { return at; }, get tab() { return tabOf(at); }, get task() { return its?.id === at ? its.task : null; }, leave: () => { at = null; its = null; host.changed(); }, /** From elsewhere: the list shows it, too. */ pick: id => { if (isRun(id)) page = "attempts"; pick(id); }, get any() { return trees.length + done.length > 0; },
+  return { row, /** The program of a manual or an attempt, as it is on this computer. */ real: id => real[id]?.program ?? trees.find(r => r.id === id)?.program ?? null, mount: h => { host = h; Chooser.drops($("dock"), fresh); void refresh(); }, render, ready, side, refresh, follow, drop, program: id => trees.find(r => r.id === id) ?? null, /** The entry that is chosen, and in which tab it is shown. */ get at() { return at; }, get tab() { return tabOf(at); }, get task() { return its?.id === at ? its.task : null; }, leave: () => { at = null; its = null; host.changed(); }, /** From elsewhere: the list shows it, too. */ pick: id => { if (isRun(id)) page = "attempts"; pick(id); }, get any() { return trees.length + done.length > 0; },
     /** To one function, from a step that was taken from its manual. */
     open(app, fn) { page = "programs"; const id = `${app}/${fn}`, w = where(id); if (w) Tree.reveal(w.above[0], id); pick(w ? id : app); },
     /** The program with a User manual that these words speak of, by its name or one he gave it. */

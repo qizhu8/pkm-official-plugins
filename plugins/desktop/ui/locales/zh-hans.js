@@ -327,6 +327,7 @@ PKM.i18n.register("zh-hans", {
   "dc.which.never.admin": "以管理员身份运行",
   "dc.which.more": "还有 {n} 个：继续输入",
   "dc.which.file": "列表里没有的程序…（免安装版）",
+  "dc.which.dropped": "Windows 不告诉网页“{name}”在哪里。请把路径粘贴到这里（按住 Shift 点右键 › 复制为路径）。",
   "dc.which.path": "{path} 里没有程序。",
   "dc.which.same": "“{name}”是同一个程序吗（换了位置或新版本）？是的话，说明书跟着它。",
   "dc.which.looks": "正在看装了哪些程序…",

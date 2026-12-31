@@ -244,6 +244,7 @@ fn rect(v: &Value) -> Option<Rect> {
 /// `about {pid | window}`: what a program says of itself.
 pub fn about(shared: &Shared, p: &Value) -> Result<Value, String> {
     let d = lock(&shared.desktop);
+    if let Some(path) = p["path"].as_str().filter(|p| crate::core::open::is_program(p)) { return d.about_file(path).ok_or_else(|| "this program says nothing of itself".into()); }
     let pid = p["pid"].as_u64().map(|n| n as u32).or_else(|| { let w = p["window"].as_i64()? as isize; d.windows().into_iter().find(|(id, ..)| *id == w).map(|(_, w, _)| w.pid) }).ok_or("which program?")?;
     d.about(pid).ok_or_else(|| "this program says nothing of itself".into())
 }
