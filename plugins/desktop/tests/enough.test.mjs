@@ -11,10 +11,10 @@ import { setup, skip } from "./support/session.mjs";
 const USER = { actor: "user:local", userAction: true }, kind = p => ({ text: JSON.stringify({ picture: p }) });
 /** By the list it is given, as a model would: `is(name)` says what a name is. */
 const tools = is => m => { const all = [...m.map(x => x.content).join("\n").matchAll(/^(k\d+) (.+?) "(.*?)"/gm)].map(([, k, role, name]) => ({ k, role, name, is: is(name, role) })), of = w => all.filter(x => x.is === w).map(x => x.k); assert.match(JSON.stringify(m), /drawing tools of a program/); return { text: JSON.stringify({ pens: of("pen"), sizes: of("size"), fill: of("fill"), not: of("not") }) }; };
-async function go(t, script, goal, { scene, button, app, name, seed = 3, own, tool, opacity, limit = 60_000, spoil, env: had } = {}) {
+async function go(t, script, goal, { scene, button, app, name, seed = 3, own, tool, opacity, real, limit = 60_000, spoil, env: had } = {}) {
   const env = had ?? await setup(t, script, { timing: { drawS: 10, showMs: 100 } }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
   const { taskId } = await call("user.start", { goal, ...(app ? { app } : {}) }), h = env.helper(); if (spoil) { const ask = h.request.bind(h); h.request = async (op, ...more) => { const r = await ask(op, ...more); if (op === "paint.draw") spoil(r); return r; }; }
-  let names; if (scene === "paint") await h.request("sim.scene", { show: "basics", real: true, ...(tool ? { tool } : {}), ...(opacity ? { opacity } : {}) }); else ({ names } = await h.request("sim.scene", { show: "atelier", seed }));
+  let names; if (scene === "paint") await h.request("sim.scene", { show: "basics", real: true, ...(tool ? { tool } : {}), ...(opacity ? { opacity } : {}), ...real }); else ({ names } = await h.request("sim.scene", { show: "atelier", seed }));
   if (own) await h.request("sim.scene", { show: "pick", path: own });
   for (const end = Date.now() + 5000; Date.now() < end && (await h.request("sim.state")).overlay?.card?.card !== "grant";) await new Promise(r => setTimeout(r, 20));
   const { card } = (await h.request("sim.state")).overlay, from = Date.now();
@@ -37,6 +37,11 @@ describe("just enough for this task", { concurrency: 6 }, () => {
     fs.writeFileSync(at, JSON.stringify(m));
     const two = await go(t, [], goal, { ...o, env: e, opacity: 2 });
     assert.deepEqual([two.r.state, two.picture.ok], ["done", true], two.r.result?.summary ?? two.r.reason);
+  });
+  for (const [what, real] of [["its bars come seconds after its paper", { late: 6000 }], ["it is so narrow that the colours are folded into a button", { folds: 1100 }]]) test(`Paint opens, but no colours are seen: ${what}`, { skip, timeout: 90_000 }, async t => {
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-pic-")), "hills.png"); t.after(() => fs.rmSync(path.dirname(f), { recursive: true, force: true })); fs.writeFileSync(f, landscape(5).png);
+    const e = await go(t, [() => kind({ subject: "hills", from: "name", style: "sketch" }), tools((n, role) => n === "Size" && role === "slider" ? "size" : n === "Pencil" ? "pen" : "")], "In Paint: draw hills as a sketch", { scene: "paint", button: "allow:own", own: f, tool: "Pencil", real });
+    assert.deepEqual([e.r.state, e.picture?.ok], ["done", true], e.r.result?.summary ?? e.r.reason);
   });
   test("“an image I will show you” is his own: that is asked for, nothing is looked for under that name", { skip, timeout: 60_000 }, async t => {
     for (const said of [{ subject: "the image I will show you", from: "name", style: "any" }, { subject: "", from: "user", style: "any" }]) {

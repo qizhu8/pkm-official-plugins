@@ -336,6 +336,7 @@ export class Loop {
       // No stroke is seen: the next way would use the same pen, and no more of his time is taken for it.
       const blind = !r.ok && /^tools: /.test(r.why ?? "");
       if (blind) r.why = this.w.noInk;
+      if (!r.ok && /^no palette /.test(r.why ?? "")) r.why = fill(this.w.noColours, { app: this.title });
       if (this.task.final) return null;
       const like = r.like ?? Math.round(((r.bright ?? 0) + (r.lines ?? 0)) / 2), most = r.like === undefined ? 100 : r.most ?? 100, off = wrongText(r, this.lang), full = r.like === undefined || most >= 100, of = r.ok ? `${fill(full ? this.w.like : this.w.likeOf, { like, most })}${off ? `. ${fill(words(this.lang).picture.wrong.is, { what: off })}` : ""}` : clean(r.why, 300);
       // It is drawn, also with something in it that is not right: that is said, and it is no failure.

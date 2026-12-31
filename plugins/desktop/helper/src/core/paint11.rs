@@ -23,6 +23,9 @@ pub struct Real {
     /// All its shapes, and what turns and mirrors the paper.
     pub gallery: bool,
     pub dead: bool,
+    /// Its bars come later than its paper; and below this width the colours are folded into one button.
+    pub late: Option<(std::time::Instant, u64)>,
+    pub folds: i32,
 }
 /// Corners of the shapes in their box, 0 to 100.
 pub const SHAPES: [(&str, &[(i32, i32)]); 18] = [
@@ -48,7 +51,8 @@ fn shape(tool: &str) -> bool { matches!(tool, "Line" | "Oval" | "Rectangle") }
 const OPACITY: Rect = Rect { x: 30, y: 370, width: 24, height: 160 };
 
 impl Real {
-    pub fn new() -> Self { Real { size: 5, opacity: 100, zoom: 100, boxes: false, picked: None, fine: 1, brush: "Brush", open: "", gallery: false, dead: false } }
+    pub fn new() -> Self { Real { size: 5, opacity: 100, zoom: 100, boxes: false, picked: None, fine: 1, brush: "Brush", open: "", gallery: false, dead: false, late: None, folds: 0 } }
+    pub fn colours_seen(&self, width: i32) -> bool { width >= self.folds && self.late.is_none_or(|(at, ms)| at.elapsed().as_millis() as u64 >= ms) }
     pub fn width(&self, tool: &str) -> i32 { if tool == "Pencil" { self.fine } else { self.size } }
     pub fn is_open(&self) -> bool { !self.open.is_empty() }
     pub fn close(&mut self) { self.open = "" }

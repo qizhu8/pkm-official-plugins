@@ -95,12 +95,23 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
     if (!(await task.myTurn())) throw new Error("the task is over");
     const place = await link.request<{ canvas: number[]; app: string; used?: number; colour?: number[]; at?: number[] }>("paint.canvas", wish.goesOn || wish.only ? { on: true, known: wish.paper } : {}, 20_000), has = await link.request<Has>("paint.tools", { canvas: place.canvas }, 20_000);
     app = place.app;
-    const paper = place.at && [place.canvas[0] - place.at[0], place.canvas[1] - place.at[1], place.canvas[2], place.canvas[3], place.at[2], place.at[3]];
+    let paper = place.at && [place.canvas[0] - place.at[0], place.canvas[1] - place.at[1], place.canvas[2], place.canvas[3], place.at[2], place.at[3]];
     // An even part of something that is there looks like a small paper, or like a coloured one.
     const k = wish.paper, small = !!paper && k?.length === 6 && k[4] === paper[4] && k[5] === paper[5] && paper[2] * paper[3] < k[2] * k[3] * .9;
     if (wish.fresh && ((place.used ?? 0) > 3 || small || place.colour?.some(c => c < 235))) return { ok: false, used: true, way, app, why: "something is on this paper already: open a new one, or draw over it (goes_on)" };
     if (wish.only === "compare") { const r = await link.request<Record<string, any>>("paint.compare", { picture, canvas: place.canvas, way, tools: has }, 60_000); return { ok: true, way, app, paper, ...said(r) }; }
-    if (!has.colours.length) throw new Error("no palette is seen in this window: small fields in different colours beside the paper");
+    if (!has.colours.length) {
+      // The bars of a window that just opened come after its paper; and where it is narrow the colours are folded into one button: it is made larger then.
+      for (let n = 0; n < 9 && !has.colours.length; n++) {
+        if (n === 4) { const { window } = await link.request<{ window: number }>("paint.canvas", {}, 20_000); await link.request("paint.tile", { windows: [window] }, 15_000).catch(() => null); }
+        await new Promise(done => setTimeout(done, 300));
+        const now = await link.request<{ canvas: number[]; at?: number[] }>("paint.canvas", {}, 20_000).catch(() => null);
+        if (now) { place.canvas = now.canvas; place.at = now.at; has.colours = (await link.request<Has>("paint.tools", { canvas: now.canvas }, 20_000)).colours; }
+      }
+      if (!(await task.myTurn())) throw new Error("the task is over");
+      if (place.at) paper = [place.canvas[0] - place.at[0], place.canvas[1] - place.at[1], place.canvas[2], place.canvas[3], place.at[2], place.at[3]];
+    }
+    if (!has.colours.length) throw new Error("no palette is seen in this window, also not after it was made larger: small fields in different colours beside the paper");
     // While something stands on the paper its colours stay as they are.
     const mixes = way !== "sketch" && !wish.goesOn && !wish.plain ? await ownColours(task, { picture, canvas: place.canvas, colours: has.colours, most: Math.min(24, Math.floor(seconds * COLOURS_PART / COLOUR_S)), known: mixOf(manual), own: wish.own === true, signal: wish.signal }) : null, own = mixes?.own ?? {};
     if (mixes) has.colours = mixes.colours;
