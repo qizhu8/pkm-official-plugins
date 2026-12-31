@@ -9,7 +9,7 @@ use crate::core::hands::{sends, End, May};
 use crate::core::ink::Picture;
 use crate::core::paint::{self, of_screen, Click, Painting, Studio, Tools};
 use crate::core::report::{self, lock};
-use crate::core::{easel::Ink, now_ms, paper, Desktop, Point, Rect};
+use crate::core::{easel::Ink, now_ms, paper, parts, Desktop, Point, Rect};
 use crate::Shared;
 use base64::Engine;
 use serde_json::{json, Value};
@@ -145,6 +145,23 @@ pub fn canvas(shared: &Shared, p: &Value) -> Result<Value, String> {
     Ok(json!({ "used": other * 4000 / (r.width * r.height).max(1) as usize, "canvas": [front.rect.x + r.x, front.rect.y + r.y, r.width, r.height], "colour": colour, "window": front.id, "app": info.app, "at": [front.rect.x, front.rect.y, front.rect.width, front.rect.height] }))
 }
 
+/// `{windows: [ids]}`: side by side, without a gap and without one over another (core/parts.rs).
+pub fn tile(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let ids: Vec<isize> = p["windows"].as_array().into_iter().flatten().filter_map(|w| w.as_i64().map(|w| w as isize)).collect();
+    parts::tile(lock(&shared.desktop).as_mut(), &ids)
+}
+/// `{window}`: its paper and its colours, wherever it stands.
+pub fn sheet(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let id = p["window"].as_i64().ok_or("which window?")? as isize;
+    let mut desktop = lock(&shared.desktop);
+    let at = desktop.placed(id).ok_or("this window is gone")?.rect;
+    let b = desktop.capture(at)?;
+    let (r, colour) = paper::find(&b).ok_or("no paper is seen in this window")?;
+    let all = paper::palette(&b, r);
+    Ok(json!({ "window": id, "canvas": [at.x + r.x, at.y + r.y, r.width, r.height], "colour": colour, "at": [at.x, at.y, at.width, at.height],
+        "colours": all.iter().map(|(rgb, r)| { let m = r.center(); json!({ "rgb": rgb, "clicks": [[at.x + m.x, at.y + m.y]] }) }).collect::<Vec<_>>() }))
+}
+
 /// Where the paper is after the window rearranged itself, by what was drawn on it already.
 pub fn again(shared: &Shared) -> Result<Value, String> {
     let (c, by) = moved(shared)?;
@@ -219,7 +236,7 @@ impl Studio for Known {
     }
 }
 
-/// `{picture, canvas, way, seconds, tools, goesOn?}`; a pen without a width is measured first: on a thread of its own; the user can take the mouse at any moment. `goesOn`: what is there stays, and only
+/// `{picture, canvas, way, seconds, tools, goesOn?, parts?}` (`parts`: core/parts.rs, instead of one way for all of it); a pen without a width is measured first: on a thread of its own; the user can take the mouse at any moment. `goesOn`: what is there stays, and only
 /// what is still missing is drawn.
 pub fn draw(shared: Arc<Shared>, id: Value, p: Value) {
     if !lock(&shared.session).active || shared.busy.swap(true, Ordering::SeqCst) {
@@ -252,16 +269,33 @@ fn draws(shared: &Shared, p: &Value) -> Result<Value, String> {
     { let mut p = lock(&shared.pictures); (p.stop, p.drawing) = (false, true); }
     let mut desktop = lock(&shared.desktop);
     let way = p["way"].as_str().unwrap_or("dots");
+    let parts: Vec<_> = p["parts"].as_array().into_iter().flatten().filter_map(|v| {
+        let mut part = parts::Part::read(v, p["seconds"].as_u64().unwrap_or(30))?;
+        // In a window of its own, with the tools of that window.
+        if let (Some(window), Some(paper)) = (v["window"].as_i64(), rect(&v["canvas"])) { part.sheet = Some(parts::Sheet { window: window as isize, at: fitted(&pic, paper), tools: Known::read(&v["tools"]).ok()?.0 }); }
+        Some(part)
+    }).collect();
+    if !parts.is_empty() {
+        let act = |d: &mut dyn Desktop, a: &[Value], pace: Pace| sends(d, a, pace, &may, &shared.interrupt, &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), &Shared::exactly);
+        let room = parts::Room { act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at };
+        let done = studio.has().ok_or(End::Broken("which tools does this program have?".into())).and_then(|has| parts::draws(desktop.as_mut(), &room, &has, &pic, &parts, p["goesOn"] == true, &|_, v| shared.emit(json!({ "event": "part", "of": v }))));
+        let seen = desktop.capture(at).ok().map(|b| of_screen(&b));
+        drop(desktop);
+        return ends(shared, done, seen, at, canvas);
+    }
     let window = desktop.front().map(|f| (f.id, f.rect));
-    let mut painting = Painting { desktop: desktop.as_mut(), act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at, last: None };
+    let mut painting = Painting { desktop: crate::core::paint::Lent::Own(desktop.as_mut()), act: &act, sleep: &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), now: &now_ms, seed: p["seed"].as_u64().unwrap_or(1), at, last: None, inside: false, among: Vec::new() };
     let done = painting.draw(&mut studio, way, &pic, p["seconds"].as_u64().unwrap_or(30).clamp(5, 3600), p["goesOn"] == true);
     // Stopped between two looks more is on the paper than at the last one: by an old look it would seem to have moved.
-    if matches!(done, Err(End::Stopped)) && painting.last.is_some() && painting.desktop.front().map(|f| (f.id, f.rect)) == window {
+    if matches!(done, Err(End::Stopped)) && painting.last.is_some() && painting.desktop.with(|d| d.front()).map(|f| (f.id, f.rect)) == window {
         let _ = painting.paper();
     }
     let last = painting.last.take();
     if let Some(t) = studio.1 { lock(&shared.pictures).takes = Some((canvas, t)); }
     drop(desktop);
+    ends(shared, done, last, at, canvas)
+}
+fn ends(shared: &Shared, done: Result<Value, End>, last: Option<Pic>, at: Rect, canvas: Rect) -> Result<Value, String> {
     let asked = { let mut p = lock(&shared.pictures); p.drawing = false; std::mem::take(&mut p.stop) };
     if asked && shared.interrupt.get() == Stop::Pause {
         shared.interrupt.clear();

@@ -124,6 +124,7 @@ PKM.i18n.register("de", {
   "dc.hands.w.dots": "Als Punkte",
   "dc.hands.w.outlines": "Umrisse, dann gefüllt",
   "dc.hands.w.sketch": "Bleistiftskizze",
+  "dc.hands.w.close": "So ähnlich wie möglich",
   "dc.hands.result": "Ergebnis",
   "dc.jobs.text": "Nach einer Tabellenaufgabe merkt sich PKM, wie eine Zeile erledigt wird: die Namen der Schritte, Schaltflächen und Felder, nie Ihre Tabelle. Die nächste Tabelle dieser Art braucht dann kein Modell. Das bleibt nur auf diesem Computer.",
   "dc.jobs.step": "{step}: {sign}",
