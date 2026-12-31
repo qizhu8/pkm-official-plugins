@@ -4,7 +4,7 @@
  * the closer look: that is no failure.
  */
 import type { Named, Paper } from "./names.js";
-import { Halt, Interrupted, mayPress, type Plan, type Stage, type Thing } from "./trial.js";
+import { byInterface, Halt, Interrupted, mayPress, type Plan, type Stage, type Thing } from "./trial.js";
 import { agrees, formula, INPUTS, PAIR, type Read, shown } from "./value.js";
 
 /** What one control did. */
@@ -75,7 +75,7 @@ export class Sweep {
     return "number";
   }
   /** Pressed by the program's own interface: no way for the mouse, and nothing lies over it. */
-  private press(t: Thing): Record<string, unknown> { return this.byHand > 2 ? { type: "click", x: t.at[0], y: t.at[1], space: "screen", verify: { name: t.name, role: t.role, ...(t.id ? { id: t.id } : {}) } } : { type: "press_element", x: t.at[0], y: t.at[1], space: "screen", role: t.role, name: t.name, id: t.id ?? "", waitMs: 0 }; }
+  private press(t: Thing): Record<string, unknown> { return this.byHand > 2 ? { type: "click", x: t.at[0], y: t.at[1], space: "screen", verify: { name: t.name, role: t.role, ...(t.id ? { id: t.id } : {}) } } : byInterface(t); }
   private typed(text: string): Array<Record<string, unknown>> { return [{ type: "keypress", keys: ["ESC"] }, { type: "type", text }]; }
   private diff(was: Thing[], now: Thing[]) {
     const told: string[] = [], opened: string[] = [], old = new Map(was.map(t => [sign(t), t])), place = (t: Thing) => was.find(x => x.role === t.role && !now.some(y => sign(y) === sign(x)) && Math.abs(x.at[0] - t.at[0]) + Math.abs(x.at[1] - t.at[1]) < 6);
@@ -153,6 +153,7 @@ export class Sweep {
       this.say("not pressed", { of: t.name, why: (error as Error).message });
       hit.why = (error as Error).message; hit.none = true; dirty = true;
     }
+    if (!hit.why && !hit.none && this.byHand <= 2) this.stage.easy.add(t.k);
     if (dirty) await this.restore(t);
     hit.ms = Date.now() - from;
     this.hits.set(t.k, hit);
