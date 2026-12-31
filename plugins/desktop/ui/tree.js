@@ -78,9 +78,9 @@ const Tree = (() => {
       if (o.only && !ran(n) && !busy(n)) return;
       const can = its(n), on = can && isOpen(n), name = nameOf(n), pale = o.run && !ran(n) && !busy(n);
       const twist = el("span", { className: `dc-twist codicon${can ? ` codicon-chevron-${on ? "down" : "right"}` : ""}`, ariaHidden: "true" });
-      const own = large && o.care && !n.page && (n.kind === "fn" && !n.absent || n.kind === "area" && !n.id.endsWith("/#apart") && n.children.some(c => c.kind === "fn")), text = figure(n);
+      const own = large && o.care && !n.page && (n.kind === "fn" && !n.absent || n.kind === "area" && !n.id.endsWith("/#apart") && n.children.some(c => c.kind === "fn")), text = figure(n), whole = large && o.all && !o.live && !n.page && !n.apart && (n.kind === "fn" && !n.absent || n.kind === "area" && !/\/#(apart|seen|window|other)$/.test(n.id) && (n.children.length > 0 || n.also?.length > 0));
       const row = el("div", { className: `dc-node ${n.kind}${pale ? " pale" : ""}${o.current === n.id ? " active" : ""}${n.run?.state === "trying" ? " now" : ""}`, tabIndex: -1 }, twist, lead(n), el("span", { className: "dc-n", textContent: name, dir: "auto" }), bar(n), n.kind === "app" && n.done.of ? progress(n.done) : null, text ? el("span", { className: "dc-f pkm-muted", textContent: text }) : null, warns(n),
-        own ? el("span", { className: "dc-care-act" }, n.apart && !o.live && o.show ? act("record", "dc.learn.with", () => o.show(n)) : n.kind === "fn" && !o.live && o.learn ? act("play", "dc.tree.try", () => o.learn(n)) : null, act("comment", "dc.tree.care.add", () => { folds[key(n)] = true; o.edit(n); })) : null);
+        own || whole ? el("span", { className: "dc-care-act" }, whole ? act("type-hierarchy-sub", "dc.depth.all", () => o.all(n)) : null, ...(!own ? [] : [ n.apart && !o.live && o.show ? act("record", "dc.learn.with", () => o.show(n)) : n.kind === "fn" && !o.live && o.learn ? act("play", "dc.tree.try", () => o.learn(n)) : null, act("comment", "dc.tree.care.add", () => { folds[key(n)] = true; o.edit(n); })])) : null);
       Tip.set(row, large ? "" : name, hint(n));
       row.style.setProperty("--d", d);
       row.dataset.key = n.id;

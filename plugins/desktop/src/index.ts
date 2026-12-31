@@ -13,6 +13,7 @@
  *
  * One task at a time (the desktop is one). The helper runs per task, in a kernel execution.
  */
+import { asDepth } from "./depth.js";
 import { definePlugin, type CallInfo, type PkmEvent, type PluginContext } from "@pkm/sdk";
 import { checkParamsV2, type ActionV2 } from "@pkm/sdk/contracts/computer-v2";
 import { appNames } from "./apps.js";
@@ -82,6 +83,7 @@ import { readWays, type Way as Given } from "./ways.js";
 export { byNames, readWays, toolsFor, wayLine } from "./ways.js";
 export { mayKey, mayPress, wanted } from "./trial.js";
 export { askable, forgetOpen, hide, hideOpen, mask, masked as maskAll, veiled } from "./mask.js";
+export { asDepth, Depth, families, further, rootsOf, seenBefore } from "./depth.js";
 export { cover, levels, nextOf, usable } from "./cover.js";
 export { Reading } from "./expect.js";
 export { judge } from "./judge.js";
@@ -558,7 +560,7 @@ export function createPlugin(options: Options = {}) {
   const keepLearning = (session: Session, now: boolean) => { if (now || Date.now() - learnSaved > 5000) { learnSaved = Date.now(); void keepLearned(ctx, session).catch(e => ctx.log.warn(`the learning run is not kept: ${(e as Error).message}`)); } };
   async function learnProgram(args: any): Promise<{ taskId: string; attempt: string }> {
     const limit = Number(args?.limit), mode: Mode = args?.mode === "with" ? "with" : "own";
-    const look = args?.look === true, want = Array.isArray(args?.want) ? args.want.map(String).slice(0, 20) as string[] : [];
+    const look = args?.look === true, want = Array.isArray(args?.want) ? args.want.map(String).slice(0, 20) as string[] : [], under = args?.under && (args.under.area || args.under.fn) ? { ...(args.under.fn ? { fn: clean(args.under.fn, 200) } : { area: clean(args.under.area, 200) }), name: clean(args.under.name, 120) } : undefined;
     if (!look && !(Number.isInteger(limit) && limit >= 1 && limit <= 1_000_000)) throw new Error("limit: a whole number of credits, 1 or more");
     if (!modes().includes(mode)) throw new Error("this way of learning is not there yet");
     const s = await settings(), choice = options.model ? await options.model(ctx, s.model) : chooseModel(await modelSources(ctx), s.model), program = await chosenBy(args), file = program.exe.toLowerCase(), app = program.book ? `${program.book}.exe` : file, title = program.names?.[0] ?? program.name;
@@ -566,7 +568,7 @@ export function createPlugin(options: Options = {}) {
     const task = await open({ goal: fill(look ? words(lang).learnLook : words(lang).learnGoal, { app: title, limit }), apps: [file], hands: true }, s, choice.label, undefined, false, undefined, undefined, program);
     if (app !== file) task.opens = { [app]: file };
     if (args?.over === true) await restart(ctx, app);
-    const mine = learning = new Explorer(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, title, limit: look ? 0 : limit * 1e9, mode, about: clean(args?.about, 300), want, look, ...(options.timing?.quick === false ? { sweep: false } : {}), ...(options.timing?.waitMs ? { waitMs: options.timing.waitMs } : {}) }, () => {
+    const mine = learning = new Explorer(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, title, limit: look ? 0 : limit * 1e9, mode, about: clean(args?.about, 300), want, look, depth: asDepth(args?.depth), ...(under ? { under } : {}), ...(options.timing?.quick === false ? { sweep: false } : {}), ...(options.timing?.waitMs ? { waitMs: options.timing.waitMs } : {}) }, () => {
       keepLearning(mine.session, !!mine.session.endedAt);
       void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
     });
@@ -1504,7 +1506,7 @@ export { filled, shownAs, worked } from "./sums.js";
 export { nameFor, recipeOf } from "./keep.js";
 export { clauses, fitting, runHis } from "./his.js";
 export { counts, Trail } from "./trail.js";
-export { stepsOf as trailSteps, summary, withHow } from "./bar.js";
+export { doingLine, stepsOf as trailSteps, summary, withHow } from "./bar.js";
 export { Doer, rowIn, stepsOf, treeOfSteps } from "./doer.js";
 export { listedIn } from "./list.js";
 export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";
@@ -1518,6 +1520,6 @@ export { doubtful, drifted, wroteIt } from "./evidence.js";
 export { answeredBy, bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";
 export { add, callUsage, estimateInput, pictureTokens, head, used } from "./usage.js";
 export { grantCard } from "./desktop.js";
-export { overlayLabels } from "./text.js";
+export { overlayLabels, words as textOf } from "./text.js";
 export { NextTasks, Refused } from "./who.js";
 export { NO_OTHER, ordinary as ordinaryTask } from "./auto.js";

@@ -21,9 +21,11 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   await page.evaluate(() => { window.programs = m => m === "programs.find" ? { programs: [{ id: "p!App", name: "Paint", exe: "mspaint.exe" }], more: 0 } : { data: null }; });
   await view.locator("#learn-app").fill("Paint"); await view.locator("#which-0.on").waitFor(); await view.locator("#learn-app").press("Enter");
   await view.locator("#learn-limit").fill("250");
+  assert.deepEqual([await view.locator("#learn-depth").inputValue(), await view.locator("#learn-depth option").allTextContents()], ["3", en ? ["3 levels", "5 levels", "All levels"] : ["3 层", "5 层", "全部"]]);
+  await view.locator("#learn-depth").selectOption("5");
   await page.evaluate(([a, b, c]) => { window.trees = [a]; window.tries = b; window.runsOf = c; }, [tree(PAINT), list(RUN), one(RUN, PAINT)]);
   await view.locator("#learn-own").click();
-  assert.match((await e.calls("learn\\.start", 1))[0], /"program":\{"id":"p!App"\},"limit":250,"mode":"own"/);
+  assert.match((await e.calls("learn\\.start", 1))[0], /"program":\{"id":"p!App"\},"limit":250,"mode":"own","depth":5/);
   await page.evaluate(r => { learn.session = r; event("desktop.learn.changed"); }, RUN);
   await app.locator(".dc-node.now").waitFor();
   await view.locator("#learn-app").waitFor({ state: "hidden" });
@@ -58,12 +60,33 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   const cover = { used: 24, of: 45, tried: 24, left: [], levels: [] }, done = { ...RUN, state: "done", endedAt: AT + 40_000, before: 9, fresh: 1, cover, example: { en: "12 × 34 =", zh: "算 12 × 34" } }, names = ["Plus", "Minus", "Multiply", "Divide", "Percent", "Square root", "Clear", "Backspace", "Memory", "Reciprocal"];
   await page.evaluate(([b, c]) => { window.tries = b; window.runsOf = c; event("desktop.learn.changed"); }, [list({ ...RUN, cover }), one({ ...RUN, cover }, PAINT)]);
   await app.getByText(en ? "24 of 45 buttons used" : "45 个按钮用过 24 个").waitFor();
+  // The level it is at, before the figure.
+  await page.evaluate(([b, c]) => { window.tries = b; window.runsOf = c; event("desktop.learn.changed"); }, (r => [list(r), one(r, PAINT)])({ ...RUN, cover, depth: { of: 3, at: 2 } }));
+  await app.getByText(en ? "Level 2 of 3 · 24 of 45 buttons used" : "第 2 / 3 层 · 45 个按钮用过 24 个").waitFor();
+  await e.picture("depth-1-runs"); await e.fits();
   const over1 = one(done, PAINT); over1["learn:s"].can = names.map(n => ({ name: n, zh: `${n}（中）` }));
   await page.evaluate(([b, c]) => { window.tries = b; window.runsOf = c; event("desktop.learn.changed"); }, [list(done), over1]);
   await app.locator(".dc-can").waitFor();
   assert.equal(await app.locator(".dc-state").innerText(), en ? "+1 · now 10 · 21 buttons not tried yet" : "+1 · 现在会 10 个 · 还有 21 个按钮没试");
   assert.match(await app.locator(".dc-can").innerText(), en ? /^Can: Plus, Minus, .*Backspace and 2 more$/ : /^会： Plus（中）、.*等 10 个$/);
   await e.picture("learn-2-done"); await e.fits();
+  // Through with three levels: one line whether there is more below, and one button to go there.
+  await page.evaluate(([b, c, n]) => { c["learn:s"].can = n; window.tries = b; window.runsOf = c; event("desktop.learn.changed"); }, [list(done), one({ ...done, depth: { of: 3, at: 3, deeper: 7, next: 5, closed: ["Fonts"] } }, PAINT), over1["learn:s"].can]);
+  await app.getByText(en ? "3 levels are learned. 7 more things open below." : "3 层学完了，下面还有 7 处可以打开。").hover();
+  assert.match(await view.locator("[role=tooltip]").innerText(), /10.*Fonts/);
+  await e.picture("depth-2-deeper"); await e.fits();
+  await page.evaluate(() => { window.started = { attempt: "learn:s" }; });
+  await app.getByRole("button", { name: en ? "Go deeper" : "继续往下学" }).click();
+  assert.match((await e.calls("learn\\.start", 2))[1], /"depth":5/);
+  await page.evaluate(([b, c, n]) => { c["learn:s"].can = n; window.tries = b; window.runsOf = c; event("desktop.learn.changed"); }, [list(done), one({ ...done, depth: { of: 0, at: 6, deeper: 0 } }, PAINT), over1["learn:s"].can]);
+  await app.getByText(en ? "Nothing opens deeper than this." : "下面没有更深的了。").waitFor();
+  assert.equal(await app.getByRole("button", { name: en ? "Go deeper" : "继续往下学" }).count(), 0);
+  // A branch, from its line in the tree.
+  const area = app.locator(".dc-node.area", { hasText: en ? "Tools" : "Tools" }).first();
+  await area.hover();
+  await e.picture("depth-3-branch");
+  await area.getByRole("button", { name: en ? "Learn all of this" : "把这里全部学完" }).click();
+  assert.match((await e.calls("learn\\.start", 3))[2], /"under":\{"area":"tools","name":"Tools"\}/);
   await app.getByRole("button", { name: en ? "Try it: 12 × 34 =" : "试一下：算 12 × 34" }).click();
   assert.match((await e.calls("user\\.start", 1))[0], en ? /"goal":"12 × 34 =","app":"mspaint.exe","credits":20/ : /"goal":"算 12 × 34","app":"mspaint.exe"/);
   await e.tab("apps");
@@ -104,7 +127,7 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   assert.match(await app.innerText(), en ? /Also there: Bucket[\s\S]*Buttons found: 1/ : /还有： Bucket[\s\S]*找到 1 个按钮/);
   await line.hover();
   await line.getByRole("button", { name: en ? "Learn this one" : "只学这一个" }).click();
-  assert.match((await e.calls("learn\\.start", 2))[1], /"app":"Paint","limit":250,"mode":"own","want":\["tools\/draw-a-line"\]/);
+  assert.match((await e.calls("learn\\.start", 4))[3], /"app":"Paint","limit":250,"mode":"own","want":\["tools\/draw-a-line"\]/);
   await side();
   await view.locator('#known-pages [data-value="programs"]').click();
   await view.locator('#known-list [data-key="mspaint"]').click();
