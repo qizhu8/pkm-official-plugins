@@ -135,6 +135,8 @@ struct Session {
     allowed: Vec<String>,
     /// The task's app limit: the only programs it may use (empty: no limit).
     only: Vec<String>,
+    /// Programs in whose consoles the user lets this task type (core/console.rs).
+    consoles: Vec<String>,
     speed: Option<Speed>,
     /// What the overlay shows: `working`, `waiting`, `paused`, `confirm`, `handoff`.
     state: String,
@@ -1041,9 +1043,9 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
     }
     std::thread::spawn(move || {
         let reply = report::guard(|| {
-            let (blocked, allowed, only, active, paused) = {
+            let (blocked, allowed, only, consoles, active, paused) = {
                 let s = lock(&shared.session);
-                (s.blocked.clone(), s.allowed.clone(), s.only.clone(), s.active, s.paused)
+                (s.blocked.clone(), s.allowed.clone(), s.only.clone(), s.consoles.clone(), s.active, s.paused)
             };
             if !active {
                 return json!({ "status": "paused", "reason": "no session", "results": [] });
@@ -1081,7 +1083,7 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
                 let at = engine::point_of(&map, a).unwrap_or_default();
                 overlay.annotate(a["shape"].as_str().unwrap_or("circle"), at, a["text"].as_str().unwrap_or(""), a["ttlMs"].as_u64().unwrap_or(4000));
             }
-            let ctx = engine::Context { speed, pace: *lock(&shared.pace), pause: &Shared::exactly, blocked: &blocked, allowed: &allowed, only: &only, interrupt: &shared.interrupt, map, screens: &monitors, within,
+            let ctx = engine::Context { speed, pace: *lock(&shared.pace), pause: &Shared::exactly, blocked: &blocked, allowed: &allowed, only: &only, consoles: &consoles, interrupt: &shared.interrupt, map, screens: &monitors, within,
                 point: &|pt| overlay.point(Some(pt), None), on_drag: &|pt| overlay.drag(pt), on_act: &|act, ms| overlay.act(act, ms), on_target: &|r| overlay.target(r),
                 home, opening: &|app, before| { lock(&shared.workplace).0.opening(app, before); overlay.opening(true) },
                 kin: &|app| lock(&shared.session).only.push(app.into()),
@@ -1396,12 +1398,16 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
                 "source": SOURCE, "features": { "stream": false, "screens": true, "uiTree": true, "overlay": shared.backend == "win", "elementTargets": true, "speed": true } }))
         }
         "session.begin" if shared.show.on.load(Ordering::SeqCst) => Err("busy: the user shows PKM something".into()),
+        "console.allow" => {
+            let app = p["app"].as_str().filter(|a| !a.is_empty()).map(str::to_string);
+            app.ok_or_else(|| "which program?".to_string()).map(|a| { lock(&shared.session).consoles.push(a); json!({}) })
+        }
         "session.begin" => {
             let only = strings(&p["only"]);
             let limit = only.len();
             {
                 let mut s = lock(&shared.session);
-                *s = Session { active: true, paused: false, handed: false, blocked: strings(&p["blocked"]), allowed: strings(&p["allowed"]), only,
+                *s = Session { active: true, paused: false, handed: false, blocked: strings(&p["blocked"]), allowed: strings(&p["allowed"]), only, consoles: strings(&p["consoles"]),
                     speed: p["speed"].as_str().and_then(Speed::parse), continues: p["continues"] != false, elsewhere: false, asked: false, state: String::new(), labels: p["labels"].clone(),
                     title: p["title"].as_str().unwrap_or("").chars().take(120).collect() };
             }
@@ -1563,7 +1569,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             }
             drop(s);
             let window = desktop.front().map(|f| f.rect).unwrap_or_default();
-            Ok(json!({ "window": [window.x, window.y, window.width, window.height], "texts": desktop.texts().map(|all| all.into_iter().map(|t| json!({ "role": t.role, "name": t.name, "rect": [t.rect.x, t.rect.y, t.rect.width, t.rect.height], "text": t.text, "look": t.look })).collect::<Vec<_>>()) }))
+            Ok(json!({ "window": [window.x, window.y, window.width, window.height], "texts": desktop.texts().map(|all| all.into_iter().map(|t| json!({ "role": t.role, "name": t.name, "rect": [t.rect.x, t.rect.y, t.rect.width, t.rect.height], "text": t.text, "look": t.look, "fixed": t.fixed })).collect::<Vec<_>>()) }))
         })(),
         // Where the paper of the drawing program in front is, and the colours at places of the screen.
         "paper" => (|| {

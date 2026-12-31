@@ -1,0 +1,391 @@
+//! Three ways of drawing that are three styles at first sight. Dots: colours mixed by dots beside each other, so that from some distance there are more of them
+//! than the program has. Outlines: a poster, few even areas with smooth borders and a dark line around the forms. Sketch: light and dark by hatching that follows
+//! the form. What is drawn is planned for the colours and pens this program has; nothing here knows a program or a picture.
+
+use super::art::{self, areas, edges, lab, nearest, parts, simpler, smooth, Painter, Pic, Stroke};
+use super::easel::Rgb;
+
+fn linear(c: Rgb) -> [f32; 3] { c.map(|v| (v as f32 / 255.0).powf(2.2)) }
+fn shown(c: [f32; 3]) -> Rgb { c.map(|v| (v.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8) }
+fn light(c: [f32; 3]) -> f32 { c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722 }
+
+/// A dark or pale picture drawn with few colours drowns: its lightness over all that the paper has, the middle not too dark, its colours a little stronger.
+pub fn lit(pic: &Pic, strong: f32, half: f32) -> Pic {
+    let mut all: Vec<f32> = pic.px.iter().step_by((pic.px.len() / 8000).max(1)).map(|c| lab(*c)[0]).collect();
+    all.sort_by(f32::total_cmp);
+    let at = |p: f32| all[((all.len() - 1) as f32 * p) as usize];
+    let (low, high) = (at(0.01), at(0.99).max(at(0.01) + 0.2));
+    let middle = ((at(0.5) - low) / (high - low)).clamp(0.05, 0.95);
+    let bend = if middle < half { (half.ln() / middle.ln()).clamp(0.5, 1.0) } else { 1.0 };
+    let px = pic.px.iter().map(|c| {
+        let l = lab(*c)[0];
+        let to = ((l - low) / (high - low)).clamp(0.0, 1.0).powf(bend);
+        // Two thirds of the way: it stays the same picture.
+        let to = l + (to - l) * 0.7;
+        let y = |l: f32| if l > 0.08 { ((l + 0.16) / 1.16).powi(3) } else { l / 9.033 };
+        let (k, v) = ((y(to) / y(l).max(0.002)).min(6.0), linear(*c));
+        let g = light(v) * k;
+        shown(v.map(|v| g + (v * k - g) * strong))
+    }).collect();
+    Pic::new(pic.w, pic.h, px)
+}
+
+/// How far two colours are apart when the tint matters more than the lightness; a grey is no colour of something that has one.
+fn kin(want: [f32; 3], has: [f32; 3]) -> f32 {
+    let strong = |c: [f32; 3]| c[1].hypot(c[2]);
+    let (a, b) = (strong(want), strong(has));
+    let pale = if b < 0.06 && a > 0.05 { (a - 0.02).powi(2) * 6.0 } else { 0.0 };
+    (want[0] - has[0]).powi(2) * 0.9 + (want[1] - has[1]).powi(2) * 2.2 + (want[2] - has[2]).powi(2) * 1.6 + pale
+}
+
+/// In a dark place a dot whose colour is much stronger than the place itself is seen as a speck, however well it evens out.
+fn loud(place: [f32; 3], dot: [f32; 3]) -> f32 {
+    let more = (dot[1].hypot(dot[2]) - place[1].hypot(place[2]) - 0.05).max(0.0);
+    more * more * 6.0 * ((0.5 - place[0]) / 0.25).clamp(0.0, 1.0)
+}
+
+/// Where somebody looks first: skin, and what stands out from what is around it. 0 to 1 for each pixel.
+pub fn telling(pic: &Pic) -> Vec<f32> {
+    let labs: Vec<[f32; 3]> = pic.px.iter().map(|c| lab(*c)).collect();
+    let r = (pic.w.max(pic.h) / 60).max(2);
+    let skin: Vec<f32> = labs.iter().map(|c| { let (s, hue) = (c[1].hypot(c[2]), c[2].atan2(c[1]).to_degrees()); ((0.3..0.93).contains(&c[0]) && (0.08..0.5).contains(&s) && (18.0..78.0).contains(&hue)) as u8 as f32 }).collect();
+    let l: Vec<f32> = labs.iter().map(|c| c[0]).collect();
+    let (near, wide, skin) = (art::blur(&l, pic.w, pic.h, r), art::blur(&l, pic.w, pic.h, r * 6), art::blur(&skin, pic.w, pic.h, r));
+    let detail: Vec<f32> = art::blur(&l.iter().zip(&near).map(|(a, b)| (a - b).abs()).collect::<Vec<_>>(), pic.w, pic.h, r);
+    (0..l.len()).map(|k| (skin[k] * 0.9 * (detail[k] * 14.0).min(1.0) + (near[k] - wide[k]).abs() * 0.9 + detail[k] * 2.0).clamp(0.0, 1.0)).collect()
+}
+
+/// The colour of every dot: what one of them is off is given on to its neighbours.
+fn mixed(pic: &Pic, palette: &[Rgb]) -> Vec<usize> {
+    let (w, h) = (pic.w, pic.h);
+    let (has, light): (Vec<[f32; 3]>, Vec<[f32; 3]>) = (palette.iter().map(|c| lab(*c)).collect(), palette.iter().map(|c| linear(*c)).collect());
+    let mut off = vec![[0f32; 3]; w * h];
+    let mut out = vec![0; w * h];
+    for y in 0..h {
+        for i in 0..w {
+            // One row to the right, the next one to the left: else it draws worms.
+            let (x, on) = if y % 2 == 0 { (i, 1i32) } else { (w - 1 - i, -1) };
+            let k = y * w + x;
+            let own = linear(pic.px[k]);
+            let want = [0, 1, 2].map(|c| (own[c] + off[k][c].clamp(-0.35, 0.35)).clamp(0.0, 1.0));
+            let l = lab(shown(want));
+            // Not one that has nothing to do with this place, however well it would even out.
+            let near = lab(pic.px[k]);
+            let c = (0..palette.len()).min_by(|a, b| {
+                let d = |i: usize| { let far = |p: [f32; 3], q: [f32; 3]| (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) * 1.3 + (p[2] - q[2]).powi(2) * 1.3; // A green dot in brown evens out, too, and is seen as a speck: another tint costs more than another lightness.
+                    let tint = { let (p, q) = (near[1].hypot(near[2]), has[i][1].hypot(has[i][2])); let same = if p > 0.02 && q > 0.02 { (near[1] * has[i][1] + near[2] * has[i][2]) / (p * q) } else { 1.0 }; (1.0 - same) * q * 0.55 };
+                    far(l, has[i]) + far(near, has[i]) * 0.12 + tint * tint + loud(near, has[i]) };
+                d(*a).total_cmp(&d(*b))
+            }).unwrap_or(0);
+            out[k] = c;
+            let rest = [0, 1, 2].map(|i| want[i] - light[c][i]);
+            for (dx, dy, part) in [(on, 0, 7.0), (-on, 1, 3.0), (0, 1, 5.0), (on, 1, 1.0)] {
+                let (nx, ny) = (x as i32 + dx, y + dy as usize);
+                if nx >= 0 && (nx as usize) < w && ny < h { for c in 0..3 { off[ny * w + nx as usize][c] += rest[c] * part / 16.0; } }
+            }
+        }
+    }
+    out
+}
+
+/// Dots of one size beside each other, each in one colour of this program.
+pub struct Dots { pub pen: usize, w: usize, h: usize, cell: f64, is: Vec<usize>, first: Vec<f32> }
+/// With the finest pens for which there is time (`most` movements), the larger ones first: all of the paper has its dots then, however early it ends, and finer
+/// ones come over them, first where somebody looks first.
+pub fn dots(lit: &Pic, painter: &Painter, most: usize) -> Vec<Dots> {
+    let side = lit.w.min(lit.h) as i32;
+    let mut order: Vec<usize> = (0..painter.pens.len()).filter(|i| painter.pens[*i] >= 2 && painter.pens[*i] <= (side / 40).max(6)).collect();
+    order.sort_by_key(|i| std::cmp::Reverse(painter.pens[*i]));
+    let mut out: Vec<Dots> = Vec::new();
+    let mut left = most as f64;
+    for pen in order {
+        let cell = painter.pens[pen] as f64 * 0.95;
+        let (w, h) = (((lit.w as f64 / cell) as usize).max(1), ((lit.h as f64 / cell) as usize).max(1));
+        // About half of them have their colour from what lies under them.
+        let cost = (w * h) as f64 * 1.7;
+        // All of them, or at least those where it matters.
+        if !out.is_empty() && cost * 0.35 > left { break; }
+        // A larger one that leaves no time for the next is left out.
+        left -= cost;
+        let small = lit.scaled(w, h);
+        out.push(Dots { pen, is: mixed(&small, &painter.palette), first: telling(&small), w, h, cell });
+    }
+    // Two sizes are enough: the rest is time for the finer ones.
+    if out.len() > 2 { out.drain(..out.len() - 2); }
+    out
+}
+impl Dots {
+    /// Those that are not there yet, by what is seen: colour after colour, in each those first where somebody looks first.
+    pub fn strokes(&self, pic: &Pic, palette: &[Rgb], seen: &Pic) -> Vec<Stroke> {
+        let mut all: Vec<(usize, bool, Stroke)> = Vec::new();
+        for y in 0..self.h { for x in 0..self.w {
+            let (k, at) = (y * self.w + x, (((x as f64 + 0.5) * self.cell) as i32, ((y as f64 + 0.5) * self.cell) as i32));
+            let at = (at.0.min(pic.w as i32 - 1), at.1.min(pic.h as i32 - 1));
+            let c = self.is[k];
+            if seen.px[at.1 as usize * seen.w + at.0 as usize].iter().zip(palette[c]).all(|(a, b)| a.abs_diff(b) <= 24) { continue; }
+            all.push((c, self.first[k] <= 0.2, Stroke { colour: c, pen: Some(self.pen), points: vec![at] }));
+        } }
+        all.sort_by_key(|a| (a.1, a.0, a.2.points[0].1, a.2.points[0].0));
+        all.into_iter().map(|a| a.2).collect()
+    }
+}
+
+/// The map of what is still wrong, turned into strokes: seen from some distance (`seen` against `want`, both a little blurred), a dot goes where it makes
+/// the most of it right, in the colour that does it, first where somebody looks first. So more time always makes it better. It ends after `most` movements
+/// or where no dot helps any more.
+pub fn better(want: &Pic, seen: &Pic, palette: &[Rgb], pens: &[i32], most: usize) -> Vec<Stroke> {
+    let (w, h) = (want.w, want.h);
+    let fit: Vec<usize> = { let mut all: Vec<usize> = (0..pens.len()).filter(|i| pens[*i] >= 2 && pens[*i] as usize <= (w.min(h) / 40).max(6)).collect(); all.sort_by_key(|i| pens[*i]); all.truncate(2); all };
+    let Some(thin) = fit.first().map(|i| pens[*i]) else { return Vec::new() };
+    let far = ((w.max(h) as f32 / 320.0).round() as usize).max(1);
+    let twice = |v: &[f32]| art::blur(&art::blur(v, w, h, far), w, h, far);
+    let (has, tints): (Vec<[f32; 3]>, Vec<[f32; 3]>) = palette.iter().map(|c| (linear(*c), lab(*c))).unzip();
+    let goal: Vec<[f32; 3]> = want.px.iter().map(|c| linear(*c)).collect();
+    // In the dark a small difference is seen, too.
+    let weight: Vec<f32> = telling(want).iter().zip(&goal).map(|(t, c)| (0.35 + t) * (light(*c) + 0.03).powf(-1.0)).collect();
+    const TINT: [f32; 3] = [0.8, 1.3, 0.9];
+    let mut on = seen.clone();
+    let mut out: Vec<Stroke> = Vec::new();
+    let mut spent = 0;
+    // How much of a dot stays in its own place after the blur.
+    let stays: Vec<f32> = fit.iter().map(|p| { let n = 8 * far + pens[*p] as usize * 2 + 3; let mut v = Pic::new(n, n, vec![[0; 3]; n * n]); draws(&mut v, &[[255; 3]], pens, &[Stroke { colour: 0, pen: Some(*p), points: vec![(n as i32 / 2, n as i32 / 2)] }]); let v: Vec<f32> = v.px.iter().map(|c| c[0] as f32 / 255.0).collect(); let b = art::blur(&art::blur(&v, n, n, far), n, n, far); b.iter().zip(&v).map(|(a, b)| a * b).sum::<f32>() / v.iter().sum::<f32>() }).collect();
+    for _ in 0..10 {
+        let is: Vec<[f32; 3]> = on.px.iter().map(|c| linear(*c)).collect();
+        let part = |c: usize| twice(&(0..w * h).map(|k| is[k][c] - goal[k][c]).collect::<Vec<_>>());
+        let off = [part(0), part(1), part(2)];
+        let mut all: Vec<(f32, usize, usize, i32, i32)> = Vec::new();
+        for (n, pen) in fit.iter().enumerate() {
+            let p = pens[*pen];
+            let (step, r) = ((p / 2).max(1), p / 2);
+            for y in (r..h as i32 - r).step_by(step as usize) { for x in (r..w as i32 - r).step_by(step as usize) {
+                let (mut e, mut m, mut g, mut many) = ([0f32; 3], [0f32; 3], [0f32; 3], 0f32);
+                for v in y - r..=y + r { for u in x - r..=x + r { if (u - x).pow(2) + (v - y).pow(2) <= r * r + 1 { let k = v as usize * w + u as usize; for c in 0..3 { e[c] += off[c][k]; m[c] += is[k][c]; g[c] += goal[k][c]; } many += 1.0; } } }
+                let place = lab(shown(g.map(|v| v / many)));
+                let win = |i: usize| (0..3).map(|c| { let (e, m, g, d) = (e[c] / many, m[c] / many, g[c] / many, has[i][c] - m[c] / many); -TINT[c] * (2.0 * e * d + stays[n] * d * d + 0.10 * ((has[i][c] - g).powi(2) - (m - g).powi(2))) }).sum::<f32>() - loud(place, tints[i]) * 0.06;
+                let (i, won) = (0..palette.len()).map(|i| (i, win(i))).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0, 0.0));
+                let won = won * many * weight[y as usize * w + x as usize];
+                if won > 0.004 * (thin * thin) as f32 { all.push((won, *pen, i, x, y)); }
+            } }
+        }
+        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // Those near each other change each other's place: only the best of them, then it is looked at again.
+        let mut taken = vec![false; w * h];
+        let mut round: Vec<Stroke> = Vec::new();
+        for (_, pen, colour, x, y) in all {
+            if spent + round.len() * 3 > most { break; }
+            if taken[y as usize * w + x as usize] { continue; }
+            let r = (pens[pen] + 1).max(far as i32 * 2);
+            for v in (y - r).max(0)..(y + r).min(h as i32) { for u in (x - r).max(0)..(x + r).min(w as i32) { taken[v as usize * w + u as usize] = true; } }
+            round.push(Stroke { colour, pen: Some(pen), points: vec![(x, y)] });
+        }
+        if round.len() < 12 { break; }
+        round.sort_by_key(|s| (s.pen, s.colour, s.points[0].1, s.points[0].0));
+        draws(&mut on, palette, pens, &round);
+        spent += art::cost(&round);
+        out.extend(round);
+        if spent >= most { break; }
+    }
+    out
+}
+
+/// Few even areas: which colour each pixel has.
+pub struct Poster { pub flat: Pic, is: Vec<usize>, lit: Pic }
+pub fn poster(lit: &Pic, palette: &[Rgb], most: usize) -> Poster {
+    let (w, h) = (lit.w, lit.h);
+    let calm = lit.blurred(1).blurred(1);
+    let has: Vec<[f32; 3]> = palette.iter().map(|c| lab(*c)).collect();
+    let small = calm.scaled((w / 3).max(8), (h / 3).max(8));
+    let wants: Vec<[f32; 3]> = small.px.iter().map(|c| lab(*c)).collect();
+    let weight = telling(&small);
+    // Those with which all of it is off the least, one after the other.
+    let mut few: Vec<usize> = Vec::new();
+    let mut off = vec![f32::MAX; wants.len()];
+    while few.len() < most.min(palette.len()) {
+        let best = (0..palette.len()).filter(|i| !few.contains(i)).map(|i| (i, wants.iter().zip(&off).zip(&weight).map(|((c, o), s)| kin(*c, has[i]).min(*o).min(2.0) * (0.6 + s)).sum::<f32>())).min_by(|a, b| a.1.total_cmp(&b.1));
+        let (Some((i, sum)), had) = (best, off.iter().zip(&weight).map(|(o, s)| o.min(2.0) * (0.6 + s)).sum::<f32>()) else { break };
+        if few.len() >= 5 && had - sum < had * 0.015 { break; }
+        few.push(i);
+        for (o, c) in off.iter_mut().zip(&wants) { *o = o.min(kin(*c, has[i])); }
+    }
+    let of = |c: Rgb| { let l = lab(c); few.iter().copied().min_by(|a, b| kin(l, has[*a]).total_cmp(&kin(l, has[*b]))).unwrap_or(0) };
+    let first: Vec<usize> = calm.px.iter().map(|c| of(*c)).collect();
+    // Smooth borders: each pixel as most of those around it; and no specks.
+    let mut is = first.clone();
+    let r = (w.max(h) as i32 / 260).max(2);
+    for _ in 0..2 {
+        let mut count: Vec<Vec<f32>> = Vec::new();
+        for c in &few { count.push(art::blur(&is.iter().map(|v| (v == c) as u8 as f32).collect::<Vec<_>>(), w, h, (r / 2).max(1) as usize)); }
+        is = (0..w * h).map(|k| few[(0..few.len()).max_by(|a, b| count[*a][k].total_cmp(&count[*b][k])).unwrap_or(0)]).collect();
+    }
+    let flat = |is: &[usize]| Pic::new(w, h, is.iter().map(|c| palette[*c]).collect());
+    // Where somebody looks first, as at a face, the form is in the small areas: less smoothed there, and much smaller ones stay.
+    let near = telling(&calm);
+    for k in 0..w * h { if near[k] > 0.3 { is[k] = first[k]; } }
+    let least = (w * h / 2200).max(12);
+    is = art::areas_by(&flat(&is), palette, least, &|k| if near[k] > 0.3 { 5.0 } else { 1.0 });
+    Poster { flat: flat(&is), is, lit: calm }
+}
+impl Poster {
+    /// The dark line around the forms: along the borders of the areas where the picture itself has an edge; each border once.
+    /// `pic`: the picture as it is; `most` movements are for the lines inside.
+    pub fn lines(&self, pic: &Pic, palette: &[Rgb], pens: &[i32], most: usize) -> Vec<Stroke> {
+        let (w, h) = (self.flat.w, self.flat.h);
+        let dark = (0..palette.len()).min_by(|a, b| lab(palette[*a])[0].total_cmp(&lab(palette[*b])[0])).unwrap_or(0);
+        let want = (w.max(h) as f32 / 260.0).clamp(1.6, 4.0);
+        let near = |p: f32| (0..pens.len()).min_by(|a, b| (pens[*a] as f32 - p).abs().total_cmp(&(pens[*b] as f32 - p).abs())).unwrap_or(0);
+        let (thin, thick) = (near(want), near(want * 1.7));
+        let labs: Vec<[f32; 3]> = self.lit.px.iter().map(|c| lab(*c)).collect();
+        let at = |x: i32, y: i32| labs[y.clamp(0, h as i32 - 1) as usize * w + x.clamp(0, w as i32 - 1) as usize];
+        let reach = (w.max(h) as i32 / 150).max(2);
+        // How different the picture is on both sides of a border.
+        let edge = |x: i32, y: i32| [(reach, 0), (0, reach), (reach, reach), (reach, -reach)].iter().map(|(dx, dy)| { let (a, b) = (at(x - dx, y - dy), at(x + dx, y + dy)); (a[0] - b[0]).abs() + (a[1] - b[1]).hypot(a[2] - b[2]) }).fold(0f32, f32::max);
+        let mut done = vec![false; w * h];
+        let mut out: Vec<(f32, Stroke)> = Vec::new();
+        for (_, line) in edges(&self.is, usize::MAX, w, h) {
+            // A border at the edge of the picture is none, nor one that has its line already.
+            let line: Vec<((i32, i32), f32)> = line.into_iter().map(|(x, y)| ((x, y), if x <= 1 || y <= 1 || x >= w as i32 - 2 || y >= h as i32 - 2 || done[y as usize * w + x as usize] { 0.0 } else { edge(x, y) })).collect();
+            let mut run: Vec<(i32, i32)> = Vec::new();
+            let mut sum = 0f32;
+            let mut ends = |run: &mut Vec<(i32, i32)>, sum: &mut f32| {
+                if run.len() as i32 > reach * 4 {
+                    let mean = *sum / run.len() as f32;
+                    for (x, y) in run.iter() { for (dx, dy) in (-2..=2).flat_map(|a| (-2..=2).map(move |b| (a, b))) { let (x, y) = (x + dx, y + dy); if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h { done[y as usize * w + x as usize] = true; } } }
+                    let points = simpler(&smooth(run), 0.8);
+                    out.push((mean * run.len() as f32, Stroke { colour: dark, pen: Some(if mean > 0.42 { thick } else { thin }), points }));
+                }
+                (*run, *sum) = (Vec::new(), 0.0);
+            };
+            for ((x, y), e) in line {
+                if e > 0.16 { run.push((x, y)); sum += e; } else { ends(&mut run, &mut sum); }
+            }
+            ends(&mut run, &mut sum);
+        }
+        // And the lines inside of the forms: eyes, hands, folds. They have no border between two areas.
+        let inner = art::sketch(pic, most);
+        for s in inner.strokes.into_iter().filter(|s| s.colour >= 2) {
+            let free = s.points.iter().filter(|p| !done[p.1 as usize * w + p.0 as usize]).count();
+            if free * 2 > s.points.len() { out.push((0.0, Stroke { colour: dark, pen: Some(near(want)), points: s.points })); }
+        }
+        out.sort_by(|a, b| b.0.total_cmp(&a.0));
+        out.into_iter().map(|o| o.1).collect()
+    }
+}
+
+/// As a hand would do it: round pens.
+pub fn draws(on: &mut Pic, palette: &[Rgb], pens: &[i32], all: &[Stroke]) {
+    for s in all {
+        let r = pens[s.pen.unwrap_or(0)] as f32 / 2.0;
+        let mut dot = |x: f32, y: f32| for v in (y - r).ceil() as i32..=(y + r) as i32 { for u in (x - r).ceil() as i32..=(x + r) as i32 { if u >= 0 && v >= 0 && (u as usize) < on.w && (v as usize) < on.h && (u as f32 - x).hypot(v as f32 - y) <= r + 0.1 { on.px[v as usize * on.w + u as usize] = palette[s.colour]; } } };
+        for q in s.points.windows(2).map(|q| (q[0], q[1])).chain((s.points.len() == 1).then(|| (s.points[0], s.points[0]))) {
+            let n = (q.1.0 - q.0.0).abs().max((q.1.1 - q.0.1).abs()).max(1);
+            for i in 0..=n { dot(q.0.0 as f32 + (q.1.0 - q.0.0) as f32 * i as f32 / n as f32, q.0.1 as f32 + (q.1.1 - q.0.1) as f32 * i as f32 / n as f32); }
+        }
+    }
+}
+/// The poster as it is meant to be: its areas with its lines on them. By that it is judged, not by the colours it leaves out on purpose.
+pub fn sheet(pic: &Pic, palette: &[Rgb], pens: &[i32], most: usize) -> Pic {
+    let p = poster(&lit(pic, 1.6, 0.45), palette, 12);
+    let mut on = p.flat.clone();
+    draws(&mut on, palette, pens, &p.lines(pic, palette, pens, most));
+    on
+}
+/// So many movements are for the lines inside of the forms, whatever time there is: how it is judged does not hang on it.
+pub const INNER: usize = 6000;
+
+/// In which of four directions the hatching runs at each place: along the form, across the way it gets lighter. Even over some distance.
+pub fn flow(g: &[f32], w: usize, h: usize, r: usize) -> Vec<u8> {
+    let at = |x: usize, y: usize| g[y * w + x];
+    let (mut a, mut b) = (vec![0f32; w * h], vec![0f32; w * h]);
+    for y in 1..h.saturating_sub(1) { for x in 1..w.saturating_sub(1) {
+        let (dx, dy) = (at(x + 1, y) - at(x - 1, y), at(x, y + 1) - at(x, y - 1));
+        (a[y * w + x], b[y * w + x]) = (dx * dx - dy * dy, 2.0 * dx * dy);
+    } }
+    let (a, b) = (art::blur(&a, w, h, r), art::blur(&b, w, h, r));
+    a.iter().zip(&b).map(|(a, b)| {
+        // Twice the angle in which it gets lighter; the hatching is across it.
+        let along = (b.atan2(*a) / 2.0).to_degrees() + 90.0;
+        ((along.rem_euclid(180.0) + 22.5) / 45.0) as u8 % 4
+    }).collect()
+}
+#[allow(dead_code)]
+pub fn specks(is: &[usize], w: usize, least: usize) -> usize { parts(is, w).1.iter().filter(|p| p.1 < least).count() }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PALETTE: [Rgb; 20] = [[0; 3], [127; 3], [136, 0, 21], [237, 28, 36], [255, 127, 39], [255, 242, 0], [34, 177, 76], [0, 162, 232], [63, 72, 204], [163, 73, 164], [255; 3], [195; 3], [185, 122, 87], [255, 174, 201], [255, 201, 14], [239, 228, 176], [181, 230, 29], [153, 217, 234], [112, 146, 190], [200, 191, 231]];
+    /// A dark room with a face and a red cloth in it.
+    fn scene() -> Pic {
+        let (w, h) = (240, 180);
+        Pic::new(w, h, (0..w * h).map(|k| { let (x, y) = ((k % w) as f32, (k / w) as f32); if (x - 120.0).hypot((y - 70.0) * 0.8) < 28.0 { let s = 1.0 - (x - 100.0) / 120.0; [(205.0 * s) as u8, (155.0 * s) as u8, (125.0 * s) as u8] } else if x > 150.0 && y < 70.0 { [150, 40, 38] } else { [44 + (x / 8.0) as u8, 36 + (x / 9.0) as u8, 30 + (x / 12.0) as u8] } }).collect())
+    }
+    fn mean(p: &Pic, x: usize, y: usize, r: usize) -> [f32; 3] { let mut s = [0f32; 3]; for v in y - r..y + r { for u in x - r..x + r { let l = linear(p.px[v * p.w + u]); for c in 0..3 { s[c] += l[c]; } } } lab(shown(s.map(|v| v / (4 * r * r) as f32))) }
+    fn far(a: [f32; 3], b: [f32; 3]) -> f32 { (a[0] - b[0]).hypot((a[1] - b[1]).hypot(a[2] - b[2])) }
+
+    #[test]
+    fn dots_of_twenty_colours_give_skin_and_red_from_some_distance() {
+        let pic = scene();
+        let is = mixed(&pic, &PALETTE);
+        let (dots, plain) = (Pic::new(pic.w, pic.h, is.iter().map(|c| PALETTE[*c]).collect()), Pic::new(pic.w, pic.h, pic.px.iter().map(|c| PALETTE[nearest(&PALETTE, *c)]).collect()));
+        for (x, y) in [(112, 70), (190, 30), (40, 140)] {
+            let (want, a, b) = (mean(&pic, x, y, 8), far(mean(&pic, x, y, 8), mean(&dots, x, y, 8)), far(mean(&pic, x, y, 8), mean(&plain, x, y, 8)));
+            assert!(a < 0.08 && a < b * 0.6, "{x},{y}: {want:?} {a} against {b}");
+        }
+    }
+    #[test]
+    fn a_poster_has_few_colours_no_specks_and_skin_is_not_grey() {
+        let pic = scene();
+        let p = poster(&lit(&pic, 1.5, 0.45), &PALETTE, 10);
+        let used: std::collections::HashSet<_> = p.is.iter().collect();
+        assert!(used.len() <= 10 && used.len() >= 3, "{used:?}");
+        assert_eq!(specks(&p.is, pic.w, 60), 0);
+        let face = lab(p.flat.px[70 * 240 + 112]);
+        assert!(face[1].hypot(face[2]) > 0.1, "{face:?}");
+        let lines = p.lines(&pic, &PALETTE, &[1, 3, 5, 9], 4000);
+        assert!(!lines.is_empty() && lines.iter().all(|l| l.colour == 0));
+    }
+    /// To look at, without a program: PIC=a.ppm OUT=folder SIZE=425x340 PENS=1,3,5,9 MOST=60000 cargo test --release styles_to_look_at -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn styles_to_look_at() {
+        let var = |k: &str, d: &str| std::env::var(k).unwrap_or(d.into());
+        let raw = std::fs::read(var("PIC", "")).unwrap();
+        let mut at = 0;
+        let mut word = || { while raw[at].is_ascii_whitespace() { at += 1 } let a = at; while !raw[at].is_ascii_whitespace() { at += 1 } String::from_utf8_lossy(&raw[a..at]).to_string() };
+        let (_, w, h, _) = (word(), word().parse::<usize>().unwrap(), word().parse::<usize>().unwrap(), word());
+        let pic = Pic::new(w, h, raw[at + 1..].chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect());
+        let pens: Vec<i32> = var("PENS", "1,3,5,9,19,32").split(',').map(|p| p.parse().unwrap()).collect();
+        let most: usize = var("MOST", "60000").parse().unwrap();
+        let palette: Vec<Rgb> = match std::env::var("PALETTE") { Ok(n) => art::palette(&pic, n.parse().unwrap()), _ => PALETTE.to_vec() };
+        let save = |name: &str, p: &Pic| std::fs::write(format!("{}/{name}.ppm", var("OUT", ".")), [format!("P6 {} {} 255\n", p.w, p.h).into_bytes(), p.px.as_flattened().to_vec()].concat()).unwrap();
+        let bright = lit(&pic, 1.25, 0.45);
+        let ground = bright.blurred(4);
+        let p = Painter::new(&ground, palette.clone(), Vec::new(), Some(pens.clone()));
+        let mut on = Pic::new(w, h, ground.px.iter().map(|c| palette[nearest(&palette, *c)]).collect());
+        for d in dots(&bright, &p, most) { let s = d.strokes(&pic, &palette, &on); println!("dots {} px: {} strokes", pens[d.pen], s.len()); draws(&mut on, &palette, &pens, &s); }
+        let off = |on: &Pic| pic.blurred(2).px.iter().zip(on.blurred(2).px).map(|(a, b)| { let (a, b) = (lab(*a), lab(b)); (a[0] - b[0]).hypot((a[1] - b[1]).hypot(a[2] - b[2])) as f64 }).sum::<f64>() / on.px.len() as f64 * 100.0;
+        println!("dots before: {:.0} like, off {:.1}", art::likeness(&pic, &on), off(&on));
+        for _ in 0..4 { let s = better(&bright, &on, &palette, &pens, var("MORE", "6000").parse().unwrap()); draws(&mut on, &palette, &pens, &s); println!("dots better: {} strokes {:.0} like, off {:.1}", s.len(), art::likeness(&pic, &on), off(&on)); }
+        println!("dots: {:.0} like", art::likeness(&pic, &on)); save("dots", &on);
+        let s = poster(&lit(&pic, 1.6, 0.45), &palette, 12);
+        let mut on = s.flat.clone();
+        let l = s.lines(&pic, &palette, &pens, INNER);
+        println!("outlines: {} lines, {} colours", l.len(), s.is.iter().collect::<std::collections::HashSet<_>>().len());
+        draws(&mut on, &palette, &pens, &l); save("outlines", &on);
+        let s = art::sketch(&pic, most);
+        let layers = art::hatching(&pic, &s, most.saturating_sub(art::cost(&s.strokes)), 7, 1, None);
+        let mut on = Pic::new(w, h, vec![[255; 3]; w * h]);
+        for all in [&layers, &s.strokes] { draws(&mut on, &s.palette, &s.pens, all); }
+        let (bright, lines) = art::sketch_likeness(&pic, &on);
+        println!("sketch: {} lines, {} hatched, cost {}, bright {bright:.0}, lines {lines:.0}", s.strokes.len(), layers.len(), art::cost(&layers) + art::cost(&s.strokes)); save("sketch", &on);
+    }
+    #[test]
+    fn a_dark_picture_gets_lighter_and_a_good_one_stays() {
+        let pic = scene();
+        let all = |p: &Pic| { let mut l: Vec<f32> = p.px.iter().map(|c| lab(*c)[0]).collect(); l.sort_by(f32::total_cmp); l[l.len() / 2] };
+        assert!(all(&lit(&pic, 1.1, 0.45)) > all(&pic) + 0.04);
+        let even = Pic::new(64, 64, (0..4096).map(|k| [(k % 64 * 4) as u8; 3]).collect());
+        assert!((all(&lit(&even, 1.1, 0.45)) - all(&even)).abs() < 0.05);
+    }
+}

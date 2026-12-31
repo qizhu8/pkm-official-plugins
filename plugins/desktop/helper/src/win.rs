@@ -1214,7 +1214,7 @@ impl Desktop for WinDesktop {
                 let text = text.filter(|t| t.encode_utf16().count() < MOST as usize);
                 // An attribute that differs within the text comes as an object, not as a value.
                 let look = range.and_then(|r| LOOKS.iter().map(|a| r.GetAttributeValue(*a).ok().and_then(|v| said(&v))).collect::<Option<Vec<_>>>()).map(|v| v.join("|"));
-                crate::core::Text { role: role_name(e.CurrentControlType().map(|t| t.0).unwrap_or(0)).into(), name: e.CurrentName().map(|n| n.to_string()).unwrap_or_default().chars().take(200).collect(), rect: e.CurrentBoundingRectangle().map(rect_of).unwrap_or_default(), text, look }
+                crate::core::Text { role: role_name(e.CurrentControlType().map(|t| t.0).unwrap_or(0)).into(), name: e.CurrentName().map(|n| n.to_string()).unwrap_or_default().chars().take(200).collect(), rect: e.CurrentBoundingRectangle().map(rect_of).unwrap_or_default(), text, look, fixed: e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok().and_then(|p| p.CurrentIsReadOnly().ok()).map(|r| r.as_bool()) }
             }).collect())
         }
     }
