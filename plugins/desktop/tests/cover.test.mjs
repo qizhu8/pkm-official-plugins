@@ -1,8 +1,8 @@
 // A run goes through the whole program, breadth first: what the window shows, then what one opening shows, and so on; nothing deep before its turn.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { cover, levels, nextOf, Reading, usable } from "../dist/index.js";
-import { key, learn } from "./support/learn.mjs";
+import { JUMPS, key, learn } from "./support/learn.mjs";
 import { skip } from "./support/session.mjs";
 
 const said = m => m.map(x => typeof x.content === "string" ? x.content : "").join("\n"), answer = functions => ({ text: JSON.stringify({ about: "x", example: { en: "Press Draw one", zh: "按 Draw one" }, functions }) });
@@ -10,9 +10,11 @@ const said = m => m.map(x => typeof x.content === "string" ? x.content : "").joi
 const wanted = m => [...(/pressed or set in at least one of them, the most used first:\n(.*)/.exec(said(m))?.[1] ?? "").matchAll(/(k\d+) "([^"]*)"/g)].map(x => ({ k: x[1], name: x[2] }));
 const usage = () => ({ inputTokens: 1000, outputTokens: 500, copilotNanoAiu: 1e8 });
 
+describe("a whole run", { concurrency: 3 }, () => {
 test("four levels and a deep shaft: level by level, each group in turns, the shaft not before its turn", { skip, timeout: 170_000 }, async t => {
   const plan = m => { const w = wanted(m); return answer((w.length ? w : [{ k: key(m, "Draw one"), name: "Draw one" }]).map(({ k, name }) => ({ name: `Use ${name}`, area: name.split(" ")[0], expect: "It says so.", steps: [{ press: k }], check: /^(Alpha|Beta|Gamma|Shaft \d+)$|more$/.test(name) ? { opens: `${name} one` } : { text: name } }))); };
-  const env = await learn(t, "Deep", Array(40).fill(plan), { scene: { deep: true }, limit: 100, usage, ms: 160_000 });
+  const env = await learn(t, "Deep", Array(40).fill(plan), { scene: { deep: true }, limit: 100, usage, ms: 160_000, more: JUMPS });
+  if (process.env.SHOW) console.log("TIME", JSON.stringify(env.s.time));
   assert.equal(env.s.state, "done", env.s.why);
   const { cover: c } = env.s, order = env.s.items.map(i => i.name.slice(4));
   assert.deepEqual([c.used, c.of, c.left], [c.of, c.of, []], JSON.stringify(c));
@@ -29,8 +31,9 @@ test("four levels and a deep shaft: level by level, each group in turns, the sha
 });
 
 test("the limit ends it in the middle; the next run goes on with what nobody used yet, and tries nothing twice", { skip, timeout: 120_000 }, async t => {
-  const tried = [], plan = m => answer((wanted(m).length ? wanted(m) : [{ k: key(m, "Draw one"), name: "Draw one" }]).map(({ k, name }) => ({ name: `Use ${name}`, area: "x", expect: "It says so.", steps: [{ press: k }], check: /^(Alpha|Beta|Gamma|Shaft \d+)$|more$/.test(name) ? { opens: `${name} one` } : { text: name } })));
-  const env = await learn(t, "Deep", Array(40).fill(plan), { scene: { deep: true }, limit: 1, usage: () => ({ inputTokens: 1, outputTokens: 1, copilotNanoAiu: 3e8 }), ms: 100_000 });
+  // The answers take a moment, so that questions asked side by side are on their way together: the limit counts them all.
+  const tried = [], plan = async m => { await new Promise(r => setTimeout(r, 150)); return answer((wanted(m).length ? wanted(m) : [{ k: key(m, "Draw one"), name: "Draw one" }]).map(({ k, name }) => ({ name: `Use ${name}`, area: "x", expect: "It says so.", steps: [{ press: k }], check: /^(Alpha|Beta|Gamma|Shaft \d+)$|more$/.test(name) ? { opens: `${name} one` } : { text: name } }))); };
+  const env = await learn(t, "Deep", Array(40).fill(plan), { scene: { deep: true }, limit: 1, usage: () => ({ inputTokens: 1, outputTokens: 1, copilotNanoAiu: 3e8 }), ms: 100_000, more: JUMPS });
   tried.push(...env.s.items.map(i => i.name));
   assert.deepEqual([env.s.state, env.s.why, env.s.calls], ["stopped", "limit", 3]);
   assert.ok(env.s.cover.used > 10 && env.s.cover.used < env.s.cover.of, JSON.stringify(env.s.cover));
@@ -52,11 +55,12 @@ test("his scientific Calculator: switches, modes, values without an end and pane
     ...(has("Standard Calculator") ? [["Switch to Standard", "Standard Calculator"], ["Open Currency Converter", "Currency Converter"]].map(([name, n]) => ({ name, area: "Modes", expect: "x", steps: press(m, n), check: { changes: k("Scientific Calculator mode") }, undo: press(m, "Scientific Calculator") })) : []),
     sum("Wrong", ["Two", "Plus", "Two", "Equals"], "5"),
   ]; };
-  const env = await learn(t, "Calculator", Array(30).fill(m => answer(all(m))), { scene: { calc: true, sci: true }, limit: 100, usage, ms: 160_000 });
+  const env = await learn(t, "Calculator", Array(30).fill(m => answer(all(m))), { scene: { calc: true, sci: true }, limit: 100, usage, ms: 160_000, more: JUMPS });
   assert.equal(env.s.state, "done", env.s.why);
   const ten = ["Insert pi", "Euler's number", "Factorial", "Absolute value", "Angle unit", "Scientific notation", "Inverse keys", "Show trigonometry", "Sine", "Switch to Standard", "Open Currency Converter"];
   assert.deepEqual(Object.fromEntries(ten.map(n => [n, env.of[n]])), Object.fromEntries(ten.map(n => [n, "proven"])), JSON.stringify(env.s.items.filter(i => i.state !== "proven").map(i => [i.name, i.saw, i.why])));
   assert.equal(env.of.Wrong, "partly");
+});
 });
 
 test("which controls count, their level, and what comes next", () => {

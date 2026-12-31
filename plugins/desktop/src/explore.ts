@@ -70,9 +70,19 @@ export class Explorer {
   /** He may change his mind while it runs; below what is spent already, it stops before the next function. */
   setLimit(nano: number) { this.session.limit = nano; this.note("limit", { credits: nano / NANO }); this.changed(); }
   /** The next call may cost as much as the dearest so far. */
-  private left() { return this.session.limit - this.session.spent > this.dearest; }
+  private left(more = 0) { return this.session.limit - this.session.spent - more * this.dearest > this.dearest; }
+  /** Calls whose price is not known yet. */
+  private readonly flying = new Set<Promise<unknown>>();
   private async think(messages: ChatMessage[], most: number, /** What has come so far. */ heard?: (text: string) => void, /** Naming and planning by a list: no long thinking before it. */ quick = false): Promise<string> {
+    // Side by side each would find the same money: one that may be too much waits for the price of those before it.
+    while (this.left() && !this.left(this.flying.size)) await Promise.race(this.flying);
     if (!this.left()) throw new Limit();
+    let landed = () => {};
+    const flight = new Promise<void>(done => { landed = done; });
+    this.flying.add(flight);
+    try { return await this.asked1(messages, most, heard, quick); } finally { this.flying.delete(flight); landed(); }
+  }
+  private async asked1(messages: ChatMessage[], most: number, heard: ((text: string) => void) | undefined, quick: boolean): Promise<string> {
     const stream = this.ctx.callStream<ChatResult>("pkm.model", "chat", { model: this.model.model, messages, tools: [], maxOutputTokens: most, ...(quick ? { reasoning: { effort: "low" as const } } : {}) }, { provider: this.model.provider, deadlineMs: 180_000 }), at = Date.now();
     const result = await this.task.timed("model", (async () => { for await (const c of readChatChunks(stream as AsyncIterable<Uint8Array>)) if (c.type === "text") heard?.(c.text); return stream.result; })());
     const u = callUsage(result, estimateInput(messages, []), false), cost = u.copilotNanoAiu ?? 0;
@@ -348,7 +358,9 @@ export class Explorer {
       this.note("group", { controls: use.map(c => c.name) });
       // In small companies side by side: the answer to a long question is waited for as long as it is.
       const parts = Array.from({ length: Math.ceil(use.length / 5) }, (_, i) => use.slice(i * 5, i * 5 + 5));
-      await Promise.all(parts.map(part => this.batch(line, forControls(s.title, all(), paper, part, { tools: tools(now), have: now.map(f => f.name), about: this.about }), [], s.round ? new Set(part.map(c => c.k)) : undefined)));
+      const came = await Promise.allSettled(parts.map(part => this.batch(line, forControls(s.title, all(), paper, part, { tools: tools(now), have: now.map(f => f.name), about: this.about }), [], s.round ? new Set(part.map(c => c.k)) : undefined)));
+      // What the others brought is in the line before the limit ends the asking.
+      for (const c of came) if (c.status === "rejected") throw c.reason;
     }
     // What did not come out, once more, with what the program showed instead.
     while (!over() && (line.length || this.busy)) await line.change(400);

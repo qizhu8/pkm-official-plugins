@@ -24,6 +24,8 @@ export async function learn(t, app, script, { limit = 10, usage, scene = {}, dur
   const end = Date.now() + ms;
   for (;;) { const s = (await call("learn.get")).session; if (["done", "failed", "stopped"].includes(s.state)) return { ...env, call, taskId, s, of: Object.fromEntries(s.items.map(i => [i.name, i.state])), basics: (await env.helper().request("sim.state")).basics }; if (Date.now() > end) throw new Error(JSON.stringify(s)); await new Promise(r => setTimeout(r, 50)); }
 }
+/** For `more`: the mouse jumps. Whether it glides is nothing a test of the order of a run needs; hands.test.mjs looks at that. */
+export const JUMPS = { wrap: l => new Proxy(l, { get: (at, k) => k !== "request" ? typeof at[k] === "function" ? at[k].bind(at) : at[k] : (op, p, ms) => at.request(op, op === "act" ? { ...p, speed: "instant" } : p, ms) }) };
 export const DRAG = { drag: [[.2, .3], [.5, .6]] };
 /** The naming question of the quick round, answered from a table: { "Square root": "sqrt(x)" }; `of`: several controls in one function. Everything else learns nothing. */
 export const names = (table, of = {}) => Array.from({ length: 60 }, () => m => {
