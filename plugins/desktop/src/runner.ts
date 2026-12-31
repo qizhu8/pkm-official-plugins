@@ -498,7 +498,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
     }
   };
   /** What is the same on the screen and in a page. Its outcome for the model; `next`: another item begins; `ended`. */
-  let asksRead = false, seenSince = false;
+  let asksRead = false, seenSince = false, unsaved = 0;
   /** What each step was for, also of one that was refused. */
   const aims: string[] = [];
   const common = async (name: string, args: any): Promise<string | "ended" | "next"> => {
@@ -516,6 +516,13 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             if (!t) return "ended";
             talk = t;
             return "next";
+          }
+          // A file it was to make: whether it is there the program sees, not the picture. What is in it is looked at by who asked for it.
+          const wanted = !task.record.job && !inPage && args.status !== "failed" ? task.kept?.values.file : undefined;
+          if (wanted) {
+            const there = await task.link.request<{ size: number; modified?: number } | null>("file.look", { path: String(wanted) }, 10_000).catch(() => undefined);
+            if (there !== undefined && !(there?.size && (there.modified ?? Infinity) >= task.record.createdAt - 2000) && ++unsaved <= 2) return `not ended yet: PKM looked: ${there?.size ? "the file is older than this task" : there ? "the file is empty" : "there is no file"} ${wanted}. Save it there under exactly this name, then call done`;
+            if (there?.size && args.status === "check") args.status = "done";
           }
           if (args.status === "done" && args.learned && !inPage && !task.record.job) found = readLearned(args.learned);
           if (args.status === "done" && task.record.checks) {
