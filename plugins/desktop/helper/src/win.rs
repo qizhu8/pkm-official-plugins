@@ -1252,6 +1252,15 @@ impl Desktop for WinDesktop {
         if let Some(id) = programs::id_of(pid) { a["id"] = json!(id); }
         Some(a)
     }
+    fn kin(&self, file: &str, pid: u32) -> bool {
+        let Some(shown) = about_program(pid) else { return false };
+        let own = about_file(file).unwrap_or_default();
+        let eq = |a: &Value, b: &Value| a.as_str().zip(b.as_str()).is_some_and(|(a, b)| !a.trim().is_empty() && a.trim().eq_ignore_ascii_case(b.trim()));
+        if eq(&own["maker"], &shown["maker"]) && (eq(&own["product"], &shown["product"]) || eq(&own["says"], &shown["says"])) { return true; }
+        // It unpacked it into the folder for such things, and started it itself.
+        let temp = std::env::temp_dir().to_string_lossy().trim_end_matches('\\').to_lowercase();
+        shown["path"].as_str().is_some_and(|p| p.to_lowercase().starts_with(&temp)) && parent(pid).and_then(about_program).is_some_and(|p| p["path"].as_str().is_some_and(|p| p.eq_ignore_ascii_case(file)))
+    }
     fn about_file(&self, path: &str) -> Option<Value> { about_file(path) }
     fn programs(&self) -> Vec<crate::core::programs::Program> { programs::list() }
     fn program_icon(&self, id: &str) -> Option<Bgra> { programs::icon(id) }
@@ -2489,6 +2498,22 @@ unsafe fn shown(shared: &Shared, raw: &RAWINPUT) {
 }
 
 /// What a program says of itself in its file: `{exe, product, version, maker}`.
+/// Who started this process.
+fn parent(pid: u32) -> Option<u32> {
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    unsafe {
+        let all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut found = None;
+        let mut more = Process32FirstW(all, &mut e).is_ok();
+        while more {
+            if e.th32ProcessID == pid { found = Some(e.th32ParentProcessID); break; }
+            more = Process32NextW(all, &mut e).is_ok();
+        }
+        let _ = CloseHandle(all);
+        found
+    }
+}
 fn about_program(pid: u32) -> Option<Value> {
     unsafe {
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;

@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { PluginContext } from "@pkm/sdk";
-import { mask } from "./mask.js";
+import { isHis, mask } from "./mask.js";
 import { made } from "./made.js";
 import { clean } from "./request.js";
 import { type Stage, stagesOf } from "./known.js";
@@ -146,7 +146,7 @@ export const learn = (ctx: PluginContext, app: string, more: { name?: string; ma
   if (more.name) m.name = clean(more.name, 120);
   if (more.about) m.about = clean(more.about, 600);
   if (more.version) m.version = more.version;
-  m.match = [...new Set([...m.match, ...more.match ?? []])];
+  m.match = [...new Set([...m.match, ...(more.match ?? []).filter(x => !isHis(x))])];
   for (const c of more.cautions ?? []) if (!m.cautions.some(x => x.text === c.text)) m.cautions.push(c);
   for (const { task, replace: _r, ...f } of more.functions ?? []) {
     const id = `${idOf(f.area) || "other"}/${idOf(f.name)}`, was = m.functions.find(isIt(id));
@@ -180,7 +180,7 @@ async function tidyHere(ctx: PluginContext): Promise<void> {
   }
 }
 /** What it is called when he chose it, and by what it is found. */
-export const called = (ctx: PluginContext, app: string, name: string, match: string[]) => change(ctx, app, m => { m.name = clean(name, 120) || m.name; m.match = [...new Set([...m.match, ...match])]; });
+export const called = (ctx: PluginContext, app: string, name: string, match: string[]) => change(ctx, app, m => { m.name = clean(name, 120) || m.name; m.match = [...new Set([...m.match, ...match.filter(x => !isHis(x))])]; });
 /** He begins anew: what PKM found by itself goes, what he showed or wrote stays. */
 export async function restart(ctx: PluginContext, app: string): Promise<void> {
   const m = await manual(ctx, app);

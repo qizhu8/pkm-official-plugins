@@ -323,6 +323,7 @@ PKM.i18n.register("en", {
   "dc.which.nearest": "No program is called “{name}”. Nearest:",
   "dc.which.none": "No program called “{name}” is installed or open here.",
   "dc.which.known": "{proven} of {of} proven",
+  "dc.which.packed": "opens your file",
   "dc.which.store": "Store app",
   "dc.which.never.system": "a security window of Windows",
   "dc.which.never.blocked": "on your list of blocked programs",

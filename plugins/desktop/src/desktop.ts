@@ -564,6 +564,8 @@ export class DesktopTask {
   /** Names are looked up and parts worked out first: only when the question is there it can be answered. */
   private knows: () => void = () => undefined;
   readonly known: Promise<void> = new Promise(r => { this.knows = r; });
+  /** A program whose manual is kept under another name than its file has: that name → the file. */
+  opens?: Record<string, string>;
   /** By what Windows starts them: file name → its entry. */
   programs?: Record<string, string>;
   /** By what Windows starts a program of which only the file name is known: for its icon (programs.ts). */
