@@ -357,6 +357,7 @@ impl SimDesktop {
         for e in w.elements.iter().take(if silent { 0 } else { w.shown.unwrap_or(usize::MAX) }) {
             let mut e = e.clone();
             e.focused = focused.as_ref().is_some_and(|(t, n)| *t == w.title && *n == e.name);
+            if e.automation_id.as_deref() == Some("CalculatorResults") { if let Some(n) = self.basics.as_ref().and_then(|b| b.calc.as_ref()).and_then(|c| c.sci.as_ref()).and_then(|s| s.comes()) { e.name = format!("Display is {n}") } }
             // As on Windows: a list of everything has only the beginning of a long text.
             if matches!(e.role.as_str(), "edit" | "document") { e.value = e.value.filter(|_| !self.basics.as_ref().is_some_and(|b| b.mute)).map(|v| v.chars().take(200).collect()) }
             if e.password {

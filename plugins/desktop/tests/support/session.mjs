@@ -12,14 +12,15 @@ export const manifest = JSON.parse(fs.readFileSync(new URL("../../pkm-plugin.jso
 export const bin = simHelper();
 export const skip = bin ? false : "the helper cannot be built here (no cargo)";
 
-/** `timing`: more of the plugin's knobs; `needs`: a stand-in for Needs You (`fakeNeeds`) instead of PKM's settings only; `plugins`: more plugins on the host. */
-export async function setup(t, script, { lang = "en", timing = {}, needs, plugins = [], stubs = {}, approveTimeoutMs = 1500, opened, wrap = l => l, usage, ...settings } = {}) {
+/** `timing`: more of the plugin's knobs; `needs`: a stand-in for Needs You (`fakeNeeds`) instead of PKM's settings only; `plugins`: more plugins on the host;
+ * `link`: another helper than the one of the fake desktop. */
+export async function setup(t, script, { lang = "en", timing = {}, needs, plugins = [], stubs = {}, approveTimeoutMs = 1500, opened, link = () => stdioLink(bin), wrap = l => l, usage, ...settings } = {}) {
   const links = [];
   const definition = createPlugin({
     ...(opened ? { opened } : {}),
     lang,
     timing: { approveTimeoutMs, grantTimeoutMs: 5000, recheckMs: 50, pace: { follow: 0, fast: 0 }, noticeMs: 0, wholeScreen: true, ...timing },
-    link: async () => { const l = wrap(stdioLink(bin)); links.push(l); await l.ready; return l; },
+    link: async () => { const l = wrap(await link()); links.push(l); await l.ready; return l; },
   });
   const model = fakeModel(script, usage);
   const values = () => ({ values: { ...settings } });

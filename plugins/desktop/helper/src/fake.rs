@@ -415,7 +415,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             // His Notepad is not open.
             if p["alone"] == true { sim.windows.retain(|w| w.app != "Notepad.exe"); }
             if let (Some(b), true) = (sim.basics.as_mut(), p["calc"] == true) { b.calc = Some(crate::core::calc11::Calc::new());
-                if p["sci"] == true { b.calc.iter_mut().for_each(|c| c.sci = Some(crate::core::calcsci::Sci::new())) }
+                if p["sci"] == true { b.calc.iter_mut().for_each(|c| { let mut s = crate::core::calcsci::Sci::new(); s.faulty = p["faulty"] == true; c.sci = Some(s) }) }
             }
             if let (Some(b), true) = (sim.basics.as_mut(), p["note"] == true) { b.note = Some(crate::core::note11::Note::new()) }
             // His text is another one; something is on the paper; a part of the calculator says nothing of itself.
