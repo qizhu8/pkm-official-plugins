@@ -48,7 +48,7 @@ use windows::Win32::System::Registry::*;
 use windows::Win32::System::RemoteDesktop::{ProcessIdToSessionId, WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
 use windows::Win32::System::StationsAndDesktops::*;
 use windows::Win32::System::Threading::*;
-use windows::Win32::System::Variant::{VARIANT, VT_BOOL, VT_I4};
+use windows::Win32::System::Variant::*;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -80,6 +80,21 @@ pub(crate) fn truth(v: &VARIANT) -> Option<bool> {
 fn whole(v: &VARIANT) -> Option<i32> {
     let v = unsafe { &v.Anonymous.Anonymous };
     (v.vt == VT_I4).then(|| unsafe { v.Anonymous.lVal })
+}
+
+/// A value in words. None: an object, as for letters that look different in one text.
+fn said(v: &VARIANT) -> Option<String> {
+    let v = unsafe { &v.Anonymous.Anonymous };
+    unsafe {
+        match v.vt {
+            t if t == VT_I4 => Some(v.Anonymous.lVal.to_string()),
+            t if t == VT_BOOL => Some(v.Anonymous.boolVal.0.to_string()),
+            t if t == VT_R8 => Some(v.Anonymous.dblVal.to_string()),
+            t if t == VT_BSTR => Some(v.Anonymous.bstrVal.to_string()),
+            t if t == VT_EMPTY => Some(String::new()),
+            _ => None,
+        }
+    }
 }
 
 fn rect_of(r: RECT) -> Rect {
@@ -1167,6 +1182,30 @@ impl Desktop for WinDesktop {
             // An editor's text first: the value of a long one may be cut.
             let text = e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok().and_then(|p| p.DocumentRange().ok()?.GetText(200_000).ok()).map(|t| t.to_string());
             text.or_else(|| e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok()?.CurrentValue().ok().map(|v| v.to_string()))
+        }
+    }
+
+    fn texts(&self) -> Option<Vec<crate::core::Text>> {
+        let front = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) };
+        if !self.may_ask_front() || self.0.is_mute(&window_info(front)) {
+            return None;
+        }
+        unsafe {
+            let uia = uia()?;
+            let kind = |k: UIA_CONTROLTYPE_ID| uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(k.0)).ok();
+            let both = uia.CreateOrCondition(&kind(UIA_DocumentControlTypeId)?, &kind(UIA_EditControlTypeId)?).ok()?;
+            let all = uia.ElementFromHandle(front).ok()?.FindAll(TreeScope_Descendants, &both).ok()?;
+            const MOST: i32 = 200_000;
+            const LOOKS: [UIA_TEXTATTRIBUTE_ID; 8] = [UIA_FontNameAttributeId, UIA_FontSizeAttributeId, UIA_FontWeightAttributeId, UIA_IsItalicAttributeId, UIA_ForegroundColorAttributeId, UIA_BackgroundColorAttributeId, UIA_UnderlineStyleAttributeId, UIA_HorizontalTextAlignmentAttributeId];
+            Some((0..all.Length().ok()?.min(60)).filter_map(|i| all.GetElement(i).ok()).filter(|e| !e.CurrentIsPassword().map_or(true, |p| p.as_bool()) && !e.CurrentIsOffscreen().map_or(false, |o| o.as_bool())).map(|e| {
+                let range = e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok().and_then(|p| p.DocumentRange().ok());
+                let text = range.as_ref().and_then(|r| r.GetText(MOST).ok()).map(|t| t.to_string()).or_else(|| e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok()?.CurrentValue().ok().map(|v| v.to_string()));
+                // A text that is longer than that is not known to its end.
+                let text = text.filter(|t| t.encode_utf16().count() < MOST as usize);
+                // An attribute that differs within the text comes as an object, not as a value.
+                let look = range.and_then(|r| LOOKS.iter().map(|a| r.GetAttributeValue(*a).ok().and_then(|v| said(&v))).collect::<Option<Vec<_>>>()).map(|v| v.join("|"));
+                crate::core::Text { role: role_name(e.CurrentControlType().map(|t| t.0).unwrap_or(0)).into(), name: e.CurrentName().map(|n| n.to_string()).unwrap_or_default().chars().take(200).collect(), rect: e.CurrentBoundingRectangle().map(rect_of).unwrap_or_default(), text, look }
+            }).collect())
         }
     }
 
