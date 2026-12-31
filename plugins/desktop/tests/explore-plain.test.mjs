@@ -16,7 +16,7 @@ test("Calculator: the window it is started with is not the one that stays, and i
     { name: "Scientific mode", area: "Modes", expect: "More keys.", steps: press("Scientific Calculator"), check: { opens: "Factorial" }, undo: press("Standard Calculator") },
     // A lie, and what is never pressed.
     sum("Wrong sum", ["Two", "Plus", "Two", "Equals"], "5"),
-    { name: "Keep it small", area: "Modes", expect: "x", steps: press("Keep on top"), check: { opens: "x" } },
+    { name: "Keep it small", area: "Modes", expect: "x", steps: [{ press: "Keep on top" }], check: { opens: "x" } },
   ])(); }], { scene: { calc: true } });
   assert.equal(env.s.state, "done", env.s.why);
   assert.deepEqual(env.of, { Add: "proven", Subtract: "proven", Multiply: "proven", Divide: "proven", Clear: "proven", "Remember a number": "proven", "Scientific mode": "proven", "Wrong sum": "partly", "Keep it small": "not-tried" }, states(env));
@@ -31,7 +31,7 @@ test("Notepad: writing, taking back, find, zoom and word wrap, each trial on an 
     { name: "Find", area: "Search", expect: "A box.", steps: [{ press: k("Find") }], check: { opens: "Close Find" } },
     { name: "Zoom in", area: "View", expect: "Larger.", steps: [{ press: k("Zoom in") }], check: { value: k("100%"), is: "more" }, undo: [{ press: k("Zoom out") }] },
     { name: "Zoom out with keys", area: "View", expect: "Smaller.", steps: [{ key: "Ctrl+-" }], check: { value: k("100%"), is: "less" }, undo: [{ key: "Ctrl++" }] },
-    { name: "Open another", area: "File", expect: "x", steps: [{ press: k("New tab") }], check: { opens: "x" } },
+    { name: "Open another", area: "File", expect: "x", steps: [{ press: "New tab" }], check: { opens: "x" } },
   ])(); }], { scene: { note: true, alone: true } });
   assert.equal(env.s.state, "done", env.s.why);
   assert.deepEqual(env.of, { Write: "proven", "Take back": "proven", "Write the time": "proven", Find: "proven", "Zoom in": "proven", "Zoom out with keys": "proven", "Open another": "not-tried" }, states(env));

@@ -17,6 +17,7 @@ pub struct Calc {
     pub swaps: bool,
     /// Its picture is there at once, what it says of its keys a moment later.
     pub since: Option<std::time::Instant>,
+    mode: usize,
     /// With all the keys of his scientific mode (core/calcsci.rs).
     pub sci: Option<super::calcsci::Sci>,
 }
@@ -29,7 +30,7 @@ const KEYS: [[(&str, &str, &str); 4]; 6] = [
     [("Positive negative", "negateButton", "n"), ("Zero", "num0Button", "0"), ("Decimal separator", "decimalSeparatorButton", "."), ("Equals", "equalButton", "=")],
 ];
 const MEMORY: [(&str, &str); 5] = [("Clear all memory", "ClearMemoryButton"), ("Memory recall", "MemRecall"), ("Memory add", "MemPlus"), ("Memory subtract", "MemMinus"), ("Memory store", "memButton")];
-const MODES: [&str; 5] = ["Standard Calculator", "Scientific Calculator", "Graphing Calculator", "Programmer Calculator", "Date calculation Calculator"];
+const MODES: [&str; 7] = ["Standard Calculator", "Scientific Calculator", "Graphing Calculator", "Programmer Calculator", "Date calculation Calculator", "Currency Converter", "Length Converter"];
 
 pub fn said(v: f64) -> String {
     let s = format!("{}", (v * 1e10).round() / 1e10);
@@ -41,7 +42,7 @@ pub fn said(v: f64) -> String {
 
 impl Calc {
     pub fn silent(&self) -> bool { self.since.is_some_and(|t| t.elapsed().as_millis() < 1800) }
-    pub fn new() -> Self { Calc { shows: "0".into(), fresh: true, swaps: true, ..Default::default() } }
+    pub fn new() -> Self { Calc { shows: "0".into(), fresh: true, swaps: true, mode: 1, ..Default::default() } }
     fn is(&self) -> f64 { self.shows.replace(',', "").parse().unwrap_or(0.0) }
     fn set(&mut self, v: f64) { (self.shows, self.fresh) = (said(v), true) }
     fn done(&mut self) {
@@ -72,6 +73,7 @@ impl Calc {
     }
     /// True: what no test may do.
     pub fn click(&mut self, name: &str) -> bool {
+        if let (Some(s), Some(n)) = (&mut self.sci, MODES.iter().position(|m| *m == name)) { (self.mode, self.nav) = (n, false); *s = super::calcsci::Sci::new(); return false }
         if let (Some(s), false) = (&mut self.sci, self.nav || name == "Open Navigation" || name.ends_with("Calculator") || name == "Keep on top") { s.click(name); return false }
         if let Some((.., c)) = KEYS.iter().flatten().find(|k| k.0 == name) { self.key(c.chars().next().unwrap_or(' ')); return false }
         match name {
@@ -117,11 +119,15 @@ impl Calc {
         let mut put = |role: &str, name: &str, id: &str, r: (i32, i32, i32, i32), paint: [u8; 3]| all.push((Element { automation_id: (!id.is_empty()).then(|| id.into()), ..el(role, name, w.x + r.0, w.y + r.1, r.2, r.3) }, paint));
         for (i, n) in ["Minimize Calculator", "Maximize Calculator", "Close Calculator"].iter().enumerate() { put("button", n, ["Minimize", "Maximize", "Close"][i], (200 + i as i32 * 46, 2, 44, 28), FLAT) }
         put("button", if self.nav { "Close Navigation" } else { "Open Navigation" }, "TogglePaneButton", (6, 34, 36, 30), FLAT);
-        put("text", "Scientific Calculator mode", "Header", (48, 38, 150, 22), FLAT);
+        put("text", &format!("{} mode", MODES[self.mode]), "Header", (48, 38, 150, 22), FLAT);
+        if MODES[self.mode].ends_with("Converter") {
+            put("text", "Convert from 1 A", "Value1", (10, 90, 200, 30), FLAT);
+            put("text", "Converts into 1.08 B", "Value2", (10, 140, 200, 30), FLAT);
+        }
         put("text", &format!("Display is {}", s.shows), "CalculatorResults", (10, 68, 320, 40), FLAT);
         // Each group has rows of its own.
         let (mut row, mut k) = (0, 0);
-        while k < KEYS.len() {
+        while k < KEYS.len() && self.mode < 2 {
             let n = KEYS[k..].iter().take_while(|x| x.2 == KEYS[k].2).count();
             let rows = n.div_ceil(8) as i32;
             if !KEYS[k].2.is_empty() { put("group", KEYS[k].2, "", (2, 110 + row * 27, 334, rows * 27), FLAT) }
@@ -131,6 +137,7 @@ impl Calc {
         let panel: &[&str] = match s.panel { "Trigonometry" => &TRIG, "Functions" => &FUNC, _ => &[] };
         for (i, n) in panel.iter().enumerate() { put("button", n, "", (10 + i as i32 % 3 * 90, 200 + i as i32 / 3 * 40, 86, 36), [230; 3]) }
         if self.nav { for (i, n) in MODES.iter().enumerate() { put("list item", n, n.split(' ').next().unwrap_or(""), (0, 76 + i as i32 * 42, 256, 40), [238; 3]) } }
+        if self.nav { let at = all.len() - MODES.len() + self.mode; all[at].0.state = Some("selected") }
         all
     }
     pub fn elements(&self, w: Rect) -> Vec<Element> { self.boxes(w).into_iter().map(|b| b.0).collect() }

@@ -7,7 +7,7 @@ import { skip } from "./support/session.mjs";
 // What a recording of his Paint (11.2611, 2026-12-30) told: pictures without a name on the buttons, a button that is half a list, a cover over the window, sliders.
 test("the control tree of the real Paint: tools are pressed through their pictures, the brushes' list is found at its edge, a slider makes the line wider and goes back, and nothing is saved", { skip, timeout: 120_000 }, async t => {
   let asked = "";
-  const env = await learn(t, "Paint", [m => { asked = JSON.stringify(m); const k = n => key(m, n); return text([
+  const env = await learn(t, "Paint", [m => { asked ||= JSON.stringify(m); const k = n => key(m, n); return text([
     { name: "Draw a free line", area: "Draw", role: "draw", expect: "Draws.", steps: [{ press: k("Pencil") }, DRAG], check: { ink: "line" } },
     { name: "Make the line wider", area: "Size", role: "size", expect: "A wider line.", steps: [{ press: k("Pencil") }, { set: k("Size"), to: .7 }, DRAG], check: { width: "more" } },
     { name: "Erase", area: "Draw", role: "erase", expect: "Takes ink away.", steps: [{ press: k("Pencil") }, DRAG, { press: k("Eraser") }, DRAG], check: { gone: true } },
@@ -21,7 +21,7 @@ test("the control tree of the real Paint: tools are pressed through their pictur
     // Both came from a real model: the slider made it wide, not the crayon; and what was typed stood behind the old text.
     { name: "Draw with a crayon", area: "Draw", expect: "Broad.", steps: [{ press: k("Crayon") }, { set: k("Size"), to: .9 }, DRAG], check: { width: "more" } },
     { name: "Type a zoom", area: "View", expect: "Sets it.", steps: [{ press: k("Zoom") }, { type: "200" }], check: { text: "200", in: k("Zoom") } },
-    { name: "Make stickers", area: "Draw", expect: "Asks a service.", steps: [{ press: k("Generate stickers") }], check: { opens: "x" } },
+    { name: "Make stickers", area: "Draw", expect: "Asks a service.", steps: [{ press: "Generate stickers" }], check: { opens: "x" } },
   ])(); }, m => text([])()], { scene: { real: true } });
   assert.equal(env.s.state, "done", env.s.why);
   const { text: all } = await env.call("learn.copy"), tried = JSON.parse(all.slice(all.indexOf("\n{"))).log.filter(x => x.what === "tried");

@@ -117,6 +117,8 @@ pub struct SimDesktop {
     pub basics: Option<super::basics::Basics>,
     /// It says of no point what is there.
     pub dumb: bool,
+    /// States behind states (core/deep.rs).
+    pub deep: Option<super::deep::Deep>,
     /// Three that a user shows to PKM (core/littles.rs).
     pub littles: Option<super::littles::Littles>,
     /// A slow editor: so many characters may wait, and so many µs it needs for each. What comes when all places are taken is lost.
@@ -157,7 +159,7 @@ impl SimDesktop {
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
         SimDesktop { programs: installed(), picture: None, monitors: vec![one], fixed: Vec::new(), opens_at: None, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, dumb: false, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
+            held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, dumb: false, deep: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -881,6 +883,11 @@ impl Desktop for SimDesktop {
             }
             self.selected = false;
             self.focus = Some((self.windows[0].title.clone(), e.name.clone()));
+            if let (Some(d), true) = (self.deep.as_mut(), self.windows[0].app == super::deep::DEEP) {
+                d.click(&e.name);
+                self.deep_draw();
+                return;
+            }
             self.basics_click(&e.name);
         }
     }
@@ -1008,6 +1015,10 @@ impl Desktop for SimDesktop {
         let file = entry.as_deref().unwrap_or(file);
         let is_app = file.to_lowercase().ends_with(".exe");
         let app = if is_app { name(file) } else { self.handler_of(file) };
+        if self.deep.is_some() && app.eq_ignore_ascii_case(super::deep::DEEP) {
+            self.deep_window();
+            return Ok(());
+        }
         if self.basics_start(&app) {
             return Ok(());
         }
@@ -1048,7 +1059,7 @@ fn installed() -> Vec<super::programs::Program> {
     [("Microsoft.Paint_8wekyb3d8bbwe!App", "Paint", "mspaint.exe", ""), ("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Notepad", "Notepad.exe", ""), ("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "Calculator", "CalculatorApp.exe", ""),
         ("MSEdge", "Microsoft Edge", "msedge.exe", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"), ("Microsoft.Office.WINWORD.EXE.15", "Word", "WINWORD.EXE", r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE"),
         ("Microsoft.Office.EXCEL.EXE.15", "Excel", "EXCEL.EXE", r"C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE"), ("Microsoft.Windows.Explorer", "File Explorer", "explorer.exe", r"C:\Windows\explorer.exe"),
-        ("Microsoft.VisualStudioCode", "Visual Studio Code", "Code.exe", r"C:\Program Files\Microsoft VS Code\Code.exe"), ("Microsoft.Windows.RegistryEditor", "Registry Editor", "regedit.exe", r"C:\Windows\regedit.exe")]
+        ("Microsoft.VisualStudioCode", "Visual Studio Code", "Code.exe", r"C:\Program Files\Microsoft VS Code\Code.exe"), ("Microsoft.Windows.RegistryEditor", "Registry Editor", "regedit.exe", r"C:\Windows\regedit.exe"), ("Made.Up.Deep", "Deep", "Deep.exe", r"C:\Program Files\Deep\Deep.exe")]
         .map(|(id, name, exe, path)| super::programs::Program { id: id.into(), name: name.into(), exe: exe.into(), path: path.into(), store: path.is_empty() }).to_vec()
 }
 
@@ -1059,6 +1070,7 @@ impl super::open::Shell for SimDesktop {
             "notepad.exe" => r"C:\Windows\System32\notepad.exe".into(),
             "explorer.exe" => r"C:\Windows\explorer.exe".into(),
             "calc.exe" => r"C:\Windows\System32\calc.exe".into(),
+            "deep.exe" => r"C:\Program Files\Deep\Deep.exe".into(),
             "mspaint.exe" => r"C:\Program Files\WindowsApps\Paint\mspaint.exe".into(),
             "code.exe" => r"C:\Program Files\Microsoft VS Code\Code.exe".into(),
             _ => return None,
