@@ -6,6 +6,7 @@
 import type { PluginContext } from "@pkm/sdk";
 import type { DesktopTask } from "../desktop.js";
 import type { Session } from "../explore.js";
+import { knownOf } from "../goon.js";
 import { sayOf, type Say } from "../known.js";
 import { type Fn, manual, setData } from "../store.js";
 import { again, type Came } from "./again.js";
@@ -22,12 +23,20 @@ export interface Open { id: string; name: string; zh?: string; area: string; exp
 const asksOf = (data: Record<string, unknown> | undefined): Asks => (data?.asks as Asks | undefined) ?? {};
 const shown = (f: Fn | undefined) => !!f && (f.state === "proven" || f.by !== "pkm" && f.steps.length > 0);
 
-/** The functions of a program that are left: those of the last run, else those of its manual. */
-export async function left(ctx: PluginContext, app: string, run: Session | null): Promise<Open[]> {
-  const m = await manual(ctx, app), { later = [], nobody = [] } = asksOf(m?.data), out = new Map<string, Open>(), of = (id: string, name: string) => m?.functions.find(f => f.id === id || f.also?.includes(id) || f.name.toLowerCase() === name.toLowerCase());
-  for (const i of run?.items ?? []) if (["partly", "blocked", "expected"].includes(i.state)) out.set(i.id, { id: i.id, name: i.name, ...(i.zh ? { zh: i.zh } : {}), area: i.area, expect: i.expect, why: i.why ? sayOf(i.why) : null });
-  if (!run) for (const f of m?.functions ?? []) if (f.state === "new" || f.state === "partly" && f.by === "pkm") out.set(f.id, { id: f.id, name: f.name, area: f.area, expect: f.sentence, why: f.why ? sayOf(f.why) : null });
-  return [...out.values()].filter(o => !shown(of(o.id, o.name)) && !later.includes(o.id) && !nobody.includes(o.id));
+/** Failed for good as far as the Agent knows: it did it in at least two ways, and can say what came of it. */
+const stuck = (f: Fn | undefined, tries: number, state: string, why?: string) => /^(partly|blocked)$/.test(state) && !!why && Math.max(f ? new Set((knownOf(f).tries ?? []).map(t => t.steps)).size : 0, f ? 0 : tries) >= 2;
+/** The functions of a program that are left: what the Agent could not do, for him to show; and how many it has not really tried yet, which is its own work. */
+export async function left(ctx: PluginContext, app: string, run: Session | null): Promise<{ items: Open[]; untried: number }> {
+  const m = await manual(ctx, app), { later = [], nobody = [] } = asksOf(m?.data), of = (id: string, name: string) => m?.functions.find(f => f.id === id || f.also?.includes(id) || f.name.toLowerCase() === name.toLowerCase()), items: Open[] = [];
+  let untried = 0;
+  const all = run ? run.items.map(i => ({ ...i, by: "pkm" })) : (m?.functions ?? []).map(f => ({ id: f.id, name: f.name, zh: undefined, area: f.area, expect: f.sentence, state: f.state === "new" ? "expected" : f.state as string, why: f.why, tries: 0, by: f.by as string }));
+  for (const i of all) {
+    const f = of(i.id, i.name);
+    if (shown(f) || !/^(expected|partly|blocked)$/.test(i.state) || i.by !== "pkm" || f && knownOf(f).refused) continue;
+    if (!stuck(f, i.tries, i.state, i.why)) untried++;
+    else if (!later.includes(i.id) && !nobody.includes(i.id)) items.push({ id: i.id, name: i.name, ...(i.zh ? { zh: i.zh } : {}), area: i.area, expect: i.expect, why: sayOf(i.why!) });
+  }
+  return { items, untried };
 }
 export async function answered(ctx: PluginContext, app: string, kind: keyof Asks, ids: string[]): Promise<void> {
   const asks = asksOf((await manual(ctx, app))?.data);

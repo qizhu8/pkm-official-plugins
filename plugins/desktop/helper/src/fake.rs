@@ -326,6 +326,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
                 sim.dumb = p["dumb"] == true;
                 b.real.iter_mut().for_each(|r| r.boxes = p["boxes"] == true);
             }
+            if let Some(b) = sim.basics.as_mut() { b.single = p["single"] == true; b.restores = p["restores"] == true }
             // His Notepad is not open.
             if p["alone"] == true { sim.windows.retain(|w| w.app != "Notepad.exe"); }
             if let (Some(b), true) = (sim.basics.as_mut(), p["calc"] == true) { b.calc = Some(crate::core::calc11::Calc::new());

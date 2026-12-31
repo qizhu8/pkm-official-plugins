@@ -619,10 +619,10 @@ export function createPlugin(options: Options = {}) {
   const changedLesson = () => void ctx.publish("desktop.show.changed", {}, { durable: false }).catch(() => undefined);
   async function lessonNow(): Promise<Record<string, unknown>> {
     const s = learning?.session, over = s && ["done", "stopped", "failed"].includes(s.state);
-    return { ...(lesson ? { lesson: lesson.guide } : {}), learning: !!s && !over, ...(over && !lesson ? { left: { app: s.app, title: s.title, items: await left(ctx, s.app, s).catch(() => []), practise: (await toPractise(ctx, s.app).catch(() => [])).length } } : {}) };
+    return { ...(lesson ? { lesson: lesson.guide } : {}), learning: !!s && !over, ...(over && !lesson ? { left: { app: s.app, title: s.title, ...await left(ctx, s.app, s).catch(() => ({ items: [], untried: 0 })), practise: (await toPractise(ctx, s.app).catch(() => [])).length } } : {}) };
   }
   async function showLeft(a: { app: string; ids: string[]; lang: Tongue }): Promise<void> {
-    const w = words(lang), s = learning?.session?.app === a.app ? learning.session : null, all = await left(ctx, a.app, s), show = all.filter(x => a.ids.includes(x.id)).slice(0, MOST), practise = a.ids.length ? [] : await toPractise(ctx, a.app);
+    const w = words(lang), s = learning?.session?.app === a.app ? learning.session : null, { items: all } = await left(ctx, a.app, s), show = all.filter(x => a.ids.includes(x.id)).slice(0, MOST), practise = a.ids.length ? [] : await toPractise(ctx, a.app);
     if (!show.length && !practise.length) throw new Error("nothing is left to show");
     const program = await programs.one({ exe: a.app });
     const title = program.names?.[0] ?? program.name, task = await open({ goal: fill(show.length ? w.lessonGoal : w.practiseGoal, { app: title, n: show.length || practise.length }), apps: [program.exe.toLowerCase()], hands: true }, await settings(), "", undefined, false, undefined, undefined, program);
@@ -1399,6 +1399,7 @@ export { stepsOf as trailSteps, summary, withHow } from "./bar.js";
 export { Doer, rowIn, stepsOf, treeOfSteps } from "./doer.js";
 export { listedIn } from "./list.js";
 export { clean, needsItem, readHandoff, readQuestion, requestCard, withoutTyped } from "./request.js";
+export { left as leftOf } from "./show/guide.js";
 export { Steps, derive, cutsOf } from "./show/steps.js";
 export { programName } from "./show/index.js";
 export { how as shownHow, sentence, markdown, outcome, then as shownThen, asks as shownAsks } from "./show/words.js";

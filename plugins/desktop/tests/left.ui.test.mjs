@@ -32,6 +32,12 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   await b(en ? "Practise the 2 you showed" : "练习你演示过的 2 个").waitFor();
   await b(en ? "Not now" : "先不用").click();
   await page.waitForFunction(() => saved.some(x => x[0] === "left.later"));
+  // Not tried yet: its own work, no question to him.
+  await set({ left: { app: "calc.exe", title: "Calculator", practise: 0, untried: 10, items: [LEFT[0]] } });
+  await here.getByText(en ? "10 more to try" : "还有 10 个没试").waitFor();
+  assert.equal(await here.locator("input").count(), 0);
+  await b(en ? "Go on" : "接着学").click();
+  assert.match((await e.calls("learn\\.start", 1))[0], /"app":"Calculator"/);
   // While the Agent explores.
   await page.evaluate(() => { learned.session.state = "tries"; event("desktop.learn.changed"); });
   await set({ learning: true, left: undefined });

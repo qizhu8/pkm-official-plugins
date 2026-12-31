@@ -329,6 +329,7 @@ PKM.i18n.register("en", {
   "dc.show.pin": "Different each time. Press: always the same",
   "dc.show.unpin": "Always the same. Press: different each time",
   "dc.show.left": "{n} functions the Agent could not do. Can you show some?",
+  "dc.show.untried": "{n} more to try",
   "dc.show.left.go": "Show them",
   "dc.show.left.later": "Not now",
   "dc.show.now": "Let me show you",

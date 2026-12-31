@@ -329,6 +329,7 @@ PKM.i18n.register("zh-hans", {
   "dc.show.pin": "每次不同。点一下：固定不变",
   "dc.show.unpin": "固定不变。点一下：每次不同",
   "dc.show.left": "有 {n} 个功能 Agent 没做成。能演示几个吗？",
+  "dc.show.untried": "还有 {n} 个没试",
   "dc.show.left.go": "开始演示",
   "dc.show.left.later": "先不用",
   "dc.show.now": "我来示范这个",

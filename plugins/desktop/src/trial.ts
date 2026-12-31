@@ -87,6 +87,8 @@ export class Stage {
   private ask<T>(op: string, p: Record<string, unknown> = {}, ms = 20_000) { if (this.task.final) throw new Halt("the task is over"); return this.task.link.request<T>(op, p, ms); }
   async send(...actions: Array<Record<string, unknown>>) {
     if (!(await this.task.myTurn())) throw new Halt("the task is over");
+    // His other texts stand in the same window: nothing is typed or pressed while one of them is in front.
+    if (this.tab && !this.toTab && actions.some(a => a.type !== "move" && a.type !== "wait") && await this.inTab() !== "yes") throw new Error("another tab is in front");
     const r = await this.ask<{ status: string; reason?: string; results?: Array<{ error?: string }> }>("act", { actions, speed: "fast" }, 60_000);
     if (r.status === "interrupted" || r.status === "paused") throw new Interrupted("you took the mouse or the keyboard");
     if (r.status !== "completed") throw new Error(r.results?.map(x => x.error).find(Boolean) ?? r.reason ?? r.status);
@@ -107,13 +109,71 @@ export class Stage {
     this.flat = on.filter(t => PRESSABLE.test(t.role)).length > 1 || on.some(t => /^(text|edit|document)$/.test(t.role) && (t.name.trim() || t.value !== undefined));
   }
 
-  /** A new window of the program, or why there is none: a document of his that is open is never touched. */
+  /** PKM's own tab in a window where he has others: its place, and the names of his. */
+  private tab: { at: number; his: string[]; row: number } | null = null;
+  private toTab = false;
+  /** The row of documents: tabs of which the chosen one gives the window its title. Tabs of a ribbon or a dialog do not. */
+  private async tabs(row?: number): Promise<Array<{ name: string; on: boolean; at: number[]; row: number }>> {
+    const all = (await this.task.elements()).filter(n => n.role === "tab item" && n.at).map(n => ({ name: n.name.trim(), on: (n as { state?: string }).state === "selected", at: [n.at!.x, n.at!.y], row: Math.round(n.at!.y / 12) }));
+    if (row !== undefined) return all.filter(t => Math.abs(t.row - row) <= 1);
+    const title = ((await this.windows()).find(w => w.window === this.window)?.title ?? "").split(/ [-–—] /)[0].replace(/^[*●•\s]+/, "").trim().toLowerCase();
+    const its = title ? all.find(t => t.on && t.name.toLowerCase().includes(title)) : undefined;
+    return its ? all.filter(t => Math.abs(t.row - its.row) <= 1) : [];
+  }
+  /** `none`: no tabs are to be seen now, a box of the program stands before them. */
+  private async inTab(): Promise<"yes" | "away" | "gone" | "none"> {
+    const { at, his, row } = this.tab!, all = await this.tabs(row);
+    if (!all.length) return "none";
+    return all.length <= at || his.slice(0, at).some((n, i) => all[i].name !== n) ? "gone" : all[at].on ? "yes" : "away";
+  }
+  /** An empty tab of its own in this window, by Ctrl+N; the others are not touched. False: this program has no tabs, or gave none. */
+  private async ownTab(): Promise<boolean> {
+    this.tab = null;
+    const his = await this.tabs();
+    if (!his.length) return false;
+    const there = new Set((await this.windows()).map(w => w.window));
+    await this.send({ type: "keypress", keys: ["CTRL", "N"] });
+    for (const end = Date.now() + 4000; Date.now() < end; await new Promise(r => setTimeout(r, 150))) {
+      const other = (await this.windows()).find(w => !there.has(w.window) && w.app.toLowerCase() === this.app.toLowerCase());
+      if (other) { this.window = other.window!; await this.settled(); return !(await this.text()); }
+      const now = await this.tabs(his[0].row), at = now.findIndex(t => t.on);
+      if (now.length !== his.length + 1 || at < 0) continue;
+      const names = now.filter((_, i) => i !== at).map(t => t.name);
+      if (names.join("\n") !== his.map(t => t.name).join("\n") || await this.text()) return false;
+      this.tab = { at, his: names, row: his[0].row };
+      this.say("a tab of its own", { at, beside: his.length });
+      return true;
+    }
+    return false;
+  }
+  private text = async () => !!(await this.look()).find(t => t.role === "document" && t.value?.trim());
+  /** Back to its own tab after a trial that left it; when it is gone, another empty one. */
+  private async backToTab() {
+    const is = this.tab ? await this.inTab() : "yes";
+    if (is === "yes" || is === "none") return;
+    this.toTab = true;
+    try {
+      if (is === "away") { const [x, y] = (await this.tabs(this.tab!.row))[this.tab!.at].at; await this.send({ type: "click", x, y, space: "screen" }); await new Promise(r => setTimeout(r, 200)); if (await this.inTab() === "yes") return; }
+      if (!(await this.ownTab())) throw new Halt("PKM's own tab is gone. It did nothing in yours.");
+    } finally { this.toTab = false; }
+  }
+
+  /** A new window of the program, else an empty tab of its own, or why there is none: a document of his that is open is never touched. */
   async open(app: string, ms = 15_000): Promise<void> {
-    const before = this.before = new Set((await this.windows()).map(w => w.window));
+    this.tab = null;
+    const all = await this.windows(), before = this.before = new Set(all.map(w => w.window)), his = all.filter(w => w.app.toLowerCase() === app.toLowerCase()), tabbed = Date.now() + 2500;
+    let asked = false;
     await this.send({ type: "open", app });
     for (const end = Date.now() + ms; ; await new Promise(r => setTimeout(r, 250))) {
       const now = await this.windows(), mine = now.find(w => !before.has(w.window) && (w.front || now.length === 1)) ?? (Date.now() > end - ms * .6 ? now.find(w => !before.has(w.window)) : undefined);
-      if (mine) { this.firstSize = null; this.window = mine.window!; this.app = mine.app; await this.settled(); return; }
+      if (mine) { this.firstSize = null; this.window = mine.window!; this.app = mine.app; await this.settled(); if (await this.text()) await this.ownTab(); return; }
+      // It came to the front, with his texts in it, and there is no new window.
+      const front = now.find(w => w.front && his.some(h => h.window === w.window));
+      if (!asked && front && Date.now() > Math.min(tabbed, end - 1000)) {
+        asked = true; this.firstSize = null; this.window = front.window!; this.app = front.app;
+        await this.settled();
+        if (await this.ownTab()) return;
+      }
       if (Date.now() > end) throw new Error(now.some(w => before.has(w.window)) ? "it opened no new window: it is open already. Close it first, so that PKM touches nothing of yours." : "it opened no window");
     }
   }
@@ -159,6 +219,7 @@ export class Stage {
   private firstSize: number[] | null = null;
   /** Before each trial: the paper is proven to be empty, and as large as at the start. False: it cannot be made so in this window. */
   async ready(plan: Plan): Promise<boolean> {
+    await this.backToTab();
     await this.home();
     if (!(await this.reach())) return false;
     await this.normal();
@@ -186,7 +247,8 @@ export class Stage {
 
   /** What is in the window now; names, never pictures. */
   async look(): Promise<Thing[]> {
-    const nodes = await this.task.elements(), byId = new Map(nodes.map(n => [n.id, n]));
+    // The names of his other tabs are his: they are no part of the program.
+    const row = this.tab?.row, nodes = (await this.task.elements()).filter(n => row === undefined || n.role !== "tab item" || !n.at || Math.abs(Math.round(n.at.y / 12) - row) > 1), byId = new Map(nodes.map(n => [n.id, n]));
     const groupOf = (n: (typeof nodes)[number]) => { for (let p = n.parent ? byId.get(n.parent) : undefined, i = 0; p && i < 12; p = p.parent ? byId.get(p.parent) : undefined, i++) if (/^(group|tool bar|menu bar|tab|list|tree)$/.test(p.role) && p.name.trim()) return { group: clean(p.name, 60) }; return {}; };
     return nodes.filter(n => n.at && (n.name || n.value)).map(n => ({ k: "", ...groupOf(n), role: n.role, name: clean(n.name, 80), ...((n as { automationId?: string }).automationId ? { id: (n as { automationId?: string }).automationId } : {}), ...((n as { state?: string }).state ? { state: (n as { state?: string }).state } : {}), ...((n as { opens?: boolean }).opens ? { opens: true as const } : {}), ...((n as { size?: [number, number] }).size ? { size: (n as { size?: [number, number] }).size } : {}), ...(n.value !== undefined ? { value: String(n.value).slice(0, 400) } : {}), at: [n.at!.x, n.at!.y], rect: rectOf(n) }));
   }

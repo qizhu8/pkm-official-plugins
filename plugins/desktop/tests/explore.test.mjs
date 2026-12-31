@@ -111,10 +111,26 @@ test("what a version before wrote when it could press nothing is taken out; prov
   assert.deepEqual([fs.existsSync(path.join(dir, "mspaint/draw/line.md")), fs.existsSync(path.join(dir, "mspaint/draw/erase.md")), fs.existsSync(path.join(dir, "other/draw/line.md"))], [false, true, false]);
 });
 
-test("an open document of his is never used: Notepad that gives a tab in his window is left alone", { skip, timeout: 60_000 }, async t => {
-  const env = await learn(t, "Notepad", []);
+test("an open document of his is never used: a program without tabs that opens no second window is left alone", { skip, timeout: 60_000 }, async t => {
+  const env = await learn(t, "Notepad", [], { scene: { single: true } });
   assert.deepEqual([env.s.state, env.s.calls], ["failed", 0]);
   assert.match(env.s.why, /open already/);
+});
+
+for (const [how, scene, his] of [["his text is open in it", {}, 1], ["it comes up with the text of the last time", { alone: true, restores: true }, 1]]) test(`Notepad, ${how}: PKM learns in an empty tab of its own, and his text stays as it was`, { skip, timeout: 60_000 }, async t => {
+  let asked = "";
+  const env = await learn(t, "Notepad", [m => { asked = JSON.stringify(m); return text([
+    { name: "Write", area: "Text", expect: "It stands there.", steps: [{ type: "Good morning" }], check: { text: "Good morning" } },
+    // It goes to his text and would empty it: the first key brings another tab to the front, and there it ends.
+    { name: "Clear all", area: "Text", expect: "Nothing is left.", steps: [{ key: "Ctrl+1" }, { key: "Ctrl+A" }, { key: "Delete" }], check: { gone: true } },
+    { name: "Write again", area: "Text", expect: "It stands there.", steps: [{ type: "Good evening" }], check: { text: "Good evening" } },
+  ])(); }], { scene: { note: true, ...scene } });
+  assert.equal(env.s.state, "done", env.s.why);
+  assert.deepEqual([env.of.Write, env.of["Write again"]], ["proven", "proven"], JSON.stringify(env.s.items));
+  assert.notEqual(env.of["Clear all"], "proven");
+  const tabs = (await env.helper().request("sim.state")).tabs;
+  assert.equal(tabs.filter(([n, x]) => n === "mine.txt" && x === "my own words").length, his, JSON.stringify(tabs));
+  assert.ok(!/mine\.txt|my own words/.test(asked + JSON.stringify(env.s) + (await env.call("learn.copy")).text), "neither its name nor its words are told to anybody");
 });
 
 test("a calculator: the sum counts, not the buttons; the limit ends it before it is passed", { skip, timeout: 60_000 }, async t => {
