@@ -14,8 +14,10 @@ import { knownOf, named, queue, remap, stepsOf, stored, type Try, untouched } fr
 import { about as partOf, type Claim, claims, type Page, Reader, whatItCan } from "./read.js";
 import { clean } from "./request.js";
 import { mask, masked } from "./mask.js";
+import { type Named, namesOf, type Paper, readNames } from "./names.js";
+import { quick, Sweep } from "./sweep.js";
 import { type By, change1, type Fn, idOf, learn, manual, prove, setData } from "./store.js";
-import { Halt, Lost, type Need, needOf, reasonOf, Interrupted, type Plan, type Say, Stage, type Tried } from "./trial.js";
+import { Halt, Lost, type Need, needOf, reasonOf, Interrupted, type Plan, type Say, Stage, type Thing, type Tried } from "./trial.js";
 import { fill, words } from "./text.js";
 import { callUsage, estimateInput } from "./usage.js";
 
@@ -24,6 +26,7 @@ export interface Item { id: string; name: string; zh?: string; area: string; exp
 export interface Session {
   id: string; /** The version of Desktop Control. */ plugin?: string; app: string; title: string; mode: Mode; state: "asks" | "opens" | "looks" | "reads" | "thinks" | "tries" | "done" | "stopped" | "failed"; why?: string; startedAt: number; endedAt?: number; taskId: string;
   /** In nano credits, as everywhere. */ limit: number; spent: number; calls: number; /** The provider does not say what it cost. */ unpriced?: true; model?: string;
+  /** 1 the quick round, 2 the closer look. */ round?: { n: number; done: number; of: number };
   /** The one question that is open: he has to clear something. */ asks?: { id: string; text: string; buttons: Array<{ id: string; label: string; main?: boolean }> } | null;
   /** In a document of his that it was allowed to use something is left that was not there. */ changed?: true;
   things: number; /** Proven when it began, and what this run added; `known`: the look of the last time was good. */ before: number; fresh: number; confirmed: number; known?: true; look?: true; /** Credits for each function proven for the first time. */ each?: number; /** Of all harmless controls, how many a proven function uses, how many were tried at all, and which nobody used. */ cover?: Cover & { tried: number }; /** A small task to try it with. */ example?: { en: string; zh?: string }; /** Where nothing was tried yet, for him to choose. */ next?: string[]; /** Two ways did not work: only when he says so. */ given?: number;
@@ -44,7 +47,7 @@ export class Explorer {
   readonly session: Session;
   private readonly stage: Stage;
   private dearest = 0;
-  constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { app: string; title: string; limit: number; mode?: Mode; about?: string; /** Functions he asked for by a click: also one that was given up. */ want?: string[]; /** Only look, try nothing: no credits. */ look?: boolean; /** Look into its maker's pages and others on the web, through Real Browser. */ read?: boolean; readMs?: number; /** How long he is waited for. */ waitMs?: number }, private readonly changed: () => void) {
+  constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { app: string; title: string; limit: number; mode?: Mode; about?: string; /** Functions he asked for by a click: also one that was given up. */ want?: string[]; /** Only look, try nothing: no credits. */ look?: boolean; /** Look into its maker's pages and others on the web, through Real Browser. */ read?: boolean; readMs?: number; /** Without the quick round (tests of the closer look). */ sweep?: boolean; /** How many openings deep: 1, what the window shows. */ levels?: number; /** How long he is waited for. */ waitMs?: number }, private readonly changed: () => void) {
     this.stage = new Stage(task);
     this.stage.guarded = true;
     this.stage.say = (what, more) => this.note(what, more);
@@ -67,9 +70,9 @@ export class Explorer {
   setLimit(nano: number) { this.session.limit = nano; this.note("limit", { credits: nano / NANO }); this.changed(); }
   /** The next call may cost as much as the dearest so far. */
   private left() { return this.session.limit - this.session.spent > this.dearest; }
-  private async think(messages: ChatMessage[], most: number, /** What has come so far. */ heard?: (text: string) => void): Promise<string> {
+  private async think(messages: ChatMessage[], most: number, /** What has come so far. */ heard?: (text: string) => void, /** Naming and planning by a list: no long thinking before it. */ quick = false): Promise<string> {
     if (!this.left()) throw new Limit();
-    const stream = this.ctx.callStream<ChatResult>("pkm.model", "chat", { model: this.model.model, messages, tools: [], maxOutputTokens: most }, { provider: this.model.provider, deadlineMs: 180_000 }), at = Date.now();
+    const stream = this.ctx.callStream<ChatResult>("pkm.model", "chat", { model: this.model.model, messages, tools: [], maxOutputTokens: most, ...(quick ? { reasoning: { effort: "low" as const } } : {}) }, { provider: this.model.provider, deadlineMs: 180_000 }), at = Date.now();
     const result = await this.task.timed("model", (async () => { for await (const c of readChatChunks(stream as AsyncIterable<Uint8Array>)) if (c.type === "text") heard?.(c.text); return stream.result; })());
     const u = callUsage(result, estimateInput(messages, []), false), cost = u.copilotNanoAiu ?? 0;
     this.task.spend(u);
@@ -184,6 +187,8 @@ export class Explorer {
   private async sum() {
     const s = this.session;
     this.note("looks", { ...this.stage.looks });
+    const secs = (n: number) => Math.round(n / 100) / 10, all = (s.endedAt ?? Date.now()) - s.startedAt, c = this.stage.clock;
+    this.note("time in seconds", { all: secs(all), "only the model": secs(this.alone), ...Object.fromEntries(Object.entries(c).map(([k, v]) => [k, secs(v)])), rest: secs(all - this.alone - c.hands - c.elements - c.pictures - c.waits), tries: s.items.reduce((n, i) => n + i.tries, 0), "functions a minute": Math.round(s.fresh / all * 600_000) / 10, papers: this.stage.papers, cleanings: this.stage.cleanings });
     if (s.fresh) s.each = s.spent / s.fresh / NANO;
     if (!this.stage.things.length) return;
     // What came into sight while it was tried belongs to the program, too.
@@ -221,8 +226,10 @@ export class Explorer {
     line.push(...have.flatMap(f => this.planOf(f) ?? []));
     // Used by a function already, proven or given up: not asked for again.
     for (const f of m?.functions ?? []) { const p = this.planOf(f); if (p) this.took(p); }
+    // Everything that shows at once comes first, without a word of a model for each.
+    if (!only && this.o.sweep !== false) await this.quickly(paper);
     let failed: unknown;
-    const asking = this.asks(paper, line, [...mine(q.open), ...lost], only, !m?.functions.length).catch(e => { failed = e; }).finally(() => line.close());
+    const asking = this.asks(paper, line, [...mine(q.open), ...lost], only, !m?.functions.length && !s.items.length).catch(e => { failed = e; }).finally(() => line.close());
     await this.work(line, true);
     await asking;
     if (failed && !(failed instanceof Limit && s.calls)) throw failed;
@@ -230,6 +237,66 @@ export class Explorer {
     if (this.o.read !== false && this.left()) await this.lookUp(paper);
     if (failed) throw failed;
   }
+  /**
+   * The quick round. The naming question runs beside it, one for a window; a control is pressed before the answer is there. Then what one opening shows, then
+   * what opens from there. Functions of which every control did what is claimed are proven; the others wait for the closer look with what was seen.
+   */
+  private async quickly(paper: boolean) {
+    const s = this.session, stage = this.stage, sweep = new Sweep(stage, (w, m) => this.note(w, m)), kind: Paper = await sweep.paper(paper, stage.things.some(t => t.role === "document")), had = new Set(this.asked);
+    if (kind !== "number") return;
+    const names: Named[] = [], by = new Map<string, Thing>(), asking: Array<Promise<void>> = [], from = Date.now();
+    let failed: unknown, done = 0, of = 0, first = true;
+    const settle = async (last = false) => {
+      for (const n of [...names]) {
+        const ks = Object.keys(n.of).filter(k => stage.things.some(t => t.k === k));
+        if (!last && (!ks.every(k => sweep.hits.has(k) || !fits(k)) || Object.values(n.of).some(c => /^(keeps|recalls|forgets|bracket)/i.test(c)))) continue;
+        names.splice(names.indexOf(n), 1);
+        for (const k of ks) await this.held(() => sweep.tell(stage.things.find(t => t.k === k)!, n.of[k], by));
+        await this.settled(n, ks, sweep);
+        this.covered((await manual(this.ctx, s.app))?.functions ?? []);
+      }
+    };
+    const fits = (k: string) => { const t = stage.things.find(x => x.k === k); return !!t && quick(t); };
+    const ask = (use: Thing[]) => { const parts: Thing[][] = [];
+      // A group stays together: its controls are one function more often than not.
+      for (const g of groupsOf(use)) if (parts.length && parts.at(-1)!.length + g.length <= 14) parts.at(-1)!.push(...g); else for (let i = 0; i < g.length; i += 16) parts.push(g.slice(i, i + 16));
+      for (const part of parts) { const f = first; first = false; asking.push(this.think(namesOf(s.title, part, kind, f), 6000, undefined, true).then(text => { const r = readNames(text); if (r.about) this.says = r.about; if (r.example) s.example ??= r.example; for (const n of r.functions) { const had = names.find(x => x.name.toLowerCase() === n.name.toLowerCase()); if (had) Object.assign(had.of, n.of); else names.push(n); } for (const n of r.functions) for (const [k, c] of Object.entries(n.of)) { const t = stage.things.find(x => x.k === k); if (t && !by.has(c.trim().toLowerCase())) by.set(c.trim().toLowerCase(), t); } }).catch(e => { failed ??= e; })); } };
+    this.is("tries");
+    for (let level = 0; level < (this.o.levels ?? 3); level++) {
+      const near = levels(stage.things), use = usable(stage.things).filter(t => near(t) === level && !had.has(t.k));
+      if (use.length) ask(use);
+      const todo = use.filter(quick);
+      of += todo.length;
+      for (const t of todo) {
+        this.task.doing({ kind: "quick", n: ++done, of });
+        s.round = { n: 1, done, of };
+        await this.held(async () => { for (let n = 0; ; n++) try { return void await sweep.number(t); } catch (e) { if (!(e instanceof Interrupted) || n > 4 || !(await this.task.myTurn())) throw e; } });
+        await settle();
+        this.changed();
+      }
+      while (level + 1 < (this.o.levels ?? 3) && await this.held(() => stage.more(level))) { s.things = stage.things.length; this.changed(); }
+    }
+    this.is("thinks");
+    await Promise.all(asking);
+    await settle(true);
+    const now = await stage.look(), was = (stage.begin ?? []).filter(b => !/\d/.test(b.name)), other = was.filter(b => !now.some(x => x.role === b.role && x.name === b.name && x.state === b.state)).map(b => b.name);
+    this.note("quick round", { ...(other.length ? { "not as it was": other.slice(0, 8) } : {}), seconds: Math.round((Date.now() - from) / 100) / 10, controls: done, proven: s.fresh, aside: [...sweep.hits.values()].filter(h => h.none).map(h => stage.things.find(t => t.k === h.k)?.name) });
+    if (failed && !s.items.length) throw failed;
+  }
+  /** One function of the quick round: what each of its controls showed, against what is claimed. */
+  private async settled(n: Named, ks: string[], sweep: Sweep) {
+    const things = this.stage.things, all = ks.map(k => ({ t: things.find(x => x.k === k)!, v: sweep.verdict(things.find(x => x.k === k)!, n.of[k]), h: sweep.hits.get(k) })), yes = all.filter(x => x.v.yes), no = all.filter(x => x.v.yes === false), best = yes[0];
+    const i = this.item({ name: n.name, ...(n.zh ? { zh: n.zh } : {}), area: n.area, expect: n.sentence });
+    if (n.kind === "yours" || n.kind === "outside") { i.state = "not-tried"; i.why = n.kind === "yours" ? "needs you" : "reaches outside of the program"; for (const k of ks) this.asked.add(k); await learn(this.ctx, this.session.app, { functions: [{ name: i.name, area: i.area, labels: i.zh ? [i.zh] : [], sentence: i.expect, state: "new", why: i.why, machine: { kind: n.kind, refused: true, elements: this.elementsOf(ks) } }] }); return; }
+    i.tries++;
+    // Nothing that tells: left to the closer look, which asks for a plan with what these controls need.
+    if (!all.some(x => x.v.plan) || !yes.length && !no.length) { this.note("put aside", { name: n.name, of: all.map(x => ({ name: x.t.name, claim: n.of[x.t.k], ...x.h })) }); i.state = "expected"; this.session.items.splice(this.session.items.indexOf(i), 1); return; }
+    const from = best ?? no[0] ?? all.find(x => x.v.plan)!, plan: Plan = { name: n.name, ...(n.zh ? { zh: n.zh } : {}), area: n.area, expect: n.sentence, ...from.v.plan! }, good = !!best && !no.length && yes.length >= all.length * .8;
+    const saw = (good ? yes : [...no, ...yes]).map(x => x.v.saw).filter(Boolean).slice(0, 4).join("; ");
+    if (good) for (const x of yes) this.asked.add(x.t.k);
+    await this.record(plan, i, { verdict: good ? "proven" : "not-seen", saw, before: "", back: "nothing to undo", ms: all.reduce((sum, x) => sum + (x.h?.ms ?? 0), 0), ...(good ? {} : { why: no.map(x => x.v.why).filter(Boolean).slice(0, 2).join("; ") || `only ${yes.length} of ${all.length} did what was expected`, say: { is: "nothing" as const } }) }, { kind: n.kind, elements: this.elementsOf(ks), ...(ks.length > 1 ? { tried: { n: yes.length, of: all.length } } : {}) });
+  }
+  private elementsOf(ks: string[]) { const all = this.stage.things, use = new Set(ks); for (const k of ks) for (let t = all.find(x => x.k === k); t?.via; t = all.find(x => x.k === t!.via)) use.add(t.via); return masked(all.filter(t => use.has(t.k)).map(({ at: _a, rect: _r, size: _s, value: _v, ...t }) => t)); }
   /** The plan of a function with today's numbers. */
   private planOf(f: Fn): Plan | null { const k = knownOf(f), p = k.plan && remap(k.plan, k.elements ?? [], this.stage.things); return p ? { ...p, name: f.name, area: f.area, expect: f.sentence, ...(f.labels[0] && !p.zh ? { zh: f.labels[0] } : {}) } : null; }
   /** Controls that belong to a function, or were asked for: each once in a run. */
@@ -251,7 +318,7 @@ export class Explorer {
         if (opens) { if (await this.held(() => this.stage.more(this.level))) { this.session.things = this.stage.things.length; this.changed(); } line.push(); continue; }
         if (line.closed) return;
         if (this.session.state !== "thinks") this.is("thinks");
-        await line.change();
+        const at = Date.now(); await line.change(); this.alone += Date.now() - at;
       }
     } catch (error) { line.close(); throw error; } finally { this.busy = false; }
   }
@@ -270,7 +337,7 @@ export class Explorer {
     if (only) return;
     while (!over()) {
       await line.below(4);
-      const use = nextOf(all(), this.asked);
+      const use = nextOf(all(), this.asked, 15);
       // Menus may still be opened, and what is tried brings more into sight.
       const near = levels(all()), at = use.length ? Math.min(...use.map(near)) : Infinity;
       // Breadth first: this level is through when nothing of it waits, is being tried or is still to be opened.
@@ -278,7 +345,9 @@ export class Explorer {
       for (const c of use) this.asked.add(c.k);
       const now = await known();
       this.note("group", { controls: use.map(c => c.name) });
-      await this.batch(line, forControls(s.title, all(), paper, use, { tools: tools(now), have: now.map(f => f.name), about: this.about }));
+      // In small companies side by side: the answer to a long question is waited for as long as it is.
+      const parts = Array.from({ length: Math.ceil(use.length / 5) }, (_, i) => use.slice(i * 5, i * 5 + 5));
+      await Promise.all(parts.map(part => this.batch(line, forControls(s.title, all(), paper, part, { tools: tools(now), have: now.map(f => f.name), about: this.about }), [], s.round ? new Set(part.map(c => c.k)) : undefined)));
     }
     // What did not come out, once more, with what the program showed instead.
     while (!over() && (line.length || this.busy)) await line.change(400);
@@ -293,14 +362,14 @@ export class Explorer {
   /** Asked for, and nothing came back. */
   private readonly unsaid = new Set<Fn>();
   /** One question; each plan goes into the line as soon as it is written. */
-  private async batch(line: Line<Plan>, messages: ChatMessage[], some: Fn[] = []): Promise<void> {
+  private async batch(line: Line<Plan>, messages: ChatMessage[], some: Fn[] = [], /** Only what uses one of these: the rest is known. */ about?: Set<string>): Promise<void> {
     const s = this.session, names = new Set([...(await manual(this.ctx, s.app))?.functions ?? []].filter(f => !some.some(x => x.id === f.id)).map(f => f.name.toLowerCase())), had = new Set<string>(), reading = new Reading();
     const of = (p: { name: string }) => some.find(f => f.name.toLowerCase() === p.name.toLowerCase());
     let turn: Promise<void> = Promise.resolve();
     const put = async (e: Expected) => {
       if (e.odd.length) this.note("odd", { odd: e.odd });
       const news = <T extends { name: string }>(l: T[]) => l.filter(p => !names.has(p.name.toLowerCase()) && !had.has(p.name.toLowerCase()));
-      const plans = news(e.plans).map(p => { const f = of(p); return f ? { ...p, area: f.area, expect: p.expect || f.sentence, ...(f.role && !p.role ? { role: f.role } : {}) } : p; }), bare = news(e.bare);
+      const plans = news(e.plans).filter(p => !about || named(p).some(k => about.has(k))).map(p => { const f = of(p); return f ? { ...p, area: f.area, expect: p.expect || f.sentence, ...(f.role && !p.role ? { role: f.role } : {}) } : p; }), bare = news(e.bare);
       if (!plans.length && !bare.length) return;
       for (const p of [...plans, ...bare]) { had.add(p.name.toLowerCase()); this.item(p); }
       await this.keep(plans, bare);
@@ -309,7 +378,7 @@ export class Explorer {
       line.push(...plans);
       this.changed();
     };
-    const text = await this.think(messages, 8000, more => { const e = reading.feed(more); if (e.plans.length || e.bare.length) turn = turn.then(() => put(e)); });
+    const text = await this.think(messages, 8000, more => { const e = reading.feed(more); if (e.plans.length || e.bare.length) turn = turn.then(() => put(e)); }, true);
     await turn;
     const said = read(text);
     if (said.about) this.says = said.about;
@@ -350,6 +419,8 @@ export class Explorer {
   }
   private stuck = "";
   private same = 1;
+  /** Nothing was tried meanwhile: only the model worked. */
+  private alone = 0;
   private now = { n: 1, of: 1 };
   private async attempt(plan: Plan) {
     const tried = await this.held(async () => {
@@ -402,6 +473,11 @@ export class Explorer {
       }
     }
     this.task.stepEnds(step, tried.verdict === "proven" ? undefined : tried.why ?? tried.saw);
+    return this.record(plan, i, tried);
+  }
+  /** What came of a trial, into the list of the run and into the manual. */
+  private async record(plan: Plan, i: Item, tried: Tried, more: Record<string, unknown> = {}): Promise<Tried> {
+    const s = this.session;
     this.note("tried", { name: plan.name, first: plan.before, steps: plan.steps, check: plan.check, ...tried });
     tried = { ...tried, saw: mask(tried.saw), ...(tried.why ? { why: mask(tried.why) } : {}) };
     i.state = tried.verdict === "proven" || tried.verdict === "not-tried" || tried.verdict === "blocked" ? tried.verdict : "partly";
@@ -422,7 +498,7 @@ export class Explorer {
     if (tried.verdict !== "proven" && known?.state === "proven") { if (known.proof?.version !== version) { await this.notNow(known, i.why ?? tried.saw); await change1(this.ctx, s.app, known.id, f => { f.machine = { ...knownOf(f), tries }; }); } this.changed(); return tried; }
     if (tried.verdict === "proven") { i.is = known?.state === "proven" ? "confirmed" : "new"; if (i.is === "new") s.fresh++; else s.confirmed++; }
     await learn(this.ctx, s.app, { functions: [{ name: i.name, area: i.area, labels: i.zh ? [i.zh] : [], ...(plan.role ? { role: plan.role } : {}), sentence: i.expect, steps, check, cautions: cautions as never, unknown: tried.note ? [tried.note] : [], by: "pkm", state: tried.verdict === "not-tried" ? "new" : "partly", why: tried.verdict === "proven" ? undefined : `Tried, not seen: ${i.why}`, sources: known?.sources.length ? known.sources : [`${s.model}: expected`],
-      machine: { ...(known ? knownOf(known) : {}), plan, elements: this.signs(plan), measured: tried.measured, tries, refused: tried.verdict === "not-tried" ? true as const : undefined, back: / not$|^not$/.test(tried.back) ? undefined : tried.back || undefined } }] });
+      machine: { ...(known ? knownOf(known) : {}), plan, elements: this.signs(plan), measured: tried.measured, tries, refused: tried.verdict === "not-tried" ? true as const : undefined, back: / not$|^not$/.test(tried.back) ? undefined : tried.back || undefined, ...more } }] });
     if (tried.verdict === "proven") await prove(this.ctx, s.app, i.id, { saw: tried.saw, ms: tried.ms, version });
     this.changed();
     return tried;
@@ -438,6 +514,7 @@ export class Explorer {
     } };
   }
 }
+const groupsOf = (all: Thing[]) => { const by = new Map<string, Thing[]>(); for (const t of all) { const g = `${t.via ?? ""}|${t.group ?? ""}`; by.set(g, [...by.get(g) ?? [], t]); } return [...by.values()]; };
 /** By his word, or because he did not come: no fault. */
 class Ended extends Halt { constructor(why: string, readonly said: string) { super(why); } }
 class Limit extends Error { constructor() { super("limit"); } }

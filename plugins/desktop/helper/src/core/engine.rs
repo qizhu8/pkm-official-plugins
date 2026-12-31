@@ -558,7 +558,8 @@ impl Run<'_, '_> {
                 self.sent = true;
                 let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
                 self.desktop.press_element(p, &s("role"), &s("name"), &s("id")).map_err(Halt::Failed)?;
-                self.wait(150)
+                // Whoever looks by itself whether something came says so.
+                self.wait(a["waitMs"].as_u64().unwrap_or(150).min(1000))
             }
             "press_name" | "fill_name" => {
                 let p = self.target(a)?;

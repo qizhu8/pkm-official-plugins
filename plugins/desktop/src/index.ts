@@ -77,6 +77,8 @@ export { mask, masked as maskAll } from "./mask.js";
 export { cover, levels, nextOf, usable } from "./cover.js";
 export { Reading } from "./expect.js";
 export { judge } from "./judge.js";
+export { agrees, formula, shown as numberShown } from "./value.js";
+export { readNames } from "./names.js";
 export { about as partOf, claims, official } from "./read.js";
 export { planned, queue as queueOf, remap } from "./goon.js";
 export { read as readPlans } from "./expect.js";

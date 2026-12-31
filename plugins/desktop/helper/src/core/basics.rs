@@ -147,6 +147,7 @@ impl SimDesktop {
 
     pub fn basics_draw(&mut self) {
         let cursor = self.cursor;
+        if let Some(s) = self.basics.as_mut().and_then(|b| b.calc.as_mut()).and_then(|c| c.sci.as_mut()) { s.catch_up() }
         let Some(b) = self.basics.as_ref() else { return };
         for w in &mut self.windows {
             let (x, y) = (w.rect.x, w.rect.y);
