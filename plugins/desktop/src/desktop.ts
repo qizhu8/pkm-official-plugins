@@ -374,7 +374,7 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
       ...(right ? [text(fill(w.web.right, { right }))] : []), ...web, note(learn ? w.web.learns : w.web.noModel), ...(learn ? [note(fill(w.grantModel, { model: ask.model })), ...(ask.direct ? [note(w.grantDirect)] : [])] : []), ...(ask.job.save ? [text(w.save.card)] : learn || steps?.some(s => s.do === "submit") ? [note(w.web.reviews)] : []), note(w.web.stop)] };
   }
   // What will be done says the most; the rest in two lines. What the caller limits or whom it comes from needs all of it.
-  if (ask.ahead && !ask.who && !ask.web && !ask.ways && !ask.job) return { ...base, caption: words(lang).ask.feature, title: w.grantTitle, rows: [{ style: "task", text: ask.goal }, ...parts.slice(0, 12).map((p, i) => text(`${i + 1}. ${p}`)), ...(parts.length > 12 ? [text("…")] : []), ...(doubt ? [text(doubt.text)] : []), apps, ...reads, ...screens,
+  if (ask.ahead && !ask.who && !ask.web && !ask.ways && !ask.job) return { ...base, caption: words(lang).ask.feature, title: w.grantTitle, rows: [{ style: "task", text: ask.goal }, ...parts.slice(0, 12).map((p, i) => text(`${i + 1}. ${p}`)), ...(parts.length > 12 ? [text("…")] : []), ...(doubt ? [text(doubt.text)] : []), ...(ask.ahead.note ? [note(ask.ahead.note)] : []), apps, ...reads, ...screens,
     note(fill(w.grantShort, { model: ask.model })), ...(ask.direct ? [note(w.grantDirect)] : []), note(fill(w.grantShortEnds, { minutes: settings.workMinutes, credits: Math.min(settings.maxCredits ?? DEFAULTS.maxCredits, ask.most?.credits ?? Infinity) }))] };
   return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [
     { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...parts.slice(0, 12).map((p, i) => text(`${i + 1}. ${p}`)), ...(doubt ? [text(doubt.text)] : []), ...web, ...(ask.ways ? [text(fill(w.ways.card, { ways: ask.ways.map(o => w.ways.names[o]).join(w.ways.and) }))] : []), apps, ...reads, ...screens, ...(ask.hands ? [note(w.ownCard), note(w.ownEnds)] : [note(fill(w.grantModel, { model: ask.model })), ...(ask.direct ? [note(w.grantDirect)] : []),
@@ -2004,6 +2004,7 @@ export class DesktopTask {
 
   web?: Web;
   get showPage() { return this.settings.showPage !== "tab"; }
+  get screens(): Display[] { return this.around.displays ?? []; }
   get oneScreen() { return (this.around.displays?.length ?? 1) < 2; }
   /** What the user sees of a job in a page (watch.ts). */
   watch: Watch | null = null;

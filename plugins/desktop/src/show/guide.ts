@@ -39,7 +39,7 @@ export async function left(ctx: PluginContext, app: string, run: Session | null)
   return { items, untried };
 }
 /** These, from the manual: he wants to show them although exploring does not learn them. */
-export async function named(ctx: PluginContext, app: string, ids: string[]): Promise<Open[]> {
+export async function byId(ctx: PluginContext, app: string, ids: string[]): Promise<Open[]> {
   return ((await manual(ctx, app))?.functions ?? []).filter(f => ids.includes(f.id)).map(f => ({ id: f.id, name: f.name, ...(f.labels[0] ? { zh: f.labels[0] } : {}), area: f.area, expect: f.sentence, why: null, ...(/^(you|outside)$/.test(apartOf(f)?.is ?? "") ? { alone: true as const } : {}) }));
 }
 export async function answered(ctx: PluginContext, app: string, kind: keyof Asks, ids: string[]): Promise<void> {

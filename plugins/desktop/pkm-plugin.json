@@ -2273,8 +2273,8 @@
   },
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
-    "bin/win32-x64/pkm-desktop-helper.exe": "d030d900b2df9ddca343aa7878b46e3f5779c82ef40ff33944460dcec0f35826",
-    "dist/index.js": "7b17d523dd2311692027f7b872ec98ea4eac995f105ffbc6e29d45ee182f27c7",
+    "bin/win32-x64/pkm-desktop-helper.exe": "8bdc98fd481b77d58c63c99c9673e9cb29018c2e9eb2329f8e461d319616a74b",
+    "dist/index.js": "3e4d52a4bde8b806a45118c0a4d69a602c3528a9d459e1b15c11bdca781fb247",
     "ui/app.js": "e28189986218a866799532f8bbf9b4c443065baf02ddb836ca8e4d8a36bdcd73",
     "ui/dock.js": "b0fb806760484a8a7d48c8b8fd8129d2d20e19ad5ae8589ec2ee13452156c6cd",
     "ui/index.html": "582cc766e66666e574899855682d883380eaf01e04623090d8e208d20950beb0",
@@ -2302,6 +2302,6 @@
     "ui/seen.js": "8066821794cc29aa65418a32d04c771c7caad95169e4db00e605ebdcf8718aae",
     "ui/show.js": "56e004ccc2400e51b564a8340cadfcaeda591c0ea738f848fd1d93c945a0cf95",
     "ui/tip.js": "77acb9b0d2901829ee9073b905d088caaba3513ec5b6264896831a20894cd081",
-    "ui/tree.js": "31be142ac675dc76048efa956e656a1c2ec067478ec807e048acb429988abb4e"
+    "ui/tree.js": "3424cc16d143b829fed8f79a6b93c02e62b6a80cc42bd24f9a4cb23e450b92cf"
   }
 }

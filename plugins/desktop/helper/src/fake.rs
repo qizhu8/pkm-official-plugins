@@ -339,6 +339,8 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
                 sim.dumb = p["dumb"] == true;
                 b.real.iter_mut().for_each(|r| r.boxes = p["boxes"] == true);
             }
+            // It was left with another tool.
+            if let (Some(b), Some(t)) = (sim.basics.as_mut(), p["tool"].as_str()) { b.tool = t.into() }
             if let Some(b) = sim.basics.as_mut() { b.single = p["single"] == true; b.restores = p["restores"] == true; b.nokeys = p["nokeys"] == true; b.mute = p["mute"] == true }
             // His Notepad is not open.
             if p["alone"] == true { sim.windows.retain(|w| w.app != "Notepad.exe"); }

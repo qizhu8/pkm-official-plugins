@@ -1,18 +1,20 @@
-/** A sum that a program is to work out, worked out here as well: the two are compared, and no model does it in its head. `null`: it is no sum. */
-export function worked(sum: string): number | null {
-  const s = sum.replace(/^\s*=/, "").replace(/(\d),(?=\d{3}\b)/g, "$1").replace(/[×·]/g, "*").replace(/[÷:]/g, "/").replace(/−/g, "-").replace(/\*\*/g, "^").replace(/√/g, "sqrt").replace(/\s+/g, "");
+const FUNCTIONS: Record<string, (v: number) => number> = { sqrt: Math.sqrt, sin: Math.sin, cos: Math.cos, tan: Math.tan, ln: Math.log, log: Math.log10, abs: Math.abs, exp: Math.exp };
+/** A sum that a program is to work out, worked out here as well: the two are compared, and no model does it in its head. With `x`: a formula at that place. `null`: it is no sum. */
+export function worked(sum: string, x?: number): number | null {
+  const s = sum.replace(/^\s*(?:=|[yf]\s*(?:\(\s*x\s*\))?\s*=)/i, "").replace(/²/g, "^2").replace(/³/g, "^3").replace(/(\d),(?=\d{3}\b)/g, "$1").replace(/[×·]/g, "*").replace(/[÷:]/g, "/").replace(/−/g, "-").replace(/\*\*/g, "^").replace(/√/g, "sqrt").replace(/\s+/g, "");
   let i = 0;
   const eat = (c: string) => s.startsWith(c, i) ? (i += c.length, true) : false, fail = (): never => { throw new Error("no sum"); };
   const all = (): number => { let v = part(); for (;;) if (eat("+")) v += part(); else if (eat("-")) v -= part(); else return v; };
-  const part = (): number => { let v = sign(); for (;;) if (eat("*")) v *= sign(); else if (eat("/")) v /= sign(); else return v; };
+  const part = (): number => { let v = sign(); for (;;) if (eat("*")) v *= sign(); else if (eat("/")) v /= sign(); else if (x !== undefined && /^[x(a-z]/i.test(s.slice(i))) v *= power(); else return v; };
   const sign = (): number => eat("-") ? -sign() : eat("+") ? sign() : power();
   const power = (): number => { const v = after(); return eat("^") ? v ** sign() : v; };
   const after = (): number => { let v = one(); for (;;) if (eat("%")) v /= 100; else if (eat("!")) v = factorial(v); else return v; };
   const factorial = (n: number) => { if (!Number.isInteger(n) || n < 0 || n > 170) return fail(); let v = 1; for (let k = 2; k <= n; k++) v *= k; return v; };
   const one = (): number => {
     if (eat("(")) { const v = all(); return eat(")") ? v : fail(); }
-    if (eat("sqrt")) return Math.sqrt(one());
+    for (const [n, f] of Object.entries(FUNCTIONS)) if (eat(n)) return f(one());
     if (eat("pi")) return Math.PI;
+    if (x !== undefined && (eat("x") || eat("X"))) return x;
     const m = /^(\d+(?:\.\d*)?|\.\d+)/.exec(s.slice(i)) ?? fail();
     i += m[0].length;
     return Number(m[0]);

@@ -27,5 +27,10 @@ export async function meant(ctx: PluginContext, r: TaskRecord): Promise<{ app: s
   if (!main || !hits.every(may)) return null;
   return { app: exe(main), others: all.filter(m => m !== main && may(m)).slice(0, 6).map(m => ({ app: exe(m), name: m.name, about: m.about })) };
 }
+/** The installed program he names and of which nothing is known yet: the longest name that stands in his words. */
+export function named(goal: string, all: Array<{ name: string; names?: string[]; exe: string; never?: unknown }>): { name: string; exe: string } | null {
+  const text = goal.normalize("NFKC"), hits = all.filter(p => !p.never).flatMap(p => [p.name, ...p.names ?? []].map(bare).filter(n => n.length > 2 && says(text, n)).map(n => ({ p, n: n.length }))).sort((a, b) => b.n - a.n);
+  return hits.length && new Set(hits.filter(h => h.n === hits[0].n).map(h => h.p.exe.toLowerCase())).size === 1 ? { name: hits[0].p.names?.[0] ?? hits[0].p.name, exe: hits[0].p.exe } : null;
+}
 /** One that was just opened. */
 export const opened = async (ctx: PluginContext, r: TaskRecord, app: string): Promise<boolean> => ordinary(r) && usable(await manual(ctx, app).catch(() => null));

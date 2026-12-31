@@ -37,7 +37,7 @@ import { forRow, rowKey } from "./routine.js";
 import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
-import { meant as manualMeant, opened } from "./auto.js";
+import { meant as manualMeant, named, opened, ordinary } from "./auto.js";
 import type { Other } from "./split.js";
 import { Loop } from "./loop.js";
 import { attempts, dropRuns, fromTask, keepRun as keepLearned, putBack as putAttemptBack, sessions as learnRuns, undoable } from "./attempts.js";
@@ -46,7 +46,7 @@ import { knownTree, sayOf } from "./known.js";
 import { careIs, type Danger, forget as forgetLearned, functionText, groups, idOf, manuals as learnedManuals, restart, tidy as tidyLearned } from "./store.js";
 import { again, programName, proved, RECORD, Showing, showMethods } from "./show/index.js";
 import { handsOf } from "./show/hands.js";
-import { named, answered, left, Lesson, MOST, toPractise } from "./show/guide.js";
+import { answered, byId, left, Lesson, MOST, toPractise } from "./show/guide.js";
 import { keepTask } from "./keep.js";
 import { Line } from "./line.js";
 import { doShown, showOne } from "./show/one.js";
@@ -432,14 +432,14 @@ export function createPlugin(options: Options = {}) {
     void (async () => {
       try {
         // A program whose manual has proven functions: they are taken first, from wherever the task comes. The rest goes on as in any task.
-        const byManual = (app: string, here: boolean, others: Other[] = []) => new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal: goal.goal, limits: { nano: Math.min(s.maxCredits, goal.most?.credits ?? Infinity) * 1e9, minutes: s.workMinutes }, auto: { here, his: !who || fromChat }, others }, lang);
+        const byManual = (app: string, here: boolean, others: Other[] = [], fresh?: string) => new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal: goal.goal, limits: { nano: Math.min(s.maxCredits, goal.most?.credits ?? Infinity) * 1e9, minutes: s.workMinutes }, auto: { here, his: !who || fromChat }, others, ...(fresh ? { fresh } : {}) }, lang);
         const works = async (loop: Loop): Promise<boolean> => {
           const rest = await (working = loop).run();
           if (rest === null || task.final) return true;
           if (rest) task.record.context = [task.record.context, rest].filter(Boolean).join("\n");
           return false;
         };
-        const his = !who || fromChat, meansIt = async () => { const m = await manualMeant(ctx, task.record); return m ? byManual(m.app, false, m.others) : null; };
+        const his = !who || fromChat, meansIt = async () => { const m = await manualMeant(ctx, task.record); if (m) return byManual(m.app, false, m.others); if (!his || !ordinary(task.record)) return null; const p = program ?? named(goal.goal, await programs.all(task.link).catch(() => [])); return p ? byManual(p.exe.toLowerCase(), false, [], p.name) : null; };
         // His own words: what will be done is worked out first, so that the card can say it. For anybody else nothing is spent before he allows it.
         let loop = his ? await meansIt() : null;
         if (loop) {
@@ -650,7 +650,7 @@ export function createPlugin(options: Options = {}) {
     return { ...(lesson ? { lesson: lesson.guide } : {}), learning: !!s && !over, ...(over && !lesson ? { left: { app: s.app, title: s.title, ...await left(ctx, s.app, s).catch(() => ({ items: [], untried: 0 })), practise: (await toPractise(ctx, s.app).catch(() => [])).length } } : {}) };
   }
   async function showLeft(a: { app: string; ids: string[]; lang: Tongue }): Promise<void> {
-    const w = words(lang), s = learning?.session?.app === a.app ? learning.session : null, { items: all } = await left(ctx, a.app, s), show = [...all.filter(x => a.ids.includes(x.id)), ...await named(ctx, a.app, a.ids.filter(id => !all.some(x => x.id === id)))].slice(0, MOST), practise = a.ids.length ? [] : await toPractise(ctx, a.app);
+    const w = words(lang), s = learning?.session?.app === a.app ? learning.session : null, { items: all } = await left(ctx, a.app, s), show = [...all.filter(x => a.ids.includes(x.id)), ...await byId(ctx, a.app, a.ids.filter(id => !all.some(x => x.id === id)))].slice(0, MOST), practise = a.ids.length ? [] : await toPractise(ctx, a.app);
     if (!show.length && !practise.length) throw new Error("nothing is left to show");
     const program = await programs.one({ exe: a.app });
     const title = program.names?.[0] ?? program.name, task = await open({ goal: fill(show.length ? w.lessonGoal : w.practiseGoal, { app: title, n: show.length || practise.length }), apps: [program.exe.toLowerCase()], hands: true }, await settings(), "", undefined, false, undefined, undefined, program);

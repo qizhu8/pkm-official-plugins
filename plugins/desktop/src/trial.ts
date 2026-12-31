@@ -678,6 +678,8 @@ export class Stage {
     if ("changes" in c || "opens" in c) { out.there = await this.look(); if ("changes" in c) { const x = this.nowOf(out.there, this.thing(c.changes)); if (x) out.told = sayingOf(x); } }
     return out;
   }
+  /** The colours at any places of the screen, inside of the window in front. */
+  async colours(points: number[][]): Promise<Array<number[] | null>> { return (await this.ask<Paper>("paper", { points }, 20_000)).at; }
   /** Its own window comes back to the front, after another program was at work. */
   async front(): Promise<void> { await this.send({ type: "focus_app", app: this.app, window: this.window }); await this.settled(); }
   /** The number that stands there, as the program writes it; `like`: how it has to begin. */
