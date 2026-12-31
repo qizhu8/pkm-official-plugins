@@ -65,6 +65,8 @@ export class Loop {
   private ways: readonly Way[] = ALL_WAYS;
   /** What was done, for the next time with the same words. */
   private readonly did: Part[] = [];
+  /** Some of it is done already when it hands over. */
+  get didParts() { return this.did.length > 0; }
   private touched = false;
   private queue: Part[] = [];
   /** Of the task, but in no part. */

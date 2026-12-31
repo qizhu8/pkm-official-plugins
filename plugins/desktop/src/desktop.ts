@@ -36,7 +36,8 @@ import { clock, fill, number, overlayLabels, words, type Lang } from "./text.js"
 import { byName, describe, holds, MOST_ACTIONS, needsPlan, parts, patience, type Raw } from "./plan.js";
 import type { TreeView } from "./tree.js";
 import { forItem, IN_A_ROW, outcome as jobOutcome, whole, type ItemState, type Job } from "./job.js";
-import { add, NO_LOOKS, NOTHING, total, used, type Source, type Usage, type Looks, type Used, type Spent } from "./usage.js";
+import type { Trace } from "./route.js";
+import { add, NO_LOOKS, NOTHING, total, used, weighed, type Source, type Usage, type Looks, type Used, type Spent } from "./usage.js";
 import type { Who } from "./who.js";
 import { Calls } from "./calls.js";
 import { Watch } from "./watch.js";
@@ -594,6 +595,8 @@ export class DesktopTask {
 
   /** What will be done, when it is known before he is asked; and his word on what is doubtful, before the work begins. */
   ahead: Ahead | null = null;
+  /** What it does, step by step, for the next time (route.ts). */
+  trace: Trace | null = null;
   chose?: (word: string) => Promise<void>;
   waits(line: string[]) { if (this.final || String(this.record.line ?? []) === String(line)) return; if (line.length) this.record.line = line; else delete this.record.line; this.changed(); }
   /** Working out the parts, before he is asked. */
@@ -1036,7 +1039,7 @@ export class DesktopTask {
     this.callsBefore = this.record.usage.calls;
     delete job.items[i].note;
     // The limits are for one item.
-    this.tokensBefore = total(this.record.usage);
+    this.tokensBefore = weighed(this.record.usage);
     this.limits = this.more();
     if (this.record.limits) Object.assign(this.record.limits, this.shownLimits());
     this.warned = false;
@@ -1116,7 +1119,7 @@ export class DesktopTask {
   private spent: Usage = { ...NOTHING };
   /** 80 % of the tokens are used: the model is told once. */
   nearLimit(): boolean {
-    if (this.warned || !this.limits.tokens || total(this.record.usage) - this.tokensBefore < 0.8 * (this.limits.tokens - this.tokensBefore)) return false;
+    if (this.warned || !this.limits.tokens || weighed(this.record.usage) - this.tokensBefore < 0.8 * (this.limits.tokens - this.tokensBefore)) return false;
     return this.warned = true;
   }
   private tokensBefore = 0;
@@ -1181,7 +1184,7 @@ export class DesktopTask {
 
   /** The first limit that is reached, with what was done and what is left. */
   reached(): MoreSpec | null {
-    const tokens = total(this.record.usage), ms = this.workedMs, { step } = this.record;
+    const tokens = weighed(this.record.usage), ms = this.workedMs, { step } = this.record;
     const nano = this.record.usage.copilotNanoAiu ?? 0, most = (this.record.most?.credits ?? Infinity) * 1e9, credits = Math.round(nano / 1e7) / 100;
     // The next call may cost as much as the dearest one, and one without a picture comes after it: the caller's limit is not passed by them.
     if (nano > 0 && nano + this.dearest * 1.5 > most) return this.asksFor("credits", credits, true);
@@ -1198,7 +1201,7 @@ export class DesktopTask {
     }
     const a = await this.ask(spec, 1);
     if (a.action === "keep") {
-      this.tokensBefore = total(this.record.usage);
+      this.tokensBefore = weighed(this.record.usage);
       this.limits = this.more();
       if (this.record.limits) Object.assign(this.record.limits, this.shownLimits());
       this.warned = false;
@@ -1640,6 +1643,10 @@ export class DesktopTask {
       this.disturbed = true;
       if (this.record.state === "running") await this.waitChange(300);
     }
+    if (Array.isArray(r.results) && this.trace) {
+      const nodes = this.tree?.nodes ?? [];
+      this.trace.did(of.step?.intent ?? intent, resolved.actions as never, actions.map(a => nodes.find(n => n.id === (a as { element?: string }).element)), r, { nodes, title: frame.foreground.title });
+    }
     if (approved && r.status === "failed" && (r.results === null || (r.results as Array<{ status: string; sent?: boolean }>).some(x => x.status === "failed" && x.sent !== false)))
       r.reason = `${r.reason}. IT MAY HAVE BEEN SENT: never do it again; look whether it happened, and if you cannot tell, call done with status failed and say so`;
     // A window PKM never touches is in front: nothing for the user to do, the agent goes to the right one. If it never
@@ -1786,6 +1793,7 @@ export class DesktopTask {
    * and saw it done, or the task ended. `step`: its record, which is then done.
    */
   handOver(spec: DoSpec, step?: StepRecord): Promise<string> {
+    if (this.trace) this.trace.spoiled = "the user did a part of it";
     if (this.handing) return this.handing;
     const work = this.handOverNow(spec, step).catch(async error => {
       await this.end("failed", (error as Error).message.slice(0, 500));

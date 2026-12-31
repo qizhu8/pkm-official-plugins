@@ -44,6 +44,7 @@ pub struct SimDesktop {
     /// Where the next programs open their windows (None: near the upper left of the primary screen).
     pub opens_at: Option<Point>,
     pub splash: bool,
+    pub cad: Option<super::cad::Cad>,
     /// Windows change their size themselves when they come to a screen with another scale, as most programs do.
     pub own_size: bool,
     /// The tabs of the browser: address, name, whether it shows.
@@ -168,7 +169,7 @@ impl SimDesktop {
         explorer.class = "CabinetWClass".into();
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
-        SimDesktop { folders: Vec::new(), packs: None, clipboard: None, programs: installed(), picture: None, monitors: vec![one], fixed: Vec::new(), opens_at: None, splash: false, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
+        SimDesktop { folders: Vec::new(), packs: None, clipboard: None, programs: installed(), picture: None, monitors: vec![one], fixed: Vec::new(), opens_at: None, splash: false, cad: None, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
             held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, dumb: false, deep: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, lets_go: (0, false), photo: None }
     }
 
@@ -733,7 +734,8 @@ impl Desktop for SimDesktop {
         let e = self.top_at(at).map(|i| &self.windows[i]).and_then(|w| w.elements.iter().find(|e| e.role == role && if id.is_empty() { e.name == name } else { e.automation_id.as_deref() == Some(id) })).cloned().ok_or("it is not in the window")?;
         self.log.push(format!("by interface {}", e.name));
         let was = std::mem::replace(&mut self.cursor, e.rect.center());
-        self.basics_click(&e.name);
+        self.cad_click(&e.name);
+            self.basics_click(&e.name);
         self.cursor = was;
         Ok(())
     }
@@ -927,6 +929,7 @@ impl Desktop for SimDesktop {
                 self.deep_draw();
                 return;
             }
+            self.cad_click(&e.name);
             self.basics_click(&e.name);
         }
     }
@@ -1064,6 +1067,9 @@ impl Desktop for SimDesktop {
             return Ok(());
         }
         if self.basics_start(&app) {
+            return Ok(());
+        }
+        if self.cad_start(&app) {
             return Ok(());
         }
         if self.splash {

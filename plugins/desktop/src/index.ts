@@ -53,6 +53,7 @@ import { doShown, showOne } from "./show/one.js";
 import { filled, type Tried } from "./show/steps.js";
 import { sentence, type Tongue } from "./show/words.js";
 import * as manuals from "./manual.js";
+import { routeOf, Trace } from "./route.js";
 import { checksOf, emptyBin, keepRun, looks, onePage, pathOf, picture, putBack, remove, runs, shareRun, stillThere, tidySeen } from "./seen.js";
 import { checksFor, type Check } from "./checks.js";
 import { OwnHands, Refusal, tidy, type StretchArgs, type Stretched } from "./own.js";
@@ -64,6 +65,7 @@ export { HandsTest };
 export * as manual from "./manual.js";
 export { fitDrag, offBy, placeDrag } from "./drag.js";
 export { drawPicture, toolsOf } from "./picture.js";
+export * as route from "./route.js";
 export { fetchPicture, findPictures, given, waysToGive, wikis } from "./give.js";
 export * as known from "./known.js";
 export { attempts, fromTask } from "./attempts.js";
@@ -451,8 +453,11 @@ export function createPlugin(options: Options = {}) {
           const mine = byManual("", false, [], ""), can = (await programs.all(task.link).catch(() => [])).filter(x => !x.never);
           return await mine.picks(can.slice(0, 250).map(x => ({ name: x.names?.[0] ?? x.name, exe: x.exe }))).catch(() => false) ? mine : null;
         };
+        // The same task was done before: the same steps, without thinking.
+        const route = his && ordinary(task.record) ? await routeOf(ctx, goal.goal).catch(() => null) : null;
+        if (route) task.ahead = { parts: (route.need ?? route.steps.map((_, i) => i + 1)).map(n => route.steps[n - 1]?.intent ?? "").filter(Boolean), doubt: null, note: fill(words(lang).loop.knownWay, { n: Math.max(1, Math.round(route.ms / 60_000)) }) };
         // His own words: what will be done is worked out first, so that the card can say it. For anybody else nothing is spent before he allows it.
-        let loop = his ? await meansIt() : null;
+        let loop = his && !route ? await meansIt() : null;
         if (loop) {
           const mine = loop;
           task.chose = word => mine.chose(word);
@@ -463,7 +468,8 @@ export function createPlugin(options: Options = {}) {
         if (!(await task.requestGrant(choice.label, choice.source, choice.direct))) return;
         if (!his) loop = await meansIt();
         if (loop && await works(loop)) return;
-        await runTask(ctx, task, choice, lang, await wayOf(goal.job), loop ? undefined : async name => await opened(ctx, task.record, name) && await works(byManual(name, true)));
+        if (ordinary(task.record) && !loop?.didParts) task.trace = new Trace();
+        await runTask(ctx, task, choice, lang, await wayOf(goal.job), loop ? undefined : async name => await opened(ctx, task.record, name) && await works(byManual(name, true)), route);
       } catch (error) {
         await task.end("failed", (error as Error).message);
       }

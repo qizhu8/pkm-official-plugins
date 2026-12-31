@@ -536,6 +536,7 @@ its name in Windows, without pointer and keys) and `api` (opening a file or an a
 - **Limits**: `maxCredits` (20), `maxPictures` (40), `maxTokens`, `workMinutes` and `maxSteps` ask the user before it goes on. `limits: {credits,
   pictures}` of `desktop_task` is the caller's: nobody is asked, the task ends as `stopped`. Credits are known after a call, so no call begins that
   would pass the limit if it cost as much as the dearest one so far; a model whose provider reports no credits is held by the others.
+  Tokens the provider read from its cache count a tenth of the others against `maxTokens`, as they cost about that.
 - **Going round in circles**: the helper says which of the last 24 looks showed the same screen (`like`, less than 0.4 % of the tiles different). The
   same words or the same clicks from the same screen are refused, three times end the task. Typing, scrolling and dragging go on and are not counted.
 - **The head of the list** (`usage.ts`, `head`) is no row of the list: credits, model, pictures and time are never scrolled away.

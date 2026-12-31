@@ -74,22 +74,23 @@ test("a task in time and tokens is never interrupted; what came of it is said on
 const usage = tokens => () => ({ inputTokens: tokens - 10, outputTokens: 10, cachedInputTokens: Math.round(tokens / 2) });
 
 test("the tokens are used up: it stops acting and asks; Keep going gives the same again; Stop ends it with what was done", { skip }, async t => {
-  const env = await begin(t, [small("Open the list"), small("Read the list"), small("Write the sum"), small("Check the sum"), small("Tidy up"), small("Again"), small("And again"), finish], { usage: usage(8000), maxTokens: 20_000 });
+  const env = await begin(t, [small("Open the list"), small("Read the list"), small("Write the sum"), small("Check the sum"), small("Tidy up"), small("Again"), small("And again"), finish], { usage: usage(8000), maxTokens: 11_000 });
   const c = await card(env, "more");
   assert.equal(c.title, "Not finished yet. Keep going?");
-  assert.match(texts(c), /^PKM has used what one task may use \(24,000 tokens\)\.\n.*\nDone: Open the list; Read the list; Write the sum\nStill to do: the rest of the task\n[\s\S]*Keep going\nStop$/);
-  assert.equal(env.model.state.calls, 3);
+  assert.match(texts(c), /^PKM has used what one task may use \(13,200 tokens\)\.\n.*\nDone: Open the list; Read the list; Write the sum\nStill to do: the rest of the task\n[\s\S]*Keep going\nStop$/);
+  assert.equal(env.model.state.calls, 3, "what came from the cache counts a tenth");
   assert.ok(env.model.state.seen.some(s => /You have used 80 % of the tokens/.test(s)), "warned before");
   const s = await status(env, env.taskId);
-  assert.deepEqual([s.state, s.request.type, s.request.why, s.usage.tokens, s.usage.cachedInputTokens, s.usage.estimated, s.usage.mostTokens], ["paused", "keep-going", "tokens", 24_000, 12_000, false, 20_000]);
+  assert.deepEqual([s.state, s.request.type, s.request.why, s.usage.tokens, s.usage.cachedInputTokens, s.usage.estimated, s.usage.mostTokens], ["paused", "keep-going", "tokens", 24_000, 12_000, false, 11_000]);
   await assert.rejects(env.host.callTool("pkm.desktop", "desktop_task_steer", { taskId: env.taskId, message: "x" }).then(r => { if (r.state === "paused") throw new Error("still paused"); }), /still paused/, "an agent cannot make it go on");
   await env.click(c.card, "keep");
   await env.until(env.taskId, x => x.request && x.usage.input + x.usage.output >= 44_000);
   assert.equal(env.model.state.calls, 6, "the same amount again, not more");
+  assert.match(env.model.state.seen[3], /The user said: keep going/);
   await env.click((await card(env, "more")).card, "stop");
   const end = await env.ended();
   assert.equal(end.state, "stopped");
-  assert.match(end.result.summary, /^PKM has used what one task may use \(48,000 tokens\)\. Done: .*Tidy up.* Still to do: the rest of the task$/);
+  assert.match(end.result.summary, /^PKM has used what one task may use \(26,400 tokens\)\. Done: .*Tidy up.* Still to do: the rest of the task$/);
 });
 
 test("the working time is used up: asked in Needs You too; nobody answers, so it ends with what was done", { skip }, async t => {
