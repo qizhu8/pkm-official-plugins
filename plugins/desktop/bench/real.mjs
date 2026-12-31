@@ -7,6 +7,7 @@
 //   --minutes m     at most (10)                                              --model id    (claude-haiku-5.5)
 //   --manuals dir   what was learned is taken from there and kept there       --out dir     (.scratch-real/<program>-<time>)
 //   --ask main|stop what "he" answers when PKM asks: its main button, or Stop (main)
+//   --exam yes      with explore: only the exams of what the manual (--manuals) knows already
 //   --console yes  what is typed into a console of the program is allowed (no)
 //   --file path     put into his home first, as C:\<name>                     --lang en|zh-hans
 //   --open path     put into his home and open in the program before the start, as his own work
@@ -90,7 +91,7 @@ async function lane(n, ai) {
     if (manuals && fs.existsSync(manuals)) fs.cpSync(manuals, kept, { recursive: true });
     const call = (m, a = {}) => host.call("pkm.desktop", m, a, undefined, USER), title = PROGRAMS[name].name;
     say("begins", `${title}, ${mode}${sentence ? `: ${sentence}` : ""} · ${model}`);
-    const { taskId } = mode === "explore" ? { taskId: (await call("learn.start", { app: title, limit: Number(credits) }), (await call("learn.get")).session?.taskId) } : await call("user.start", { goal: sentence, app: title, credits: Number(credits) });
+    const { taskId } = mode === "explore" ? { taskId: (await call("learn.start", { app: title, limit: Number(credits), ...(flags.exam === "yes" ? { exam: true } : {}) }), (await call("learn.get")).session?.taskId) } : await call("user.start", { goal: sentence, app: title, credits: Number(credits) });
     const told = new Map(), asked = new Set(), again = new Map();
     let view, session;
     for (const end = Date.now() + minutes * 60_000; ; await wait(150)) {
