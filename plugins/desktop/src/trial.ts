@@ -443,6 +443,7 @@ export class Stage {
     [this.his, this.hisLook] = [one.text, one.look]; this.left = 0; this.lastText = one.text;
     this.title = ((await this.windows()).find(w => w.window === this.window)?.title ?? "").split(/ [-–—] /)[0].replace(/^[*●•\s]+/, "").trim();
     this.last = null; this.docs = undefined; this.tab = null; this.proven = true;
+    await this.ask("keep.allow", { front: true });
     this.say("empty", { by: "you", use: true });
     await this.isPaper();
     return true;
@@ -659,6 +660,8 @@ export class Stage {
   waits(level: number) { return this.opening || this.folded.some(t => this.deep(t) <= level && this.may(t)); }
   /** How deep and where it goes in at all (depth.ts). */
   may: (t: Thing) => boolean = () => true;
+  /** What is only written down, because it could change what he has open (depth.ts). */
+  keeps: (t: Thing) => boolean = () => false;
   private opening = false;
   /**
    * Opens the next one and writes down what is in it; what can be opened from there goes to the END of the queue. Never deeper than `level`: breadth first.
@@ -918,7 +921,7 @@ export class Stage {
   /** Why this plan is not carried out, before anything is done; null: it may. */
   refuses(plan: Plan): string | null {
     for (const s of [...plan.before ?? [], ...plan.steps, ...plan.undo ?? []]) {
-      if ("press" in s) { let t: Thing; try { t = this.thing(s.press); } catch (error) { return (error as Error).message; } for (let x: Thing | undefined = t; x; x = x.via ? this.things.find(y => y.k === x!.via) : undefined) if (!/^(document|edit)$/.test(x.role) && !mayPress(x.name)) return `“${x.name}” may save, open, send or delete something`; }
+      if ("press" in s) { let t: Thing; try { t = this.thing(s.press); } catch (error) { return (error as Error).message; } for (let x: Thing | undefined = t; x; x = x.via ? this.things.find(y => y.k === x!.via) : undefined) if (!/^(document|edit)$/.test(x.role) && !mayPress(x.name)) return `“${x.name}” may save, open, send or delete something`; if (this.keeps(t)) return `“${t.name}” may change what is open`; }
       if ("set" in s) { let t: Thing; try { t = this.thing(s.set); } catch (error) { return (error as Error).message; } if (t.role !== "slider") return `“${t.name}” is no slider`; if (!mayPress(t.name)) return `“${t.name}” may change a setting`; }
       if ("key" in s && this.view && changing({ type: "keypress", keys: chord(s.key) })) return `${s.key} may change what is open`;
       if ("key" in s && this.handed && changing({ type: "keypress", keys: chord(s.key) }) && !/^ctrl\+[zy]$/i.test(s.key.trim())) return `${s.key} may change his text`;

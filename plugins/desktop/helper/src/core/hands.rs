@@ -72,7 +72,7 @@ impl May {
 }
 fn outcome(desktop: &mut dyn Desktop, actions: &[Value], pace: Pace, may: &May, interrupt: &Interrupt, sleep: &dyn Fn(u64), pause: &dyn Fn(u64)) -> engine::Outcome {
     let monitors = desktop.monitors();
-    let ctx = Context { speed: Speed::Instant, pace, blocked: &may.blocked, allowed: &may.allowed, only: &may.only, consoles: &[], interrupt, map: Mapping::default(), screens: &monitors, within: None, point: &|_| 0, on_drag: &|_| {},
+    let ctx = Context { speed: Speed::Instant, pace, blocked: &may.blocked, allowed: &may.allowed, only: &may.only, consoles: &[], keep: &super::his::OFF, front: None, interrupt, map: Mapping::default(), screens: &monitors, within: None, point: &|_| 0, on_drag: &|_| {},
         on_act: &|_, _| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, kin: &|_| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep, pause };
     engine::run(desktop, actions, &ctx)
 }

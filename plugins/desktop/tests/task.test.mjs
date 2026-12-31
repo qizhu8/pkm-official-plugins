@@ -171,7 +171,8 @@ test("the goal, the context, the app limit and what the user said are in every c
   await env.click((await env.until(env.taskId, x => x.request)).request.id, "choice-0");
   assert.equal((await env.ended(20_000)).state, "done");
   const calls = env.all();
-  assert.equal(calls.length, 33);
+  // Nothing was written: it is asked once more before that is the end.
+  assert.equal(calls.length, 34);
   for (const [i, sent] of calls.entries()) {
     for (const part of ["Write the total of the invoices into the note", "The note is called Totals", "outlook.exe, notepad.exe"]) assert.ok(sent.includes(part), `call ${i + 1}: ${part}`);
     if (i > 1) assert.ok(sent.includes("Which month?") && sent.includes("“May”"), `call ${i + 1}: the answer`);

@@ -47,7 +47,7 @@ const inHis = async (t, { undo, typed } = {}) => {
     if (op !== "act") return ask(op, p, ms);
     if (p.actions.some(ZS)) { n++; if (undo) return undo(ask, p, ms); }
     const r = await ask(op, p, ms);
-    if (typed && p.actions.some(a => a.type === "type" && a.text === "Good")) setTimeout(() => void typed(ask), 60);
+    if (typed && p.actions.some(a => a.type === "type" && a.text === "Good")) setTimeout(async () => { /* His keys go through the same door here, which is shut while PKM presses something. */ for (let i = 0; i < 200; i++) try { return void await typed(ask); } catch (e) { if (!/busy/.test(e.message)) throw e; await new Promise(r => setTimeout(r, 5)); } }, 60);
     return r;
   } }); };
   const asked = [], env = await learn(t, "Notepad", [text(HELLO)], { scene: { note: true, single: true, words: "my own words" }, quick: true, more: { wrap }, during: async e => { await answered(e, "use"); if (typed) asked.push(await answered(e, "stop")); } });

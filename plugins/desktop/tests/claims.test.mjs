@@ -27,7 +27,7 @@ test("the line says what to send instead; Ctrl and Shift at a click are held", (
   assert.deepEqual(tidyActions([{ type: "click", x: 92, y: 243, keys: ["CTRL+SHIFT"] }]), [{ type: "key_down", key: "CTRL" }, { type: "key_down", key: "SHIFT" }, { type: "click", x: 92, y: 243 }, { type: "key_up", key: "SHIFT" }, { type: "key_up", key: "CTRL" }]);
 });
 test("a field with one number holds that number or another one", () => {
-  for (const [typed, shows, is] of [["20", "10", "10"], ["20 mm", "20.00 mm", null], ["10", "510", "510"], ["1250", "1,250", null], ["12,5", "12.50 mm", null], ["-5", "−5", null], ["20", "20 mm/s²", null], ["Flange", "Unnamed", null], ["20", "see page 10", null]]) assert.equal(unread(typed, shows), is, `${typed} | ${shows}`);
+  for (const [typed, shows, is] of [["20", "10", "10"], ["20 mm", "20.00 mm", null], ["10", "510", "510"], ["1250", "1,250", null], ["12,5", "12.50 mm", null], ["-5", "−5", null], ["20", "20 mm/s²", null], ["Flange", "Unnamed", null], ["20", "see page 10", null], ["6 cm", "2.36″", null], ["6 cm", "2.36\"", null], ["60 mm", "6.00 cm", null], ["6 cm", "3.00″", "3.00″"], ["6 cm", "6.00″", "6.00″"], ["20 mm", "20 cm", "20 cm"], ["20", "10 mm", "10 mm"], ["90 °", "1.57 rad", null]]) assert.equal(unread(typed, shows), is, `${typed} | ${shows}`);
 });
 test("of the last answer only what the task set and nobody read is asked about", () => {
   const of = more => ({ intents: ["Set the tube to outer radius 20 mm, inner radius 8 mm"], typed: [], stood: [], now: "", ...more });
@@ -43,7 +43,7 @@ describe("in a task", { concurrency: 4 }, () => {
     assert.match(seen()[1], /types nothing; send/);
     assert.match(seen()[2], /20: nobody has read this since it was set/);
     assert.ok(!JSON.stringify((await env.helper().request("sim.state")).log).includes("click"), "nothing was pressed");
-    assert.match(end.result.summary, /It is 20 mm\.\s*Not checked: 20\./);
+    assert.match(end.result.summary, /It is 20 mm\.\s*Not checked: 20[,.]/);
   });
   test("typed and read back: said as it is, without another look", { skip, timeout: 60_000 }, async t => {
     const { env, end } = await run(t, [m => act("Set the message to 20", [{ type: "triple_click", element: elementId(m, "Message body") }, { type: "type", text: "20 mm" }]), done("It is 20 mm.")]);
