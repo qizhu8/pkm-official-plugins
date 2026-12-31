@@ -2105,7 +2105,7 @@ export class DesktopTask {
   private async itsHis(k: Kept, asks: boolean, atOnce = false): Promise<true | { why: string; status?: string }> {
     const goal = this.record.goal, w = words(this.lang).his, name = k.is === "file" ? k.file : k.name, drop = k.is === "page" && !!k.drop, turn = k.is === "page" && !!k.turn, key = k.is === "file" ? `file ${name}` : `${drop ? "drop " : turn ? "turn " : ""}${k.window} ${name}`, n = this.stopped.get(key) ?? 0;
     const allow = () => this.link.request("keep.allow", k.is === "file" ? { file: k.file || "*" } : { window: k.window, name: k.name, ...(drop ? { drop } : turn ? { turn } : {}) }, 5000).then(() => true as const);
-    if (k.is === "file" ? over(goal, k.file) : drop ? drops(goal) : !k.asks && means(goal, k.name)) return allow();
+    if (k.is === "file" ? over(goal, k.file) : drop ? drops(goal) : !k.asks && !(turn && asksOnly(goal)) && means(goal, k.name)) return allow();
     const no = this.refused.get(key);
     if (no) return { why: no };
     this.stopped.set(key, n + 1);

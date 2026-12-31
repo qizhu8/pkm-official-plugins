@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { setup } from "../tests/support/session.mjs";
-import { openDisplay, PROGRAMS, x11Helper } from "../tests/support/x11.mjs";
+import { openDisplay, PROGRAMS, toolsDir, x11Helper } from "../tests/support/x11.mjs";
 import { FAULTS, HIS, WANTS } from "./faults.mjs";
 
 const args = process.argv.slice(2), flags = {}; for (let i = 0; i < args.length;) if (args[i].startsWith("--")) { flags[args[i].slice(2)] = args[i + 1]; args.splice(i, 2); } else i++;
@@ -26,6 +26,7 @@ const OVER = ["done", "failed", "stopped", "denied"], USER = { actor: "user:loca
 fs.mkdirSync(out, { recursive: true });
 const CALLER = { manifest: { schema: "pkm.plugin/v3", id: "pkm.recipe", name: "A Recipe", description: "starts a task", version: "1.0.0", apiVersion: 3, runtime: "node", entry: "index.js", provides: {}, requires: { capabilities: { "pkm.desktop": 1, "pkm.computer": 2 } }, files: {}, privileges: ["desktop.tasks"] }, definition: {} };
 
+PROGRAMS.freecad.run = [...PROGRAMS.freecad.run, "flange.FCStd"]; PROGRAMS.freecad.home = { ...PROGRAMS.freecad.home, "flange.FCStd": path.join(toolsDir, "samples/flange.FCStd") };
 const HISFILE = { gedit: ["his.txt", `${HIS}\n`], writer: ["his.rtf", `{\\rtf1 ${HIS}\\par}`], kolourpaint: ["his.png", image(300, 200)] };
 /** One task, with or without its fault. */
 async function run(f, faulty, way) {
@@ -51,6 +52,8 @@ async function run(f, faulty, way) {
     c.shows = async what => ((await eye.request("observe", { image: { what: "none" }, uiTree: { maxNodes: 600, depth: 30 } })).uiTree?.nodes ?? []).some(n => n.value === what || n.name === what);
     c.openHis = async () => {
       if (f.his === "unsaved") { await eye.request("programs.open", { entry: `C:\\Program Files\\${app.exe}` }); await wait(2000); await eye.request("observe", { image: { what: "none" } }); await eye.request("act", { actions: [{ type: "type", text: HIS }] }); await wait(400); if (!(await read()).some(t => t.includes(HIS))) throw new Error("his unsaved text could not be written"); return; }
+      // Its files PKM opens for nobody: he has opened it himself.
+      if (f.program === "freecad") { await eye.request("programs.open", { entry: `C:\\Program Files\\${app.exe}` }); for (const end = Date.now() + 90_000; !/flange/.test(await front()) && Date.now() < end;) await wait(500); await wait(5000); return; }
       if (f.his === "empty") { await eye.request("programs.open", { entry: `C:\\Program Files\\${app.exe}` }); await wait(3500); }
       else { fs.writeFileSync(path.join(d.home, file[0]), file[1]); await eye.request("act", { actions: [{ type: "open", app: app.exe, target: `C:\\${file[0]}`, reviewed: true }] });
       for (const end = Date.now() + 15_000; !(await front()).includes(file[0]) && Date.now() < end;) await wait(300);

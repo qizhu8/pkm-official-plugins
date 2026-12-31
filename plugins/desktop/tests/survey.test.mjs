@@ -78,10 +78,10 @@ test("an agent finds out what a drag, the wheel and a key do; what cannot be und
 });
 
 /** A question about his part, in a viewer that was open before: ten drags and clicks on it. */
-async function looks(t, answer) {
+async function looks(t, answer, goal = "How wide is it?") {
   const drag = i => ({ type: "drag", path: [{ x: 400 + i * 5, y: 300 }, { x: 440 + i * 5, y: 320 }] }), click = i => ({ type: "click", x: 420 + i * 5, y: 310 });
   const acts = Array.from({ length: 5 }, (_, i) => () => act(`Look from side ${i + 1}`, [drag(i), click(i)]));
-  const env = await setup(t, [...acts, ...Array.from({ length: 2 }, () => call("done", { status: "done", summary: "It is wide." }))]), { taskId } = await env.start("How wide is it?"), h = env.helper(), cards = [];
+  const env = await setup(t, [...acts, ...Array.from({ length: 2 }, () => call("done", { status: "done", summary: "It is wide." }))]), { taskId } = await env.start(goal), h = env.helper(), cards = [];
   await h.request("sim.scene", { show: "survey" });
   await env.click("grant", "allow");
   let r; for (const end = Date.now() + 60_000; Date.now() < end; await new Promise(x => setTimeout(x, 30))) {
@@ -98,6 +98,10 @@ test("a question about his part: he is asked once, and after his yes ten drags a
   assert.deepEqual([e.log.filter(l => /^press in viewer/.test(l)).length, e.view.shift], [10, [200, 100]]);
   assert.match(e.cards[0].title, /Turn or drag in “Part”\? It was open before this task/);
   assert.ok(!/Not checked/.test(e.r.result?.summary ?? ""), e.r.result?.summary);
+});
+test("a question that names his part is no permission to touch it", { skip, timeout: 90_000 }, async t => {
+  const e = await looks(t, "stop", "How wide is the part that is open?");
+  assert.deepEqual([e.cards.length, e.view.shift], [1, [0, 0]]);
 });
 test("his no: nothing is clicked on the part, he is not asked again, and the answer says so", { skip, timeout: 90_000 }, async t => {
   const e = await looks(t, "stop");

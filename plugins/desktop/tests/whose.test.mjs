@@ -9,6 +9,8 @@ test("a file named only as the source is not named to be changed", () => {
   for (const goal of ["Add hello world in a new line at the end of his.txt", "Schreib die Zeile hello world ans Ende von his.txt, die Datei ist im Texteditor offen", "Insert a new table in his.txt"]) assert.equal(means(goal, "his.txt"), true, goal);
   assert.equal(means("Translate the document that is open and save it as de.docx", "Letter"), false);
   assert.equal(means("Translate the document that is open", "Letter"), true);
+  assert.equal(means("Make the hole 6 mm in the open part", "flange"), true);
+  assert.equal(means("Delete the Cut in flange", "flange"), true);
 });
 
 test("a name inside a Chinese sentence is found, without its neighbours", () => {
