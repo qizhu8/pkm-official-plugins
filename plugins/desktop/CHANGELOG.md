@@ -3,7 +3,8 @@
 ## 0.7.0-beta.27
 
 **You can trust what it says and does**
-- **What cannot be undone stops before it happens**, however a task was started. A document or window that was open before the task is yours: PKM types into it or changes it only when your task names it, or after you said yes. A file that was there before is not replaced without your yes, unless you named it. PKM looks which window is in front before every key. Not yet for dragging and drawing with the mouse. Not yet tried on Windows.
+- **What cannot be undone stops before it happens**, in most cases. A document or window that was open before the task is yours: PKM types into it only when your task names it, or after you said yes. A file that was there before is not replaced without your yes, unless you named it. PKM looks which window is in front before every key.
+- **Two gaps are known, please save your work before a task**: a file that a task names only to read from can still be written over in its own window, and a window with text you have not saved can still be closed without saving. Dragging and drawing with the mouse are not guarded yet either. None of this has been tried on Windows.
 - **“Done” is more than the model's word**: when PKM saw nothing happen, or a dialog is still open, the card says “Not checked” and what was missing.
 - **It tells you only values it has read.** What is typed is read back from the field; another number there is put right. A value nobody could read is marked “Not checked”.
 - **Names of your files are covered in every picture a model gets**: in the title, on tabs, in the status bar, in lists of files and in paths. A name you say in your task stays. While PKM learns a program these names are left out of the words, too, and a question for the web has only the program, its maker and the function. Windows that do not belong to your task are never named.
