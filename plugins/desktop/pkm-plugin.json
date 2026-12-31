@@ -1922,7 +1922,7 @@
                 "titles": {
                   "zh-hans": "画好后存为"
                 },
-                "description": "The whole path of a .png. Without it PKM keeps the drawing for a while."
+                "description": "The whole path of a new .png, if he says where the drawing goes. Without it PKM keeps the drawing for a while."
               }
             }
           },

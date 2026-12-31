@@ -93,6 +93,8 @@ export default { capabilities: { "pkm.model": { describe: () => ({ kind: "copilo
     const goal = said.replaceAll("{home}", display.home);
     const began = Date.now(), n0 = brain.spent.nano, c0 = brain.spent.calls, dirOf = path.join(out, String(i + 1)); fs.mkdirSync(dirOf, { recursive: true });
     say("goal", goal);
+    // --compose 6: only how often the score comes out right, nothing is played.
+    if (flags.compose) { let ok = 0; for (let n = 0; n < Number(flags.compose); n++) { const c = await au("compose", { goal }).catch(e => ({ problems: [e.message] })), right = !!c.recipe && !c.gaps.length && !c.asks.length; ok += right ? 1 : 0; say("score", right ? c.recipe.steps.map(s => `${s.use}(${Object.keys(s.with).join(",")})`).join(" → ") : `NOT: ${JSON.stringify([c.problems, c.gaps, c.asks]).slice(0, 400)}`); } say("scores", `${ok} of ${flags.compose}: ${goal}`); continue; }
     let p; const fixed = flags.with && i === args.length - 1 && i > 0;
     if (fixed) {
       // As with a click in Automation: the piece that was kept, other values, and nobody reads a sentence.
