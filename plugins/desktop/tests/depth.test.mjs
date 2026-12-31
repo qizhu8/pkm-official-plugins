@@ -46,6 +46,12 @@ test("a level is one opening; what is deeper is counted, not tried; the way to a
   assert.deepEqual(all.filter(t => b.fits(t)).map(t => t.k), ["k2", "k3", "k4"]);
   assert.deepEqual(all.filter(t => b.opens(t)).map(t => t.k), ["k1", "k2", "k3", "k4"], "File is opened to get there, View is not");
 });
+test("in a view a command in a menu of a menu or in a dialog is written down and never pressed; what says that it opens is", () => {
+  const m = { role: "menu item" }, all = [c("k1", "Filters", m), c("k2", "Normals", { ...m, via: "k1" }), c("k3", "Invert Faces Orientation", { ...m, via: "k2" }), c("k4", "Smooth...", { ...m, via: "k2" }), c("k5", "Align", { role: "check box" }), c("k6", "Process", { via: "k5" }), c("k7", "Parts", { role: "tree item", opens: true }), c("k8", "Wheel", { via: "k7" })];
+  const names = (d, f) => all.filter(t => d[f](t)).map(t => t.name), view = new Depth(0, () => all, () => true), own = new Depth(0, () => all);
+  assert.deepEqual([names(view, "keeps"), view.kept(), own.kept()], [["Invert Faces Orientation", "Process"], 2, 0]);
+  assert.deepEqual([names(view, "fits"), names(own, "fits").length], [["Filters", "Normals", "Smooth...", "Align", "Parts", "Wheel"], 8]);
+});
 test("ten tries without news close a branch; news begin the count again; the window itself is never closed", () => {
   const all = [c("k0", "Fonts"), ...Array.from({ length: 20 }, (_, i) => c(`k${i + 1}`, `f${"abcdefghijklmnopqrst"[i]}`, { via: "k0" })), c("k30", "Pen")], d = new Depth(3, () => all);
   for (let i = 1; i <= 9; i++) assert.equal(d.tried(`k${i}`, false), null);

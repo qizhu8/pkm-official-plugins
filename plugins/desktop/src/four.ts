@@ -4,7 +4,7 @@
  */
 import type { DesktopTask } from "./desktop.js";
 import type { Mix } from "./mix.js";
-import { type Clicks, type Drawn, findTools, goodEnough, type Has, ownColours, said, type Tools, type WAYS } from "./picture.js";
+import { type Clicks, type Drawn, findTools, nearEnough, type Has, ownColours, said, type Tools, type WAYS } from "./picture.js";
 
 interface Sheet { window: number; canvas: number[]; at: number[]; colours: Has["colours"] }
 export interface Together { windows: number[]; ways: ReadonlyArray<typeof WAYS[number]>; picture: string | { kept: number }; /** For each of them. */ seconds: number; tools: Tools; /** How a colour of its own is mixed there, if that is known. */ mix?: Mix | null }
@@ -51,7 +51,7 @@ export async function drawTogether(task: DesktopTask, o: Together): Promise<Besi
       done[i] = p.why ? { ok: false, way: ways[i], why: String(p.why) } : { ok: true, way: ways[i], strokes: (was.strokes ?? 0) + p.strokes, seconds: (was.seconds ?? 0) + p.seconds, ...said(p), ...own[i], ...(p.picture ? { picture: p.picture } : {}), ...(taken ? { taken } : {}) };
     }
     // As with a single picture: what is not good enough by what is seen on its paper is drawn on once more.
-    todo = done.flatMap((d, i) => d.ok && !goodEnough(d) ? [i] : []);
+    todo = done.flatMap((d, i) => d.ok && !nearEnough(d) ? [i] : []);
     if (second || !todo.length || Date.now() > end) return done;
     second = goesOn = true;
   }

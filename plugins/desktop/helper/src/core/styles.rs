@@ -189,7 +189,7 @@ pub fn strange(want: &Pic, seen: &Pic, palette: &[Rgb]) -> Option<super::Rect> {
     Some(super::Rect { x: l as i32, y: t as i32, width: (r - l) as i32, height: (u - t) as i32 })
 }
 
-/// The paper as it should be when these came on it.
+/// What all these strokes make of white paper.
 pub fn meant(all: &[Stroke], palette: &[Rgb], pens: &[i32], (w, h): (usize, usize)) -> Pic {
     let mut on = Pic::new(w, h, vec![[255; 3]; w * h]);
     draws(&mut on, palette, pens, all);
