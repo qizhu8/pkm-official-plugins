@@ -10,6 +10,7 @@ import type { ChatMessage, ChatResult } from "@pkm/sdk/contracts/model";
 import type { DesktopTask } from "./desktop.js";
 import { goOn, question, read } from "./expect.js";
 import { knownOf, named, planned, queue, remap, stepsOf, stored, type Try, untouched } from "./goon.js";
+import { about as partOf, type Claim, claims, type Page, Reader, whatItCan } from "./read.js";
 import { clean } from "./request.js";
 import { mask, masked } from "./mask.js";
 import { type By, change1, type Fn, idOf, learn, manual, prove, setData } from "./store.js";
@@ -19,7 +20,7 @@ import { callUsage, estimateInput } from "./usage.js";
 export type Mode = "own" | "with";
 export interface Item { id: string; name: string; zh?: string; area: string; expect: string; state: "expected" | "trying" | "proven" | "partly" | "absent" | "not-tried" | "blocked"; why?: string; saw?: string; ms?: number; tries: number; by?: By; /** The reason for a person; `why` is the technical one. */ say?: Say; /** What this run did to it: proven for the first time, or once more in a new version. */ is?: "new" | "confirmed" }
 export interface Session {
-  id: string; /** The version of Desktop Control. */ plugin?: string; app: string; title: string; mode: Mode; state: "asks" | "opens" | "looks" | "thinks" | "tries" | "done" | "stopped" | "failed"; why?: string; startedAt: number; endedAt?: number; taskId: string;
+  id: string; /** The version of Desktop Control. */ plugin?: string; app: string; title: string; mode: Mode; state: "asks" | "opens" | "looks" | "reads" | "thinks" | "tries" | "done" | "stopped" | "failed"; why?: string; startedAt: number; endedAt?: number; taskId: string;
   /** In nano credits, as everywhere. */ limit: number; spent: number; calls: number; /** The provider does not say what it cost. */ unpriced?: true; model?: string;
   things: number; /** Proven when it began, and what this run added; `known`: the look of the last time was good. */ before: number; fresh: number; confirmed: number; known?: true; look?: true; /** Credits for each function proven for the first time. */ each?: number; /** Where nothing was tried yet, for him to choose. */ next?: string[]; /** Two ways did not work: only when he says so. */ given?: number;
   items: Item[]; /** What is needed to repair it: names, never pictures. */ log: Array<Record<string, unknown>>;
@@ -39,15 +40,22 @@ export class Explorer {
   readonly session: Session;
   private readonly stage: Stage;
   private dearest = 0;
-  constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { app: string; title: string; limit: number; mode?: Mode; about?: string; /** Functions he asked for by a click: also one that was given up. */ want?: string[]; /** Only look, try nothing: no credits. */ look?: boolean }, private readonly changed: () => void) {
+  constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { app: string; title: string; limit: number; mode?: Mode; about?: string; /** Functions he asked for by a click: also one that was given up. */ want?: string[]; /** Only look, try nothing: no credits. */ look?: boolean; /** Look into its maker's pages and others on the web, through Real Browser. */ read?: boolean; readMs?: number }, private readonly changed: () => void) {
     this.stage = new Stage(task);
     this.stage.say = (what, more) => this.note(what, more);
     this.about = o.about ?? "";
+    this.reader = new Reader(ctx, (what, more) => this.note(what, more), () => task.final, o.readMs);
     this.session = { id: randomUUID(), plugin: ctx.manifest.version, app: o.app, title: o.title, mode: o.mode ?? "own", state: "asks", startedAt: Date.now(), taskId: task.id, limit: o.limit, spent: 0, calls: 0, things: 0, before: 0, fresh: 0, confirmed: 0, ...(o.look ? { look: true as const } : {}), items: [], log: [], model: model.label };
   }
   private readonly about: string;
+  private readonly reader: Reader;
+  private reading: Promise<Page[]> | null = null;
+  private product: { product?: string; maker?: string } = {};
   private note(what: string, more: Record<string, unknown> = {}) { this.session.log.push({ t: Date.now() - this.session.startedAt, what, ...masked(more) }); }
-  private is(state: Session["state"], why?: string) { this.session.state = state; if (why) this.session.why = why; this.changed(); }
+  private is(state: Session["state"], why?: string) {
+    // The bar at the program says it from the first moment.
+    this.task.doing(state === "opens" ? { kind: "open", what: this.session.title } : state === "looks" ? { kind: "look" } : state === "thinks" ? { kind: "think" } : null);
+    this.session.state = state; if (why) this.session.why = why; this.changed(); }
 
   /** He may change his mind while it runs; below what is spent already, it stops before the next function. */
   setLimit(nano: number) { this.session.limit = nano; this.note("limit", { credits: nano / NANO }); this.changed(); }
@@ -73,7 +81,10 @@ export class Explorer {
       const full = await this.stage.isEmpty(true);
       if (full) throw new Halt(`The new window is not empty: ${full}. PKM did nothing in it.`);
       this.is("looks");
-      const had = await manual(this.ctx, s.app), v = await this.version(), looked = had?.data.looked as { version?: string } | undefined;
+      const had = await manual(this.ctx, s.app), v = await this.version(), mine = !s.look && s.mode === "own" && this.o.read !== false && !this.o.want?.length;
+      // Beside the look: it needs no mouse.
+      if (mine && (had?.data.read as { version?: string } | undefined)?.version !== (v.version ?? "")) this.reading = this.reader.pages([`${this.called()} help: all tools and features`, `${this.called()} keyboard shortcuts`, `how to use ${this.called()}`], this.product.maker, 4, 9000).catch(() => []);
+      const looked = had?.data.looked as { version?: string } | undefined;
       await this.stage.survey(n => { s.things = n; this.changed(); }, looked && looked.version === v.version ? stored(had) : []);
       if (this.stage.again) s.known = true;
       const sheet = await this.stage.paper(), paper = !!sheet.paper;
@@ -100,7 +111,9 @@ export class Explorer {
     }
   }
   private async sum() { const s = this.session; if (s.fresh) s.each = s.spent / s.fresh / NANO; if (this.stage.things.length) { const m = await manual(this.ctx, s.app); s.next = untouched(m).slice(0, 5); s.given = queue(m, m?.version).given.length; } }
-  private async version(): Promise<{ version?: string }> { const r = await this.task.link.request<{ version?: string }>("about", { window: this.stage.window }, 5000).catch(() => null); return r?.version ? { version: r.version } : {}; }
+  /** As its maker calls it: "Microsoft Paint", so that the pages found are about this one. */
+  private called() { const { product, maker } = this.product, name = this.session.title, by = maker?.split(/[\s,]/)[0] ?? ""; return clean([by && !name.toLowerCase().includes(by.toLowerCase()) ? by : "", /windows|operating system|\.exe$/i.test(product ?? "") || !product ? name : product].filter(Boolean).join(" "), 80); }
+  private async version(): Promise<{ version?: string }> { const r = await this.task.link.request<{ version?: string; product?: string; maker?: string }>("about", { window: this.stage.window }, 5000).catch(() => null); if (r) this.product = { product: r.product, maker: r.maker }; return r?.version ? { version: r.version } : {}; }
 
   private item(p: { name: string; zh?: string; area: string; expect: string }): Item {
     const id = `${idOf(p.area) || "other"}/${idOf(p.name)}`, was = this.session.items.find(i => i.name.toLowerCase() === p.name.toLowerCase());
@@ -121,39 +134,84 @@ export class Explorer {
     const have = only ? [...q.check, ...q.ready].filter(f => this.o.want!.includes(f.id)) : [...q.check, ...q.ready], ready = have.flatMap(f => plan(f) ?? []), lost = have.filter(f => !plan(f)), failed: Failed[] = [];
     for (const f of lost) { this.item({ name: f.name, zh: f.labels[0], area: f.area, expect: f.sentence }); if (f.state === "proven") await this.notNow(f, "one of its controls is not there in this version"); }
     if (ready.length) { this.is("tries"); await this.tries(ready, failed); }
-    const open = [...q.open.filter(f => !only || this.o.want!.includes(f.id)), ...lost];
-    let left = only ? 0 : planned(s.limit / NANO);
-    // One question for each 100 credits he gives: what did not come out is asked for in the next run, with what was seen.
-    const asks = Math.max(1, Math.floor(s.limit / NANO / 100));
-    for (let n = 0; n < asks && this.left(); n++) {
-      const now = await manual(this.ctx, s.app), some = n === 0 ? open.slice(0, 10) : [], fresh = Math.max(0, Math.min(left, 10 - some.length));
+    const told = await this.fromPages(), known = new Set((m?.functions ?? []).map(f => f.name.toLowerCase())), now0 = told.length ? await manual(this.ctx, s.app) : m;
+    const open = [...q.open.filter(f => !only || this.o.want!.includes(f.id)), ...lost, ...told.flatMap(c => known.has(c.name.toLowerCase()) ? [] : now0?.functions.find(f => f.name.toLowerCase() === c.name.toLowerCase()) ?? [])];
+    // One area after the other: what one function needs, the next one of its area needs, too.
+    const order = [...new Set(open.map(f => f.area))], half = (f: Fn) => (knownOf(f).tries?.length ?? 0) > 0 || !!f.tasks?.length;
+    open.sort((a, b) => Number(half(b)) - Number(half(a)) || order.indexOf(a.area) - order.indexOf(b.area));
+    let left = only || told.length ? 0 : planned(s.limit / NANO), more = !only, asked = told.length === 0;
+    // Until the list is empty and nothing new comes, or the limit is reached.
+    const answered = new Set<string>(), twice = new Set<string>();
+    for (let dry = 0; this.left() && dry < 2;) {
+      const some = open.splice(0, 10);
+      // The pages are worked through: is there anything they did not say?
+      if (!some.length && more && !asked) { asked = true; left = planned(s.limit / NANO); }
+      const fresh = Math.max(0, Math.min(left, 10 - some.length)), before = s.fresh;
       if (!some.length && !fresh) break;
-      this.is("thinks");
-      const first = !now?.functions.length, had = new Set([...(now?.functions ?? []).filter(f => !some.some(x => x.id === f.id)).map(f => f.name.toLowerCase()), ...s.items.filter(i => i.state !== "expected").map(i => i.name.toLowerCase())]);
-      const said = read(await this.think(first ? question(s.title, this.stage.things, paper, fresh, this.about) : goOn(s.title, this.stage.things, paper, {
-        tools: (now?.functions ?? []).filter(f => f.state === "proven").flatMap(f => { const p = plan(f); return p ? [{ name: f.name, steps: p.steps }] : []; }).slice(0, 24),
-        open: some.map(f => ({ name: f.name, expect: f.sentence, tried: (knownOf(f).tries ?? []).map(t => ({ steps: t.steps, saw: t.why ?? t.saw })) })),
-        have: (now?.functions ?? []).filter(f => f.state !== "proven" && !some.includes(f)).map(f => f.name), fresh, areas: untouched(now), about: this.about,
-      }), 8000));
-      if (said.odd.length) this.note("odd", { odd: said.odd });
-      const of = (p: { name: string }) => some.find(f => f.name.toLowerCase() === p.name.toLowerCase()), plans = said.plans.filter(p => !had.has(p.name.toLowerCase())).map(p => { const f = of(p); return f ? { ...p, area: f.area, expect: p.expect || f.sentence, ...(f.role && !p.role ? { role: f.role } : {}) } : p; }), bare = said.bare.filter(p => !had.has(p.name.toLowerCase()));
-      if (!plans.length) { if (first) throw new Error("The model gave no plan that could be carried out."); this.note("no more", { named: said.bare.length }); for (const p of bare) this.item(p); await this.keep([], bare); break; }
-      this.says = said.about;
-      for (const p of [...plans, ...bare]) this.item(p);
-      await this.keep(plans, bare);
-      const got = [...plans, ...bare].filter(p => !of(p)).length;
+      const got = await this.batch(paper, plan, some, fresh, answered);
+      // Of some it said nothing: once more, in a smaller company.
+      for (const f of some) if (!answered.has(f.id) && !twice.has(f.id)) { twice.add(f.id); open.push(f); }
       left -= got;
-      for (const b of bare.filter(b => b.absent && of(b))) { const i = this.item(b); i.state = "partly"; i.why = `no way found yet: ${b.absent}`; await learn(this.ctx, s.app, { functions: [{ name: i.name, area: i.area, state: "partly", why: b.absent }] }); }
-      const before = s.fresh, miss: Failed[] = [];
-      this.is("tries");
-      await this.tries(plans, miss);
-      // It does not pay any more, or it named fewer than it was asked for, as it knows no more: said, and he decides.
-      if (s.fresh === before || got < fresh) break;
+      // It named fewer than it was asked for: it knows no more.
+      if (got < fresh) { more = false; left = 0; }
+      dry = s.fresh === before ? dry + 1 : 0;
+      if (dry && !open.length && asked) break;
     }
+    if (this.o.read !== false && this.left()) await this.lookUp(paper, plan);
+  }
+  /** One question and its trials. How many new functions it named. */
+  private async batch(paper: boolean, plan: (f: Fn) => Plan | null, some: Fn[], fresh: number, answered = new Set<string>()): Promise<number> {
+    const s = this.session, now = await manual(this.ctx, s.app), first = !now?.functions.length;
+    this.is("thinks");
+    const had = new Set([...(now?.functions ?? []).filter(f => !some.some(x => x.id === f.id)).map(f => f.name.toLowerCase()), ...s.items.filter(i => i.state !== "expected" && !some.some(f => f.id === i.id)).map(i => i.name.toLowerCase())]);
+    const said = read(await this.think(first ? question(s.title, this.stage.things, paper, fresh, this.about) : goOn(s.title, this.stage.things, paper, {
+      tools: (now?.functions ?? []).filter(f => f.state === "proven").flatMap(f => { const p = plan(f); return p ? [{ name: f.name, steps: p.steps }] : []; }).slice(0, 24),
+      open: some.map(f => ({ name: f.name, expect: f.sentence, tried: (knownOf(f).tries ?? []).map(t => ({ steps: t.steps, saw: t.why ?? t.saw })), ...(knownOf(f).claim ? { said: knownOf(f).claim!.said } : {}) })),
+      have: (now?.functions ?? []).filter(f => f.state !== "proven" && !some.some(x => x.id === f.id)).map(f => f.name), fresh, areas: untouched(now), about: this.about,
+    }), 8000));
+    if (said.odd.length) this.note("odd", { odd: said.odd });
+    const of = (p: { name: string }) => some.find(f => f.name.toLowerCase() === p.name.toLowerCase()), plans = said.plans.filter(p => !had.has(p.name.toLowerCase())).map(p => { const f = of(p); return f ? { ...p, area: f.area, expect: p.expect || f.sentence, ...(f.role && !p.role ? { role: f.role } : {}) } : p; }), bare = said.bare.filter(p => !had.has(p.name.toLowerCase()));
+    if (!plans.length && first) throw new Error("The model gave no plan that could be carried out.");
+    this.says = said.about;
+    for (const p of [...plans, ...bare]) { this.item(p); const f = of(p); if (f) answered.add(f.id); }
+    await this.keep(plans, bare);
+    for (const b of bare.filter(b => b.absent && of(b))) { const i = this.item(b); i.state = "partly"; i.why = `no way found yet: ${b.absent}`; await learn(this.ctx, s.app, { functions: [{ name: i.name, area: i.area, state: "partly", why: b.absent }] }); }
+    if (plans.length) { this.is("tries"); await this.tries(plans, []); }
+    return [...plans, ...bare].filter(p => !of(p)).length;
+  }
+  /** What did not come out in this run is looked up once, each by its name, and tried once more with what the page says. */
+  private async lookUp(paper: boolean, plan: (f: Fn) => Plan | null) {
+    const s = this.session, m = await manual(this.ctx, s.app), missed = s.items.filter(i => i.state === "partly" && i.tries < 2).slice(0, 5), some = missed.flatMap(i => m?.functions.find(f => f.id === i.id) ?? []);
+    if (!some.length) return;
+    this.is("reads");
+    const pages = await this.reader.pages(some.map(f => `${this.called()} how to: ${f.name}`), this.product.maker, Math.min(6, some.length * 2), 12_000, true).catch(() => [] as Page[]), found: Fn[] = [];
+    for (const f of some) {
+      const best = pages.map(p => ({ p, t: partOf(p, `${f.name} ${f.sentence}`) })).filter(x => x.t)[0];
+      if (!best) continue;
+      const source = `${best.p.title}: ${best.p.url}`;
+      await change1(this.ctx, s.app, f.id, x => { x.machine = { ...knownOf(x), claim: { said: best.t, url: best.p.url } }; if (!x.sources.includes(source)) x.sources.push(source); });
+      found.push({ ...f, machine: { ...knownOf(f), claim: { said: best.t, url: best.p.url } } });
+    }
+    this.note("looked up", { of: some.map(f => f.name), found: found.map(f => f.name) });
+    if (found.length && this.left()) await this.batch(paper, plan, found, 0);
+  }
+  /** The expected list from the pages, with where each stands. It costs one question, once for a version. */
+  private async fromPages(): Promise<Claim[]> {
+    const pages = await this.reading ?? [], s = this.session;
+    if (!pages.length || !this.left()) return [];
+    this.is("reads");
+    const all = claims(await this.think(whatItCan(this.called(), pages, 40), 7000), pages), had = await manual(this.ctx, s.app), names = new Set((had?.functions ?? []).map(f => f.name.toLowerCase())), fresh = all.filter(c => !names.has(c.name.toLowerCase()));
+    this.note("read", { pages: pages.map(p => ({ url: p.url, title: p.title, official: p.official, chars: p.text.length })), named: all.length, fresh: fresh.length });
+    for (const c of fresh) this.item(c);
+    await learn(this.ctx, s.app, { functions: fresh.map(c => ({ name: c.name, area: c.area, labels: c.zh ? [c.zh] : [], sentence: c.expect, state: "new" as const, sources: [`${c.title}: ${c.url}`], machine: { claim: { said: [c.where, c.keys].filter(Boolean).join("; ") || "named only", url: c.url } } })) });
+    await setData(this.ctx, s.app, { read: { at: Date.now(), version: had?.version ?? "", pages: pages.map(p => p.url) } });
+    return all;
   }
   private stuck = "";
+  private now = { n: 1, of: 1 };
   private async tries(plans: Plan[], failed: Failed[]) {
-    for (const plan of plans) {
+    for (const [i, plan] of plans.entries()) {
+      this.now = { n: i + 1, of: plans.length };
       if (this.session.spent > this.session.limit) throw new Limit();
       if (!(await this.stage.ready(plan)) && !(await this.fresh())) throw new Halt("the paper could not be made empty again");
       const tried = await this.one(plan);
@@ -191,6 +249,7 @@ export class Explorer {
   private async one(plan: Plan): Promise<Tried> {
     const s = this.session, i = this.item(plan);
     i.state = "trying"; i.tries++;
+    this.task.doing({ kind: "try", what: this.task.lang !== "en" && i.zh || i.name, ...this.now });
     this.changed();
     const step = this.task.begins(`${s.title}: ${plan.name}`, "explore", false);
     let tried: Tried;
@@ -218,7 +277,7 @@ export class Explorer {
     // What was proven before is not forgotten because one more trial did not work; in another version it is.
     if (tried.verdict !== "proven" && known?.state === "proven") { if (known.proof?.version !== version) { await this.notNow(known, i.why ?? tried.saw); await change1(this.ctx, s.app, known.id, f => { f.machine = { ...knownOf(f), tries }; }); } this.changed(); return tried; }
     if (tried.verdict === "proven") { i.is = known?.state === "proven" ? "confirmed" : "new"; if (i.is === "new") s.fresh++; else s.confirmed++; }
-    await learn(this.ctx, s.app, { functions: [{ name: i.name, area: i.area, labels: i.zh ? [i.zh] : [], ...(plan.role ? { role: plan.role } : {}), sentence: i.expect, steps, check, cautions: cautions as never, unknown: tried.note ? [tried.note] : [], by: "pkm", state: tried.verdict === "not-tried" ? "new" : "partly", why: tried.verdict === "proven" ? undefined : `Tried, not seen: ${i.why}`, sources: [`${s.model}: expected`],
+    await learn(this.ctx, s.app, { functions: [{ name: i.name, area: i.area, labels: i.zh ? [i.zh] : [], ...(plan.role ? { role: plan.role } : {}), sentence: i.expect, steps, check, cautions: cautions as never, unknown: tried.note ? [tried.note] : [], by: "pkm", state: tried.verdict === "not-tried" ? "new" : "partly", why: tried.verdict === "proven" ? undefined : `Tried, not seen: ${i.why}`, sources: known?.sources.length ? known.sources : [`${s.model}: expected`],
       machine: { ...(known ? knownOf(known) : {}), plan, elements: this.signs(plan), measured: tried.measured, tries, refused: tried.verdict === "not-tried" ? true as const : undefined, back: / not$|^not$/.test(tried.back) ? undefined : tried.back || undefined } }] });
     if (tried.verdict === "proven") await prove(this.ctx, s.app, i.id, { saw: tried.saw, ms: tried.ms, version });
     this.changed();

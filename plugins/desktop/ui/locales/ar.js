@@ -230,6 +230,7 @@ PKM.i18n.register("ar", {
   "dc.saw.wants": "يطلب رؤيتها",
   "dc.settings": "الإعدادات: السرعة، البرامج المحظورة، النموذج، الحدود",
   "dc.state.needs-grant": "ينتظر إذنك",
+  "dc.state.thinks": "يفكر في طريقة التنفيذ",
   "dc.state.running": "يعمل",
   "dc.state.waits": "ينتظر بينما تستخدم الكمبيوتر",
   "dc.state.paused": "متوقف مؤقتًا",

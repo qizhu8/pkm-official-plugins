@@ -2,24 +2,33 @@
 // 2026-12-30 as they were stored (fixtures/paint-2026-12-30.json: the numbers of the controls are of three different looks), on a fake Paint of Windows 11.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
+import { landscape } from "./support/hills.mjs";
 import { act, setup, skip } from "./support/session.mjs";
 
 const STORED = fs.readFileSync(new URL("./fixtures/paint-2026-12-30.json", import.meta.url), "utf8"), USER = { actor: "user:local", userAction: true }, parts = l => ({ text: JSON.stringify({ parts: l }) });
 /** As the real model answered on 2026-12-31: red and blue are said, but nothing chooses them. */
 const TWO = () => parts([{ name: "Red rectangle", do: "shapes/draw-a-rectangle-shape", at: [[[.25, .2], [.75, .5]]], colour: "red", shape: "rectangle" }, { name: "Blue line below the rectangle", do: "shapes/draw-a-straight-line", at: [[[.25, .7], [.75, .7]]], colour: "blue", shape: "line" }]);
 const RED = "237,28,36", BLUE = "63,72,204", PLACES = [[.5, .2], [.25, .35], [.75, .35], [.5, .5], [.4, .7], [.6, .7]];
-async function go(t, script, goal, { start = "page", scene = {}, names, ...more } = {}) {
-  const env = await setup(t, script), dir = path.join(env.host.dataDir("pkm.desktop"), "user-manuals/mspaint/_data");
+async function go(t, script, goal, { start = "page", scene = {}, answer = "allow", names, pick, during, ...more } = {}) {
+  const env = await setup(t, script, { timing: { drawS: 12 } }), dir = path.join(env.host.dataDir("pkm.desktop"), "user-manuals/mspaint/_data");
   fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "desktop.json"), names ? JSON.stringify({ ...JSON.parse(STORED), data: { ...JSON.parse(STORED).data, names } }) : STORED);
-  const call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER), taskId = start === "page" ? (await call("user.start", { goal })).taskId : (await env.start(goal, more)).taskId;
+  const call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER), taskId = start === "page" ? (await call("user.start", { goal, ...more })).taskId : (await env.start(goal, more)).taskId;
   await env.helper().request("sim.scene", { show: "basics", real: true, ...scene });
-  await env.click("grant", "allow");
-  const r = await env.until(taskId, x => x.endedAt || x.request, 40_000), ink = async () => (await env.helper().request("sim.paper", { at: PLACES })).map(c => c.join()), log = async () => JSON.parse((await call("loop.copy")).text);
+  if (pick) await env.helper().request("sim.scene", { show: "pick", path: pick });
+  for (const end = Date.now() + 5000; Date.now() < end && (await env.helper().request("sim.state")).overlay?.card?.card !== "grant";) await new Promise(r => setTimeout(r, 20));
+  const { card } = (await env.helper().request("sim.state")).overlay;
+  await env.click("grant", answer);
+  const acted = during?.({ ...env, call, taskId }), r = await env.until(taskId, x => x.endedAt || x.request, 50_000);
+  await acted;
+  const ink = async () => (await env.helper().request("sim.paper", { at: PLACES })).map(c => c.join()), log = async () => JSON.parse((await call("loop.copy")).text);
   if (process.env.LOG) console.error(JSON.stringify((await log().catch(() => [])).map(l => ({ ...l, seen: undefined, said: undefined })), null, 0).slice(0, 2500));
-  return { ...env, call, r, ink, log, calls: () => env.model.state.calls };
+  return { ...env, call, r, card, ink, log, calls: () => env.model.state.calls };
 }
+const LIBERTY = "In Paint: Draw a small picture of 'Liberty leads people'";
+const photo = (t, seed) => { const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-pic-")), "liberty.png"); t.after(() => fs.rmSync(path.dirname(f), { recursive: true, force: true })); fs.writeFileSync(f, landscape(seed).png); return f; };
 const RIGHT = [RED, RED, RED, RED, BLUE, BLUE];
 
 describe("a program with proven functions", { concurrency: 14 }, () => {
@@ -50,5 +59,38 @@ describe("a program with proven functions", { concurrency: 14 }, () => {
     assert.equal(e.calls(), 1);
     const other = await go(t, [m => { assert.match(JSON.stringify(m), /Goal: Open the painting folder/); return { name: "done", arguments: { status: "failed", summary: "no" } }; }], "Open the painting folder");
     assert.equal(other.calls(), 1);
+  });
+  test("a painting: said on the card before anything is done, with one question to the model; Cancel costs nothing more", { skip, timeout: 60_000 }, async t => {
+    const e = await go(t, [() => ({ text: '{"needs": "picture", "subject": "Liberty Leading the People"}' }), () => assert.fail("a second question")], LIBERTY, { answer: "deny" });
+    assert.match(JSON.stringify(e.card.rows), /“Liberty Leading the People” needs a picture to go by/);
+    assert.deepEqual(e.card.buttons.map(b => b.id), ["allow:picture", "allow:sketch", "deny"]);
+    assert.deepEqual([e.r.state, e.calls(), e.r.trail?.steps.length ?? 0], ["denied", 1, 0]);
+    assert.equal(e.r.steps.length, 0);
+  });
+  test("he gives a picture: it is drawn from it, and what came of it is read from the paper", { skip, timeout: 60_000 }, async t => {
+    const e = await go(t, [() => ({ text: '{"needs": "picture", "subject": "Liberty"}' }), () => assert.fail("a second question")], LIBERTY, { answer: "allow:picture", pick: photo(t, 7) });
+    assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
+    assert.match(e.r.result.summary, /^The picture is drawn: \d+ of \d+ % possible with the colours of Paint\.$/);
+    assert.equal(e.calls(), 1);
+  });
+  test("only a simple sketch: its parts are named; looked at once after two of them, and what goes wrong is asked", { skip, timeout: 60_000 }, async t => {
+    const part = (name, y, colour) => ({ name, do: "shapes/draw-a-rectangle-shape", at: [[[.3, y], [.7, y + .12]]], colour, shape: "rectangle" });
+    const e = await go(t, [() => ({ text: '{"needs": "picture", "subject": "Liberty"}' }), m => { assert.match(JSON.stringify(m), /SIMPLE SKETCH/); return parts([part("The brown ground", .8, "brown"), part("The red flag", .1, "red"), part("A blue coat", .4, "blue"), part("A yellow dress", .6, "yellow")]); },
+      m => { const said = JSON.stringify(m); assert.match(said, /Done: The brown ground; The red flag\. To come: A blue coat; A yellow dress/); assert.match(said, /"type":"image"/); return { text: '{"wrong": "the flag is upside down"}' }; }], LIBERTY, { answer: "allow:sketch", during: async e => {
+      const r = await e.until(e.taskId, x => x.trail?.asks || x.endedAt, 40_000);
+      assert.equal(r.trail.asks?.text, "It is not becoming “Liberty”: the flag is upside down", r.result?.summary);
+      assert.equal(r.trail.steps.filter(s => s.state === "done").length, 2);
+      await e.call("trail.answer", { taskId: e.taskId, ask: r.trail.asks.id, button: "go" });
+    } });
+    assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
+    assert.equal(e.r.result.summary, "All 4 parts are done. It is a simple sketch.");
+    assert.deepEqual([e.calls(), e.r.trail.steps.map(s => s.words)], [3, ["The brown ground", "The red flag", "A blue coat", "A yellow dress"]]);
+  });
+  test("the parts stand on the card, and that most of them are not known; what comes before a part that cannot be done is done", { skip, timeout: 60_000 }, async t => {
+    const [red] = JSON.parse(TWO().text).parts, no = name => ({ name, steps: [], look: [] });
+    const e = await go(t, [() => parts([red, no("Write a greeting"), no("Turn it")]), m => { assert.match(JSON.stringify(m), /Already done in Paint with[^"]*Red rectangle\. Still to do: Write a greeting; Turn it/); return { name: "done", arguments: { status: "failed", summary: "It cannot write." } }; }], "In Paint: draw a red rectangle, write a greeting and turn it", { answer: "allow:go" });
+    assert.match(JSON.stringify(e.card.rows), /1\. Red rectangle.*2\. Write a greeting.*3\. Turn it.*covers 1 of 3 parts/s);
+    assert.equal(e.calls(), 2, JSON.stringify([e.r.state, e.r.reason, e.r.result, e.r.request]));
+    assert.equal((await e.ink())[0], RED);
   });
 });

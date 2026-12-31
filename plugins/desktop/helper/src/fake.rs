@@ -234,6 +234,7 @@ impl Desktop for SimBox {
     fn tree_in(&self, w: &[isize], m: usize, d: usize) -> Vec<crate::core::Node> { self.0.tree_in(w, m, d) }
     fn programs(&self) -> Vec<crate::core::programs::Program> { self.0.programs() }
     fn program_icon(&self, id: &str) -> Option<crate::core::frame::Bgra> { self.0.program_icon(id) }
+    fn picture_file(&self) -> Box<dyn FnOnce() -> Option<String> + Send> { self.0.picture_file() }
     fn program_file(&self) -> Option<crate::core::programs::Program> { self.0.program_file() }
     fn about(&self, pid: u32) -> Option<Value> { self.0.about(pid) }
     fn pressed(&self) -> Vec<String> { self.0.pressed() }
@@ -309,6 +310,7 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             let n = |i: usize| p["at"][i].as_i64().unwrap_or(0) as i32;
             sim.moving = p["at"].is_array().then(|| Rect { x: n(0), y: n(1), width: n(2), height: n(3) });
         }
+        "pick" => sim.picture = p["path"].as_str().map(String::from),
         "nothing" => sim.windows.clear(),
         "programs" => {
             let t = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
@@ -326,7 +328,9 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
             }
             // His Notepad is not open.
             if p["alone"] == true { sim.windows.retain(|w| w.app != "Notepad.exe"); }
-            if let (Some(b), true) = (sim.basics.as_mut(), p["calc"] == true) { b.calc = Some(crate::core::calc11::Calc::new()) }
+            if let (Some(b), true) = (sim.basics.as_mut(), p["calc"] == true) { b.calc = Some(crate::core::calc11::Calc::new());
+                if p["sci"] == true { b.calc.iter_mut().for_each(|c| c.sci = Some(crate::core::calcsci::Sci::new())) }
+            }
             if let (Some(b), true) = (sim.basics.as_mut(), p["note"] == true) { b.note = Some(crate::core::note11::Note::new()) }
             // Open already: he works in it.
             if let Some(app) = p["starts"].as_str() { sim.basics_start(app); }

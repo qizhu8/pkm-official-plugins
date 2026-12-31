@@ -11,6 +11,8 @@ pub mod basics;
 #[cfg(any(test, feature = "fake"))]
 pub mod calc11;
 #[cfg(any(test, feature = "fake"))]
+pub mod calcsci;
+#[cfg(any(test, feature = "fake"))]
 pub mod note11;
 #[cfg(any(test, feature = "fake"))]
 pub mod paint11;
@@ -285,6 +287,9 @@ pub trait Desktop: Send + open::Shell {
     fn programs(&self) -> Vec<programs::Program> { Vec::new() }
     /// Its icon.
     fn program_icon(&self, _id: &str) -> Option<frame::Bgra> { None }
+    /// He picks a picture, in a window of Windows.
+    /// What asks him, to be called when nothing is locked: he takes his time.
+    fn picture_file(&self) -> Box<dyn FnOnce() -> Option<String> + Send> { Box::new(|| None) }
     /// He picks one as a file, in a window of Windows.
     fn program_file(&self) -> Option<programs::Program> { None }
     /// The outermost window at a point: only its number, which is quick.

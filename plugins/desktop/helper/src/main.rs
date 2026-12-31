@@ -1607,6 +1607,12 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             let (b, a) = (strings(&p["blocked"]), strings(&p["allowed"])); Ok(json!({ "programs": all.iter().map(|x| core::programs::told(x, &b, &a)).collect::<Vec<_>>() })) }
         "programs.use" => { crate::core::open::choose(&p["programs"], true); Ok(json!({})) }
         "programs.icon" => Ok(lock(&shared.desktop).program_icon(p["entry"].as_str().unwrap_or("")).and_then(|i| png_of(&i)).map_or(Value::Null, |d| json!({ "data": d }))),
+        // He takes his time: what else is asked, Stop too, does not wait for it.
+        "picture.pick" => {
+            let (asks, shared, id) = (lock(&shared.desktop).picture_file(), shared.clone(), id.clone());
+            std::thread::spawn(move || { let path = asks(); shared.emit(json!({ "id": id, "ok": true, "result": path.map_or(json!({ "none": true }), |p| json!({ "path": p })) })); });
+            return None;
+        }
         "programs.file" => { let one = lock(&shared.desktop).program_file(); let (b, a) = (strings(&p["blocked"]), strings(&p["allowed"])); Ok(one.map_or(Value::Null, |x| core::programs::told(&x, &b, &a))) }
         // The user clicked it, to show something in it. Only what Windows lists, or the file he picked; never a word.
         "programs.open" => open_program(shared, p),
