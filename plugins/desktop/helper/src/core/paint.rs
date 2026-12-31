@@ -401,7 +401,8 @@ impl Painting<'_> {
             let is = self.look(strip)?;
             let mut wide: Vec<i32> = [3, 4, 5].iter().map(|k| { let x = is.w * k / 8; (0..is.h).filter(|y| is.px[y * is.w + x].iter().zip(was.px[y * is.w + x]).any(|(a, b)| a.abs_diff(b) > 60)).count() as i32 }).collect();
             wide.sort_unstable();
-            if wide[1] > 0 && !has.pens.iter().any(|p| p.0 == wide[1]) {
+            // As broad as the strip or more: nobody knows how broad, and too much for this paper.
+            if wide[1] > 0 && (wide[1] < strip.height - 2 || has.pens.is_empty()) && !has.pens.iter().any(|p| p.0 == wide[1]) {
                 has.pens.push((wide[1], clicks));
             }
         }

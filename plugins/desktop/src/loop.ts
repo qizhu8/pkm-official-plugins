@@ -15,7 +15,7 @@ import { clean } from "./request.js";
 import { complete, follows, forgotten, MANY, measured, promised, type Other, type Part, planOf, readParts, shaky, signs, splitQuestion } from "./split.js";
 import { Enough, type Kind } from "./enough.js";
 import { given, type Given, waysToGive } from "./give.js";
-import { drawPicture, type Drawn } from "./picture.js";
+import { drawPicture, keepWidths, toolsOf, type Drawn } from "./picture.js";
 import { fitting, runHis, type HisRun } from "./his.js";
 import { like, remap } from "./goon.js";
 import { ran } from "./made.js";
@@ -228,6 +228,7 @@ export class Loop {
     const { tools } = got, m = this.m = this.take(got.manual), way = this.kind === "sketch" ? "sketch" as const : undefined;
     const { trail } = this.task, id = trail.begin({ words: this.w.drawIt, how: "action", name: words(this.lang).picture.action, run: this.runs = randomUUID(), ref: { automation: "draw_picture", app: this.m.app } }), seconds = Math.min(240, this.o.limits.minutes * 60);
     let r: Drawn = await this.task.timed("act", drawPicture(this.task, { picture: this.file!, way, tools, seconds: this.task.timing.drawS ?? DRAW_S }, m));
+    await keepWidths(this.ctx, this.o.app, m, { ...toolsOf(m), ...tools }, r).catch(() => undefined);
     if (r.ok && got.learned.includes("thickness")) this.m = this.take(await enough.measured(this.m, tools, r.widths ?? []));
     if (r.ok && r.like !== undefined && r.like < (r.most ?? 100) * .8 && !this.task.final) r = await this.task.timed("act", drawPicture(this.task, { picture: this.file!, way, tools, seconds, goesOn: true }, m));
     this.note("picture", { ...r });
