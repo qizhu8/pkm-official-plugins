@@ -237,6 +237,7 @@ PKM.i18n.register("zh-hans", {
   "fa.no": "不用",
   "ca.place.here": "→ 这台电脑",
   "ca.place.nowhere": "连不上 {name}",
+  "ca.place.soon": "正在准备… {n} 秒",
   "ca.place.ms": "上一句：{n} 秒",
   "fa.now.both": "由 {name} 来听，也用它的声音说。",
   "fa.now.ear": "由 {name} 来听。",

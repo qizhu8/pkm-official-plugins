@@ -202,15 +202,44 @@ export function* untar(tar: Buffer): Generator<{ name: string; data: Buffer }> {
   }
 }
 
-export interface Fetched { signal: AbortSignal; report(done: number, total: number): void; fetch?: typeof fetch; /** Without a byte for so long, it asks again. */ stallMs?: number }
+export interface Fetched { signal: AbortSignal; report(done: number, total: number): void; fetch?: typeof fetch; /** Without a byte for so long, it asks again. */ stallMs?: number; /** For tests: how a folder gets its name, and the first wait when that fails. */ rename?: typeof fs.renameSync; renameMs?: number }
 let installing: Promise<unknown> = Promise.resolve();
+/** Windows: a scanner looks into new files, and until it is done their folder cannot get its name. It is tried for about half a minute. */
+const HELD = ["EPERM", "EACCES", "EBUSY", "ENOTEMPTY"];
+async function named(from: string, to: string, signal: AbortSignal, rename: typeof fs.renameSync, first: number) {
+  for (let wait = first; ; wait = Math.min(wait * 2, first * 20)) {
+    try { return rename(from, to); } catch (error) {
+      if (signal.aborted || !HELD.includes((error as { code?: string }).code ?? "") || wait >= first * 20) throw Object.assign(error as Error, { held: true });
+      await new Promise(r => setTimeout(r, wait));
+    }
+  }
+}
+/** What is there of a file from the last time, read into its checksum. */
+async function begun(file: string, bytes: number, hash: ReturnType<typeof createHash>): Promise<number> {
+  const size = fs.existsSync(file) ? fs.statSync(file).size : 0;
+  if (!size || size > bytes) return 0;
+  for await (const chunk of fs.createReadStream(file, { highWaterMark: 1 << 20 })) hash.update(chunk as Buffer);
+  return size;
+}
 /** Fetch what is missing. A part is there completely, or not at all. One after the other: two models share parts. */
 export function install(ctx: PluginContext, parts: Part[], how: Fetched): Promise<void> {
   const work = installing.then(() => { how.signal.throwIfAborted(); return fetchAll(ctx, parts, how); });
   installing = work.catch(() => undefined);
   return work;
 }
-async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fetch: get = fetch, stallMs = 30_000 }: Fetched): Promise<void> {
+async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fetch: get = fetch, stallMs = 30_000, rename = fs.renameSync, renameMs = 500 }: Fetched): Promise<void> {
+  const place = async (part: Part) => {
+    const target = folderOf(ctx, part);
+    fs.rmSync(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await named(`${target}.new`, target, signal, rename, renameMs);
+    await ctx.call("pkm.gc", "register", { path: path.relative(ctx.dataDir, target).split(path.sep).join("/"), kind: "cache", pinned: true, group: "voice" }).catch(() => undefined);
+  };
+  // All of it was there the last time, only its name was held back.
+  for (const p of parts) if (!installed(ctx, p)) {
+    let there = "";
+    try { there = JSON.parse(fs.readFileSync(path.join(`${folderOf(ctx, p)}.new`, RECORD), "utf8")).version; } catch { continue; }
+    if (there === p.version) await place(p);
+  }
   const missing = parts.filter(p => !installed(ctx, p)), total = bytesOf(missing);
   if (!missing.length) return;
   fs.mkdirSync(home(ctx), { recursive: true });
@@ -220,21 +249,26 @@ async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fet
   } catch (error) { if ((error as { code?: string }).code === "SPACE") throw error; }
   let done = 0;
   for (const part of missing) {
-    const target = folderOf(ctx, part), stage = `${target}.new`;
-    fs.rmSync(stage, { recursive: true, force: true });
+    const stage = `${folderOf(ctx, part)}.new`;
     fs.mkdirSync(stage, { recursive: true, mode: 0o700 });
     try {
-      for (const file of part.files) {
-        const to = path.join(stage, file.name), out = fs.openSync(to, "w", 0o600), hash = createHash("sha256");
-        let size = 0;
+      for (const file of part.files) for (let first = true; ; first = false) {
+        const to = path.join(stage, file.name);
+        let hash = createHash("sha256"), size = await begun(to, file.bytes, hash);
+        const had = size > 0;
+        if (!had) fs.rmSync(to, { force: true });
+        const out = fs.openSync(to, "a", 0o600);
+        done += size; if (size) report(done, total);
         try {
           // A file of some GB: when the connection breaks, it goes on from there instead of from the beginning.
-          for (let tries = 0; ;) {
+          for (let tries = 0; size < file.bytes;) {
             const stalled = new AbortController(), timer = setTimeout(() => stalled.abort(Object.assign(new Error("No answer, the network is silent."), { code: "ETIMEDOUT" })), stallMs);
             try {
               const response = await get(file.url, { signal: AbortSignal.any([signal, stalled.signal]), redirect: "follow", ...(size ? { headers: { Range: `bytes=${size}-` } } : {}) });
               // A page instead of the file, or "forbidden": something between here and the publisher does not let it through.
               if ([401, 403, 407, 451, 511].includes(response.status) || response.ok && /^text\/html\b/i.test(response.headers.get("content-type") ?? "")) throw Object.assign(new Error(`Not let through (${response.status}): ${file.url}`), { code: "BLOCKED", host: new URL(file.url).hostname });
+              // This server cannot go on in the middle: from the beginning.
+              if (size && response.status === 200) { fs.ftruncateSync(out, 0); done -= size; size = 0; hash = createHash("sha256"); }
               if (!response.ok || !response.body || size && response.status !== 206) throw Object.assign(new Error(`Download failed (${response.status}): ${file.name}`), { code: "HTTP" });
               for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
                 signal.throwIfAborted(); timer.refresh();
@@ -252,17 +286,25 @@ async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fet
             } finally { clearTimeout(timer); }
           }
         } finally { fs.closeSync(out); }
-        if (size !== file.bytes || hash.digest("hex") !== file.sha256) throw Object.assign(new Error(`${file.name} is not the published file. It was thrown away.`), { code: "DAMAGED" });
+        const right = size === file.bytes && hash.digest("hex") === file.sha256;
+        // The part from the last time may be the wrong one: once more from the beginning.
+        if (!right && had && first) { fs.rmSync(to, { force: true, maxRetries: 5, retryDelay: 200 }); done -= size; continue; }
+        if (!right) throw Object.assign(new Error(`${file.name} is not the published file. It was thrown away.`), { code: "DAMAGED" });
         if (file.unpack) {
           for (const entry of untar(gunzipSync(fs.readFileSync(to), { maxOutputLength: 200e6 }))) if (file.unpack.test(entry.name)) fs.writeFileSync(path.join(stage, path.basename(entry.name)), entry.data, { mode: 0o700 });
-          fs.rmSync(to);
         }
+        break;
       }
+      // Kept until all is there: with it the next try needs no download.
+      for (const file of part.files) if (file.unpack) fs.rmSync(path.join(stage, file.name), { force: true, maxRetries: 10, retryDelay: 200 });
       fs.writeFileSync(path.join(stage, RECORD), JSON.stringify({ version: part.version, name: part.name, licence: part.licence, source: part.source, files: part.files.map(({ name, url, sha256 }) => ({ name, url, sha256 })) }, null, 2));
-      fs.rmSync(target, { recursive: true, force: true });
-      fs.renameSync(stage, target);
-      await ctx.call("pkm.gc", "register", { path: path.relative(ctx.dataDir, target).split(path.sep).join("/"), kind: "cache", pinned: true, group: "voice" }).catch(() => undefined);
-    } catch (error) { fs.rmSync(stage, { recursive: true, force: true }); throw error; }
+      await place(part);
+    } catch (error) {
+      // What came stays for the next try, but not when he stopped it, when it is wrong, or when the disk is full.
+      const code = (error as { code?: string }).code ?? "", whole = (f: PartFile) => { try { return fs.statSync(path.join(stage, f.name)).size > 0; } catch { return false; } };
+      if (signal.aborted || code === "DAMAGED" || code === "ENOSPC" || /^Z_/.test(code) || !part.files.some(whole) && !fs.existsSync(path.join(stage, RECORD))) try { fs.rmSync(stage, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* held: the next try uses or removes it */ }
+      throw error;
+    }
   }
   sweep(ctx, parts);
 }
