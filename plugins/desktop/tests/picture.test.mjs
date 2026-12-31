@@ -39,6 +39,13 @@ test("a program in which a colour can be dragged away: none is, however fast it 
   assert.equal((await r.env.helper().request("sim.atelier", { size: true })).dragged, 0);
 });
 
+test("a program that takes two fast strokes for one: a sketch has no line that nobody drew", { skip, timeout: 60_000 }, async t => {
+  const off = async scene => (await asked(t, 12, [(at, names) => draws(at, { way: "sketch", seconds: 10, tools: { sizes: names.slice(0, -1) } }), done], undefined, scene)).env.helper().request("sim.atelier", { across: 60, down: 40 });
+  const [calm, fast] = await Promise.all([off({}), off({ touchy: true })]), dark = p => p.map(c => c[0] + c[1] + c[2]);
+  const [a, b] = [dark(calm), dark(fast)], apart = a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0) / a.length / 3;
+  assert.ok(apart < 12, `${apart} of 255 from the same sketch in a program that takes them as they come`);
+});
+
 test("nothing is known of its tools: the pen it holds is measured, and that is enough; a wrong name says which there are", { skip, timeout: 60_000 }, async t => {
   const r = await asked(t, 21, [at => draws(at, { tools: { pen: "Pencil" } }), (at, names, said) => { assert.ok(said.includes("nothing called “Pencil” is in this window") && names.every(n => said.includes(n))); return draws(at); }, done]);
   assert.equal(r.task.state, "done", r.task.reason);

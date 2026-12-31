@@ -896,8 +896,7 @@ impl Desktop for SimDesktop {
         self.reach(&format!("up:{name}"), 0, 0);
         let now = self.now();
         if let Some(e) = self.easel.as_mut() {
-            e.up(self.cursor);
-            if let Some(t) = e.touchy.as_mut().filter(|t| **t > 0) { *t = now; }
+            e.up_at(self.cursor, now);
         }
         self.canvas_up();
         self.paper_up();

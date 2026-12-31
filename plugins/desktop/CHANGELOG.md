@@ -6,6 +6,8 @@
   writes with the program's own functions, and reads the page back: each paragraph is there once and looks as it should. An editor that cannot format gets plain sections. The manual of a program holds only what PKM has proven.
 - **A question gets an answer in words**: “Which buttons does this window have?” is looked at and told; nothing is opened for it and nothing is typed. And “do not open another one” binds: PKM works in the window that is there.
 - **Names of your files are covered in every picture a model gets**: in the title, on tabs, in the status bar, in lists of files and of what was open last, and in fields with a path. A name you say in your task stays. While PKM learns a program, these names are left out of the words as well, and a question for the web has only the program, its maker and the function. The title of a window that does not belong to your task is never told.
+- **Drawing keeps your program as it is**: a colour of its palette was sometimes dragged to another field or onto the paper while PKM drew quickly. It no longer is. A thin line that nobody drew can still be left in a pencil sketch.
+- **Mixed colours in every drawing program**, also in one with only a very thin and a very broad pen.
 
 ## 0.7.0-beta.26
 

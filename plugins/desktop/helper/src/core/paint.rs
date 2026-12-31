@@ -142,6 +142,22 @@ impl Painting<'_> {
         let rests: Vec<usize> = (0..lines.len()).filter(|i| lines[*i].len() == 1 && !self.at.contains(Point { x: lines[*i][0][0], y: lines[*i][0][1] })).collect();
         (self.act)(self.desktop, &[json!({ "type": "strokes", "space": "screen", "strokes": lines, "gapUs": gap, "rests": rests })], Pace { point: 0, ..Pace::default() })
     }
+    /// Takes away lines that nobody drew, where strokes ran together, draws again what they crossed, and is slower from here on. How many there are still.
+    fn parted(&mut self, b: &mut Held, sent: &[Stroke], white: usize, until: u64) -> Is<usize> {
+        let (palette, pens): (Vec<Rgb>, Vec<i32>) = (b.tools.colours.iter().map(|c| c.0).collect(), b.tools.pens.iter().map(|p| p.0).collect());
+        for _ in 0..3 {
+            let wrong = styles::joins(sent, &palette, &pens, &self.paper()?);
+            if wrong.is_empty() || (self.now)() >= until { return Ok(wrong.len()); }
+            let slow = |g: u64| (g * 3).clamp(2000, 6000);
+            b.takes = Takes { dot: b.takes.dot.map(slow), line: slow(b.takes.line), path: b.takes.path.map(slow) };
+            b.known = b.takes;
+            let away: Vec<Stroke> = wrong.into_iter().map(|s| Stroke { colour: white, ..s }).collect();
+            self.strokes(b, &away, until)?;
+            let missing = art::lost(sent, &self.paper()?);
+            self.strokes(b, &missing, until)?;
+        }
+        Ok(styles::joins(sent, &palette, &pens, &self.paper()?).len())
+    }
     /// To the edge of the paper, and as long as a tip needs to go.
     fn aside(&mut self) -> Is<()> {
         let (x, y) = (self.at.x + self.at.width - 3, self.at.y + self.at.height - 3);
@@ -208,6 +224,7 @@ impl Painting<'_> {
                 (t.sleep)(c.wait.max(120));
             }
             lines.extend(all.iter().map(|s| s.points.iter().map(|p| [t.at.x + p.0, t.at.y + p.1]).collect::<Vec<_>>()));
+            let before = t.paper()?;
             t.send(lines, [gap; 3])?;
             let mut was = t.paper()?;
             for _ in 0..40 {
@@ -227,6 +244,12 @@ impl Painting<'_> {
                         if beside(p, rests) { (of, there) = (of + 1, there + on(p.0, p.1) as u32) }
                     }
                 }
+            }
+            // And nothing between two of them, where it has another colour before: some programs take two strokes that come fast for one.
+            for s in all.windows(2).filter(|s| s[0].points.len() > 1) {
+                let (a, b) = (s[0].points[s[0].points.len() - 1], s[1].points[0]);
+                let new: Vec<bool> = [3, 4, 5].iter().map(|i| (a.0 + (b.0 - a.0) * i / 8, a.1 + (b.1 - a.1) * i / 8)).map(|(x, y)| on(x, y) && before.px.get(y as usize * before.w + x as usize) != was.px.get(y as usize * was.w + x as usize)).collect();
+                if new.iter().all(|n| *n) { return Ok(0.0); }
             }
             Ok(there as f64 / of.max(1) as f64)
         };
@@ -574,6 +597,9 @@ impl Painting<'_> {
                     }
                     self.strokes(&mut b, &missing, part(0.7))?;
                 }
+                let wipes = b.tools.ink != Ink::Pencil && b.tools.colours[white.ground].0.iter().all(|v| *v >= 246);
+                // Before there is any hatching: in that nobody could tell a wrong line from a right one.
+                if wipes { self.parted(&mut b, &lines[..n], white.ground, part(0.8))?; }
                 let right = art::as_planned(&p, &lines[..n], &self.paper()?);
                 let mut sent = lines[..n].to_vec();
                 // Hatching is planned once for the time that is left: a second plan over the first would be too dark.
