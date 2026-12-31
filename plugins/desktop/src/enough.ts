@@ -75,13 +75,21 @@ export class Enough {
     }
     return done();
   }
+  /** What makes a line thicker, when the manual does not know it: one question. */
+  async slider(tool?: string): Promise<Thing | null> {
+    const { stage, title } = this.o;
+    if (tool) { await stage.step({ press: tool }); const more = (await stage.look()).filter(t => t.role === "slider" && !stage.things.some(b => b.role === t.role && b.name === t.name)); stage.things = [...stage.things, ...more.map((t, i) => ({ ...t, k: `k${stage.things.length + i + 1}` }))]; }
+    if (!stage.things.some(t => t.role === "slider")) return null;
+    this.found ??= readTools(await this.o.think(toolQuestion(title, stage.things), 600), stage.things);
+    return this.found.sizes.find(t => t.role === "slider") ?? null;
+  }
   /** The engine measured how broad these draw: now they are proven. One that drew nothing is not written down. */
   async measured(m: Manual, tools: Tools, widths: Array<{ name: string; px: number }>): Promise<Manual> {
     const { stage } = this.o, slider = tools.sizes?.length === 1;
     if (new Set(widths.map(w => w.px)).size < 2) return m;
     let manual = m;
     for (const name of tools.sizes ?? []) {
-      const t = stage.things.find(x => x.name === name), px = widths.filter(w => w.name === name).map(w => w.px).sort((a, b) => a - b);
+      const all = stage.things.filter(x => x.name === name), t = all.find(x => x.role === "slider") ?? all[0], px = widths.filter(w => w.name === name).map(w => w.px).sort((a, b) => a - b);
       if (!t || !px.length) continue;
       const plan: Plan = { name: slider ? "How thick a line is" : `Draw as broad as ${name}`, area: "Draw", expect: slider ? `${name} says how thick a line is.` : `Draws a line as broad as ${name} makes it.`, steps: [slider ? { set: t.k, to: .5 } : { press: t.k }, STROKE], check: { width: "more" } };
       manual = await this.keeps({ ...plan, role: "size" }, `lines ${px.join(", ")} px broad on the paper`);
