@@ -135,6 +135,37 @@ pub fn palette(pic: &Pic, n: usize) -> Vec<Rgb> {
     }
     all
 }
+/// Which colours a picture needs that are not there, the most needed first, and which one each may stand in for: one it does not need, never the paper's
+/// white nor the darkest.
+pub fn own(pic: &Pic, have: &[Rgb], most: usize) -> Vec<(usize, Rgb)> {
+    if have.len() < 4 {
+        return Vec::new();
+    }
+    let small = pic.scaled(pic.w.min(110), pic.h.min(110));
+    let far = |a: Rgb, b: Rgb| { let (a, b) = (lab(a), lab(b)); (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt() };
+    let by = |c: Rgb| (0..have.len()).map(|i| (far(have[i], c), i)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((0.0, 0));
+    let want = palette(pic, have.len());
+    let mut stays = vec![false; have.len()];
+    let bright = |i: &usize| have[*i].iter().map(|v| *v as u32).sum::<u32>();
+    for i in [(0..have.len()).max_by_key(bright), (0..have.len()).min_by_key(bright)].into_iter().flatten() {
+        stays[i] = true;
+    }
+    let mut lacks: Vec<(f32, Rgb)> = Vec::new();
+    let share = |c: Rgb| small.px.iter().filter(|p| want.iter().map(|w| apart(**p, *w)).min() == Some(apart(**p, c))).count() as f32;
+    for c in want.iter().skip(1) {
+        let (d, i) = by(*c);
+        // As near as the eye does not mind.
+        if d < 0.06 { stays[i] = true } else { lacks.push((d * share(*c), *c)) }
+    }
+    lacks.sort_by(|a, b| b.0.total_cmp(&a.0));
+    lacks.truncate(most);
+    // The ones that go are those that serve the least of it.
+    let mut used = vec![0usize; have.len()];
+    small.px.iter().for_each(|p| used[by(*p).1] += 1);
+    let mut goes: Vec<usize> = (0..have.len()).filter(|i| !stays[*i]).collect();
+    goes.sort_by_key(|i| used[*i]);
+    goes.into_iter().zip(lacks).map(|(i, (_, c))| (i, c)).collect()
+}
 pub fn nearest(palette: &[Rgb], c: Rgb) -> usize {
     // The paper's own white only for what is white: else a light place looks as if it was forgotten. Wherever it stands in this palette.
     let (white, best) = (is_paper(c), |of: &dyn Fn(Rgb) -> bool| palette.iter().enumerate().filter(|(_, p)| of(**p)).min_by_key(|(_, p)| apart(c, **p)).map(|x| x.0));

@@ -1,7 +1,7 @@
 //! Drawing in the window of a task: a picture is taken in, the paper is found, it is drawn with the tools the caller knows of (core/paint.rs), compared and
 //! repaired. Every answer comes from the screen; a program is never asked what arrived.
 
-use crate::core::art::Pic;
+use crate::core::art::{self, Pic};
 use crate::core::engine::Pace;
 use crate::core::frame::{encode_jpeg, Rgb};
 use crate::core::guard::Stop;
@@ -176,6 +176,14 @@ pub fn tools(shared: &Shared, p: &Value) -> Result<Value, String> {
     let b = desktop.capture(w)?;
     let all = paper::palette(&b, Rect { x: c.x - w.x, y: c.y - w.y, ..c });
     Ok(json!({ "colours": all.iter().map(|(rgb, r)| { let m = r.center(); json!({ "rgb": rgb, "clicks": [[w.x + m.x, w.y + m.y]] }) }).collect::<Vec<_>>() }))
+}
+
+/// `{picture, canvas, colours, most}`: the colours this picture needs beside those that are there, the most needed first, and in the place of which one.
+pub fn own(shared: &Shared, p: &Value) -> Result<Value, String> {
+    let pic = lock(&shared.pictures).of(&p["picture"])?;
+    let have: Vec<[u8; 3]> = p["colours"].as_array().into_iter().flatten().map(|c| [0, 1, 2].map(|k| c[k].as_u64().unwrap_or(0).min(255) as u8)).collect();
+    let all = art::own(&pic, &have, p["most"].as_u64().unwrap_or(12) as usize);
+    Ok(json!({ "own": all.iter().map(|(at, c)| json!({ "rgb": c, "instead": at })).collect::<Vec<_>>() }))
 }
 
 /// Where the picture goes on this paper: as large as it fits, in the middle.
