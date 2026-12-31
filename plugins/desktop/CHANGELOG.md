@@ -6,6 +6,7 @@
 - **Portable programs**: paste the path of an .exe, or of its folder, into the field where you choose a program. PKM finds the one with windows and shows it before you confirm. In a new folder or
   version it asks whether it is the same program, and the manual goes with it.
 - **Notepad and your texts**: PKM works in an empty tab of its own and closes it at the end. Your tabs are never touched, and their names are told to nobody.
+- **The Agent goes through the whole program in one run**: first everything in the window, then what one opening shows, then what opens from there. It thinks and tries at the same time, and says how many of the buttons it has used. Go on continues exactly there.
 - **You are asked to show only what the Agent really could not do**, tried in two ways, each with its reason. What it has not tried yet is its own work: "10 more to try".
 - The list of programs has each one once, without paths; blocked ones only when you type their name.
 - **A picture to draw by its name**: PKM looks for it on Wikipedia (public domain only), or takes it from the clipboard or a file, and shows it to you before it draws.

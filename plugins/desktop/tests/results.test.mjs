@@ -11,7 +11,7 @@ const AGENT = { actor: "mcp:external/copilot:1" }, USER = { actor: "user:local",
 const read = async (host, args = {}) => { const r = await host.callTool("pkm.desktop", "desktop_results", args, AGENT); return r.content ? JSON.parse(r.content[0].text) : r; };
 
 test("a learning run, a task and a Showroom run: each in the list, and one of them as its Copy result", { skip, timeout: 90_000 }, async t => {
-  const env = await learn(t, "Paint", [m => text([{ name: "Draw a line", area: "Draw", expect: "Draws.", steps: [{ press: key(m, "Pencil") }, DRAG], check: { ink: "line" } }])(), act("write", [{ type: "type", text: "my secret plan" }]), { name: "done", arguments: { status: "done", summary: "written" } }]);
+  const env = await learn(t, "Paint", [m => text([{ name: "Draw a line", area: "Draw", expect: "Draws.", steps: [{ press: key(m, "Pencil") }, DRAG], check: { ink: "line" } }])(), act("write", [{ type: "type", text: "my secret plan" }]), { name: "done", arguments: { status: "done", summary: "written" } }].map((a, i) => i ? m => /pressed or set in at least one of them|take ANOTHER way/.test(m.map(x => x.content).join("")) ? Promise.reject(new Error("it is in the list")) : typeof a === "function" ? a(m) : a : a));
   const [run] = (await read(env.host)).results;
   assert.deepEqual([run.id, run.kind, run.program, run.version], [`learn:${env.s.id}`, "learn", "Paint", manifest.version]);
   assert.match(run.result, /^done · 1 of 1 proven, 1 tried/);
