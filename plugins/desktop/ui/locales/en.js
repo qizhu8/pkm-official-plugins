@@ -431,6 +431,8 @@ PKM.i18n.register("en", {
   "dc.tree.state.asks": "Waits for you",
   "dc.tree.state.running": "Working",
   "dc.tree.again": "Again",
+  "dc.line.go": "Begin now",
+  "dc.line.drop": "Take it off",
   "dc.keep": "Keep in Automation",
   "dc.kept": "Kept in Automation. Open it there",
   "dc.tree.only": "Only this run",

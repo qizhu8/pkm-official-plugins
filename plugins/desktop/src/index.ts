@@ -47,6 +47,7 @@ import { again, programName, proved, RECORD, Showing, showMethods } from "./show
 import { handsOf } from "./show/hands.js";
 import { answered, left, Lesson, MOST, toPractise } from "./show/guide.js";
 import { keepTask } from "./keep.js";
+import { Line } from "./line.js";
 import { doShown, showOne } from "./show/one.js";
 import { filled, type Tried } from "./show/steps.js";
 import { sentence, type Tongue } from "./show/words.js";
@@ -364,6 +365,7 @@ export function createPlugin(options: Options = {}) {
     link.onEvent(e => { if (e.event === "stop" && e.reason !== "overlay") void teams.endAll().catch(error => ctx.log.warn(`turning Teams access off: ${(error as Error).message}`)); });
     tasks.set(task.id, task);
     current = task;
+    void line.view().then(v => task.waits(v.line.map(w => w.title)), () => undefined);
     const beat = setInterval(() => void ctx.executions.heartbeat(execution.id, execution.epoch, { leaseMs: LEASE_MS }).catch(() => undefined), LEASE_MS / 3);
     beat.unref?.();
     void (async () => {
@@ -382,6 +384,7 @@ export function createPlugin(options: Options = {}) {
       if (list) await list(); else await over();
       if (current === task) current = null;
       if (ended === task) ended = null;
+      void line.next(task.state === "stopped");
       void tidied();
       // Keep the last 20 tasks in memory; the store keeps their text record.
       if (tasks.size > 20) for (const id of [...tasks.keys()].slice(0, tasks.size - 20)) tasks.delete(id);
@@ -453,6 +456,19 @@ export function createPlugin(options: Options = {}) {
       }
     })();
     return task;
+  }
+
+  /** What he starts while something is at work (line.ts). */
+  const line = new Line({ ctx: () => ctx, busy: () => !!current && !current.final, pauseMs: options.timing?.lineMs, start: w => w.kind === "learn" ? learnProgram(w.args) : his(w.args), changed: titles => {
+    if (current && !current.final) current.waits(titles); else void ctx.publish("desktop.task.changed", { taskId: "", state: "", step: 0 }, { durable: false }).catch(() => undefined);
+  } });
+  /** What he typed on the page. */
+  async function his(args: any): Promise<{ taskId: string }> {
+    const goal = clean(args?.goal, 2000);
+    // The program whose User manual he sees beside his words.
+    if (args?.app || args?.program) { const credits = Math.min(300, Math.max(1, Number(args.credits) || 20)); return { taskId: (await startTask({ goal, program: await chosenBy(args), most: { credits } }, false)).id }; }
+    const web = await pageFor({}, goal);
+    return { taskId: (await startTask({ goal, ...(web ? { web } : {}) }, false)).id };
   }
 
   /** Tasks whose caller does the work itself (own.ts). */
@@ -1176,8 +1192,11 @@ export function createPlugin(options: Options = {}) {
         "tasks.get": (args: any, _c, info) => { const task = findFor(args?.taskId, info); return { task: other(info) ? stateFor(task.record) : task.view() }; },
         "tasks.list": async (_args: any, _c, info) => {
           if (other(info)) return { tasks: [...tasks.values()].filter(t => t.record.asker?.id === info.caller).map(t => stateFor(t.record)) };
-          return { tasks: (await allTasks(50)).map(withUsed) };
+          return { tasks: (await allTasks(50)).map(withUsed), ...await line.view() };
         },
+        /** What waits its turn: away with it, or this one now. */
+        "line.drop": async (args: any, _c, info) => { needUser(info, args); await line.drop(String(args?.id)); return line.view(); },
+        "line.go": async (args: any, _c, info) => { needUser(info, args); await line.go(args?.id ? String(args.id) : undefined); return line.view(); },
         /** The user's own Teams chat (teams.ts). */
         "teams.state": async (_args: any, _c, info) => {
           const asker = await askerOf(ctx, info, TEAMS);
@@ -1257,10 +1276,7 @@ export function createPlugin(options: Options = {}) {
           needUser(info, args);
           const goal = clean(args?.goal, 2000);
           if (!goal) throw new Error("goal is required");
-          // The program whose User manual he sees beside his words.
-          if (args?.app || args?.program) { const credits = Math.min(300, Math.max(1, Number(args.credits) || 20)); return { taskId: (await startTask({ goal, program: await chosenBy(args), most: { credits } }, false)).id }; }
-          const web = await pageFor({}, goal);
-          return { taskId: (await startTask({ goal, ...(web ? { web } : {}) }, false)).id };
+          return current && !current.final ? line.add("task", goal, args) : his(args);
         },
         /** The test of mouse and keyboard: only the user starts it, on the plugin's page. */
         "hands.get": async (_args: any, _c, info) => {
@@ -1279,7 +1295,7 @@ export function createPlugin(options: Options = {}) {
         /** An answer to the one question of a running task. */
         "trail.answer": async (args: any, _c, info) => { needUser(info, args); return { answered: tasks.get(String(args?.taskId))?.trail.answered(String(args?.ask), String(args?.button)) ?? false }; },
         // "Learn a program": the user starts it, on the plugin's page.
-        "learn.start": async (args: any, _c, info) => { needUser(info, args); return starts.watch("learn", clean(args?.app, 80), () => learnProgram(args)); },
+        "learn.start": async (args: any, _c, info) => { needUser(info, args); if (current && !current.final) return line.add("learn", fill(words(lang).lineLearn, { app: clean(args?.app, 80) || (await chosenBy(args)).name }), args); return starts.watch("learn", clean(args?.app, 80), () => learnProgram(args)); },
         "learn.get": async (_args: any, _c, info) => {
           pageOnly(info);
           const s = learning?.session;

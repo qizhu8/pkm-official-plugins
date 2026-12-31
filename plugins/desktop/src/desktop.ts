@@ -159,6 +159,8 @@ export interface TaskRecord {
   request?: UserRequest | null;
   step: number;
   steps: StepRecord[];
+  /** What he started meanwhile, in its order (line.ts). */
+  line?: string[];
   /** What it does now, when no step says it (bar.ts). */
   doing?: Doing;
   /** It was done from the User manual and can be repeated without a model; `kept`: as this Recipe in Automation. */
@@ -224,7 +226,7 @@ export interface Glance { what: "none" | "window" | "screen" | "area"; /** `area
 
 /** Timing knobs (tests shorten them). */
 export interface Timing {
-  /** How long a picture he gave is drawn. */ drawS?: number; /** So long he is asked to show a part. */ showMs?: number;
+  /** How long a picture he gave is drawn. */ drawS?: number; /** So long he is asked to show a part. */ showMs?: number; /** Before the next one that waits begins. */ lineMs?: number;
   grantTimeoutMs: number; approveTimeoutMs?: number; /** They answered so short a time ago: no sound for the next question. */ thereMs?: number;
   /** A request that waits: shown again once after `remindMs`; the task ends after `waitMs` (default: the setting). */
   remindMs?: number; waitMs?: number;
@@ -587,6 +589,7 @@ export class DesktopTask {
   /** What will be done, when it is known before he is asked; and his word on what is doubtful, before the work begins. */
   ahead: Ahead | null = null;
   chose?: (word: string) => Promise<void>;
+  waits(line: string[]) { if (this.final || String(this.record.line ?? []) === String(line)) return; if (line.length) this.record.line = line; else delete this.record.line; this.changed(); }
   /** Working out the parts, before he is asked. */
   thinks(on: boolean) { if (on) this.record.thinks = true; else delete this.record.thinks; this.changed(); }
 
