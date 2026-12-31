@@ -745,7 +745,7 @@ With a real model, in a minute: `node bench/real.mjs <program> explore` or `node
 same time; the top of that file has the rest). It works from this checkout's `dist/`, plays the user who allows and answers, and writes `result.txt`,
 `timeline.txt`, pictures of the screen and the saved files to `.scratch-real/`. The model is GitHub Copilot with its own sign-in on this computer
 (`bench/model.mjs`); no PKM has to run. `node bench/round.mjs <commit>` tests a commit in a checkout of its own on all of them, at most 25 credits, and adds
-one line to a table of all rounds: functions called proven and how many of those proofs are doubtful, flanges judged by their file, the drawing, seconds, credits.
+one line to a table of all rounds with every single result (`bench/lines.mjs`); `--against <commit>` runs what looks worse twice more on both.
 
 **Run under Wine 9.22** (0.6.0, the shipped `win32-x64` program, white page, 100 %, by hand): the permission card, the task list as
 line and list, dragged to the left edge and scrolled, *Your turn*, Copy, PKM's pointer, the frame, the line on

@@ -538,9 +538,14 @@ export function createPlugin(options: Options = {}) {
     await owns(program);
     const task = await open({ goal: fill(words(lang).loop.goal, { app: title, goal, credits, minutes }), apps: [file], hands: true }, s, choice.label, undefined, false, undefined, undefined, program);
     if (app !== file) task.opens = { [app]: file };
-    const mine = working = new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal, limits: { nano: credits * 1e9, minutes } }, lang);
+    const mine = working = new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal, limits: { nano: credits * 1e9, minutes }, ...(args?.exam === true ? { exam: true as const } : {}) }, lang);
     void (async () => {
-      try { if (await task.requestGrant(choice.label, choice.source, choice.direct)) await mine.run(); } catch (error) { await task.end("failed", (error as Error).message); }
+      try {
+        if (await task.requestGrant(choice.label, choice.source, choice.direct)) {
+          if (args?.exam !== true) await mine.run();
+          else { const r = await mine.exam(Array.isArray(args.page) ? args.page : []); mine.log.push({ what: "examined", ...r }); await task.end(r.status === "done" ? "done" : "failed", r.why ?? "", r.why ?? ""); }
+        }
+      } catch (error) { await task.end("failed", (error as Error).message); }
       await keepLog(ctx, task.view(), mine.log).catch(e => ctx.log.warn(`what the task did is not kept: ${(e as Error).message}`));
     })();
     return { taskId: task.id };

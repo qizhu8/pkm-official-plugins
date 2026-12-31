@@ -110,7 +110,8 @@ export async function openDisplay({ programs = Object.keys(PROGRAMS), width = 16
       .replace("</applications>", `${programs.flatMap(p => PROGRAMS[p].large ? [`<application class="${PROGRAMS[p].large}" type="normal"><maximized>yes</maximized></application>`] : []).join("")}</applications>`));
     begin(tools.windows, ["--sm-disable", "--config-file", at("rc.xml")], { LD_LIBRARY_PATH: libs, XDG_DATA_DIRS: `${root}/usr/share:/usr/share` });
     for (const [to, from] of programs.flatMap(p => Object.entries(PROGRAMS[p].home ?? {}))) { fs.mkdirSync(path.dirname(path.join(home, to)), { recursive: true }); fs.copyFileSync(from, path.join(home, to)); }
-    const sockets = "/tmp/.X11-unix", walls = [tools.walls, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--ro-bind", sockets, sockets, "--tmpfs", os.homedir(), "--bind", dir, dir, "--chdir", home, "--"];
+    // One /tmp for all programs of the display: a second start finds the first one there (LibreOffice).
+    const sockets = "/tmp/.X11-unix", walls = [tools.walls, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", at("tmp"), "/tmp", "--ro-bind", sockets, sockets, "--tmpfs", os.homedir(), "--bind", dir, dir, "--chdir", home, "--"];
     const listed = programs.map(p => PROGRAMS[p]).filter(p => fs.existsSync(p.at)).map(({ at: _, home: __, large: ___, env: own = {}, ...p }) => ({ ...p, run: [...walls.slice(0, -1), ...Object.entries(own).flatMap(([k, v]) => ["--setenv", k, v]), "--", ...p.run] }));
     return {
       dir, home, env, close, log: () => fs.readFileSync(at("log"), "utf8"),
