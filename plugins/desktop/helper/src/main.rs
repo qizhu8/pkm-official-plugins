@@ -1521,10 +1521,11 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             return None;
         }
         "paint.read" => paint::read(shared, p),
-        "paint.canvas" => paint::canvas(shared),
-        "paint.again" => paint::again(shared, p),
+        "paint.canvas" => paint::canvas(shared, p),
+        "paint.again" => paint::again(shared),
         "paint.tools" => paint::tools(shared, p),
         "paint.compare" => paint::compare(shared, p),
+        "paint.stop" => paint::stop(shared),
         "paint.draw" => {
             paint::draw(shared.clone(), id.clone(), p.clone());
             return None;

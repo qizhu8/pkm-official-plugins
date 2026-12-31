@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { findPrograms as search, meantProgram as meant } from "../dist/index.js";
 import { show } from "./support/show.mjs";
@@ -10,6 +11,7 @@ import { setup, skip } from "./support/session.mjs";
 const p = (name, exe, more = {}) => ({ id: more.path || `${name}!App`, name, exe, path: "", store: true, ...more });
 const FEW = [p("画图", "mspaint.exe", { id: "Microsoft.Paint_8wekyb3d8bbwe!App" }), p("计算器", "CalculatorApp.exe", { id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" }), p("Visual Studio Code", "Code.exe", { never: "blocked" }), p("Label Maker", "labels.exe", { path: "C:\\Labels\\labels.exe", store: false, window: 7, title: "Label Maker - sample.lbl" }),
   p("Label Maker", "labels.exe", { id: "old", path: "D:\\old\\labels.exe", store: false }), p("Photos", "Photos.exe", { manual: { app: "photos", proven: 9, of: 34 }, names: ["Bilder"] })];
+const digest = (steps, check) => createHash("sha256").update([...steps, check].join("\n").replace(/\s+/g, " ").trim()).digest("base64url").slice(0, 16);
 const names = l => l.map(x => `${x.name}|${x.exe}`), MANY = [...FEW, ...Array.from({ length: 200 }, (_, i) => p(`Tool ${i}`, `tool${i}.exe`))];
 
 test("found by any of its names, also with a slip of the finger; open ones first, then what has a manual", () => {
@@ -131,11 +133,13 @@ test("a portable program by its path or its folder: the one with windows and the
   // One he learned in the older folder: the new one is asked about, never taken by itself.
   const old = "C:\\T\\FreeCAD_1.0.2\\bin\\freecad.exe", now = "C:\\T\\FreeCAD_26.3-Windows-x86_64\\bin\\freecad.exe", dir = path.join(e.host.dataDir("pkm.desktop"), "user-manuals/freecad/_data"), kept = () => JSON.parse(fs.readFileSync(path.join(dir, "desktop.json"), "utf8")).data;
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "desktop.json"), JSON.stringify({ app: "freecad", name: "FreeCAD", match: ["freecad.exe"], at: 1, about: "", cautions: [], functions: [], data: { program: { id: old, exe: "freecad.exe", path: old }, names: ["CAD"] } }));
+  fs.writeFileSync(path.join(dir, "desktop.json"), JSON.stringify({ app: "freecad", name: "FreeCAD", match: ["freecad.exe"], at: 1, about: "", cautions: [], version: "1.0.2.0", functions: [{ id: "part/pad", name: "Pad", area: "Part", labels: [], sentence: "", steps: ["Press Pad"], check: "", cautions: [], unknown: [], sources: [], by: "pkm", at: 1, state: "proven", proof: { at: 1, version: "1.0.2.0", way: "desktop", saw: "a pad", digest: digest(["Press Pad"], "") } }], data: { program: { id: old, exe: "freecad.exe", path: old }, names: ["CAD"] } }));
+  const pad = async () => { const find = n => n.id === "freecad/part/pad" ? n : n.children.map(find).find(Boolean); return find((await call("known.list")).trees.find(r => r.id === "freecad")); };
+  assert.equal((await pad()).again, undefined, "proven in this version");
   assert.deepEqual((await find(now)).programs, [["freecad", "", old]]);
   await assert.rejects(call("learn.start", { program: { id: now }, limit: 10 }), /belongs to/);
   await call("programs.bind", { program: { id: now } });
-  assert.deepEqual([kept().program.path, kept().names], [now, ["CAD"]]);
+  assert.deepEqual([kept().program.path, kept().names, (await pad()).again], [now, ["CAD"], true], "the version is another one: to be checked again");
   assert.deepEqual((await find(now)).programs, [["freecad", "", ""]]);
   // It is in the list from now on, by his name; and nobody else may say so.
   await call("programs.fresh");

@@ -300,6 +300,7 @@ pub trait Desktop: Send + open::Shell {
         Vec::new()
     }
     /// What a program says of itself: `{exe, product, version, maker}`.
+    fn about_file(&self, _path: &str) -> Option<serde_json::Value> { None }
     fn about(&self, _pid: u32) -> Option<serde_json::Value> {
         None
     }

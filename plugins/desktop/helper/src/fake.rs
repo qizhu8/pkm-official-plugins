@@ -8,7 +8,12 @@ use crate::core::sim::SimDesktop;
 use crate::core::ways::Sent;
 
 pub fn desktop(ways: Arc<Ways>) -> Box<dyn Desktop> {
-    Box::new(SimBox(SimDesktop::scene(), ways))
+    let mut desktop: Box<dyn Desktop> = Box::new(SimBox(SimDesktop::scene(), ways));
+    // Started by a real PKM nobody can set the scene: it lies beside the program.
+    if let Some(p) = std::env::current_exe().ok().and_then(|e| std::fs::read(e.with_file_name("scene.json")).ok()).and_then(|b| serde_json::from_slice(&b).ok()) {
+        let _ = sim_scene(desktop.as_mut(), &p);
+    }
+    desktop
 }
 
 pub fn teams() -> crate::core::teams_sim::Sim {
@@ -240,6 +245,7 @@ impl Desktop for SimBox {
     fn program_file(&self) -> Option<crate::core::programs::Program> { self.0.program_file() }
     fn folder(&self, path: &str) -> Option<Vec<crate::core::portable::Exe>> { self.0.folder(path) }
     fn about(&self, pid: u32) -> Option<Value> { self.0.about(pid) }
+    fn about_file(&self, path: &str) -> Option<Value> { self.0.about_file(path) }
     fn pressed(&self) -> Vec<String> { self.0.pressed() }
     fn move_to(&mut self, p: Point) {
         if self.1.sends(Sent::Move, 1) { self.0.move_to(p) }

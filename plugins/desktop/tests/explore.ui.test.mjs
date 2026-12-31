@@ -54,8 +54,28 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   await app.getByRole("button", { name: en ? "Stop" : "停止", exact: true }).click();
   assert.equal((await e.calls("learn\\.stop", 1)).length, 1);
 
+  // It is through: what is new, what it can do now, how much of the program is left, and one thing to try on the spot.
+  const cover = { used: 24, of: 45, tried: 24, left: [], levels: [] }, done = { ...RUN, state: "done", endedAt: AT + 40_000, before: 9, fresh: 1, cover, example: { en: "12 × 34 =", zh: "算 12 × 34" } }, names = ["Plus", "Minus", "Multiply", "Divide", "Percent", "Square root", "Clear", "Backspace", "Memory", "Reciprocal"];
+  await page.evaluate(([b, c]) => { window.tries = b; window.runsOf = c; event("desktop.learn.changed"); }, [list({ ...RUN, cover }), one({ ...RUN, cover }, PAINT)]);
+  await app.getByText(en ? "24 of 45 buttons used" : "45 个按钮用过 24 个").waitFor();
+  const over1 = one(done, PAINT); over1["learn:s"].can = names.map(n => ({ name: n, zh: `${n}（中）` }));
+  await page.evaluate(([b, c]) => { window.tries = b; window.runsOf = c; event("desktop.learn.changed"); }, [list(done), over1]);
+  await app.locator(".dc-can").waitFor();
+  assert.equal(await app.locator(".dc-state").innerText(), en ? "+1 · now 10 · 21 buttons not tried yet" : "+1 · 现在会 10 个 · 还有 21 个按钮没试");
+  assert.match(await app.locator(".dc-can").innerText(), en ? /^Can: Plus, Minus, .*Backspace and 2 more$/ : /^会： Plus（中）、.*等 10 个$/);
+  await e.picture("learn-2-done"); await e.fits();
+  await app.getByRole("button", { name: en ? "Try it: 12 × 34 =" : "试一下：算 12 × 34" }).click();
+  assert.match((await e.calls("user\\.start", 1))[0], en ? /"goal":"12 × 34 =","app":"mspaint.exe","credits":20/ : /"goal":"算 12 × 34","app":"mspaint.exe"/);
+  await e.tab("apps");
+  await page.evaluate(() => event("desktop.learn.changed"));
+  if (!await view.locator("#known-pages").isVisible()) await view.locator(".pkm-divider > button").click();
+  await view.locator('#known-pages [data-value="attempts"]').click();
+  await view.locator('#known-list [data-key="learn:s"]').click();
+
   const over = { ...RUN, state: "failed", endedAt: AT + 40_000, why: "PKM could not do its steps, twice for the same reason: stale-target: Pencil is no longer there. It stopped, so that no more credits are spent.", items: RUN.items.map((i, n) => n === 1 ? { ...i, state: "blocked", why: "stale-target: Pencil is no longer there" } : i) };
   await page.evaluate(([b, c, r]) => { window.tries = b; window.runsOf = c; learn.session = r; event("desktop.learn.changed"); }, [list(over), one(over, PAINT), over]);
+  await app.locator(".dc-can").waitFor({ state: "detached" });
+  await app.locator(".dc-state", { hasText: en ? /^Stopped/ : /^停下了/ }).waitFor();
   await app.getByRole("button", { name: en ? "Copy result" : "复制结果" }).click();
   await page.waitForFunction(() => copied.includes("all of it"));
   assert.match(await app.locator(".dc-state").innerText(), en ? /^Stopped: PKM couldn’t press Pencil, twice\. 0 of 3$/ : /^停下了: PKM 两次都点不到“Pencil”。/);

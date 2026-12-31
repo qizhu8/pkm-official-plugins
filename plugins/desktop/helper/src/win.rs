@@ -1252,6 +1252,7 @@ impl Desktop for WinDesktop {
         if let Some(id) = programs::id_of(pid) { a["id"] = json!(id); }
         Some(a)
     }
+    fn about_file(&self, path: &str) -> Option<Value> { about_file(path) }
     fn programs(&self) -> Vec<crate::core::programs::Program> { programs::list() }
     fn program_icon(&self, id: &str) -> Option<Bgra> { programs::icon(id) }
     fn picture_file(&self) -> Box<dyn FnOnce() -> Option<String> + Send> { Box::new(programs::picture) }
@@ -2496,7 +2497,12 @@ fn about_program(pid: u32) -> Option<Value> {
         let found = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, windows::core::PWSTR(path.as_mut_ptr()), &mut n);
         let _ = CloseHandle(process);
         found.ok()?;
-        let file = String::from_utf16_lossy(&path[..n as usize]);
+        about_file(&String::from_utf16_lossy(&path[..n as usize]))
+    }
+}
+/// What a program file says of itself: its names, its maker and its version.
+fn about_file(file: &str) -> Option<Value> {
+    unsafe {
         let exe = file.rsplit(['\\', '/']).next().unwrap_or("").to_string();
         let mut out = json!({ "exe": exe, "path": file });
         let name: Vec<u16> = file.encode_utf16().chain([0]).collect();

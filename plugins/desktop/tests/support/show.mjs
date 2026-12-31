@@ -18,7 +18,7 @@ export function fakeVoice({ put = () => null, there = null, silent = false, verd
       if (!(await context.call("pkm.desktop.record", "listening", {})).asked) throw new Error("not-asked");
       state.tries++;
       await call.stream.write(line({ ev: "say", text: both("I click Pencil and draw a line", "我点铅笔，然后画一条线") }));
-      if (state.at === "server") await call.stream.write(line(where));
+      if (state.at === "server") { await call.stream.write(line(where)); await call.stream.write(line({ ev: "preparing", ms: 5000 })); }
       for await (const c of call.input) { const t = Buffer.from(c).toString("utf8").replace(/\0+$/, ""); if (!t) continue; await call.stream.write(line({ ev: "partial", text: t })); await call.stream.write(line({ ev: "verdict", ...(verdict?.() ?? { ok: true, text: both(`Heard you well · ${there ?? "here"} · 0.6 s`, `听得很清楚 · ${there ?? "这里"} · 0.6 秒`), heard: t }) })); break; }
       return {};
     },

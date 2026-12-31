@@ -5,6 +5,18 @@ import { TREES, PAGE, set, shown, SHOTS } from "./support/page.mjs";
 
 // Each has a browser of its own.
 describe("showroom", { concurrency: 3 }, () => {
+test("drawing his picture is a Recipe, too: made with his click, and opened", { timeout: 60_000 }, async t => {
+  const e = await shown(t, { width: 1000, before: SHOTS + " window.opens = []; addEventListener('message', m => { if (m.data?.type === 'pkm.open') opens.push(m.data.url); });" }), { view, page } = e;
+  await e.tab("room");
+  const line = view.locator('#tests li[data-key="own"]');
+  await line.locator(".dc-line").click();
+  await line.getByRole("button", { name: "As a Recipe" }).click();
+  await page.waitForFunction(() => opens.length, null, { timeout: 5000 }).catch(() => undefined);
+  assert.deepEqual(await page.evaluate(() => opens), ["pkm://automation/draw_picture_in_program"]);
+  await e.fits();
+  assert.deepEqual(e.errors, []);
+});
+
 const LOOK = [["en", 1000], ["zh-hans", 1000], ["en", 320], ["zh-hans", 320]];
 for (const [lang, width] of LOOK) test(`Showroom: one line for each test, opened with what was measured, and run alone (${lang}, ${width} px)`, { timeout: 60_000 }, async t => {
   const e = await shown(t, { lang, width, before: SHOTS }), { view, page } = e, en = lang === "en", line = id => view.locator(`#tests li[data-key="${id}"]`), said = async id => { if (await line(id).locator(".dc-more").count() === 0) await line(id).locator(".dc-line").click(); return (await line(id).innerText()).replace(/\s+/g, " "); };

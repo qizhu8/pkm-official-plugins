@@ -79,13 +79,15 @@ const Known = (() => {
   const more = items => { const b = PKM_ICON("ellipsis", "dc.tree.more", () => undefined); b.setAttribute("aria-haspopup", "menu"); b.onclick = () => PKM.menu.context(b, items); return b; };
   async function rename(r) { const name = await PKM.prompt({ title: t("dc.dock.name", { name: r.name }), value: r.name, ok: t("dc.tree.care.keep") }); if (name?.trim()) { await call("programs.names", { app: r.id, names: [name.trim(), ...(r.names ?? []).filter(n => n !== name.trim() && n !== r.name)] }); await refresh(); } }
   const startOver = async r => { if (await PKM.confirm({ title: t("dc.tree.over.ask", { name: r.name }), ok: t("dc.tree.over"), danger: true })) await learn(r.name, { over: true }); };
+  /** "+": a program that is not there yet. */
+  const fresh = () => { adding = true; host.go("apps"); $("learn-app").value = ""; Chooser.take(null); $("learn-app").focus(); };
   const keepDock = change => { dock = { ...dock, ...change }; host.changed(); void call("known.dock", dock).catch(error => PKM.toast(words(error), { icon: "error" })); };
   const docked = () => { const n = id => { const i = dock.order.indexOf(id); return i < 0 ? 1e6 : i; }; return trees.filter(r => r.mine && !dock.gone.includes(r.id)).sort((a, b) => n(a.id) - n(b.id) || a.at - b.at); };
   /** On top of the right side. `chosen`, `pick`: another tab uses the same row for something else. */
   function row(bar, o = {}) {
     const mine = docked(), root = !isRun(here) && here ? trees.find(r => here === r.id || here.startsWith(`${r.id}/`)) : null;
     Dock.draw(bar, { items: mine.map(r => ({ id: r.id, name: r.name, proven: r.done.proven, of: r.done.of, program: real[r.id]?.program ?? r.program, open: !!real[r.id]?.open, gone: !!real[r.id]?.gone, asks: done.some(a => a.app === r.id && a.state === "asks") })), chosen: "chosen" in o ? o.chosen : adding ? null : root?.id, adding: !o.pick && adding,
-      pick: o.pick ?? (id => { adding = false; pick(id); }), add: () => { adding = true; host.go("apps"); $("learn-app").value = ""; Chooser.take(null); $("learn-app").focus(); }, order: ids => keepDock({ order: ids }),
+      pick: o.pick ?? (id => { adding = false; pick(id); }), add: fresh, order: ids => keepDock({ order: ids }),
       menu: id => { const r = trees.find(x => x.id === id); return [{ label: t("dc.dock.rename"), icon: "edit", run: does(() => rename(r)) }, { label: t("dc.tree.over"), icon: "debug-restart", run: does(() => startOver(r)) }, { label: t("dc.dock.remove"), icon: "close", run: () => keepDock({ gone: [...dock.gone, id] }) }]; } });
   }
   function program(r) {
@@ -103,6 +105,10 @@ const Known = (() => {
     return [path, Tree.view([n], o)];
   }
   const link2 = (text, does) => { const b = el("button", { type: "button", className: "dc-add", textContent: text, dir: "auto" }); b.onclick = does; return b; };
+  /** What it can do now, in its own words; all of them for a closer look. */
+  const said = can => { const names = can.map(f => /^zh/i.test(document.documentElement.lang) && f.zh || f.name), more = names.length - 8; return Tip.set(el("span", { textContent: names.slice(0, more > 1 ? 8 : 99).join(t("dc.learn.comma")) + (more > 1 ? ` ${t("dc.learn.more", { n: more, all: names.length })}` : "") }), more > 1 ? names.join(", ") : ""); };
+  /** A small task with what it has learned, on the spot. */
+  const tryIt = (s, example) => { const b = el("button", { type: "button", className: "pkm-btn", textContent: t("dc.learn.try", { what: example }), dir: "auto" }); b.onclick = async () => { const restore = PKM.busy(b); try { await call("user.start", { goal: example, app: s.app, credits: 20 }); Known.leave(); host.go("tasks"); } catch (error) { PKM.toast(words(error), { icon: "error" }); } finally { restore(); } }; return el("p", {}, b); };
   /** A run in which PKM tried a program: one line that says how it stands, and the tree of the program with what this run did. */
   function run(a) {
     const r = one?.id === a.id ? one : null, s = r?.session;
@@ -110,9 +116,13 @@ const Known = (() => {
     const tried = s.items.filter(i => !["expected", "trying"].includes(i.state)).length, proven = s.items.filter(i => i.state === "proven").length, state = r.live ? t(`dc.learn.${s.state}`, { app: s.title }) : [t(`dc.tree.state.${a.state === "done" && !proven ? "bare" : a.state}`), s.say ? Tree.say(s.say) : ""].filter(Boolean).join(": ").replace(/([^.。!?])$/, "$1.").replace(/:\s*\.$/, ".");
     const tip = [s.items.length ? t("dc.tree.count", { tried, of: s.items.length, proven }) : "", s.limit ? t("dc.tree.spent", { n: n2(s.spent), of: n2(s.limit) }) : s.spent ? t("dc.tree.credits", { n: n2(s.spent) }) : "", took((s.endedAt ?? Date.now()) - s.startedAt), `${day(a.at)}, ${time(a.at)}`];
     const o = options({ label: s.title, bare: true, run: true, live: r.live, only, of: r.live ? "live:" : "" }), again = () => learn(s.title, { ...(s.look ? { look: true } : {}), limit: s.limit >= 1 ? Math.round(s.limit) : limit() }), tree = r.tree?.children.length ? r.tree : null;
+    // How far it is through the program: by its buttons, which are there to count; what it expects may grow.
+    const c = !s.look && s.cover?.of ? s.cover : null, open = c ? c.of - Math.max(c.used, c.tried ?? 0) : 0, zh = /^zh/i.test(document.documentElement.lang), can = r.can ?? [], example = s.example && (zh && s.example.zh || s.example.en);
+    const count = !c ? s.items.length ? t("dc.tree.of", { n: r.live ? tried : proven, of: s.items.length }) : "" : r.live ? t("dc.learn.used", { n: c.used, of: c.of }) : [s.fresh ? `+${s.fresh}` : t("dc.learn.same"), t("dc.learn.now", { n: s.before + s.fresh }), open === 1 ? t("dc.learn.open1") : open ? t("dc.learn.open", { n: open }) : t("dc.learn.all")].join(" · ");
     const rest = [Links.item(a.id), ...(tree ? [{ label: t("dc.tree.only"), checked: only, run: () => { only = !only; host.changed(); } }, ...folds([tree], o)] : []), ...(r.live ? [{ label: t("dc.tree.limit"), icon: "credit-card", run: does(async () => { const v = await PKM.prompt({ title: t("dc.learn.most"), value: String(s.limit), ok: t("dc.tree.care.keep") }); if (v !== null) await call("learn.limit", { limit: Number(v) }); }) }] : ["-", { label: t("dc.jobs.delete"), icon: "trash", danger: true, run: does(() => away(a)) }])];
     return [head(title(a), "", ...(r.live ? [button("dc.learn.stop", () => call("learn.stop").then(refresh))] : [PKM_ICON("copy", "dc.learn.copy", async () => PKM.copy((await call("tried.copy", { id: a.id })).text)), button("dc.tree.on", again)]), more(rest)),
-      Tip.set(el("p", { className: "dc-state", role: "status" }, state, s.items.length ? el("span", { className: "pkm-muted", textContent: ` ${t("dc.tree.of", { n: r.live ? tried : proven, of: s.items.length })}` }) : null), tip),
+      Tip.set(el("p", { className: "dc-state", role: "status" }, r.live || !c || a.state !== "done" ? `${state} ` : "", el("span", { className: r.live || !c || a.state !== "done" ? "pkm-muted" : "", textContent: count }), c ? Tree.progress({ proven: c.used, of: c.of }) : null), tip),
+      ...(r.live ? [] : [can.length ? el("p", { className: "dc-can", dir: "auto" }, el("span", { className: "pkm-muted", textContent: `${t("dc.learn.can")} ` }), said(can)) : null, example && can.length ? tryIt(s, example) : null].filter(Boolean)),
       ...(r.live && s.asks ? Loop.question({ id: s.taskId, trail: { asks: s.asks } }) : []), ...(s.changed ? [el("p", { className: "pkm-muted", textContent: t("dc.learn.left") })] : []),
       ...(tree ? [Tree.view([tree], o)] : s.items.length || r.live ? [] : [el("p", { className: "pkm-muted", textContent: t("dc.tree.nothingTried") })])];
   }
@@ -202,7 +212,7 @@ const Known = (() => {
   void looks();
   let soon = null;
   PKM.events(["desktop.learn.changed", "desktop.show.changed", "desktop.task.ended", "desktop.task.changed"], e => { if ((e?.topic ?? e?.event?.topic) === "desktop.task.changed" && $("known-side").hidden) return; soon ??= setTimeout(() => { soon = null; void refresh(); }, 700); });
-  return { row, /** The program of a manual or an attempt, as it is on this computer. */ real: id => real[id]?.program ?? trees.find(r => r.id === id)?.program ?? null, mount: h => { host = h; void refresh(); }, render, ready, side, refresh, follow, drop, program: id => trees.find(r => r.id === id) ?? null, /** The entry that is chosen, and in which tab it is shown. */ get at() { return at; }, get tab() { return tabOf(at); }, get task() { return its?.id === at ? its.task : null; }, leave: () => { at = null; its = null; host.changed(); }, /** From elsewhere: the list shows it, too. */ pick: id => { if (isRun(id)) page = "attempts"; pick(id); }, get any() { return trees.length + done.length > 0; },
+  return { row, /** The program of a manual or an attempt, as it is on this computer. */ real: id => real[id]?.program ?? trees.find(r => r.id === id)?.program ?? null, mount: h => { host = h; Chooser.drops($("dock"), fresh); void refresh(); }, render, ready, side, refresh, follow, drop, program: id => trees.find(r => r.id === id) ?? null, /** The entry that is chosen, and in which tab it is shown. */ get at() { return at; }, get tab() { return tabOf(at); }, get task() { return its?.id === at ? its.task : null; }, leave: () => { at = null; its = null; host.changed(); }, /** From elsewhere: the list shows it, too. */ pick: id => { if (isRun(id)) page = "attempts"; pick(id); }, get any() { return trees.length + done.length > 0; },
     /** To one function, from a step that was taken from its manual. */
     open(app, fn) { page = "programs"; const id = `${app}/${fn}`, w = where(id); if (w) Tree.reveal(w.above[0], id); pick(w ? id : app); },
     /** The program with a User manual that these words speak of, by its name or one he gave it. */

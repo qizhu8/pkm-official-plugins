@@ -19,6 +19,7 @@ import { appNames } from "./apps.js";
 import { fits, meant, namesOf, type Program, Programs, search } from "./programs.js";
 import { askerOf, notYours, readTask, refuse, shownName, stateFor, type Asker } from "./asker.js";
 import { Doer, DOER } from "./doer.js";
+import { Drawing, PICTURE_RECIPE } from "./drawing.js";
 import { readList } from "./list.js";
 import { copyOfRun, copyOfStart, copyOfTask, dropLogs, keepLog, results, Starts } from "./results.js";
 import { masked } from "./mask.js";
@@ -755,6 +756,15 @@ export function createPlugin(options: Options = {}) {
     return { $goesOn: true };
   }
 
+  /** The drawing engine as Actions (drawing.ts). */
+  const drawing = new Drawing({
+    ctx: () => ctx, lang: () => lang, find: id => find(id), hands: task => own.get(task.id), finished: (run, output) => finished(run, output),
+    helper: async use => { const { link } = await readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays })); try { return await use(link); } finally { await link.close().catch(() => undefined); } },
+    open: () => [...tasks.values()].find(t => !t.final && own.has(t.id)) ?? null,
+    begin: async (goal, program, info) => startOwn({ goal, apps: [program] }, false, info ? await whoAsks(ctx, info, lang) : undefined),
+    keep: async (run, open) => { if (open) begunHere.add(run.work); await ctx.store.commit({ changes: [{ key: `${KEPT}${run.work}`, value: open ? { run: run.id, at: Date.now(), parts: [], once: false } : null }] }); },
+  });
+
   /** Work of PKM's Jobs (doer.ts): rows of the job's table, with its permission and its question in Needs You. */
   let doer_: Doer | undefined;
   const doer = (): Doer => doer_ ??= new Doer(ctx, {
@@ -1215,6 +1225,14 @@ export function createPlugin(options: Options = {}) {
         },
         /** `run_stretch` as an Action (the card is in the manifest). */
         stretch: (args: any, _c, info) => stretchRun(args ?? {}, info),
+        /** The Recipe that uses the three, made once with his click; one that he has already stays as he left it. */
+        "picture.recipe": async (args: any, _c, info) => {
+          pageOnly(info); needUser(info, args);
+          const { name } = PICTURE_RECIPE.card, { cards } = await ctx.call<{ cards: unknown[] }>("pkm.workflows", "automations.cards", { names: [name] }, { deadlineMs: 10_000 }).catch(() => ({ cards: [] }));
+          if (!cards?.some(c => (c as { name?: string }).name === name)) await ctx.call("pkm.workflows", "automations.save", { automation: PICTURE_RECIPE }, { deadlineMs: 30_000 });
+          return { name };
+        },
+        "picture.read": (args: any) => drawing.read(args ?? {}), "picture.draw": (args: any, _c, info) => drawing.draw(args ?? {}, args?.$run ? null : info), "picture.check": (args: any, _c, info) => drawing.check(args ?? {}, args?.$run ? null : info),
         /** What the user typed on that page. Like every task it asks for permission before anything is done. */
         "user.start": async (args: any, _c, info) => {
           needUser(info, args);
@@ -1271,7 +1289,8 @@ export function createPlugin(options: Options = {}) {
           const task = String(args?.id).startsWith("task:") ? await recordOf(String(args.id).slice(5)) : null;
           if (task && !fromTask(task)) return { id: String(args.id), task: withUsed(tasks.get(task.id)?.view() ?? task) };
           const { session, id } = await runOf(String(args?.id)), { trees } = await known(session), live = learning?.session.id === session.id && !session.endedAt;
-          return { id, live, session: { ...session, log: undefined, limit: session.limit / 1e9, spent: session.spent / 1e9, ...(session.why ? { say: sayOf(session.why) } : {}) }, tree: trees.find(t => t.id === idOf(session.app)) ?? null };
+          const can = ((await learnedManuals(ctx)).find(m => m.app === idOf(session.app))?.functions ?? []).filter(f => f.state === "proven").map(f => ({ name: f.name, ...(f.labels[0] ? { zh: f.labels[0] } : {}) }));
+          return { id, live, can, session: { ...session, log: undefined, limit: session.limit / 1e9, spent: session.spent / 1e9, ...(session.why ? { say: sayOf(session.why) } : {}) }, tree: trees.find(t => t.id === idOf(session.app)) ?? null };
         },
         "link.of": async (args: any, _c, info) => { pageOnly(info); return { url: linkOf(await here(ctx), String(args?.id)) }; },
         /** What a link shows, also of another computer of his. */

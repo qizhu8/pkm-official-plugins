@@ -771,6 +771,8 @@ impl Desktop for SimDesktop {
     fn folder(&self, path: &str) -> Option<Vec<super::portable::Exe>> { self.folders.iter().find(|(f, _)| f.eq_ignore_ascii_case(path)).map(|(_, all)| all.clone()) }
     fn clipboard_picture(&self) -> Option<Vec<u8>> { self.clipboard.clone() }
     fn program_file(&self) -> Option<super::programs::Program> { self.programs.iter().find(|p| p.id.starts_with("C:")).cloned() }
+    /// The version stands in the name of its folder here: `FreeCAD_26.3`.
+    fn about_file(&self, path: &str) -> Option<Value> { let v = path.split('_').nth(1)?.split(['-', '\\']).next()?; Some(json!({ "path": path, "version": format!("{v}.0.0"), "maker": "Nobody" })) }
     fn about(&self, pid: u32) -> Option<Value> {
         let w = self.windows.iter().find(|w| Self::pid(&w.app) == pid)?;
         Some(json!({ "exe": w.app, "product": w.app.trim_end_matches(".exe"), "version": if self.version.is_empty() { "4.2.0.1" } else { self.version.as_str() }, "maker": "Nobody" }))
