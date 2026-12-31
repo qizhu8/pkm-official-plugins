@@ -13,6 +13,7 @@ import { askAgain, read } from "./expect.js";
 import type { Chooser } from "./explore.js";
 import { clean } from "./request.js";
 import { complete, follows, HOW, hueOf, forgotten, MANY, measured, promised, type Other, type Part, planOf, readParts, shaky, signs, splitQuestion } from "./split.js";
+import { type Look as Styled, ofManual, wordsOf, Writer } from "./document.js";
 import { Enough, type Way } from "./enough.js";
 import { given, type Given, waysToGive } from "./give.js";
 import { drawPicture, type Drawn, keepWidths, PLACES, toolsOf, WAYS, type Width, widthsOf } from "./picture.js";
@@ -20,7 +21,7 @@ import { fitting, runHis, type HisRun } from "./his.js";
 import { like, remap } from "./goon.js";
 import { ran } from "./made.js";
 import { filled, needs, now as nowIs } from "./sums.js";
-import { change1, type Fn, learn, type Manual, manual, prove, setData } from "./store.js";
+import { change1, type Fn, learn, type Manual, manual, manuals, prove, setData } from "./store.js";
 import { fill, words, type Lang } from "./text.js";
 import type { ManualChange } from "./trail.js";
 import { Halt, Interrupted, mayPress, type Plan, Stage, type Spot, type Step, type Thing, type Tried } from "./trial.js";
@@ -112,6 +113,7 @@ export class Loop {
     this.stage.things = (this.m.data.elements as Thing[] ?? []).map(t => ({ ...t, at: [0, 0], rect: [] }));
     this.paper = this.m.functions.some(f => { const p = planOf(f); return !!p && "ink" in p.check; });
     const d = this.divided = await this.divide();
+    if (d.document) return { parts: [this.aboutText(d.document)], doubt: null };
     return { parts: d.needs ? [] : [...d.parts.map(p => this.by.has(p) || p.other ? `${p.plan.name} · ${p.other?.title ?? this.by.get(p)!.title}` : p.plan.name), ...d.cannot], doubt: this.doubt(d), ...(d.needs && !d.style ? { note: this.three } : {}) };
   }
   /** Is a picture to be drawn, which, and how. `about`: the program, or a list to choose from. */
@@ -192,6 +194,7 @@ export class Loop {
       if (!first || !this.by.has(first) && !first.other) await this.turn(this);
       const parts = await this.parts(), cannot = this.divided!.cannot;
       if (this.file) return await this.byPicture();
+      if (this.divided!.document) return await this.byText(this.divided!.document);
       all = (this.queue = parts).length;
       const ids = this.task.trail.plan(parts.map(p => ({ words: p.plan.name, ...(this.by.get(p) ?? this).how(p) })));
       // Each tool once, while the paper is empty.
@@ -277,6 +280,26 @@ export class Loop {
     }
     const says = came.join(" · ");
     await this.task.end(good === all.length ? "done" : "failed", says, says);
+    return null;
+  }
+  private aboutText(d: NonNullable<Divided["document"]>): string { return d.of ? fill(this.w.textOf, { app: d.of }) : fill(this.w.text, { what: clean(d.blocks!.find(b => b.is === "title" || b.is === "heading") ? wordsOf(d.blocks!.find(b => b.is === "title" || b.is === "heading")!) : wordsOf(d.blocks![0]), 60), n: Math.max(1, d.blocks!.filter(b => b.is === "heading").length) }); }
+  /** A whole text on an empty page: how this program formats is learned first, on the same page; then it is written and read back. */
+  private async byText(d: NonNullable<Divided["document"]>): Promise<null> {
+    const { trail } = this.task, writer = new Writer({ ctx: this.ctx, app: this.o.app, title: this.title, version: this.m.version, stage: this.stage, think: (m, most) => this.think(m, most), note: (what, more) => this.note(what, more) }), zh = /[\u3400-\u9fff]/.test(this.o.goal), w = words(zh ? "zh-hans" : "en").document, id = trail.begin({ words: this.aboutText(d), how: "hand" });
+    this.task.doing({ kind: "learn", n: 1, of: 1 });
+    const got = await writer.learns(this.m).finally(() => this.task.doing(null));
+    this.m = this.take(got.manual);
+    let blocks = d.blocks ?? [];
+    if (d.of) {
+      const named = d.of.toLowerCase(), about = [this.m.name, this.title, ...this.m.match].some(n => n.toLowerCase().replace(/\.exe$/, "") === named) ? this.m : (await manuals(this.ctx)).find(m => [m.name, m.app, ...m.match].some(n => n.toLowerCase().replace(/\.exe$/, "") === named));
+      if (!about?.functions.some(f => f.state === "proven")) { const why = fill(this.w.nothingOf, { app: d.of }); trail.end(id, { state: "failed", why }); await this.task.end("failed", why, why); return null; }
+      blocks = ofManual(about, w, zh ? "zh" : "en");
+    }
+    const { seen } = await this.task.timed("act", writer.write(blocks, got.formats)), looks = (Object.keys(got.formats.by) as Styled[]).filter(l => blocks.some(b => b.is === l || b.bits.some(x => l === "bold" && x.bold || l === "italic" && x.italic))), n = { sections: blocks.filter(b => b.is === "heading").length, points: blocks.filter(b => b.is === "item").length };
+    const good = !!seen && seen.right === seen.of, off = seen ? [...seen.missing.map(t => fill(this.w.lost, { what: t })), ...seen.twice, ...seen.wrong.map(x => `“${x.text}”: ${this.w.looks[x.look]}`)] : [this.w.unread];
+    const says = good ? `${fill(this.w.wrote, n)} ${looks.length ? fill(this.w.styled, { looks: looks.map(l => this.w.looks[l]).join(", ") }) : this.w.unstyled}` : fill(this.w.wroteOff, { n: off.length, what: off.slice(0, 3).join("; ") });
+    trail.end(id, good ? { state: "done", saw: says } : { state: "failed", why: says });
+    await this.task.end(good ? "done" : "failed", says, says);
     return null;
   }
   /** For the page: the picture and what became of it, beside each other. Nobody else gets them. */
@@ -444,6 +467,7 @@ export class Loop {
     if (this.file) return [];
     if (this.word === "sketch") { this.sketch = true; const { needs } = d; d = this.divided = { ...await this.divide(), needs }; }
     this.missed = d.missed;
+    if (d.document) return [];
     if (d.odd.length || !d.parts.length && !d.cannot.length) throw new Error(this.w.noPlan);
     if (!d.cannot.length) return d.parts;
     if (!this.o.auto || !d.before) throw new Error(fill(this.w.cannot, { what: d.cannot.join(", ") }));
@@ -460,7 +484,7 @@ export class Loop {
     let missed: string[] = [], odd: string[] = [];
     const ask = () => this.think(splitQuestion(this.o.goal, missed, his, this.m, this.stage.things, this.paper, words(this.lang).loop.language, { gone: this.gone, fresh: this.gone.length ? this.stage.things.filter(t => !(this.m.data.elements as Thing[]).some(e => e.k === t.k)).slice(0, 30) : [] }, this.sketch, others, odd), 4000);
     let r = readParts(await ask(), this.m, his, others, this.stage.things);
-    if (r.needs && !this.sketch) return { ...r, missed };
+    if (r.document || r.needs && !this.sketch) return { ...r, missed };
     if (!r.parts.length && !r.cannot.length || r.odd.length) { this.note("odd", { odd: r.odd }); odd = r.odd; r = readParts(await ask(), this.m, his, others, this.stage.things); }
     // What did not do what was expected when it was tried is not the way, as long as there is a proven one. Said once.
     const bad = shaky(this.m), used = (p: Part) => signs(p.plan.steps).filter(s => s.startsWith("press ") && bad.has(s.slice(6))).map(s => this.stage.things.find(t => t.k === s.slice(6))?.name ?? "");
