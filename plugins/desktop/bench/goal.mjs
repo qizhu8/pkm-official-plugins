@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A goal in one sentence, played by PKM's own conductor in a real kernel, with REAL programs on one display and a real small model:
 //   PKM_REPO=<core with automations.goal, built> node plugins/desktop/bench/goal.mjs "<sentence>" ["<next sentence>" …] [--programs freecad,kolourpaint] [--credits 25]
-//     [--root dir] (kept and used again: what it learned, made and kept) [--out dir] [--minutes 20] [--with '{"holes":8}' (the last sentence: the known piece is called with these values, no model reads anything)]
+//     [--root dir] (kept and used again: what it learned, made and kept) [--out dir] [--minutes 20] [--with '{"6":8}' (what was 6 is 8; the last sentence: the known piece is called with these values, no model reads anything)]
 // For each sentence: piece.json (what the conductor did), runs.json (each step with its state, verified or only reported), times, credits, home/ (all files).
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -59,7 +59,7 @@ export default { capabilities: { "pkm.model": { describe: () => ({ kind: "copilo
   const until = async (what, so, ms = 60_000) => { let last; for (const end = Date.now() + ms; ; await wait(200)) { const v = await so().catch(e => { last = e.message; }); if (v) return v; if (Date.now() > end) throw new Error(`${what}: ${last ?? "never"}`); } };
   await until("the Actions", async () => (await au("cards", { names: ["do_in_program", "measure_part", "make_sheet"] }))?.cards?.filter(c => c?.card).length === 3);
   // He allowed each Action once and for always, as with "Allow, and stop asking".
-  for (const name of ["do_in_program", "make_part_on_screen", "make_document_on_screen", "make_image_on_screen", "draw_picture", "check_drawing", "read_picture", "measure_part", "picture_of_part", "make_sheet"]) { const a = await au("read", { name }).catch(() => null); if (a?.fingerprint) await au("allow", { name, fingerprint: a.fingerprint, always: true }).catch(e => say("allow", `${name}: ${e.message}`)); }
+  for (const name of ["do_in_program", "make_plate", "make_part_on_screen", "make_document_on_screen", "make_image_on_screen", "draw_picture", "check_drawing", "read_picture", "measure_part", "picture_of_part", "make_sheet"]) { const a = await au("read", { name }).catch(() => null); if (a?.fingerprint) await au("allow", { name, fingerprint: a.fingerprint, always: true }).catch(e => say("allow", `${name}: ${e.message}`)); }
   say("ready", `${names.join(", ")} · ${root}`);
 
   /** He says yes to what the desktop asks; his first offer answers a question. */
@@ -77,11 +77,13 @@ export default { capabilities: { "pkm.model": { describe: () => ({ kind: "copilo
   /** What the ear (bench/concert) judges: the values that were asked for, and what each step handed over. Both from the run, nothing from a sentence. */
   const forEar = async (goal, run) => {
     const all = (r, out = []) => { if (r) { out.push(r); for (const s of r.steps) all(s.of, out); } return out; }, runs = all(run), last = f => runs.map(f).filter(v => v !== undefined && v !== null).at(-1), rel = f => f && path.relative(display.home, f);
-    const maker = runs.find(r => r.output?.part && r.steps.length && r !== run) ?? (run.output?.part ? run : null); if (!maker) return null;
+    const maker = runs.find(r => r.output?.part && r.steps.length && r !== run) ?? runs.find(r => r.output?.part && !r.steps.length); if (!maker) return null;
     const card = (await au("read", { name: maker.name })).automation.card, inputs = {};
     for (const line of card.proof ?? []) { const m = /^\$output\.(\w+) ~= \$inputs\.(\w+)$/.exec(line); if (m) inputs[{ x: "diameter", y: "diameter", z: "thickness" }[m[1]] ?? m[1]] = maker.inputs?.[m[2]] ?? card.inputs.properties[m[2]].default; }
+    // A program that chose the sizes he did not say tells them; what he said stands above it.
+    if (!card.proof?.some(l => /~= \$inputs/.test(l))) for (const k of ["diameter", "bore", "holes", "thickness", "circle", "hole"]) inputs[k] = maker.inputs?.[k] ?? Math.round(maker.output[k] * 1e6) / 1e6;
     const file = path.join(display.home, `piece-${all.name && path.basename(path.dirname(maker.output.part))}.json`.replace(/[^\w./ -]/g, ""));
-    fs.writeFileSync(file, JSON.stringify({ goal, inputs, density: last(r => r.inputs?.density), date: last(r => r.output?.date), part: rel(maker.output.part), picture: rel(last(r => r.output?.picture)), volume: { value: last(r => r.output?.volume), unit: "mm3" }, weight: { value: last(r => r.output?.weight), unit: "g" }, sheet: rel(last(r => r.output?.sheet)) }, null, 1));
+    fs.writeFileSync(file, JSON.stringify({ goal, inputs, density: last(r => r.inputs?.density), date: last(r => r.output?.date), part: rel(maker.output.part), picture: rel(last(r => r.output?.picture)), volume: { value: last(r => r.output?.volume), unit: "mm3" }, weight: { value: last(r => r.output?.weight), unit: "g" }, sheet: rel(last(r => r.output?.sheet)), drawing: rel(last(r => r.output?.drawing)) ?? false }, null, 1));
     return `"${path.join(out, "home", path.basename(file))}"`;
   };
   const all = [];
@@ -91,9 +93,11 @@ export default { capabilities: { "pkm.model": { describe: () => ({ kind: "copilo
     let p; const fixed = flags.with && i === args.length - 1 && i > 0;
     if (fixed) {
       // As with a click in Automation: the piece that was kept, other values, and nobody reads a sentence.
-      const name = all[i - 1].piece.recipe, r0 = await au("call", { name, inputs: JSON.parse(flags.with), begin: "verified" }); let r = r0;
+      const name = all.findLast(l => l.piece.recipe)?.piece.recipe; if (!name) break;
+      // {"6": 8}: the input that was 6 is 8 now, whatever it is called.
+      const known = Object.entries((await au("read", { name })).automation.card.inputs.properties), inputs = Object.fromEntries(Object.entries(JSON.parse(flags.with)).map(([k, v]) => [known.find(([n, f]) => n === k || String(f.default) === k)?.[0] ?? k, v])), r0 = await au("call", { name, inputs, begin: "verified" }); let r = r0;
       for (const end = Date.now() + Number(flags.minutes ?? 20) * 60_000; !["done", "failed", "cancelled", "unknown"].includes(r.status) && Date.now() < end;) { r = await au("wait", { run: r0.run, seconds: 20 }); await wait(300); }
-      p = { goal, state: r.status, recipe: name, inputs: JSON.parse(flags.with), run: r0.run, output: r.output, verified: r.verified, why: r.failed?.message, asked: 0, known: true, lines: [] };
+      p = { goal, state: r.status, recipe: name, inputs, run: r0.run, output: r.output, verified: r.verified, why: r.failed?.message, asked: 0, known: true, lines: [] };
     } else {
       p = await au("goal", { goal }); let told = 0;
       for (const end = Date.now() + Number(flags.minutes ?? 20) * 60_000; Date.now() < end; await wait(500)) { p = await au("goal.get", { id: p.id }); for (; told < p.lines.length; told++) say("piece", p.lines[told].what); if (!["looking", "making", "playing"].includes(p.state)) break; }
