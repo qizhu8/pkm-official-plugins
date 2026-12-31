@@ -460,6 +460,7 @@ PKM.i18n.register("zh-hans", {
   "dc.tree.stage.where": "在哪里",
   "dc.tree.stage.use": "怎么做",
   "dc.tree.stage.result": "怎么看结果",
+  "dc.tree.stage.effect": "它改变什么",
   "dc.tree.stage.undo": "怎么撤销",
   "dc.tree.stage.settings": "设置",
   "dc.tree.stage.limits": "限制",
