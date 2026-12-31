@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 104,
+  "sequence": 105,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -943,6 +943,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.29",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "5d2f70ac131c4e83949dc2f8786862602eefd9c4ce42ee5367027aed8e1d940f",
+            "size": 2762469,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.29.tgz"
+          },
+          "manifestSha256": "36b32c5ef48b6ade5fb14f2b532a8a9abb75b8ea208fa341719ab9fae9b4c78b",
+          "changelog": "- **Drawing in Paint works again when Opacity stood low**: PKM had taken *Opacity* for how thick a line is, and tried strokes nobody could see (\"what was drawn is not seen on the paper\"). It sets Opacity to full now before it draws, also when an older attempt left it low.\n- **When nothing is seen of what it draws it stops and says so**, instead of trying the other ways as well.\n- **\"Draw an image I will show you\" asks for your picture** (clipboard or a file). It no longer looks for a picture of that name on the web.\n- **Every program in the list can be renamed and deleted** with a right click, also one that was only tried. Its attempts go with it; you can take that back for ten seconds.\n- **One row for each program**: an attempt that knew only the name, such as \"Calculator\", stands with the program of that name.",
+          "publishedAt": "2026-12-31T18:25:48.136Z"
+        },
         {
           "version": "0.7.0-beta.28",
           "channel": "prerelease",
@@ -2602,6 +2620,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.28",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.29"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.29"
+        },
+        {
           "version": "1.1.0-beta.27",
           "channel": "prerelease",
           "plugins": {
@@ -3098,5 +3124,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-31T12:34:00.440Z"
+  "generatedAt": "2026-12-31T18:25:48.136Z"
 }
