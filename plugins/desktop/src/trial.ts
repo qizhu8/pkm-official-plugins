@@ -94,7 +94,19 @@ export class Stage {
   log: Array<Record<string, unknown>> = [];
   constructor(readonly task: DesktopTask) {}
 
-  private ask<T>(op: string, p: Record<string, unknown> = {}, ms = 20_000) { if (this.task.final) throw new Halt("the task is over"); return this.task.link.request<T>(op, p, ms); }
+  /** Where the time goes, in ms: mouse and keys, elements, pictures, waiting for the program; `cleaning` is part of all of these. */
+  papers = 0; cleanings = 0;
+  readonly clock = { hands: 0, elements: 0, pictures: 0, waits: 0, cleaning: 0 };
+  private counts(kind: keyof Stage["clock"], ms: number) { this.clock[kind] += ms; if (this.tidies) this.clock.cleaning += ms; }
+  private tidies = 0;
+  /** Putting back what a trial left. */
+  private async tidy<T>(act: () => Promise<T>): Promise<T> { this.tidies++; try { return await act(); } finally { this.tidies--; } }
+  rest(ms: number) { return new Promise<void>(r => setTimeout(r, ms)).then(() => this.counts("waits", ms)); }
+  async ask<T>(op: string, p: Record<string, unknown> = {}, ms = 20_000): Promise<T> {
+    if (this.task.final) throw new Halt("the task is over");
+    const at = Date.now();
+    try { return await this.task.link.request<T>(op, p, ms); } finally { this.counts(op === "act" ? "hands" : op === "paper" ? "pictures" : "elements", Date.now() - at); }
+  }
   async send(...actions: Array<Record<string, unknown>>) {
     if (!(await this.task.myTurn())) throw new Halt("the task is over");
     // His other texts stand in the same window: nothing is typed or pressed while one of them is in front.
@@ -169,7 +181,7 @@ export class Stage {
   }
   /** What came of it: true an empty one, false one with something in it, null nothing. */
   private async gave(his: Array<{ name: string; row: number }>, there: Set<number | undefined>): Promise<boolean | null> {
-    for (const end = Date.now() + 3000; Date.now() < end; await new Promise(r => setTimeout(r, 150))) {
+    for (const end = Date.now() + 3000; Date.now() < end; await this.rest(150)) {
       const other = (await this.windows()).find(w => !there.has(w.window) && w.app.toLowerCase() === this.app.toLowerCase());
       if (other) { this.docs = undefined; this.window = other.window!; await this.settled(); return !(await this.text()); }
       const now = await this.tabs(his[0].row), at = now.findIndex(t => t.on);
@@ -211,7 +223,7 @@ export class Stage {
   private proven = false;
   /** He said that it is empty. */
   heSays() { this.proven = true; this.say("empty", { by: "you" }); }
-  private async texts(): Promise<{ window: number[]; texts: Text[] | null }> { return this.ask<{ window: number[]; texts: Text[] | null }>("texts").catch(e => { if (this.task.final) throw e; return { window: [], texts: null }; }); }
+  async texts(): Promise<{ window: number[]; texts: Text[] | null }> { return this.ask<{ window: number[]; texts: Text[] | null }>("texts").catch(e => { if (this.task.final) throw e; return { window: [], texts: null }; }); }
   /**
    * That nothing is in the window yet, by what the program itself says: every text of it is read whole, every point of its paper is compared, and an area that says
    * nothing of itself is not known. Null: proven. No model is asked, and no word of it leaves this function.
@@ -281,7 +293,7 @@ export class Stage {
   async putBack(): Promise<boolean> {
     if (this.his === null) return true;
     const is = async () => { const one = await this.theOne(); return one?.text === this.his && one?.look === this.hisLook; };
-    for (let n = 0; n < 40 && !(await is()); n++) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await new Promise(r => setTimeout(r, 120)); }
+    for (let n = 0; n < 40 && !(await is()); n++) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await this.rest(120); }
     return is();
   }
   /** Its own tab is emptied and closed when PKM is done; an empty one asks for no saving. Whatever is not certain stays as it is. */
@@ -294,11 +306,11 @@ export class Stage {
       await this.send({ type: "click", x: doc.at[0], y: doc.at[1], space: "screen" });
       await this.send({ type: "keypress", keys: ["CTRL", "A"] });
       await this.send({ type: "keypress", keys: ["DELETE"] });
-      await new Promise(r => setTimeout(r, 200));
+      await this.rest(200);
     }
     if (await this.text() || await this.inTab() !== "yes") return;
     await this.send({ type: "keypress", keys: ["CTRL", "W"] });
-    await new Promise(r => setTimeout(r, 300));
+    await this.rest(300);
     this.say("its own tab is closed", { of: all, now: (await this.tabs(this.tab.row)).length });
     this.tab = null;
   }
@@ -310,7 +322,7 @@ export class Stage {
     if (is === "yes" || is === "none") return;
     this.toTab = true;
     try {
-      if (is === "away") { const [x, y] = (await this.tabs(this.tab!.row))[this.tab!.at].at; await this.send({ type: "click", x, y, space: "screen" }); await new Promise(r => setTimeout(r, 200)); if (await this.inTab() === "yes") return; }
+      if (is === "away") { const [x, y] = (await this.tabs(this.tab!.row))[this.tab!.at].at; await this.send({ type: "click", x, y, space: "screen" }); await this.rest(200); if (await this.inTab() === "yes") return; }
       if (!(await this.ownTab())) throw new Lost("text", "PKM's own tab is gone. It did nothing in yours.");
     } finally { this.toTab = false; }
   }
@@ -321,8 +333,9 @@ export class Stage {
     this.tab = null; this.docs = undefined; this.asked = app; this.his = null; this.proven = false;
     const all = await this.windows(), before = this.before = new Set(all.map(w => w.window)), his = all.filter(w => w.app.toLowerCase() === app.toLowerCase()), tabbed = Date.now() + 2500;
     let asked = false;
+    this.papers++;
     await this.send({ type: "open", app });
-    for (const end = Date.now() + ms; ; await new Promise(r => setTimeout(r, 250))) {
+    for (const end = Date.now() + ms; ; await this.rest(250)) {
       const now = await this.windows(), mine = now.find(w => !before.has(w.window) && (w.front || now.length === 1)) ?? (Date.now() > end - ms * .6 ? now.find(w => !before.has(w.window)) : undefined);
       if (mine) { this.firstSize = null; this.window = mine.window!; this.app = mine.app; await this.settled(); if (await this.text() && !(await this.ownTab())) throw new Lost("text", "it came up with something of yours in it"); return; }
       // It came to the front, with his texts in it, and there is no new window.
@@ -338,9 +351,9 @@ export class Stage {
   }
   /** Until the window stands still: its picture is there before it says what is in it, and what is judged then is judged wrongly. */
   async settled(ms = 8000) {
-    await new Promise(r => setTimeout(r, 150));
+    await this.rest(150);
     let was = -1, same = 0;
-    for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 150))) {
+    for (const end = Date.now() + ms; Date.now() < end; await this.rest(150)) {
       await this.own();
       const all = await this.look().catch(() => [] as Thing[]), n = all.length;
       // The three buttons of a title bar are not its content.
@@ -374,11 +387,12 @@ export class Stage {
     const { paper: r, window: w } = await this.paper();
     if (!r || w.length < 4) return;
     const to = [[r[0] - 12, r[1] + r[3] / 2], [r[0] + r[2] / 2, r[1] + r[3] + 12], [r[0] + r[2] + 12, r[1] + r[3] / 2]].find(([x, y]) => x > w[0] + 6 && y > w[1] + 6 && x < w[0] + w[2] - 6 && y < w[1] + w[3] - 6);
-    if (to) { await this.send({ type: "move", x: Math.round(to[0]), y: Math.round(to[1]), space: "screen" }); await new Promise(r => setTimeout(r, 80)); }
+    if (to) { await this.send({ type: "move", x: Math.round(to[0]), y: Math.round(to[1]), space: "screen" }); await this.rest(80); }
   }
   private firstSize: number[] | null = null;
   /** Before each trial: the paper is proven to be empty, and as large as at the start. False: it cannot be made so in this window. */
-  async ready(plan: Plan): Promise<boolean> {
+  ready(plan: Plan): Promise<boolean> { return this.tidy(() => this.readied(plan)); }
+  private async readied(plan: Plan): Promise<boolean> {
     await this.backToTab();
     await this.home();
     if (!(await this.reach())) return false;
@@ -391,7 +405,7 @@ export class Stage {
     const spots = this.places(plan);
     for (let n = 0; n < 9; n++) {
       if (await this.bare(spots)) return true;
-      if (n < 8) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await new Promise(r => setTimeout(r, 180)); }
+      if (n < 8) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await this.rest(180); }
     }
     return false;
   }
@@ -409,14 +423,14 @@ export class Stage {
   async look(): Promise<Thing[]> {
     // Asked again before anything was done: the same answer, without a second look.
     if (this.last && !this.last.old && Date.now() - this.last.at < 120) return this.last.things;
-    const at = Date.now(), things = await this.see(), ms = Date.now() - at;
+    const at = Date.now(), things = await this.see(), ms = Date.now() - at; this.counts("elements", ms);
     this.looks.n++; this.looks.ms += ms; this.looks.most = Math.max(this.looks.most, ms); this.looks.things = things.length;
     this.last = { at: Date.now(), things, old: false };
     return things;
   }
   /** Reads of the whole window: how many, how long together, the longest. */
   readonly looks = { n: 0, ms: 0, most: 0, things: 0 };
-  private last: { at: number; things: Thing[]; /** Something was done since. */ old: boolean } | null = null;
+  last: { at: number; things: Thing[]; /** Something was done since. */ old: boolean } | null = null;
   private async see(): Promise<Thing[]> {
     // The names of his other tabs are his: they are no part of the program.
     const row = this.docs, seen = await this.task.elements(), mine = this.his !== null ? (await this.texts()).texts?.find(t => t.role === "document") : undefined, near = (n: (typeof seen)[number]) => row !== undefined && n.role === "tab item" && !!n.at && Math.abs(Math.round(n.at.y / 12) - row) <= 1;
@@ -427,10 +441,10 @@ export class Stage {
     return nodes.filter(n => n.at && (n.name || n.value)).map(n => ({ k: "", ...groupOf(n), role: n.role, name: clean(n.name, 80), ...((n as { automationId?: string }).automationId ? { id: (n as { automationId?: string }).automationId } : {}), ...((n as { state?: string }).state ? { state: (n as { state?: string }).state } : {}), ...((n as { opens?: boolean }).opens ? { opens: true as const } : {}), ...((n as { size?: [number, number] }).size ? { size: (n as { size?: [number, number] }).size } : {}), ...(n.value !== undefined ? { value: String(n.value).slice(0, 400) } : {}), at: [n.at!.x, n.at!.y], rect: rectOf(n) }));
   }
   /** The same thing, also when its name tells its state ("Using Pencil tool on Canvas"): its id says so. */
-  private like = (a: Thing, b: Thing) => this.same(a, b) || !!a.id && a.id === b.id && a.role === b.role;
+  like = (a: Thing, b: Thing) => this.same(a, b) || !!a.id && a.id === b.id && a.role === b.role;
   /** The look before was good for this one, too. */
   again = false;
-  private same = (a: Thing, b: Thing) => a.role === b.role && a.name === b.name && (a.id ?? "") === (b.id ?? "");
+  same = (a: Thing, b: Thing) => a.role === b.role && a.name === b.name && (a.id ?? "") === (b.id ?? "");
   /** Everything with a name, and what stands in menus that only show something. */
   async survey(said: (n: number) => void, before: Array<Partial<Thing>> = []): Promise<Thing[]> { await this.base(before); do said(this.things.length); while (await this.more()); return this.things; }
   /** What stands in the window itself: one look, and he sees something happen after it. What is behind menus comes with `more`. */
@@ -449,12 +463,12 @@ export class Stage {
     this.begin = base;
     return all;
   }
-  private folded: Thing[] = [];
+  folded: Thing[] = [];
   private number() { return `k${Math.max(0, ...this.things.map(t => Number(t.k.slice(1)) || 0)) + 1}`; }
   /** All that has to be opened for it. */
   private above(t: Thing): string[] { const out: string[] = []; for (let x: Thing | undefined = t; x?.via && out.length < 20; x = this.things.find(y => y.k === x!.via)) out.push(x.via); return out; }
   /** How deep an opening is from the window. */
-  private deep(t: Thing): number { let n = 0; for (let x: Thing | undefined = t; x?.via && n < 20; n++) x = this.things.find(y => y.k === x!.via); return n; }
+  deep(t: Thing): number { let n = 0; for (let x: Thing | undefined = t; x?.via && n < 20; n++) x = this.things.find(y => y.k === x!.via); return n; }
   /** States that were seen: the same list behind another button is not explored twice. */
   private readonly states = new Set<string>();
   /** Whether something of this level or a nearer one still waits to be opened. */
@@ -482,6 +496,11 @@ export class Stage {
     if (x && left.some(y => all.some(b => b.via === t.k && this.same(b, y)))) await this.click(x).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; });
     return true;
   }
+  /** What came into sight when this was pressed stands behind it from now on. */
+  adopt(t: Thing, now: Thing[]) {
+    for (const x of now) if (x.name && PRESSABLE.test(x.role) && !this.covers(x, t) && !this.things.some(b => this.same(b, x) || !b.via && this.like(b, x))) { const made: Thing = { ...x, k: this.number(), via: t.k }; this.things.push(made); if (opener(made)) this.folded.push(made); }
+    t.opened = true;
+  }
   /** Where on it the list opens: many a button does something in its middle and has its list only at the edge. */
   private readonly edge = new Map<string, Spot>();
   /** Opens what is behind it, and says what is there then. */
@@ -492,7 +511,7 @@ export class Stage {
       const x = (await this.look()).find(y => this.like(y, t)) ?? t;
       if (x.state === "expanded") await this.home();
       await this.click(x, p);
-      await new Promise(r => setTimeout(r, 350));
+      await this.rest(350);
       now = await this.look();
       // One that says whether it is open is asked; of another, what is new tells it.
       if (t.opens ? now.find(y => this.like(y, t))?.state === "expanded" || now.some(y => this.covers(y, t)) : now.some(y => PRESSABLE.test(y.role) && !this.things.some(b => !b.via && this.same(b, y)))) { this.edge.set(t.k, p); break; }
@@ -500,7 +519,7 @@ export class Stage {
     return now;
   }
   /** A sheet over the window, there to be clicked away. */
-  private covers = (x: Thing, t: Thing) => PRESSABLE.test(x.role) && /dismiss|overlay|scrim/i.test(x.id ?? "") && !this.same(x, t);
+  covers = (x: Thing, t: Thing) => PRESSABLE.test(x.role) && /dismiss|overlay|scrim/i.test(x.id ?? "") && !this.same(x, t);
   /** Came with a tool that was chosen, and no Esc takes it away: it belongs to the window. */
   private readonly stays = new Set<string>();
   /** The window made for this. A store app shows a first one for a moment, and then the real one; one that was there before is never taken. */
@@ -508,7 +527,7 @@ export class Stage {
     for (let i = 0; i < 12; i++) {
       const all = await this.windows(), w = all.find(x => x.window === this.window) ?? all.find(x => x.app === this.app && !this.before.has(x.window));
       if (w) { if (w.window !== this.window) { this.say("another window", { was: this.window, is: w.window }); this.window = w.window!; } return w; }
-      await new Promise(r => setTimeout(r, 250));
+      await this.rest(250);
     }
     return null;
   }
@@ -523,10 +542,10 @@ export class Stage {
       if (w.front !== false && is === was) { more.forEach(x => this.stays.add(sign(x))); return; }
       was = is;
       await this.send({ type: "keypress", keys: ["ESC"] });
-      await new Promise(r => setTimeout(r, 150));
+      await this.rest(150);
     }
   }
-  private async click(t: Thing, at: Spot = [.5, .5]) {
+  async click(t: Thing, at: Spot = [.5, .5]) {
     // Into a text, to write there: that changes nothing.
     if (/^(document|edit)$/.test(t.role)) return this.send({ type: "click", x: t.at[0], y: t.at[1], space: "screen" });
     if (!PRESSABLE.test(t.role)) throw new Error(`“${t.name}” is no button`);
@@ -573,13 +592,13 @@ export class Stage {
       if (!off.length) return true;
       this.say("covered", { of: off.map(t => t.name), there: await this.under(off[0]), windows: await this.mine() });
       await this.send({ type: "keypress", keys: ["ESC"] });
-      await new Promise(r => setTimeout(r, 250));
+      await this.rest(250);
     }
     return false;
   }
   thing(k: string) { const t = this.things.find(x => x.k === k) ?? this.things.find(x => x.name.toLowerCase() === k.toLowerCase()); if (!t) throw new Error(`nothing here is called ${k}`); return t; }
   /** Where it is now: a list may have moved, a menu has to be opened first. */
-  private async find(k: string): Promise<Thing> {
+  async find(k: string): Promise<Thing> {
     const t = this.thing(k), look = async () => { const all = await this.look(); const said = all.filter(x => x.role === t.role && x.name === t.name); return all.find(x => this.same(x, t)) ?? all.find(x => this.like(x, t)) ?? (said.length === 1 && !(said[0].id && t.id) ? said[0] : undefined); };
     // A button of the window that stood there a moment ago stands there still; the press itself asks whether it does.
     if (!t.via && this.last && Date.now() - this.last.at < 4000 && /button/.test(t.role)) { const x = this.last.things.filter(y => this.same(y, t)); if (x.length === 1) return { ...x[0], k: t.k }; }
@@ -596,7 +615,7 @@ export class Stage {
     if (t.role !== "slider" || !w) throw new Error(`“${t.name}” is no slider`);
     const tall = h > w, left = t.at[0] - w / 2, top = t.at[1] - h / 2, v = Math.min(.97, Math.max(.03, to)), x = Math.round(tall ? t.at[0] : left + w * v), y = Math.round(tall ? top + h * (1 - v) : t.at[1]);
     await this.send({ type: "path", space: "screen", path: [[x, y], [x + (tall ? 0 : 1), y + (tall ? 1 : 0)], [x, y]], gapUs: 20_000 });
-    await new Promise(r => setTimeout(r, 200));
+    await this.rest(200);
   }
   /** A slider to the number it showed before: near it with the mouse, the rest with the arrow keys. */
   private async slideTo(k: string, want: number): Promise<boolean> {
@@ -612,9 +631,9 @@ export class Stage {
     const says = (all: Thing[]) => all.filter(t => /^(text|edit|document)$/.test(t.role) && !t.via).map(t => `${t.id ?? t.role}:${t.role === "text" ? t.name : t.value ?? ""}`), want = says(begin), same = async () => { const now = new Set(says(await this.look())); return want.every(w => now.has(w)); };
     if (!(await same())) {
       await this.send({ type: "keypress", keys: ["ESC"] });
-      await new Promise(r => setTimeout(r, 80));
+      await this.rest(80);
       // Taken back letter by letter only where letters can be.
-      if (begin.some(t => /^(edit|document)$/.test(t.role))) for (let n = 0; n < 12 && !(await same()); n++) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await new Promise(r => setTimeout(r, 120)); }
+      if (begin.some(t => /^(edit|document)$/.test(t.role))) for (let n = 0; n < 12 && !(await same()); n++) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await this.rest(120); }
     }
     // A switch that was turned, a key that is called something else now: pressed until it is as it was.
     const held = (t: Thing) => /^(on|selected)$/.test(t.state ?? "");
@@ -622,11 +641,11 @@ export class Stage {
       const all = await this.look(), x = all.find(y => this.same(y, b)) ?? (b.id ? all.find(y => y.id === b.id && y.role === b.role) : undefined);
       if (!x || x.name === b.name && held(x) === held(b) || !mayPress(x.name)) break;
       await this.click(x).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; });
-      await new Promise(r => setTimeout(r, 80));
+      await this.rest(80);
     }
     if (!(await same())) this.say("not as at the start", { was: want.slice(0, 6), is: says(await this.look()).slice(0, 6) });
   }
-  private begin: Thing[] | null = null;
+  begin: Thing[] | null = null;
   /** Tool, colour and sizes as they were at the start: what one trial chose must not draw in the next one. Said when it did not work. */
   async normal(): Promise<void> {
     if (!this.begin) return;
@@ -664,7 +683,7 @@ export class Stage {
       // Straight, and held at both ends: a shape begins where the button went down and stays where the hand stood still.
       const all = [path[0], ...path, way.at(-1)!, way.at(-1)!];
       await this.send({ type: "path", space: "screen", path: all, gapUs: all.map((_, i) => i === 1 ? 80_000 : i === all.length - 1 ? 120_000 : 6000) }); }
-    await new Promise(r => setTimeout(r, this.flat ? 40 : 120));
+    await this.rest(this.flat ? 40 : 120);
   }
 
   /** The last thing done on the paper by these steps. */
@@ -777,7 +796,8 @@ export class Stage {
     return out;
   }
   /** As before it: by its own way, else by Ctrl+Z until no ink of it is left. */
-  private async back(plan: Plan, start: { texts: string[]; size?: number[]; number?: number }): Promise<string> {
+  private back(plan: Plan, start: { texts: string[]; size?: number[]; number?: number }): Promise<string> { return this.tidy(() => this.backed(plan, start)); }
+  private async backed(plan: Plan, start: { texts: string[]; size?: number[]; number?: number }): Promise<string> {
     await this.home();
     const drew = this.way(plan.steps).length > 0;
     for (const [k, n] of [...this.slid]) { this.slid.delete(k); if (!(await this.slideTo(k, n).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; return false; }))) this.say("not as before", { of: this.thing(k).name, was: n }); }
@@ -788,7 +808,7 @@ export class Stage {
     if (!drew) return plan.undo?.length ? `by its own way` : `nothing to undo`;
     const drawn = this.places(plan), bare = () => this.bare(drawn);
     if (await bare()) return `nothing to undo`;
-    for (let n = 1; n <= drawn.length && n <= 12; n++) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await new Promise(r => setTimeout(r, 180)); if (await bare()) return `Ctrl+Z, ${n} time${n > 1 ? "s" : ""}`; }
+    for (let n = 1; n <= drawn.length && n <= 12; n++) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await this.rest(180); if (await bare()) return `Ctrl+Z, ${n} time${n > 1 ? "s" : ""}`; }
     return "not";
   }
 
@@ -877,17 +897,17 @@ export class Stage {
         const fresh = "press" in s && !this.used.has(s.press);
         await this.step(s);
         // The first press of a control may bring others into sight, which the next step closes again.
-        if (fresh && this.flat) { this.used.add((s as { press: string }).press); await new Promise(x => setTimeout(x, 60)); this.appeared((s as { press: string }).press, await this.look()); }
+        if (fresh && this.flat) { this.used.add((s as { press: string }).press); await this.rest(60); this.appeared((s as { press: string }).press, await this.look()); }
       }
       if (last) {
         // First that it is there, then that it is gone.
-        for (const end = Date.now() + 1200; !(start.ink = await this.inks()) && Date.now() < end;) await new Promise(x => setTimeout(x, 200));
+        for (const end = Date.now() + 1200; !(start.ink = await this.inks()) && Date.now() < end;) await this.rest(200);
         before = `${start.ink} ${this.flat ? "letters" : "pixels"} were there`;
         if (!start.ink) return done({ verdict: "not-seen", say: { is: "nothing" }, why: "nothing was drawn that could go", saw: "nothing new on the paper", before, back: await this.back(plan, start) });
         await this.step(last);
       }
       let r = await this.result(plan, start);
-      for (const end = Date.now() + (this.flat ? 700 : 1500); !r.yes && Date.now() < end; r = await this.result(plan, start)) await new Promise(x => setTimeout(x, 200));
+      for (const end = Date.now() + (this.flat ? 700 : 1500); !r.yes && Date.now() < end; r = await this.result(plan, start)) await this.rest(200);
       // A shape may still be chosen, with a frame and handles around it: a click beside it lets it go.
       if (!r.yes && "ink" in c && /^(rectangle|ellipse|line)$/.test(c.ink) && await this.letGo(plan)) { r = await this.result(plan, start); if (r.yes) note = "It is finished by a click beside it."; }
       saw = r.saw;
@@ -913,7 +933,7 @@ export class Stage {
   private async into(first?: Step) {
     if (!this.flat || !first || !("type" in first || "key" in first)) return;
     const d = (await this.look()).filter(t => t.role === "document");
-    if (d.length === 1) { await this.click(d[0]); await new Promise(r => setTimeout(r, 60)); }
+    if (d.length === 1) { await this.click(d[0]); await this.rest(60); }
   }
   /** A click on an empty corner of the paper, away from what was drawn. */
   async letGo(plan: Plan): Promise<boolean> {
@@ -922,7 +942,7 @@ export class Stage {
     const [x, y] = this.spot(p, free);
     this.over = true;
     await this.send({ type: "click", x, y, space: "screen" });
-    await new Promise(r => setTimeout(r, 200));
+    await this.rest(200);
     return true;
   }
 
