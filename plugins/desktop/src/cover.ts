@@ -8,7 +8,7 @@ import { mayPress } from "./trial.js";
 
 /** As a look has them, and as they are stored. */
 export interface Control { k?: string; role: string; name: string; id?: string; via?: string; group?: string }
-export interface Cover { used: number; of: number; /** Names of those nobody used yet, in the order of the window. */ left: string[] }
+export interface Cover { used: number; of: number; /** Names of those nobody used yet, in the order of the window. */ left: string[]; /** The same for each level. */ levels: Array<{ used: number; of: number }> }
 const PRESSED = /^(button|split button|menu item|list item|tab item|check box|radio button|combo box|tree item|hyperlink|slider|spinner|app bar)$/;
 const key = (c: Control) => `${c.via ?? ""}|${c.group ?? ""}|${c.name}`;
 
@@ -29,18 +29,29 @@ export function usedBy<T extends Control>(all: T[], functions: Fn[]): Set<T> {
 }
 export function cover(all: Control[], functions: Fn[]): Cover {
   const can = usable(all), used = usedBy(can, functions.filter(f => f.state === "proven"));
-  return { used: used.size, of: can.length, left: can.filter(c => !used.has(c)).map(c => c.name) };
+  const level = levels(all), by: Cover["levels"] = [];
+  for (const c of can) { const l = by[level(c)] ??= { used: 0, of: 0 }; l.of++; if (used.has(c)) l.used++; }
+  return { used: used.size, of: can.length, left: can.filter(c => !used.has(c)).map(c => c.name), levels: Array.from(by, l => l ?? { used: 0, of: 0 }) };
 }
 export const coverOf = (m: Manual | null): Cover => cover((Array.isArray(m?.data.elements) ? m!.data.elements : []) as Control[], m?.functions ?? []);
 
-/** The next controls to be used in functions, at most `most`: whole groups, those of the window before those behind a menu. */
-export function nextOf<T extends Control>(all: T[], done: Set<string>, most = 14): T[] {
-  const left = usable(all).filter(c => !done.has(c.k ?? "")), first = left.find(c => !c.via) ?? left[0];
-  if (!first) return [];
-  const here = left.filter(c => c.via === first.via), groups = new Map<string, T[]>();
-  for (const c of here) groups.set(c.group ?? "", [...groups.get(c.group ?? "") ?? [], c]);
+/** How many openings it is away from the window as it starts: 0, what a menu shows 1, what opens from there 2. */
+export function levels(all: Control[]): (c: Control) => number {
+  const byK = new Map(all.map(c => [c.k, c])), known = new Map<string, number>();
+  const of = (c: Control, deep = 0): number => { if (!c.via || deep > 20) return 0; const had = known.get(c.k ?? ""); if (had !== undefined) return had; const up = byK.get(c.via), n = up ? of(up, deep + 1) + 1 : 1; if (c.k) known.set(c.k, n); return n; };
+  return c => of(c);
+}
+/**
+ * The next controls to be used in functions, at most `most`. The nearest level first, and there the groups in turns, some of each: after a minute every group
+ * has something. Nothing of a deeper level comes before this one is empty.
+ */
+export function nextOf<T extends Control>(all: T[], done: Set<string>, most = 14, each = 4): T[] {
+  const level = levels(all), left = usable(all).filter(c => !done.has(c.k ?? ""));
+  if (!left.length) return [];
+  const near = Math.min(...left.map(level)), groups = new Map<string, T[]>();
+  for (const c of left) if (level(c) === near) { const g = `${c.via ?? ""}|${c.group ?? ""}`; groups.set(g, [...groups.get(g) ?? [], c]); }
   const out: T[] = [];
-  for (const g of groups.values()) { if (out.length && out.length + g.length > most) continue; out.push(...g.slice(0, most - out.length)); if (out.length >= most) break; }
+  while (out.length < most && [...groups.values()].some(g => g.length)) for (const g of groups.values()) if (out.length < most) out.push(...g.splice(0, Math.min(each, most - out.length)));
   return out;
 }
 

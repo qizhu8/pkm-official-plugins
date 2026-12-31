@@ -10,12 +10,12 @@ import { title } from "./mask.js";
 import { clean } from "./request.js";
 import { kindOf } from "./safety.js";
 
-export interface Thing { /** The named group of the window it stands in. */ group?: string; k: string; role: string; name: string; id?: string; state?: string; value?: string; /** What has to be opened first. */ via?: string; /** Something can be opened from it; `size` on the screen, where a place inside of it matters. */ opens?: true; size?: [number, number]; at: [number, number]; rect: number[] }
+export interface Thing { /** The named group of the window it stands in. */ group?: string; k: string; role: string; name: string; id?: string; state?: string; value?: string; /** What has to be opened first. */ via?: string; /** It was opened, and what is behind it is written down. */ opened?: true; /** Something can be opened from it; `size` on the screen, where a place inside of it matters. */ opens?: true; size?: [number, number]; at: [number, number]; rect: number[] }
 export type Spot = [number, number];
 /** Places are parts of the paper, from 0,0 at its upper left to 1,1. */
 export type Step = { press: string } | { key: string } | { drag: Spot[] } | { point: Spot } | { type: string } | { set: string; to: number } | { wait: number };
 export type Shape = "drag" | "line" | "rectangle" | "ellipse" | "point" | "area";
-export type Check = { ink: Shape; colour?: string; filled?: boolean } | { gone: true } | { selected: string } | { text: string; in?: string } | { size: true } | { opens: string } | { width: "more" | "less" } | { value: string; is: "more" | "less" };
+export type Check = { ink: Shape; colour?: string; filled?: boolean } | { gone: true } | { selected: string } | { text: string; in?: string } | { size: true } | { opens: string } | { width: "more" | "less" } | { value: string; is: "more" | "less" } | { changes: string };
 export interface Plan { name: string; zh?: string; area: string; role?: string; expect: string; before?: Step[]; steps: Step[]; check: Check; undo?: Step[]; cautions?: Array<{ kind?: string; text: string }>; from?: string }
 /** `blocked`: it could not even be done, which says nothing about the function. */
 export type Verdict = "proven" | "partly" | "not-seen" | "not-tried" | "blocked" | "stopped";
@@ -40,6 +40,8 @@ export const chord = (k: string) => k.toUpperCase().replace(/\s+/g, "").replace(
 export const mayKey = (k: string) => { const c = chord(k); return c.length > 0 && c.length < 5 && !FORBIDDEN_KEYS.test(c.join("+")) && c.every(x => /^([A-Z0-9]|CTRL|ALT|SHIFT|ESC|ENTER|TAB|SPACE|BACKSPACE|DELETE|HOME|END|UP|DOWN|LEFT|RIGHT|PAGEUP|PAGEDOWN|PLUS|MINUS|EQUALS)$/.test(x)); };
 /** It opens a part of the window, but does not say so of itself. */
 const OPENS = /^((open|show|toggle) )?(the )?(navigation|menu|main menu|more|more options|application menu)( menu| pane| button)?$|^(打开|显示)?(导航|菜单|主菜单|更多|更多选项)(菜单|窗格)?$/i;
+const sayingOf = (x: Thing) => [x.name, x.state, x.value].filter(Boolean).join(" · ");
+const opener = (t: Thing) => (t.opens || t.state === "collapsed" || t.role === "menu item" && !t.via || t.role === "button" && OPENS.test(t.name)) && mayPress(t.name) && !/^(system|系统)$/i.test(t.name);
 const PRESSED_ONLY = /^(button|menu item|list item|image|group|pane|window)$/;
 const PRESSABLE = /button|menu item|list item|tab item|check box|radio button|combo box|tree item|hyperlink|app bar/;
 
@@ -71,7 +73,7 @@ export function wanted(shape: Shape, way: Spot[], filled = false): { ink: Spot[]
   return { ink: [...edge, ...(filled ? inner : [])], bare: [...(filled ? [] : inner), ...(shape === "ellipse" ? corners : [])] };
 }
 
-interface Start { size?: number[]; width?: number; number?: number; numbers?: Map<string, number>; /** Pixels that were drawn before they had to go. */ ink?: number; texts: string[] }
+interface Start { there?: Thing[]; told?: string; size?: number[]; width?: number; number?: number; numbers?: Map<string, number>; /** Pixels that were drawn before they had to go. */ ink?: number; texts: string[] }
 
 export class Stage {
   things: Thing[] = [];
@@ -88,7 +90,8 @@ export class Stage {
   async send(...actions: Array<Record<string, unknown>>) {
     if (!(await this.task.myTurn())) throw new Halt("the task is over");
     // His other texts stand in the same window: nothing is typed or pressed while one of them is in front.
-    if (this.tab && !this.toTab && actions.some(a => a.type !== "move" && a.type !== "wait") && await this.inTab() !== "yes") throw new Error("another tab is in front");
+    if (this.tab && !this.toTab && actions.some(a => a.type !== "move" && a.type !== "wait") && /^(away|gone)$/.test(await this.inTab())) throw new Error("another tab is in front");
+    if (this.last) this.last.old = true;
     const r = await this.ask<{ status: string; reason?: string; results?: Array<{ error?: string }> }>("act", { actions, speed: "fast" }, 60_000);
     if (r.status === "interrupted" || r.status === "paused") throw new Interrupted("you took the mouse or the keyboard");
     if (r.status !== "completed") throw new Error(r.results?.map(x => x.error).find(Boolean) ?? r.reason ?? r.status);
@@ -141,6 +144,7 @@ export class Stage {
       const names = now.filter((_, i) => i !== at).map(t => t.name);
       if (names.join("\n") !== his.map(t => t.name).join("\n") || await this.text()) return false;
       this.tab = { at, his: names, row: his[0].row };
+      this.last = null;
       this.say("a tab of its own", { at, beside: his.length });
       return true;
     }
@@ -197,15 +201,15 @@ export class Stage {
   }
   /** Until the window stands still: its picture is there before it says what is in it, and what is judged then is judged wrongly. */
   private async settled(ms = 8000) {
-    await new Promise(r => setTimeout(r, 400));
+    await new Promise(r => setTimeout(r, 150));
     let was = -1, same = 0;
-    for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 250))) {
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 150))) {
       await this.own();
       const all = await this.look().catch(() => [] as Thing[]), n = all.length;
       // The three buttons of a title bar are not its content.
       same = n === was && all.filter(t => PRESSABLE.test(t.role) || /^(text|edit|document|slider)$/.test(t.role)).length > 4 ? same + 1 : 0;
       was = n;
-      if (same >= 2) return;
+      if (same >= 1) return;
     }
     this.say("not settled", { things: was });
   }
@@ -265,6 +269,17 @@ export class Stage {
 
   /** What is in the window now; names, never pictures. */
   async look(): Promise<Thing[]> {
+    // Asked again before anything was done: the same answer, without a second look.
+    if (this.last && !this.last.old && Date.now() - this.last.at < 120) return this.last.things;
+    const at = Date.now(), things = await this.see(), ms = Date.now() - at;
+    this.looks.n++; this.looks.ms += ms; this.looks.most = Math.max(this.looks.most, ms); this.looks.things = things.length;
+    this.last = { at: Date.now(), things, old: false };
+    return things;
+  }
+  /** Reads of the whole window: how many, how long together, the longest. */
+  readonly looks = { n: 0, ms: 0, most: 0, things: 0 };
+  private last: { at: number; things: Thing[]; /** Something was done since. */ old: boolean } | null = null;
+  private async see(): Promise<Thing[]> {
     // The names of his other tabs are his: they are no part of the program.
     const row = this.tab?.row, nodes = (await this.task.elements()).filter(n => row === undefined || n.role !== "tab item" || !n.at || Math.abs(Math.round(n.at.y / 12) - row) > 1), byId = new Map(nodes.map(n => [n.id, n]));
     const groupOf = (n: (typeof nodes)[number]) => { for (let p = n.parent ? byId.get(n.parent) : undefined, i = 0; p && i < 12; p = p.parent ? byId.get(p.parent) : undefined, i++) if (/^(group|tool bar|menu bar|tab|list|tree)$/.test(p.role) && p.name.trim()) return { group: clean(p.name, 60) }; return {}; };
@@ -276,7 +291,9 @@ export class Stage {
   again = false;
   private same = (a: Thing, b: Thing) => a.role === b.role && a.name === b.name && (a.id ?? "") === (b.id ?? "");
   /** Everything with a name, and what stands in menus that only show something. */
-  async survey(said: (n: number) => void, before: Array<Partial<Thing>> = []): Promise<Thing[]> {
+  async survey(said: (n: number) => void, before: Array<Partial<Thing>> = []): Promise<Thing[]> { await this.base(before); do said(this.things.length); while (await this.more()); return this.things; }
+  /** What stands in the window itself: one look, and he sees something happen after it. What is behind menus comes with `more`. */
+  async base(before: Array<Partial<Thing>> = []): Promise<Thing[]> {
     let n = 0;
     const base = await this.look();
     // Looked at before, and still the same: the menus need not be opened again, and every control keeps its number.
@@ -286,20 +303,43 @@ export class Stage {
     const took = new Set<Thing>(), old: Thing[] = known ? before.map(o => { const t = o.via ? undefined : base.find(b => !took.has(b) && this.same(b, o as Thing)) ?? base.find(b => !took.has(b) && this.like(b, o as Thing)); if (t) took.add(t); return { ...o, ...t, k: o.k!, at: t?.at ?? [0, 0], rect: t?.rect ?? [] } as Thing; }) : [];
     const fresh: Thing[] = base.filter(t => !took.has(t)).map(t => ({ ...t, k: `k${++n}` })), all: Thing[] = [...old, ...fresh];
     this.things = all;
-    const opens = (known ? fresh : all).filter(t => t.opens || t.state === "collapsed" || t.role === "menu item" || t.role === "button" && OPENS.test(t.name)).filter(t => mayPress(t.name) && !/^(system|系统)$/i.test(t.name)).slice(0, 25);
-    for (const t of opens) {
-      said(all.length);
-      try {
-        const now = await this.unfold(t);
-        for (const x of now) if (!this.covers(x, t) && !base.some(b => this.same(b, x)) && !all.some(b => b.via === t.k && this.same(b, x))) all.push({ ...x, k: `k${++n}`, via: t.k });
-      } catch (error) { if (error instanceof Halt || error instanceof Interrupted) throw error; }
-      await this.home();
-      // What Esc does not close is closed by the same button.
-      const left = await this.look(), x = left.find(y => this.like(y, t));
-      if (x && left.some(y => all.some(b => b.via === t.k && this.same(b, y)))) await this.click(x).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; });
-    }
-    this.begin = await this.look();
+    // Also those of an earlier run that nobody opened yet: the queue goes on where it ended.
+    this.folded = all.filter(t => !t.opened && opener(t));
+    this.begin = base;
     return all;
+  }
+  private folded: Thing[] = [];
+  private number() { return `k${Math.max(0, ...this.things.map(t => Number(t.k.slice(1)) || 0)) + 1}`; }
+  /** All that has to be opened for it. */
+  private above(t: Thing): string[] { const out: string[] = []; for (let x: Thing | undefined = t; x?.via && out.length < 20; x = this.things.find(y => y.k === x!.via)) out.push(x.via); return out; }
+  /** How deep an opening is from the window. */
+  private deep(t: Thing): number { let n = 0; for (let x: Thing | undefined = t; x?.via && n < 20; n++) x = this.things.find(y => y.k === x!.via); return n; }
+  /** States that were seen: the same list behind another button is not explored twice. */
+  private readonly states = new Set<string>();
+  /** Whether something of this level or a nearer one still waits to be opened. */
+  waits(level: number) { return this.opening || this.folded.some(t => this.deep(t) <= level); }
+  private opening = false;
+  /**
+   * Opens the next one and writes down what is in it; what can be opened from there goes to the END of the queue. Never deeper than `level`: breadth first.
+   * False: there is none.
+   */
+  async more(level = 20): Promise<boolean> {
+    const at = this.folded.findIndex(t => this.deep(t) <= level), t = at < 0 ? undefined : this.folded.splice(at, 1)[0], all = this.things;
+    if (!t) return false;
+    t.opened = true;
+    this.opening = true;
+    try { return await this.open1(t, all); } finally { this.opening = false; }
+  }
+  private async open1(t: Thing, all: Thing[]): Promise<boolean> {
+    try {
+      const now = await this.unfold(t.via ? { ...await this.find(t.k), k: t.k, opens: t.opens } : t), news = now.filter(x => !this.covers(x, t) && !all.some(b => !b.via && this.like(b, x)) && !all.some(b => this.same(b, x) && b.via && (b.via === t.k || this.above(t).includes(b.via)))), sign = news.map(x => `${x.role}|${x.name}`).sort().join("\n");
+      if (news.length && !this.states.has(sign)) { this.states.add(sign); for (const x of news) { const made: Thing = { ...x, k: this.number(), via: t.k }; all.push(made); if (opener(made)) this.folded.push(made); } }
+    } catch (error) { if (error instanceof Halt || error instanceof Interrupted) throw error; }
+    await this.home();
+    // What Esc does not close is closed by the same button.
+    const left = await this.look(), x = left.find(y => this.like(y, t));
+    if (x && left.some(y => all.some(b => b.via === t.k && this.same(b, y)))) await this.click(x).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; });
+    return true;
   }
   /** Where on it the list opens: many a button does something in its middle and has its list only at the edge. */
   private readonly edge = new Map<string, Spot>();
@@ -400,6 +440,8 @@ export class Stage {
   /** Where it is now: a list may have moved, a menu has to be opened first. */
   private async find(k: string): Promise<Thing> {
     const t = this.thing(k), look = async () => { const all = await this.look(); return all.find(x => this.same(x, t)) ?? all.find(x => this.like(x, t)); };
+    // A button of the window that stood there a moment ago stands there still; the press itself asks whether it does.
+    if (!t.via && this.last && Date.now() - this.last.at < 4000 && /button/.test(t.role)) { const x = this.last.things.filter(y => this.same(y, t)); if (x.length === 1) return { ...x[0], k: t.k }; }
     let now = await look();
     if (!now && t.via) { await this.unfold(await this.find(t.via)); now = await look(); }
     if (!now) throw new Error(`“${t.name}” is not there now`);
@@ -427,11 +469,21 @@ export class Stage {
   /** A program without paper starts each trial with what it said at first: a calculator with 0, an editor empty. */
   private async plain(begin: Thing[]): Promise<void> {
     const says = (all: Thing[]) => all.filter(t => /^(text|edit|document)$/.test(t.role) && !t.via).map(t => `${t.id ?? t.role}:${t.role === "text" ? t.name : t.value ?? ""}`), want = says(begin), same = async () => { const now = new Set(says(await this.look())); return want.every(w => now.has(w)); };
-    if (await same()) return;
-    await this.send({ type: "keypress", keys: ["ESC"] });
-    await new Promise(r => setTimeout(r, 120));
-    for (let n = 0; n < 12; n++) { if (await same()) return; await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await new Promise(r => setTimeout(r, 120)); }
-    this.say("not as at the start", { was: want.slice(0, 6), is: says(await this.look()).slice(0, 6) });
+    if (!(await same())) {
+      await this.send({ type: "keypress", keys: ["ESC"] });
+      await new Promise(r => setTimeout(r, 80));
+      // Taken back letter by letter only where letters can be.
+      if (begin.some(t => /^(edit|document)$/.test(t.role))) for (let n = 0; n < 12 && !(await same()); n++) { await this.send({ type: "keypress", keys: ["CTRL", "Z"] }); await new Promise(r => setTimeout(r, 120)); }
+    }
+    // A switch that was turned, a key that is called something else now: pressed until it is as it was.
+    const held = (t: Thing) => /^(on|selected)$/.test(t.state ?? "");
+    for (const b of begin.filter(t => /button|check box/.test(t.role) && mayPress(t.name))) for (let n = 0; n < 3; n++) {
+      const all = await this.look(), x = all.find(y => this.same(y, b)) ?? (b.id ? all.find(y => y.id === b.id && y.role === b.role) : undefined);
+      if (!x || x.name === b.name && held(x) === held(b) || !mayPress(x.name)) break;
+      await this.click(x).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; });
+      await new Promise(r => setTimeout(r, 80));
+    }
+    if (!(await same())) this.say("not as at the start", { was: want.slice(0, 6), is: says(await this.look()).slice(0, 6) });
   }
   private begin: Thing[] | null = null;
   /** Tool, colour and sizes as they were at the start: what one trial chose must not draw in the next one. Said when it did not work. */
@@ -471,7 +523,7 @@ export class Stage {
       // Straight, and held at both ends: a shape begins where the button went down and stays where the hand stood still.
       const all = [path[0], ...path, way.at(-1)!, way.at(-1)!];
       await this.send({ type: "path", space: "screen", path: all, gapUs: all.map((_, i) => i === 1 ? 80_000 : i === all.length - 1 ? 120_000 : 6000) }); }
-    await new Promise(r => setTimeout(r, 120));
+    await new Promise(r => setTimeout(r, this.flat ? 40 : 120));
   }
 
   /** The last thing done on the paper by these steps. */
@@ -479,7 +531,7 @@ export class Stage {
   /** The colours at the places a check will look at, to be taken before the steps. */
   async was(plan: Plan): Promise<Array<number[] | null>> { const c = plan.check, way = this.way(plan.steps), p = await this.paper(); if (!p.paper || !way.length || !("ink" in c)) return []; const w = wanted(c.ink, way, c.filled === true); return (await this.paper([...w.ink, ...w.bare].map(s => this.spot(p, s)))).at; }
   /** Whether it is so now, and in words what was read. */
-  async is(plan: Plan, start: { size?: number[]; /** How wide the same line is without what is new. */ width?: number; number?: number; numbers?: Map<string, number>; texts: string[]; /** What `was(plan)` said before the steps: in a task there is other ink already, and only what changed counts. */ was?: Array<number[] | null> }): Promise<{ yes: boolean; saw: string; measured?: Record<string, unknown> }> {
+  async is(plan: Plan, start: { size?: number[]; /** How wide the same line is without what is new. */ width?: number; number?: number; numbers?: Map<string, number>; /** All that was there, and what one control said. */ there?: Thing[]; told?: string; texts: string[]; /** What `was(plan)` said before the steps: in a task there is other ink already, and only what changed counts. */ was?: Array<number[] | null> }): Promise<{ yes: boolean; saw: string; measured?: Record<string, unknown> }> {
     const c = plan.check;
     if ("ink" in c || "gone" in c || "width" in c || "size" in c) await this.aside();
     if ("ink" in c || "gone" in c) {
@@ -514,8 +566,10 @@ export class Stage {
     }
     const now = await this.look();
     if ("selected" in c) { const t = this.thing(c.selected), x = now.find(y => this.same(y, t)); return { yes: /^(on|selected|expanded)$/.test(x?.state ?? ""), saw: x ? `“${t.name}” is ${x.state ?? "without a state"}` : `“${t.name}” is not in sight` }; }
-    if ("opens" in c) { const want = c.opens.toLowerCase(), x = now.find(y => y.name.toLowerCase().includes(want)); return { yes: !!x, saw: x ? `“${x.name}” is there` : `nothing called “${c.opens}” is there` }; }
-    const typed = plan.steps.some(s => "type" in s), flat = (t: string) => t.replace(/[\s,\u200e\u00a0]/g, "").toLowerCase(), want = flat(String(c.text)), says = (t: string) => { const f = flat(t); if (want.length > 4) return f.includes(want); return new RegExp(`(^|[^\\p{L}\\p{N}.]|(?<=\\p{L})(?=\\p{N})|(?<=\\p{N})(?=\\p{L}))${want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}.])`, "u").test(t.toLowerCase().replace(/[,\u200e\u00a0]/g, "")) || f === want; }, /* What was typed must be all that stands in a field: behind the old text it changed nothing. */ only = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "") === String(c.text).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), of = c.in ? this.thing(c.in) : null, x = now.find(y => (of ? y.role === of.role && (y.id ? y.id === of.id : true) : true) && (!typed || /^(edit|document|combo box)$/.test(y.role)) && (typed && y.role !== "document" ? only(y.value ?? "") : says(y.value ?? "") || says(y.name)));
+    if ("changes" in c) { const t = this.thing(c.changes), x = this.nowOf(now, t), says = x ? sayingOf(x) : ""; return { yes: !!x && start.told !== undefined && says !== start.told, saw: x ? `“${clean(x.name, 60)}”${x.state ? ` is ${x.state}` : ""}${x.value ? ` shows ${clean(x.value, 40)}` : ""}${start.told !== undefined && says !== start.told ? `, it was ${start.told}` : ""}` : `“${t.name}” is not in sight` }; }
+    // What was there before did not come from this.
+    if ("opens" in c) { const want = c.opens.toLowerCase(), had = start.there ?? [], x = now.find(y => y.name.toLowerCase().includes(want) && !had.some(b => this.same(b, y))); return { yes: !!x, saw: x ? `“${x.name}” is there` : `nothing called “${c.opens}” is there` }; }
+    const typed = plan.steps.some(s => "type" in s), flat = (t: string) => t.replace(/[\s,\u200e\u00a0]/g, "").toLowerCase(), want = flat(String(c.text)), says = (t: string) => { const f = flat(t); if (want.length > 4) return f.includes(want); return new RegExp(`(^|[^\\p{L}\\p{N}.]|(?<=\\p{L})(?=\\p{N})|(?<=\\p{N})(?=\\p{L}))${want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${/^-?\d+\.\d{2,}$/.test(want) ? "\\d*" : ""}($|[^\\p{L}\\p{N}.])`, "u").test(t.toLowerCase().replace(/[,\u200e\u00a0]/g, "")) || f === want; }, /* What was typed must be all that stands in a field: behind the old text it changed nothing. */ only = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "") === String(c.text).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), of = c.in ? this.thing(c.in) : null, find = (of: Thing | null) => now.find(y => (of ? y.role === of.role && (y.id ? y.id === of.id : true) : true) && (!typed || /^(edit|document|combo box)$/.test(y.role)) && (typed && y.role !== "document" ? only(y.value ?? "") : says(y.value ?? "") || !PRESSABLE.test(y.role) && says(y.name))), x = find(of) ?? (of && !typed && want.length > 2 ? find(null) : undefined);
     return { yes: !!want && !!x, saw: x ? `“${clean(says(x.value ?? "") ? x.value : x.name, 80)}” stands in ${x.role} ${says(x.value ?? "") ? `“${x.name}”` : ""}`.trim() : `“${c.text}” stands nowhere` };
   }
 
@@ -537,12 +591,19 @@ export class Stage {
     return out;
   }
 
+  /** The same control now: by its id when its name tells its state, else by its place. */
+  /** It stands where that one stood, as the same kind, and only a part of its name is another: "Color 1: Red" for "Color 1: Black". */
+  private renamed(b: Thing, x: Thing) { let i = 0; while (i < b.name.length && b.name[i] === x.name[i]) i++; return b.role === x.role && i > 3 && b.rect.length > 0 && Math.abs(b.at[0] - x.at[0]) + Math.abs(b.at[1] - x.at[1]) < 6; }
+  private readonly used = new Set<string>();
+  private appeared(by: string, now: Thing[]) { for (const x of now) if (PRESSABLE.test(x.role) && x.name && !this.covers(x, x) && !this.things.some(b => this.same(b, x) || !b.via && (this.like(b, x) || this.renamed(b, x)))) this.things.push({ ...x, k: this.number(), via: by }); }
+  private nowOf(now: Thing[], t: Thing): Thing | undefined { return now.find(y => this.same(y, t)) ?? now.find(y => this.like(y, t)) ?? now.find(y => y.role === t.role && t.rect.length > 0 && Math.abs(y.at[0] - t.at[0]) + Math.abs(y.at[1] - t.at[1]) < 8); }
+
   /** What is different now; what was not there before gets a number, and stands behind what was pressed last. */
   private learnt(plan: Plan, now: Thing[]) {
     const via = plan.steps.findLast(s => "press" in s) as { press: string } | undefined, out: Array<Record<string, unknown>> = [];
     for (const x of now) {
-      const was = this.things.find(b => this.same(b, x));
-      if (was && was.state === x.state && was.value === x.value) continue;
+      const was = this.things.find(b => this.same(b, x)) ?? this.things.find(b => !b.via && (this.like(b, x) || this.renamed(b, x)));
+      if (was && was.state === x.state && was.value === x.value && was.name === x.name) continue;
       let k = was?.k;
       if (!was && x.name) { k = `k${Math.max(0, ...this.things.map(t => Number(t.k.slice(1)))) + 1}`; this.things.push({ ...x, k, ...(via ? { via: this.thing(via.press).k } : {}) }); }
       if (out.length < 30) out.push({ k, role: x.role, name: x.name, state: x.state, value: x.value?.slice(0, 60) });
@@ -554,7 +615,8 @@ export class Stage {
     await this.home();
     const drew = this.way(plan.steps).length > 0;
     for (const [k, n] of [...this.slid]) { this.slid.delete(k); if (!(await this.slideTo(k, n).catch(e => { if (e instanceof Halt || e instanceof Interrupted) throw e; return false; }))) this.say("not as before", { of: this.thing(k).name, was: n }); }
-    if (plan.undo?.length) for (const s of plan.undo) await this.step(s);
+    // A way back that does not work says nothing of the result; what is not as at the start is put right before the next trial.
+    if (plan.undo?.length) for (const s of plan.undo) try { await this.step(s); } catch (e) { if (e instanceof Halt || e instanceof Interrupted || this.task.final) throw e; this.say("no way back so", { step: s, why: (e as Error).message }); break; }
     // Its own way back is only one when the number is what it was.
     if (plan.undo?.length && !drew && "value" in plan.check && start.number !== undefined && await this.numberOf(plan.check.value) !== start.number) return "its own way did not bring it back";
     if (!drew) return plan.undo?.length ? `by its own way` : `nothing to undo`;
@@ -636,6 +698,7 @@ export class Stage {
     try {
       for (const s of plan.before ?? []) await this.step(s);
       if ("value" in c) { start.number = await this.numberOf(c.value); start.numbers = await this.numbers(c.value); }
+      if ("changes" in c || "opens" in c) { start.there = await this.look(); if ("changes" in c) { const x = this.nowOf(start.there, this.thing(c.changes)); if (x) start.told = sayingOf(x); } }
       if (!draws) { const b = await this.is(plan, start); before = b.saw; if (b.yes) return done({ verdict: "partly", say: { is: "before" }, why: "it was so before anything was done, so nothing is proven", saw: b.saw, before, back: await this.back(plan, start) }); }
       if ("width" in c) {
         // The same line without what is new, once: wider than what?
@@ -644,7 +707,12 @@ export class Stage {
       }
       if (draws) await this.paper([], { keep: true });
       const was = "ink" in c && plan.steps.some(s => "press" in s && !this.known.has(this.sign(s))) ? await this.look() : [], steps = [...plan.steps], last = "gone" in c ? steps.pop()! : null;
-      for (const s of steps) await this.step(s);
+      for (const s of steps) {
+        const fresh = "press" in s && !this.used.has(s.press);
+        await this.step(s);
+        // The first press of a control may bring others into sight, which the next step closes again.
+        if (fresh && this.flat) { this.used.add((s as { press: string }).press); await new Promise(x => setTimeout(x, 60)); this.appeared((s as { press: string }).press, await this.look()); }
+      }
       if (last) {
         // First that it is there, then that it is gone.
         for (const end = Date.now() + 1200; !(start.ink = await this.inks()) && Date.now() < end;) await new Promise(x => setTimeout(x, 200));
@@ -653,11 +721,11 @@ export class Stage {
         await this.step(last);
       }
       let r = await this.result(plan, start);
-      for (const end = Date.now() + 1500; !r.yes && Date.now() < end; r = await this.result(plan, start)) await new Promise(x => setTimeout(x, 200));
+      for (const end = Date.now() + (this.flat ? 700 : 1500); !r.yes && Date.now() < end; r = await this.result(plan, start)) await new Promise(x => setTimeout(x, 200));
       // A shape may still be chosen, with a frame and handles around it: a click beside it lets it go.
       if (!r.yes && "ink" in c && /^(rectangle|ellipse|line)$/.test(c.ink) && await this.letGo(plan)) { r = await this.result(plan, start); if (r.yes) note = "It is finished by a click beside it."; }
       saw = r.saw;
-      const now = await this.look(), who = r.yes ? this.unsure(plan, was, now) : null, seen = r.yes ? undefined : { new: this.learnt(plan, now), paper: (await this.paper()).paper };
+      const now = await this.look(), who = r.yes ? this.unsure(plan, was, now) : null, fresh = this.learnt(plan, now), seen = r.yes ? undefined : { new: fresh, paper: (await this.paper()).paper };
       const back = await this.back(plan, start);
       if (who) {
         const o = await this.instead(plan, start);
@@ -705,7 +773,8 @@ export class Stage {
     if ("value" in c) return `“${this.thing(c.value).name}” shows ${c.is === "more" ? "more" : "less"} than before`;
     if ("width" in c) return `the line is ${c.width === "more" ? "wider" : "thinner"} than before`;
     if ("size" in c) return "the paper has another size";
-    if ("opens" in c) return `“${c.opens}” is there`;
+    if ("changes" in c) return `“${this.thing(c.changes).name}” says something else`;
+    if ("opens" in c) return `“${c.opens}” appears`;
     return `“${c.text}” stands ${c.in ? `in ${this.thing(c.in).name || "the field"}` : "there"}`;
   }
 }

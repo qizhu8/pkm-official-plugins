@@ -26,14 +26,14 @@ export function remap(plan: Plan, elements: Array<Partial<Thing>>, things: Thing
   let lost = false;
   const k = (v: string) => { const n = find(v); if (!n) lost = true; return n ?? v; };
   const steps = (all?: Step[]) => all?.map(s => "press" in s ? { press: k(s.press) } : "set" in s ? { ...s, set: k(s.set) } : s);
-  const c = plan.check, check = "selected" in c ? { selected: k(c.selected) } : "value" in c ? { ...c, value: k(c.value) } : "text" in c && c.in ? { ...c, in: k(c.in) } : c;
+  const c = plan.check, check = "selected" in c ? { selected: k(c.selected) } : "value" in c ? { ...c, value: k(c.value) } : "changes" in c ? { changes: k(c.changes) } : "text" in c && c.in ? { ...c, in: k(c.in) } : c;
   const next = { ...plan, ...(plan.before ? { before: steps(plan.before) } : {}), steps: steps(plan.steps)!, ...(plan.undo ? { undo: steps(plan.undo) } : {}), check } as Plan;
   return lost ? null : next;
 }
 /** Every control a plan names. */
 export function named(plan: Plan): string[] {
   const c = plan.check;
-  return [...new Set([...[...plan.before ?? [], ...plan.steps, ...plan.undo ?? []].flatMap(s => "press" in s ? [s.press] : "set" in s ? [s.set] : []), ...("selected" in c ? [c.selected] : "value" in c ? [c.value] : "text" in c && c.in ? [c.in] : [])])];
+  return [...new Set([...[...plan.before ?? [], ...plan.steps, ...plan.undo ?? []].flatMap(s => "press" in s ? [s.press] : "set" in s ? [s.set] : []), ...("selected" in c ? [c.selected] : "value" in c ? [c.value] : "changes" in c ? [c.changes] : "text" in c && c.in ? [c.in] : [])])];
 }
 
 export interface Queue {

@@ -8,7 +8,7 @@ import { clean } from "./request.js";
 import { masked } from "./mask.js";
 
 const MOST_LINES = 260;
-export const lines = (things: Thing[]) => masked(things).filter(t => t.name && !/^(text|image|separator|thumb|title bar)$/.test(t.role) || t.value || t.role === "text" && !t.via && t.name.length < 60 && /\d/.test(t.name)).slice(0, MOST_LINES).map(t => `${t.k} ${t.role} "${t.name}"${t.state ? ` [${t.state}]` : ""}${t.id ? ` #${t.id}` : ""}${t.value ? ` ="${clean(t.value, 40)}"` : ""}${t.via ? ` in ${t.via}` : ""}`).join("\n");
+export const lines = (things: Thing[]) => masked(things).filter(t => t.name && !/^(text|image|separator|thumb|title bar)$/.test(t.role) || t.value || t.role === "text" && !t.via && t.name.length < 60).slice(0, MOST_LINES).map(t => `${t.k} ${t.role} "${t.name}"${t.state ? ` [${t.state}]` : ""}${t.id ? ` #${t.id}` : ""}${t.value ? ` ="${clean(t.value, 40)}"` : ""}${t.via ? ` in ${t.via}` : ""}`).join("\n");
 
 export const FORM = `Answer with JSON only: {"about": "one sentence: what this program is for", "example": {"en": "a small everyday task for it in a few words, with values, using only what the functions below can do", "zh": the same in Chinese}, "functions": [ ... ]}.
 A function is one thing a user wants to do ("Draw a straight line"), never just a button. Each:
@@ -19,7 +19,7 @@ Places are parts of the paper, 0,0 upper left to 1,1; use only 0.1 to 0.85.
 Checks, read by a program after the steps; each must be FALSE before them:
 {"ink": "drag"|"line"|"rectangle"|"ellipse"|"point"|"area", "colour": "red" or omit, "filled": true or omit}: ink exactly where the last drag or point says, none beside it; area: all around the last point, for a fill
 {"gone": true}: what was drawn is gone after the LAST step (draw it first in the same steps)
-{"selected": "k12"} | {"text": "56", "in": "k3" or omit}: these words now stand in a value or a name | {"size": true}: the paper has another size | {"opens": "name of what appears"} | {"value": "k115", "is": "more"|"less"}: the number that a field, a slider or a line of text shows is greater or smaller than before (zoom, a size, a counter; never guess the exact number) | {"width": "more"|"less"}: the last line is wider or thinner than the same line without what is new (for a size)
+{"selected": "k12"} | {"text": "56", "in": "k3" or omit}: these words now stand in a value or a name | {"size": true}: the paper has another size | {"opens": "name of what appears"} | {"value": "k115", "is": "more"|"less"}: the number that a field, a slider or a line of text shows is greater or smaller than before (zoom, a size, a counter; never guess the exact number) | {"changes": "k14"}: this control or this line of text says something else than before, in its name, state or value (a switch, a mode in the title line, a value nobody can know beforehand) | {"width": "more"|"less"}: the last line is wider or thinner than the same line without what is new (for a size)
 Rules: choose the drawing tool in the steps of every function that draws. A fill needs a closed shape drawn first in the same steps, then a point inside: check {"ink": "area"}. Each function is tried once: a program compares the picture before and after. Every trial starts with the tool, colour and sizes the program had at first. One new control in each function: never a new brush and a slider together. Prefer checks of what the function DOES over "selected".
 Never plan anything that saves, opens, prints, closes, sends, deletes files, signs in, buys, or changes settings: it is refused. If a function you expect has no control in the list, still name it, with "steps": [].`;
 
@@ -49,7 +49,7 @@ export function forControls(app: string, things: Thing[], paper: boolean, use: T
 Proven already, as tools: ${o.tools.map(t => `${t.name} ${JSON.stringify(t.steps)}`).join("; ") || "nothing yet"}
 ${o.have.length ? `Names that are taken: ${o.have.join("; ")}\n` : ""}
 Now plan functions so that EACH of these controls is pressed or set in at least one of them, the most used first:\n${use.map(t => `${t.k} "${masked(t).name}"`).join(", ")}
-Controls of one kind (digits, colours, sizes) go into ONE function that uses all of them. Two or three that belong together may share one. Choose values whose exact result you are sure of (a whole or a short number), and write it in the check. When a control changes a mode, say in "undo" how it is set back. Behind a control more may appear: then the check is {"opens": the name of something that appears}. A control that cannot be proven by what the program shows: its name with "absent": why. No "example" this time.\n${FORM}` }];
+Controls of one kind (digits, colours, sizes) go into ONE function that uses all of them. Two or three that belong together may share one. Choose values whose exact result you are sure of (a whole or a short number), and write it in the check. When a control changes a mode, say in "undo" how it is set back. Behind a control more may appear: then a function of its own for that control alone, with the check {"opens": the name of something that appears}. For a mode: {"changes": the line that names the mode}. A control that cannot be proven by what the program shows: its name with "absent": why. No "example" this time.\n${FORM}` }];
 }
 
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
@@ -70,6 +70,7 @@ function check(v: any): Check | null {
   if (typeof v?.text === "string" && v.text.trim() || num(v?.text)) return { text: String(v.text), ...(typeof v.in === "string" ? { in: v.in } : {}) };
   if (v?.size === true) return { size: true };
   if (typeof v?.value === "string" && (v.is === "more" || v.is === "less")) return { value: v.value, is: v.is };
+  if (typeof v?.changes === "string") return { changes: v.changes };
   if (v?.width === "more" || v?.width === "less") return { width: v.width };
   return typeof v?.opens === "string" && v.opens.trim() ? { opens: v.opens } : null;
 }
