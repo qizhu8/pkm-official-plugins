@@ -29,7 +29,9 @@ function one(a: Raw): Raw[] {
     }
     case "click": case "double_click": case "triple_click": case "move": case "scroll": case "annotate": {
       // An element id says more than coordinates; both together are refused.
-      const { element: _element, x: _x, y: _y, name: _name, role: _role, seconds: _seconds, ...rest } = a;
+      const { element: _element, x: _x, y: _y, name: _name, role: _role, seconds: _seconds, keys, ...rest } = a, held = a.type === "click" || a.type === "double_click" ? list(empty(keys) ? undefined : keys).flatMap(split) : [];
+      // With Ctrl or Shift held: several things are chosen that way.
+      if (held.length) return [...held.map(key => ({ type: "key_down", key })), { ...rest, ...at }, ...held.map(key => ({ type: "key_up", key })).reverse()];
       return [{ ...rest, ...at, ...(a.type === "scroll" ? { dx: Number(a.dx) || 0, dy: Number(a.dy) || 0 } : {}) }];
     }
     case "open": {
@@ -48,6 +50,40 @@ function one(a: Raw): Raw[] {
     case "wait": return [{ type: "wait", ms: Math.min(10_000, Math.max(0, Math.round(Number(a.ms ?? 500)) || 0)) }];
     default: return [a];
   }
+}
+
+// ---- what an action does not take ----
+
+const AT = ["element", "x", "y", "name", "role", "seconds"];
+/** What each type of action takes. Anything else is said to the model instead of being left out: it believes that it happened. */
+export const TAKES: Record<string, readonly string[]> = {
+  click: [...AT, "button", "keys"], double_click: [...AT, "keys"], triple_click: AT, move: AT, scroll: [...AT, "dx", "dy"], drag: ["path", "x", "y"], annotate: [...AT, "shape", "text", "ttlMs"],
+  type: [...AT, "text"], keypress: [...AT, "keys", "key"], key_down: ["key", "keys"], key_up: ["key", "keys"], wait: ["ms"], wait_for: ["name", "text", "role", "window", "gone", "seconds"],
+  open: ["app", "target", "url", "path", "newWindow"], focus_app: ["app"], annotate_clear: [], handoff: ["reason", "kind", "app", "steps"], submit: [...AT, "button", "shows"],
+};
+const CALLED: Record<string, string> = { keys: "keypress", key: "keypress", press: "keypress" };
+/** In a table every action may say which values are the same for each row, and where the recorded steps go on. */
+const ROWS = ["fixed", "resume"];
+const HELD = /^(ctrl|control|shift|alt)$/i;
+const empty = (v: unknown): boolean => v === undefined || v === null || v === "" || v === false || Array.isArray(v) && !v.length;
+/** One line for the first action with something it does not take: what to send instead. Then nothing of the list is done. */
+export function misplaced(actions: unknown): string | null {
+  for (const [i, a] of (Array.isArray(actions) ? actions : []).entries()) {
+    if (!a || typeof a !== "object") continue;
+    const type = CALLED[a.type] ?? String(a.type), takes = TAKES[type];
+    if (!takes) continue;
+    const at = target(a) ?? {}, says = (what: string, ...send: Raw[]) => `actions[${i}]: a ${type} ${what}${send.length ? `; send ${send.map(x => JSON.stringify(x)).join(", ")}` : ""}. Nothing was done`;
+    const held = type === "click" || type === "double_click" ? list(empty(a.keys) ? undefined : a.keys).flatMap(split) : [];
+    if (held.some(k => !HELD.test(k))) return says("presses no keys", { type, ...at }, { type: "keypress", keys: held });
+    for (const k of Object.keys(a)) {
+      if (k === "type" || takes.includes(k) || ROWS.includes(k) || empty(a[k])) continue;
+      if (k === "text" || k === "value") return type === "keypress" ? says("types nothing", { type: "keypress", keys: list(a.keys ?? a.key) }, { type: "type", text: String(a[k]) }) : AT.every(x => takes.includes(x)) && type !== "scroll" && type !== "move" ? says("types nothing", ...(type === "type" ? [] : [{ type, ...at }]), { type: "type", text: String(a[k]) }) : says(`takes no ${k}`);
+      if (k === "keys" || k === "key") return says("presses no keys", { ...Object.fromEntries(Object.entries(a).filter(([x]) => x !== k)) }, { type: "keypress", keys: list(a[k]).flatMap(split) });
+      if (k === "id" && takes.includes("element")) return says("takes no id", { type, element: String(a.id), ...(a.text ? { text: a.text } : {}) });
+      return says(`takes no ${k}, only ${takes.join(", ")}`);
+    }
+  }
+  return null;
 }
 
 export function tidyActions(actions: unknown): ActionV2[] {

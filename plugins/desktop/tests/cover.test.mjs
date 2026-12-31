@@ -36,12 +36,13 @@ test("the limit ends it in the middle; the next run goes on with what nobody use
   const env = await learn(t, "Deep", Array(40).fill(plan), { scene: { deep: true }, limit: 1, usage: () => ({ inputTokens: 1, outputTokens: 1, copilotNanoAiu: 3e8 }), ms: 100_000, more: JUMPS });
   tried.push(...env.s.items.map(i => i.name));
   assert.deepEqual([env.s.state, env.s.why, env.s.calls], ["stopped", "limit", 3]);
-  assert.ok(env.s.cover.used > 10 && env.s.cover.used < env.s.cover.of, JSON.stringify(env.s.cover));
+  // Of three answers two are groups of five controls each: all that was paid for is tried, ten at least.
+  assert.ok(env.s.cover.used >= 10 && env.s.cover.used < env.s.cover.of, JSON.stringify(env.s.cover));
   await env.call("learn.start", { app: "Deep", limit: 1 });
   await env.helper().request("sim.scene", { show: "basics", deep: true });
   await env.click("grant", "allow");
   let s; do { await new Promise(r => setTimeout(r, 60)); s = (await env.call("learn.get")).session; } while (!["done", "failed", "stopped"].includes(s.state));
-  assert.ok(s.fresh > 10 && s.items.every(i => !tried.includes(i.name)), JSON.stringify([s.why, s.items.map(i => i.name)]));
+  assert.ok(s.fresh >= 10 && s.items.every(i => !tried.includes(i.name)), JSON.stringify([s.why, s.items.map(i => i.name)]));
   assert.ok(s.cover.used > env.s.cover.used);
 });
 

@@ -67,3 +67,13 @@ test("a text program: on a sample in PKM's own page wrapping, size, cutting and 
   assert.match(`${saw("Zoom in")} ${saw("Word wrap")} ${saw("Undo")}`, /lines 13 px high became .* the lines run in another way what was typed last is gone/);
   assert.deepEqual([state.tabs[0], state.settings], [["mine.txt", "my own words"], { zoom: 100, wrap: true }]);
 });
+
+const SOLID = { "Front view": "fits", "Turn right": "view", "Zoom in": "view", "Fit to window": "fits", Wireframe: "switch", "Cross section": "view", Properties: "opens", "Parts list": "opens" };
+test("a viewer whose icons have no names: he is asked once, tips name them, and what each does to the view is measured and taken back", { skip, timeout: 90_000 }, async t => {
+  let asked = 0, before;
+  const during = async e => { before = (await e.helper().request("sim.state")).solid; for (let i = 0; i < 300; i++) { const a = (await e.task(e.taskId)).trail?.asks; if (a) { asked++; await e.call("trail.answer", { taskId: e.taskId, ask: a.id, button: a.buttons[0].id }); return; } await new Promise(r => setTimeout(r, 50)); } };
+  const env = await learn(t, "Solid", names(SOLID), { scene: { solid: true }, limit: 1, quick: true, ms: 80_000, during });
+  assert.equal(asked, 1);
+  assert.deepEqual(Object.keys(SOLID).filter(n => env.of[n] !== "proven"), ["Properties"], "a button that does nothing is not proven: " + JSON.stringify(env.s.items.filter(i => i.state !== "proven")));
+  assert.deepEqual((await env.helper().request("sim.state")).solid, before);
+});

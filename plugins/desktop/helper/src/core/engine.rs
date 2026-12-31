@@ -638,17 +638,18 @@ impl Run<'_, '_> {
                 let screen: Vec<Point> = points.iter().map(|p| self.target(p)).collect::<Result<_, _>>()?;
                 self.move_to(screen[0])?;
                 self.pointer_ok(screen[0])?;
+                let b = match a["button"].as_str() { Some("right") => Button::Right, Some("middle") => Button::Middle, _ => Button::Left };
                 (self.ctx.on_act)(Act::Drag(screen.clone()), 0);
                 self.sent = true;
-                self.desktop.button(Button::Left, true);
-                self.held_buttons.push(Button::Left);
+                self.desktop.button(b, true);
+                self.held_buttons.push(b);
                 if let Err(halt) = self.drag_along(&screen[1..]) {
                     if !matches!(halt, Halt::Interrupted(_)) {
                         self.cancel_drag(screen[0]);
                     }
                     return Err(halt);
                 }
-                self.desktop.button(Button::Left, false);
+                self.desktop.button(b, false);
                 self.held_buttons.clear();
                 Ok(())
             }

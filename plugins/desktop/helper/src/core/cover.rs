@@ -62,9 +62,12 @@ fn open_in(title: &str, app: &str, said: &[String]) -> (Vec<String>, bool) {
 /// A window whose title may name something.
 pub struct Titled { pub title: String, pub app: String, pub said: Vec<String>, pub rect: Rect, pub scale: f64, /// A program's own window, no dialog.
     pub main: bool }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Of { Window(usize), Node(usize) }
 #[derive(Default, Debug)]
 pub struct Found { /// On the screen.
-    pub rects: Vec<Rect>, /// What was covered, for whoever sends words.
+    pub rects: Vec<Rect>, /// In which window each of them is: its number in `windows`, or an element of it.
+    pub of: Vec<Of>, /// What was covered, for whoever sends words.
     pub names: Vec<String> }
 
 /// `task`: the user's own words; what they name stays. `hidden`: names that are always his, such as that of a file that packs a viewer with a model of his.
@@ -84,7 +87,8 @@ pub fn find(windows: &[Titled], nodes: &[Node], task: &str, hidden: &[String]) -
     let mut titles: Vec<String> = Vec::new();
     // Every part, also "Untitled": where it stands on a tab, its neighbours are documents, too.
     let mut tabs: Vec<String> = Vec::new();
-    for w in windows {
+    for (at, w) in windows.iter().enumerate() {
+        out.of.resize(out.rects.len(), Of::Window(at.saturating_sub(1)));
         if his(&w.title) {
             strip(w, nodes, std::slice::from_ref(&w.title), &mut out.rects);
             out.names.push(w.title.clone());
@@ -94,10 +98,11 @@ pub fn find(windows: &[Titled], nodes: &[Node], task: &str, hidden: &[String]) -
         // A window of its own that says nothing of a program: it may be called like what is open in it. Only the title goes, it may as well be the program in his language.
         if w.main && !sure && parts.iter().any(|p| !plain(p) && !named(p) && !file_like(p)) { strip(w, nodes, &parts, &mut out.rects); continue; }
         tabs.extend(parts.iter().map(|p| low(stem(p))));
-        let private: Vec<String> = parts.into_iter().filter(|p| !plain(p) && !named(p) && (sure || file_like(p))).collect();
+        let private: Vec<String> = parts.into_iter().filter(|p| !plain(p) && !named(p) && (sure && w.main || file_like(p))).collect();
         if !private.is_empty() { strip(w, nodes, &private, &mut out.rects); }
         titles.extend(private);
     }
+    out.of.resize(out.rects.len(), Of::Window(windows.len().saturating_sub(1)));
     let about = |t: &str| titles.iter().any(|n| { let (t, n) = (low(t), low(n)); let s = low(stem(&n)); if s.chars().count() < 4 { t == n || t == s } else { t.contains(&s) } });
     let within = |i: usize, role: &str| { let mut at = nodes[i].parent; let mut steps = 0; while let Some(p) = at { if nodes.get(p).is_none_or(|_| steps > 80) { break; } if nodes[p].element.role == role { return true; } at = nodes[p].parent; steps += 1; } false };
     // Tabs of documents: one is what the title names, or has a file's name. The tabs of a ribbon are none.
@@ -129,7 +134,11 @@ pub fn find(windows: &[Titled], nodes: &[Node], task: &str, hidden: &[String]) -
             || !page && about(&word)
             || entry && (after || n.parent.is_some_and(|p| lists.contains(&p)) || holders.iter().any(|&h| { let mut at = n.parent; let mut k = 0; while let Some(p) = at { if p == h { return true; } if k > 80 { break; } k += 1; at = nodes.get(p).and_then(|x| x.parent); } false }));
         if hit && (his(&word) || !named(&e.name) && !(e.name.trim().is_empty() && named(&word))) {
-            out.rects.push(e.rect);
+            // What a status bar says beside it stays; each of its parts is looked at by itself.
+            let mut parts = vec![e.rect];
+            if e.role == "status bar" { for c in nodes.iter().filter(|c| c.parent == Some(i) && c.element.role != "text" && !c.element.name.trim().is_empty()) { parts = parts.into_iter().flat_map(|r| super::pieces::without(r, c.element.rect)).collect(); } }
+            out.of.extend(parts.iter().map(|_| Of::Node(i)));
+            out.rects.extend(parts);
             out.names.push(if e.name.trim().is_empty() || e.role == "edit" { e.value.clone().unwrap_or_default() } else { e.name.clone() });
         }
     }
@@ -212,6 +221,20 @@ mod tests {
         // Nobody knows whether this is the program in his language: the title goes, its name is no secret elsewhere.
         let f = find(&win("计算器", "calc.exe"), &[root("计算器")], "", &[]);
         assert_eq!((f.rects.len(), f.names.len()), (1, 0));
+    }
+    #[test]
+    fn a_dialog_is_called_like_what_it_is_for() {
+        let dialog = |title: &str| vec![Titled { main: false, ..win(title, "kolourpaint.exe").remove(0) }];
+        assert!(find(&dialog("Document Properties — KolourPaint"), &[], "", &[]).rects.is_empty());
+        assert_eq!(find(&dialog("Properties of heron.png — KolourPaint"), &[], "", &[]).names, ["Properties of heron.png"]);
+    }
+    #[test]
+    fn a_status_bar_keeps_what_else_it_says() {
+        let nodes = [root("Untitled - gedit"), n("status bar", "Saving “/home/x/heron.txt”", [0, 580, 900, 20], 0), n("button", "Tab Width: 8", [600, 580, 100, 20], 1), n("button", "heron.txt", [700, 580, 100, 20], 1)];
+        let f = find(&win("Untitled - gedit", "gedit.exe"), &nodes, "", &[]);
+        assert!(!f.rects.iter().any(|r| r.contains(crate::core::Point { x: 650, y: 590 })));
+        for x in [50, 750, 850] { assert!(f.rects.iter().any(|r| r.contains(crate::core::Point { x, y: 590 })), "{x}"); }
+        assert_eq!(f.rects.len(), f.of.len());
     }
     #[test]
     fn filled_with_the_colour_around() {
