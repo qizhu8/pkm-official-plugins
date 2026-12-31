@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 import { stdioLink } from "./sim.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url)), crate = path.resolve(here, "../../helper");
-export const toolsDir = process.env.PKM_X11_TOOLS ?? path.join(os.homedir(), ".cache/pkm-x11");
+const chosen = process.env.PKM_X11_TOOLS ?? path.join(os.homedir(), ".cache/pkm-x11"), real = f => { try { return fs.realpathSync(f); } catch { return f; } };
+export const toolsDir = real(chosen);
 const root = path.join(toolsDir, "root"), libs = [path.join(root, "usr/lib/x86_64-linux-gnu"), path.join(root, "usr/lib")].join(":");
 const first = files => files.find(f => fs.existsSync(f));
 const tools = {
@@ -25,10 +26,20 @@ const tools = {
   elements: first(["/usr/libexec/at-spi-bus-launcher", "/usr/lib/at-spi2-core/at-spi-bus-launcher"]),
 };
 
-/** What runs there. `exe`: as the plugin would know it on Windows; `at`: the file that must be there. */
+// Of the same distribution: `apt-cache depends --recurse … kolourpaint`, unpacked into kde/, and meshlab/ in the same way. FreeCAD: its official AppImage, unpacked.
+const kde = path.join(toolsDir, "kde/usr"), meshlab = path.join(toolsDir, "meshlab/usr"), freecad = real(path.join(toolsDir, "freecad"));
+/** What runs there. `exe`: as the plugin would know it on Windows; `at`: the file that must be there; `env`: only for it; `home`: files it finds in
+ * its home; `large`: the class of its windows that fill the screen. */
 export const PROGRAMS = {
   calculator: { exe: "gnome-calculator.exe", name: "Calculator", at: "/usr/bin/gnome-calculator", run: ["/usr/bin/gnome-calculator"] },
   gedit: { exe: "gedit.exe", name: "Text Editor", at: "/usr/bin/gedit", run: ["/usr/bin/gedit"], opens: ["txt", "md"] },
+  kolourpaint: { exe: "kolourpaint.exe", name: "KolourPaint", at: path.join(kde, "bin/kolourpaint"), run: [path.join(kde, "bin/kolourpaint")], opens: ["png", "jpg", "bmp"], version: "19.12.3",
+    env: { LD_LIBRARY_PATH: path.join(kde, "lib/x86_64-linux-gnu"), QT_PLUGIN_PATH: path.join(kde, "lib/x86_64-linux-gnu/qt5/plugins"), XDG_DATA_DIRS: `${kde}/share:/usr/share`, XDG_CONFIG_DIRS: path.join(toolsDir, "kde/etc/xdg") } },
+  // A viewer: a 3D view that is drawn, and a bar of icons. samples/flange.stl is a part of our own.
+  meshlab: { exe: "meshlab.exe", name: "MeshLab", at: path.join(meshlab, "bin/meshlab"), run: [path.join(meshlab, "bin/meshlab"), "flange.stl"], opens: ["stl", "obj", "ply"], version: "2020.03", large: "[mM]esh[lL]ab*",
+    env: { LD_LIBRARY_PATH: `${meshlab}/lib/x86_64-linux-gnu:${meshlab}/lib/x86_64-linux-gnu/meshlab:${meshlab}/lib/meshlab`, QT_PLUGIN_PATH: `${meshlab}/lib/x86_64-linux-gnu/qt5/plugins` }, home: { "flange.stl": path.join(toolsDir, "samples/flange.stl") } },
+  freecad: { exe: "freecad.exe", name: "FreeCAD", at: path.join(freecad, "AppRun"), run: [path.join(freecad, "AppRun")], opens: ["fcstd", "step", "stl"], version: "26.3.0", large: "FreeCAD*", env: { FREECAD_QT_QPA_PLATFORM: "xcb" },
+    home: { ".local/share/FreeCAD/v26-3/Mod/Eye/InitGui.py": path.join(here, "qt-eye.py") } },
 };
 
 /** Why programs cannot run here; false when they can. */
@@ -61,8 +72,8 @@ export async function until(so, what, ms = 20_000) {
   }
 }
 
-/** A virtual display. `close()` ends all that runs on it and removes its folder; it is ended as well when this process dies. */
-export async function openDisplay({ programs = Object.keys(PROGRAMS), width = 1600, height = 1000 } = {}) {
+/** A virtual display. `nameless`: buttons say no name, as in a program that draws its bars itself. `close()` ends all that runs on it and removes its folder; it is ended as well when this process dies. */
+export async function openDisplay({ programs = Object.keys(PROGRAMS), width = 1600, height = 1000, nameless = false } = {}) {
   const why = lacks();
   if (why) throw new Error(why);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "x-")), at = f => path.join(dir, f), home = at("home"), run = at("run");
@@ -88,14 +99,17 @@ export async function openDisplay({ programs = Object.keys(PROGRAMS), width = 16
     begin(tools.elements, ["--launch-immediately"]);
     // One desktop, and no keys of its own: those are the programs'.
     const rules = first([path.join(root, "etc/xdg/openbox/rc.xml"), "/etc/xdg/openbox/rc.xml"]);
-    fs.writeFileSync(at("rc.xml"), fs.readFileSync(rules, "utf8").replace(/<keyboard>[\s\S]*<\/keyboard>/, "").replace(/(<desktops>[\s\S]*?<number>)\d+/, "$11"));
+    fs.writeFileSync(at("rc.xml"), fs.readFileSync(rules, "utf8").replace(/<keyboard>[\s\S]*<\/keyboard>/, "").replace(/(<desktops>[\s\S]*?<number>)\d+/, "$11")
+      // As large as the screen, title bar and all, where a program makes its window as large as that itself.
+      .replace("</applications>", `${programs.flatMap(p => PROGRAMS[p].large ? [`<application class="${PROGRAMS[p].large}" type="normal"><maximized>yes</maximized></application>`] : []).join("")}</applications>`));
     begin(tools.windows, ["--sm-disable", "--config-file", at("rc.xml")], { LD_LIBRARY_PATH: libs, XDG_DATA_DIRS: `${root}/usr/share:/usr/share` });
+    for (const [to, from] of programs.flatMap(p => Object.entries(PROGRAMS[p].home ?? {}))) { fs.mkdirSync(path.dirname(path.join(home, to)), { recursive: true }); fs.copyFileSync(from, path.join(home, to)); }
     const sockets = "/tmp/.X11-unix", walls = [tools.walls, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--ro-bind", sockets, sockets, "--tmpfs", os.homedir(), "--bind", dir, dir, "--chdir", home, "--"];
-    const listed = programs.map(p => PROGRAMS[p]).filter(p => fs.existsSync(p.at)).map(({ at: _, ...p }) => ({ ...p, run: [...walls, ...p.run] }));
+    const listed = programs.map(p => PROGRAMS[p]).filter(p => fs.existsSync(p.at)).map(({ at: _, home: __, large: ___, env: own = {}, ...p }) => ({ ...p, run: [...walls.slice(0, -1), ...Object.entries(own).flatMap(([k, v]) => ["--setenv", k, v]), "--", ...p.run] }));
     return {
       dir, home, env, close, log: () => fs.readFileSync(at("log"), "utf8"),
       /** The helper on this display, as the plugin's link. */
-      link: async bin => { const l = stdioLink(bin, [], { backend: "x11", env: { ...env, PKM_DESKTOP_X11_PROGRAMS: JSON.stringify(listed) } }); await l.ready; return l; },
+      link: async bin => { const l = stdioLink(bin, [], { backend: "x11", env: { ...env, PKM_DESKTOP_X11_PROGRAMS: JSON.stringify(listed), ...(nameless ? { PKM_DESKTOP_X11_NAMELESS: "1" } : {}) } }); await l.ready; return l; },
     };
   } catch (error) { await close(); throw error; }
 }
