@@ -41,6 +41,17 @@ describe("a program with proven functions", { concurrency: 14 }, () => {
     assert.deepEqual(tried.map(l => [l.yes, l.steps.map(name)]), [[true, ["Red", "Rectangle", "drag"]], [true, ["Indigo", "Line", "drag"]]]);
     assert.deepEqual(e.r.trail.steps.map(s => [s.how, s.name, s.state, s.turns]), [["action", "Draw a rectangle shape", "done", []], ["action", "Draw a straight line", "done", []]]);
   });
+  test("how thick, in px: measured once for each tool, a stroke each and taken back, set, and seen; the next time it is known", { skip, timeout: 60_000 }, async t => {
+    const line = (name, y, width, colour, how = "shapes/draw-a-straight-line") => ({ name, do: how, at: [[[.2, y], [.8, y]]], colour, shape: "line", width });
+    const e = await go(t, [() => parts([line("A thick red line", .2, 14, "red"), line("A thinner red line", .5, 4, "red"), line("A thin black stroke", .8, 2, "black", "tools/draw-a-freehand-stroke-with-the-pencil")]), () => assert.fail("a second question")], "In Paint: draw a thick red line, below it a thinner one, and a thin black stroke with the pencil");
+    assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
+    const log = await e.log(), wide = log.filter(l => l.what === "tried").map(l => [l.yes, Number(/(\d+) px broad/.exec(l.saw)?.[1])]);
+    assert.ok(wide.every(([yes, px], i) => yes && Math.abs(px - [14, 4, 2][i]) <= [4, 2, 2][i]), JSON.stringify(wide));
+    assert.deepEqual(log.filter(l => l.what === "widths").map(l => [l.tool, l.known.length]), [["line", 6], ["pencil", 6]]);
+    const { data } = JSON.parse(fs.readFileSync(path.join(e.host.dataDir("pkm.desktop"), "user-manuals/mspaint/_data/desktop.json"), "utf8"));
+    assert.deepEqual([Object.keys(data.widths), data.widths.line[0].to < data.widths.line[5].to], [["line", "pencil"], true]);
+    assert.deepEqual(await e.helper().request("sim.paper", { near: 0, at: [[.1, .4], [.3, .4], [.5, .4], [.9, .4]] }), Array(4).fill([255, 255, 255]), "what was tried is gone");
+  });
   test("he calls the program by a name of his own", { skip, timeout: 60_000 }, async t => {
     const e = await go(t, [TWO, () => assert.fail("a second question")], "In Bilder: draw a red rectangle and below it a blue line", { names: ["Bilder"] });
     assert.deepEqual([e.r.state, await e.ink(), e.calls()], ["done", RIGHT, 1], e.r.result?.summary ?? e.r.reason);

@@ -2,6 +2,12 @@
 
 ## 0.7.0-beta.26
 
+- **One sentence, three drawings**: *Draw “Liberty leads people”*. PKM finds the program that draws, asks which picture, and draws it as a pencil sketch, in colour and as filled outlines, each in a window of its own that stays. On the page
+  the original and the three stand beside each other with how alike they are. *As a pencil sketch* draws only that one.
+- **A program PKM has never seen draws at once**: it learns only what this drawing needs (one stroke, what makes it thicker, what fills), in a few seconds, and keeps it in the manual.
+- **How thick a line is, in words or px**: “a thick red line, below it a thinner one”, “3 px”. PKM measures once for each tool what its slider makes of a line, sets it, and looks whether it became that.
+- **Two programs in one task**: “Work out 18 % of 2,450 and write it in Notepad with today's date”.
+- **What fails you can show**: *Let me show you* at that part, and it goes on from there. *Keep in Automation* makes an Action of a task that went well. What you start meanwhile waits in line.
 - **PKM knows a program by what it is, not by its file's name.** A file that packs a viewer with one of your models is shown as that viewer ("eDrawings Viewer · opens your file") and uses the manual that is there. The file's own name goes to no model, to no web search, into no manual and into no Copy result; what it unpacks and starts is worked in, too.
 - **A learning run says what came of it**: "+1 · now 10 · 21 buttons not tried yet" with a bar for how much of the program was used, what it can do now in plain words, and *Try it* with a small task on the spot. A frame shows the button that is pressed next.
 - **Agent explores proves first that its page is empty**, by what the program itself says, before the first key or click that changes something: every text is read to its end, every point of the paper is compared. When a program does not tell, that counts as not empty, and PKM asks. "Use this one" is offered only for a text that PKM can put back exactly, and long texts are checked to their end.

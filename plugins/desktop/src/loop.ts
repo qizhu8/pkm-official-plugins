@@ -12,10 +12,10 @@ import type { DesktopTask } from "./desktop.js";
 import { askAgain, read } from "./expect.js";
 import type { Chooser } from "./explore.js";
 import { clean } from "./request.js";
-import { complete, follows, HOW, forgotten, MANY, measured, promised, type Other, type Part, planOf, readParts, shaky, signs, splitQuestion } from "./split.js";
+import { complete, follows, HOW, hueOf, forgotten, MANY, measured, promised, type Other, type Part, planOf, readParts, shaky, signs, splitQuestion } from "./split.js";
 import { Enough, type Way } from "./enough.js";
 import { given, type Given, waysToGive } from "./give.js";
-import { drawPicture, type Drawn, keepWidths, WAYS } from "./picture.js";
+import { drawPicture, type Drawn, keepWidths, PLACES, toolsOf, WAYS, type Width, widthsOf } from "./picture.js";
 import { fitting, runHis, type HisRun } from "./his.js";
 import { like, remap } from "./goon.js";
 import { ran } from "./made.js";
@@ -194,6 +194,8 @@ export class Loop {
       if (this.file) return await this.byPicture();
       all = (this.queue = parts).length;
       const ids = this.task.trail.plan(parts.map(p => ({ words: p.plan.name, ...(this.by.get(p) ?? this).how(p) })));
+      // Each tool once, while the paper is empty.
+      for (const p of parts) if (!p.his && !p.other && "ink" in p.plan.check && p.plan.check.broad) await (this.by.get(p) ?? this).thick(p, p.plan.check.broad);
       for (const [i, part] of parts.entries()) {
         this.inTime();
         const came = await this.does(part, ids[i]);
@@ -232,7 +234,7 @@ export class Loop {
   /** The picture he gave, stroke by stroke; how good it became is read from the paper. `over`: something is on it already. */
   private async byPicture(over = false): Promise<null> {
     if (over) await this.stage.open(this.o.app, 4000).catch(() => undefined);
-    const enough = new Enough({ ctx: this.ctx, app: this.o.app, title: this.title, version: this.m.version, stage: this.stage, think: (m, most) => this.think(m, most), note: (what, more) => this.note(what, more), say: (n, of) => this.task.doing({ kind: "learn", n, of }) });
+    const { enough } = this;
     const { trail } = this.task, w = words(this.lang), { ways, original } = this.w, all = this.ways, one = all.length === 1, bucket = all.includes("outlines"), how = { how: "action" as const, name: w.picture.action, ref: { automation: "draw_picture", app: this.m.app } };
     let got = await enough.draw(this.m, all[0], bucket), good = 0, sizes = got.learned.includes("thickness"), pen: string | undefined;
     this.task.doing(null);
@@ -285,6 +287,8 @@ export class Loop {
       await this.task.seen.keep({ window: this.title, step, text: "", read, picture: { width, height, bytes: jpeg.length } }, jpeg);
     } catch (error) { this.note("not shown", { why: (error as Error).message }); }
   }
+  private made: Enough | null = null;
+  private get enough() { return this.made ??= new Enough({ ctx: this.ctx, app: this.o.app, title: this.title, version: this.m.version, stage: this.stage, think: (m, most) => this.think(m, most), note: (what, more) => this.note(what, more), say: (n, of) => this.task.doing({ kind: "learn", n, of }) }); }
   private async askShown(what: string): Promise<Fn | null> {
     if (!this.task.showOne || !this.o.auto?.his) return null;
     const said = await this.within(fill(this.w.showMe, { what, n: Math.round((this.task.timing.showMs ?? SHOW_MS) / 1000) }), [{ id: "show", label: words(this.lang).trail.teach, main: true }, { id: "stop", label: this.w.stop }]);
@@ -500,6 +504,7 @@ export class Loop {
     };
     for (;;) {
       this.inTime();
+      if ("ink" in part.plan.check && part.plan.check.broad) await this.thick(part, part.plan.check.broad);
       came = await this.once(part.plan, part.aim);
       this.note("tried", { part: part.plan.name, steps: part.plan.steps, check: part.plan.check, ...came });
       if (came.yes) break;
@@ -591,6 +596,38 @@ export class Loop {
   }
   /** How well an Action does, from its runs: the better one comes first the next time. */
   private async ran(part: Part, ok: boolean, ms: number) { const f = this.m.functions.find(x => x.does?.some(w => w.name === part.way)); if (f) this.m = this.take(await change1(this.ctx, this.o.app, f.id, f => { f.does = ran(f.does ?? [], part.way!, ok, ms); })); }
+  /**
+   * So many px broad: which place of which slider, or which button, that is for the tool of this part. It was measured once for each tool and stands in the
+   * manual; what is not there yet is measured now, with a short stroke each, taken back again.
+   */
+  private async thick(part: Part, px: number): Promise<void> {
+    const { plan } = part, { things } = this.stage, first = plan.steps.findIndex(s => "drag" in s), named = (k: string) => things.find(t => t.k === k), before = plan.steps.slice(0, first).flatMap(s => "press" in s ? [s.press] : []), tool = before.filter(k => !hueOf(named(k)?.name ?? "")).at(-1), key = widthsOf(named(tool ?? "")?.name);
+    if (first < 0) return;
+    const all = () => (this.m.data.widths ?? {}) as Record<string, Width[]>;
+    let known = all()[key] ?? [];
+    if (known.length < 2) try {
+      const has = toolsOf(this.m).sizes ?? [], slider = things.find(t => t.role === "slider" && has.includes(t.name)) ?? await this.enough.slider(tool);
+      if (!slider) return;
+      const frame = "ink" in plan.check && /^(rectangle|ellipse)$/.test(plan.check.ink);
+      this.task.doing({ kind: "learn", n: 1, of: 1 });
+      known = (await this.stage.scale(slider.k, tool, frame, PLACES)).map(w => ({ name: slider.name, ...w }));
+      this.note("widths", { tool: key, known });
+      if (new Set(known.map(w => w.px)).size < 2) return;
+      this.m = this.take(await this.enough.measured(this.m, { sizes: [slider.name] }, known));
+      this.m = this.take(await setData(this.ctx, this.o.app, { widths: { ...all(), [key]: known } }));
+    } catch (error) {
+      if (error instanceof Halt || this.task.final) throw error;
+      return this.note("widths", { tool: key, why: (error as Error).message });
+    } finally { this.task.doing(null); }
+    const near = [...known].sort((a, b) => Math.abs(a.px - px) - Math.abs(b.px - px))[0], its = this.stage.things.filter(x => x.name === near.name), t = near.to === undefined ? its[0] : its.find(x => x.role === "slider");
+    if (!t) return;
+    // Between two that were measured lies what is between their places.
+    const low = known.filter(w => w.to !== undefined && w.px <= px).sort((a, b) => b.px - a.px)[0], high = known.filter(w => w.to !== undefined && w.px >= px).sort((a, b) => a.px - b.px)[0], to = near.to === undefined ? undefined : low && high && high.px > low.px ? low.to! + (high.to! - low.to!) * (px - low.px) / (high.px - low.px) : near.to;
+    const step: Step = to === undefined ? { press: t.k } : { set: t.k, to: Math.round(to * 1000) / 1000 }, rest = plan.steps.filter(s => !("set" in s && s.set === t.k) && !(to === undefined && "press" in s && known.some(w => w.name === named(s.press)?.name)));
+    const at = rest.findIndex(s => "drag" in s);
+    part.plan = { ...plan, steps: [...rest.slice(0, at), step, ...rest.slice(at)] };
+    part.use = [...new Set([...part.use, ...this.m.functions.filter(f => f.role === "size" && f.state === "proven").slice(0, 1).map(f => f.id)])];
+  }
   /** What must be seen stays what the task wanted: a new way may name another place, but no weaker check. */
   private goalOf(was: Plan, next: Plan): Plan["check"] { return ("ink" in was.check && !("ink" in next.check && /^(line|rectangle|ellipse)$/.test(next.check.ink)) || "text" in was.check) ? was.check : promised(was.name, measured(next.check)); }
   private sawWords(plan: Plan, saw: string) { const c = plan.check; return "text" in c || "opens" in c ? saw : this.stage.checkWords(c); }
