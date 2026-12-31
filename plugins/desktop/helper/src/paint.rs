@@ -267,11 +267,7 @@ pub fn compare(shared: &Shared, p: &Value) -> Result<Value, String> {
     let at = fitted(&pic, rect(&p["canvas"]).ok_or("where is the paper?")?);
     let seen = of_screen(&lock(&shared.desktop).capture(at)?);
     let pic = pic.scaled(at.width as usize, at.height as usize);
-    let mut r = paint::compare(p["way"].as_str().unwrap_or("dots"), &pic, &seen);
-    if let (Ok(has), true) = (Known::read(&p["tools"]), r["like"].is_number()) {
-        r["most"] = json!(paint::best(&pic, &has.0.colours.iter().map(|c| c.0).collect::<Vec<_>>()));
-    }
-    Ok(r)
+    Ok(paint::judged(p["way"].as_str().unwrap_or("dots"), &pic, &seen, Known::read(&p["tools"]).ok().map(|k| k.0).as_ref()))
 }
 
 #[cfg(test)]

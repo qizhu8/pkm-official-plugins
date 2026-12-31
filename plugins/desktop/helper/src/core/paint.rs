@@ -2,6 +2,7 @@
 //! nothing: what arrived, what is missing and how like the picture it became is only looked at on the screen (art.rs says which strokes). The Showroom, a
 //! task and the Actions all use this one.
 
+use super::styles;
 use super::art::{self, Pic, Plan, Stroke};
 use super::easel::{Ink, Rgb};
 use super::engine::Pace;
@@ -427,6 +428,57 @@ impl Painting<'_> {
         let mut planned = None;
         let takes;
         match way {
+            // With the colours and pens of a program: colours mixed by dots, or a poster with a line around its forms (styles.rs).
+            "outlines" | "dots" if has.is_some() => {
+                let h = has.as_ref().expect("just looked");
+                let palette: Vec<Rgb> = h.colours.iter().map(|c| c.0).collect();
+                let lit = if way == "outlines" { styles::lit(pic, 1.6, 0.45) } else { styles::lit(pic, 1.25, 0.45) };
+                let sheet = (way == "outlines").then(|| styles::poster(&lit, &palette, 12));
+                // What is painted with broad pens first: the poster itself, or the ground on which the dots lie.
+                let under = sheet.as_ref().map_or_else(|| lit.blurred((pic.w.max(pic.h) / 90).max(2)), |s| s.flat.clone());
+                let p = art::Painter::new(&under, palette.clone(), Vec::new(), Some(h.pens.iter().map(|p| p.0).collect()));
+                let tools = studio.tools(self.desktop, &p.palette, &p.pens, Ink::Smooth).map_err(End::Broken)?;
+                let mut b = self.hold(tools, rate, studio.takes().unwrap_or(Takes::CAREFUL));
+                if !goes_on { self.covers(&mut b, &p, &under)?; }
+                if studio.takes().is_none() {
+                    b.takes = self.learns(&mut b, &p, &under)?;
+                    b.known = b.takes;
+                    if !goes_on { self.covers(&mut b, &p, &under)?; }
+                }
+                if let Some(s) = &sheet {
+                    if !goes_on && h.fill.is_some() {
+                        let a = art::outlines(&under, &p, most(b.rate));
+                        count += self.strokes(&mut b, &a.strokes, part(0.4))?;
+                        for until in [0.5, 0.55] {
+                            let fills = a.fills(&p, &self.paper()?);
+                            count += self.strokes(&mut b, &fills, part(until))?;
+                        }
+                    }
+                    // The borders are smooth already where the bucket was; the time is for the lines.
+                    count += self.paints(&mut b, &p, &under, part(0.62))?;
+                    let lines = b.takes.fits(&s.lines(pic, &palette, &p.pens, styles::INNER));
+                    count += self.strokes(&mut b, &lines, end)?;
+                } else {
+                    if !goes_on { count += self.paints(&mut b, &p, &under, part(0.18))?; }
+                    for d in styles::dots(&lit, &p, most(b.rate)) {
+                        // What did not arrive is looked for and set once more.
+                        for _ in 0..3 {
+                            let all = d.strokes(pic, &palette, &self.paper()?);
+                            if all.len() < 12 || now() + 400 > end { break; }
+                            count += self.strokes(&mut b, &all, end)?;
+                        }
+                    }
+                    // All the time that is left goes where it is still off the most; after each part it is looked at again.
+                    for _ in 0..40 {
+                        let left = end.saturating_sub(now());
+                        if left < 500 { break; }
+                        let all = styles::better(&lit, &self.paper()?, &palette, &p.pens, (b.rate * (left as f64 / 1000.0).min(6.0)) as usize);
+                        if all.len() < 12 { break; }
+                        count += self.strokes(&mut b, &all, end)?;
+                    }
+                }
+                takes = b.takes;
+            }
             "outlines" | "dots" => {
                 let lines = way == "outlines" && !goes_on && has.as_ref().is_none_or(|h| h.fill.is_some());
                 let palette = has.as_ref().map_or_else(|| art::palette(pic, if lines { 22 } else { 32 }), |h| h.colours.iter().map(|c| c.0).collect());
@@ -493,9 +545,16 @@ impl Painting<'_> {
                 let right = art::as_planned(&p, &lines[..n], &self.paper()?);
                 let mut sent = lines[..n].to_vec();
                 // Hatching is planned once for the time that is left: a second plan over the first would be too dark.
-                let layers = b.takes.fits(&fit.strokes(art::hatching(pic, &own, most(b.rate), self.seed)));
-                let more = self.strokes(&mut b, &layers, end)?;
-                sent.extend_from_slice(&layers[..more]);
+                let mut layers = art::hatching(pic, &own, most(b.rate), self.seed, fit.thin(), None);
+                while !layers.is_empty() && now() < end {
+                    // Slower than when it was planned: the light layers alone would be a pale picture. What is still missing is planned again for the time there is.
+                    if (most(b.rate) as f64) < art::cost(&layers) as f64 * 0.8 { layers = art::hatching(pic, &own, most(b.rate), self.seed, fit.thin(), Some(&self.paper()?)); }
+                    let all = b.takes.fits(&fit.strokes(layers.clone()));
+                    let more = self.strokes(&mut b, &all, (now() + 2000).min(end))?;
+                    if more == 0 { break; }
+                    sent.extend_from_slice(&all[..more]);
+                    layers.drain(..more.min(layers.len()));
+                }
                 count = sent.len();
                 takes = b.takes;
                 planned = Some((p, sent, right));
@@ -504,10 +563,7 @@ impl Painting<'_> {
         }
         let took = (now() - from) as f64 / 1000.0;
         let seen = self.paper()?;
-        let mut r = compare(way, pic, &seen);
-        if let (Some(h), true) = (&has, r["like"].is_number()) {
-            r["most"] = json!(best(pic, &h.colours.iter().map(|c| c.0).collect::<Vec<_>>()));
-        }
+        let mut r = judged(way, pic, &seen, has.as_ref());
         // Which of its pens drew, by where they are chosen, and how broad.
         if let Some(h) = &has {
             r["widths"] = h.pens.iter().filter_map(|(w, c)| c.last().map(|c| json!([c.at.x, c.at.y, w]))).collect();
@@ -572,6 +628,20 @@ pub fn compare(way: &str, pic: &Pic, seen: &Pic) -> Value {
     r
 }
 
+/// The same with what this program has: how much is possible with its colours. A poster leaves colours out on purpose: it is as good as it is the poster it should be.
+pub fn judged(way: &str, pic: &Pic, seen: &Pic, has: Option<&Tools>) -> Value {
+    let mut r = compare(way, pic, seen);
+    let (Some(h), true) = (has, r["like"].is_number()) else { return r };
+    let palette: Vec<Rgb> = h.colours.iter().map(|c| c.0).collect();
+    if way == "outlines" {
+        let pens: Vec<i32> = h.pens.iter().map(|p| p.0.max(1)).collect();
+        (r["like"], r["most"]) = (json!(art::likeness(&styles::sheet(pic, &palette, &pens, styles::INNER), seen).round()), json!(100));
+    } else {
+        r["most"] = json!(best(pic, &palette));
+    }
+    r
+}
+
 /// The best that these colours allow, were every point painted in the nearest one.
 pub fn best(pic: &Pic, all: &[Rgb]) -> f64 {
     art::likeness(pic, &Pic::new(pic.w, pic.h, pic.px.iter().map(|c| all[art::nearest(all, *c)]).collect())).round() as f64
@@ -585,6 +655,10 @@ impl Fit {
             let all: Vec<Rgb> = h.colours.iter().map(|c| c.0).collect();
             (p.palette.iter().map(|c| art::nearest(&all, *c)).collect(), p.pens.iter().map(|w| h.pens.iter().enumerate().min_by_key(|(_, q)| (q.0 - w).abs()).map_or(0, |q| q.0)).collect(), h.clone())
         }))
+    }
+    /// The finest that there is.
+    fn thin(&self) -> i32 {
+        self.0.as_ref().and_then(|f| f.2.pens.iter().map(|p| p.0).min()).unwrap_or(1).max(1)
     }
     fn strokes(&self, all: Vec<Stroke>) -> Vec<Stroke> {
         let Some((colours, pens, _)) = &self.0 else { return all };

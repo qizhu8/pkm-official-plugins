@@ -49,7 +49,7 @@ fn is_paper(c: Rgb) -> bool {
 }
 
 /// Means over a square of `2r + 1`, three times: nearly a round blur.
-fn blur(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
+pub fn blur(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     if r == 0 {
         return v.to_vec();
     }
@@ -335,7 +335,7 @@ fn joined(all: Vec<Stroke>, near: &dyn Fn(usize) -> f64) -> Vec<Stroke> {
 }
 
 /// Points that lie on the line between others are left out.
-fn simpler(p: &[(i32, i32)], by: f32) -> Vec<(i32, i32)> {
+pub fn simpler(p: &[(i32, i32)], by: f32) -> Vec<(i32, i32)> {
     if p.len() < 3 {
         return p.to_vec();
     }
@@ -360,7 +360,7 @@ fn simpler(p: &[(i32, i32)], by: f32) -> Vec<(i32, i32)> {
 }
 
 /// What hangs together: the number of each pixel's part, and for each part its value and its size.
-fn parts<T: PartialEq + Copy>(v: &[T], w: usize) -> (Vec<u32>, Vec<(T, usize)>) {
+pub fn parts<T: PartialEq + Copy>(v: &[T], w: usize) -> (Vec<u32>, Vec<(T, usize)>) {
     let (mut of, mut all) = (vec![u32::MAX; v.len()], Vec::new());
     for start in 0..v.len() {
         if of[start] != u32::MAX {
@@ -384,11 +384,18 @@ fn parts<T: PartialEq + Copy>(v: &[T], w: usize) -> (Vec<u32>, Vec<(T, usize)>) 
 }
 
 /// Areas of one colour each, hardly one smaller than `least`.
-fn areas(pic: &Pic, palette: &[Rgb], least: usize) -> Vec<usize> {
+pub fn areas(pic: &Pic, palette: &[Rgb], least: usize) -> Vec<usize> {
+    areas_by(pic, palette, least, &|_| 1.0)
+}
+/// The same where a pixel can count for more than one.
+pub fn areas_by(pic: &Pic, palette: &[Rgb], least: usize, counts: &dyn Fn(usize) -> f32) -> Vec<usize> {
     let (w, h) = (pic.w, pic.h);
     let mut is: Vec<usize> = pic.px.iter().map(|c| nearest(palette, *c)).collect();
     for _ in 0..10 {
-        let (of, all) = parts(&is, w);
+        let (of, mut all) = parts(&is, w);
+        let mut sums = vec![0f32; all.len()];
+        of.iter().enumerate().for_each(|(k, id)| sums[*id as usize] += counts(k));
+        all.iter_mut().zip(&sums).for_each(|(a, s)| a.1 = *s as usize);
         if all.iter().all(|a| a.1 >= least) {
             break;
         }
@@ -422,7 +429,7 @@ fn areas(pic: &Pic, palette: &[Rgb], least: usize) -> Vec<usize> {
 }
 
 /// The pixels at the inside of each edge of every area, once around, for all areas that have not the colour of the whole paper.
-fn edges(is: &[usize], ground: usize, w: usize, h: usize) -> Vec<(usize, Vec<(i32, i32)>)> {
+pub fn edges(is: &[usize], ground: usize, w: usize, h: usize) -> Vec<(usize, Vec<(i32, i32)>)> {
     let (of, _) = parts(is, w);
     let id = |x: i32, y: i32| if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 { u32::MAX } else { of[y as usize * w + x as usize] };
     let mut seen = vec![false; w * h];
@@ -542,7 +549,7 @@ pub fn stretched(g: &[f32]) -> (Vec<f32>, f32) {
 }
 
 /// Lightness, red to green and yellow to blue (CIE Lab, over 100): as far apart as two colours are seen.
-fn lab(c: Rgb) -> [f32; 3] {
+pub fn lab(c: Rgb) -> [f32; 3] {
     let l = c.map(|v| { let v = v as f32 / 255.0; if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } });
     let f = |v: f32| if v > 0.008_856 { v.cbrt() } else { 7.787 * v + 16.0 / 116.0 };
     let x = f((0.4124 * l[0] + 0.3576 * l[1] + 0.1805 * l[2]) / 0.9505);
@@ -625,7 +632,7 @@ fn contours(pic: &Pic, r: usize) -> Vec<(f32, Vec<(i32, i32)>)> {
 }
 
 /// The paper, and a pencil held lightly, normally and firmly.
-const LEADS: [Rgb; 4] = [[255; 3], [150, 150, 156], [98, 98, 106], [44, 44, 50]];
+const LEADS: [Rgb; 4] = [[255; 3], [172, 172, 178], [104, 104, 112], [40, 40, 46]];
 /// How light a pencil draws a colour: a strong one is lighter than its grey, as with a red filter before a camera. Else a red apple is as dark as its shadow.
 fn for_eyes(c: Rgb) -> f32 {
     grey(c) * 0.4 + *c.iter().max().unwrap_or(&0) as f32 / 255.0 * 0.6
@@ -638,7 +645,7 @@ fn for_pencil(pic: &Pic) -> Vec<f32> {
     let around = blur(&g, w, h, (w.max(h) / 24).max(4));
     g.iter().zip(&around).map(|(v, a)| {
         // The eye sees a small difference in the dark as well as a large one in the light.
-        let tone = 0.42 + 0.58 * (v.powf(0.8) + 0.9 * (v - a) / (a + 0.35)).clamp(0.0, 1.0);
+        let tone = 0.34 + 0.66 * (v.powf(0.7) + 1.3 * (v - a) / (a + 0.35)).clamp(0.0, 1.0);
         // Nearly white is the paper.
         tone + (1.0 - tone) * ((tone - 0.86) / 0.06).clamp(0.0, 1.0)
     }).collect()
@@ -648,7 +655,7 @@ fn eye(w: usize, h: usize) -> usize {
     ((w.max(h) as f64 / 380.0).round() as usize).max(1)
 }
 /// Without the steps of the pixels it was found on.
-fn smooth(line: &[(i32, i32)]) -> Vec<(i32, i32)> {
+pub fn smooth(line: &[(i32, i32)]) -> Vec<(i32, i32)> {
     let n = line.len();
     (0..n).map(|i| {
         let r = 3.min(i).min(n - 1 - i);
@@ -666,7 +673,7 @@ const PIECE: usize = 5;
 pub fn sketch(pic: &Pic, most: usize) -> Plan {
     let (w, h) = (pic.w, pic.h);
     let size = w.max(h) as f64;
-    let pens = [1.3, 2.0, 2.8].map(|p| (p * size / 750.0).round().max(1.0) as i32).into_iter().chain(1..=HATCH as i32).collect();
+    let pens = [1.3, 2.6, 4.2].map(|p| (p * size / 750.0).round().max(1.0) as i32).into_iter().chain(1..=HATCH as i32).collect();
     let lines = contours(pic, eye(w, h));
     let strongest = lines.first().map_or(1.0, |l| l.0);
     let mut strokes: Vec<Stroke> = Vec::new();
@@ -679,7 +686,7 @@ pub fn sketch(pic: &Pic, most: usize) -> Plan {
             break;
         }
         let mean = says / line.len() as f32;
-        let (lead, pen) = if *says > strongest * 0.15 { (3, 2) } else if mean > 0.3 { (3, 1) } else if mean > 0.18 { (2, 1) } else { (2, 0) };
+        let (lead, pen) = if *says > strongest * 0.15 { (3, 2) } else if mean > 0.3 { (3, 1) } else if mean > 0.18 { (3, 0) } else { (2, 0) };
         strokes.extend(pieces.into_iter().map(|points| Stroke { colour: lead, pen: Some(pen), points }));
     }
     Plan { palette: LEADS.to_vec(), pens, ink: Ink::Pencil, strokes }
@@ -705,10 +712,17 @@ fn rim(plan: &Plan, w: usize, h: usize) -> Vec<bool> {
 /// Three layers of lines at most, from light to dark: one way, across it, and once more where it is darkest; as near to each other as `most` movements allow.
 /// In each layer every fourth line ends at another grey, so that tones go over into each other. Beside a contour on dark ground a thin rim stays free: so a
 /// thing stands out from what is behind it.
-pub fn hatching(pic: &Pic, plan: &Plan, most: usize, seed: u64) -> Vec<Stroke> {
+pub fn hatching(pic: &Pic, plan: &Plan, most: usize, seed: u64, thin: i32, seen: Option<&Pic>) -> Vec<Stroke> {
     let (w, h) = (pic.w, pic.h);
-    let (g, rim) = (for_pencil(pic), rim(plan, w, h));
+    let (form, rim) = (for_pencil(pic), rim(plan, w, h));
+    // Where some of it is on the paper already only the tone that is missing there is planned: else it gets too dark.
+    let g: Vec<f32> = match seen {
+        Some(s) => { let r = (w.max(h) / 60).max(4); form.iter().zip(blur(&s.greys(), w, h, r)).zip(blur(&form, w, h, r)).map(|((v, is), want)| if want > is - 0.03 { 1.0 } else { (v / is.max(0.05)).min(1.0) }).collect() }
+        None => form.clone(),
+    };
     let hatch = |gap: f32| {
+        // The farther apart the lines are the larger are the parts with one direction: in a small one no line would have room.
+        let flow = super::styles::flow(&form, w, h, (w.max(h) / 40).max(3).max((gap * 2.5) as usize));
         // Where there is less time the lines are farther apart and longer, and the pencil is blunter.
         let pen = ((gap / 2.5).round() as usize).clamp(1, HATCH);
         let soft = blur(&g, w, h, ((gap * 0.4) as usize).max(1));
@@ -717,11 +731,11 @@ pub fn hatching(pic: &Pic, plan: &Plan, most: usize, seed: u64) -> Vec<Stroke> {
         let mut out = Vec::new();
         // So light the paper is after each layer.
         let mut tone = 1.0f32;
-        for (angle, lead) in [(-52.0f32, 1), (38.0, 2), (-8.0, 3)] {
-            let next = tone * (1.0 - (pen as f32 / gap).min(0.7) * (1.0 - grey(LEADS[lead])));
-            let (s, c) = angle.to_radians().sin_cos();
-            // First every other line, then those between.
-            for half in 0..2 {
+        for (turned, lead) in [(0.0f32, 1), (50.0, 2), (-32.0, 3), (90.0, 3)] {
+            let next = tone * (1.0 - (pen.max(thin as usize) as f32 / gap).min(0.7) * (1.0 - grey(LEADS[lead])));
+            // First every other line, then those between; in each of four directions where the form runs so.
+            for (way, half) in (0..4u8).flat_map(|w| (0..2).map(move |h| (w, h))) {
+                let (s, c) = (way as f32 * 45.0 + 8.0 + turned).to_radians().sin_cos();
                 let mut turn = false;
                 for i in (half..(2.0 * far / gap) as usize).step_by(2) {
                     let limit = next + (tone - next) * [0.875, 0.375, 0.625, 0.125][i % 4];
@@ -729,7 +743,7 @@ pub fn hatching(pic: &Pic, plan: &Plan, most: usize, seed: u64) -> Vec<Stroke> {
                     let place = |t: f32| (w as f32 / 2.0 + t * c - off * s, h as f32 / 2.0 + t * s + off * c);
                     let dark = |t: f32| {
                         let (x, y) = place(t);
-                        x >= 1.0 && y >= 1.0 && x < w as f32 - 1.0 && y < h as f32 - 1.0 && { let k = y as usize * w + x as usize; soft[k] < limit && !(rim[k] && soft[k] < 0.75) }
+                        x >= 1.0 && y >= 1.0 && x < w as f32 - 1.0 && y < h as f32 - 1.0 && { let k = y as usize * w + x as usize; flow[k] == way && soft[k] < limit && !(rim[k] && soft[k] < 0.75) }
                     };
                     let fit = |p: (f32, f32)| ((p.0 as i32).clamp(0, w as i32 - 1), (p.1 as i32).clamp(0, h as i32 - 1));
                     let mut row = Vec::new();
@@ -761,7 +775,8 @@ pub fn hatching(pic: &Pic, plan: &Plan, most: usize, seed: u64) -> Vec<Stroke> {
         }
         out
     };
-    let mut gap = if w.max(h) >= 650 { 5.0 } else { 3.0 };
+    // With a broad pen the lines are farther apart: else they are one black area.
+    let mut gap = if w.max(h) >= 650 { 5.0f32 } else { 3.0 }.max(thin as f32 * 2.2);
     let mut layers = hatch(gap);
     while cost(&layers) > most && gap < 40.0 {
         gap *= 1.1;
@@ -986,7 +1001,7 @@ mod tests {
         let mut spent = cost(&o.strokes) + cost(&fills);
         paint(&q, &mut b, &mut spent);
         let s = sketch(pic, most);
-        let layers = hatching(pic, &s, most.saturating_sub(cost(&s.strokes)), 7);
+        let layers = hatching(pic, &s, most.saturating_sub(cost(&s.strokes)), 7, 1, None);
         let mut c = easel(&s, pic);
         painted(&mut c, &s.strokes);
         painted(&mut c, &layers);
@@ -1019,7 +1034,7 @@ mod tests {
         let pic = super::super::photo::photo(701).unwrap().scaled(750, 468);
         let drawn = |plan: &Plan, strokes: &[Stroke]| { let mut e = easel(plan, &pic); painted(&mut e, strokes); seen(&e) };
         let p = sketch(&pic, 6000);
-        let layers = hatching(&pic, &p, 6000, 7);
+        let layers = hatching(&pic, &p, 6000, 7, 1, None);
         let whole = sketch_likeness(&pic, &drawn(&p, &[p.strokes.clone(), layers].concat()));
         assert!(whole.0 > 85.0 && whole.1 > 90.0, "{whole:?}");
         // Dark lines, crossed, all over the paper.

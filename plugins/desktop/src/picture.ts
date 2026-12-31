@@ -23,7 +23,7 @@ export async function keepWidths(ctx: PluginContext, app: string, m: Manual | nu
   if (JSON.stringify(all[key]) !== JSON.stringify(d.widths)) await setData(ctx, app, { widths: { ...all, [key]: d.widths } });
 }
 /** Slider positions that are tried when nothing is known: close together where it is thin. */
-const PLACES = [.02, .06, .13, .25, .45, .8];
+const PLACES = [.02, .04, .06, .1, .16, .27, .45, .8];
 /** What its manual says: the proven functions that draw, choose a size and fill, by their role, never by their names. */
 export function toolsOf(m: Manual | null): Tools {
   // By what it does (its check says "broader") as well as by its role: one that was learned before there were roles is found, too.

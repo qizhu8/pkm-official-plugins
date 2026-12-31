@@ -64,6 +64,7 @@ pub mod show;
 pub mod sim;
 pub mod still;
 pub mod stretch;
+pub mod styles;
 pub mod survey;
 pub mod teams;
 pub mod tongues;
