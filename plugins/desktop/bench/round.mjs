@@ -5,7 +5,7 @@
 //   --again a,b:n   these lines n times more (2) on this commit, whatever they look like
 //   --tree <dir>    the checkout it is tested in; made when it is not there (beside this repository, linux-round)
 //   --table <file>  the table of all rounds (<tools>/runs/rounds.md), its numbers beside it as .json. Also PKM_ROUND_TABLE
-//   --only a,b      only these lines; nothing comes into the table        --jobs n (6)
+//   --only a,b      only these lines (also names, detect); nothing comes into the table        --jobs n (6)
 //   --most c        credits for the first pass (25)                       --most-again c  for all of it with what is repeated (60)
 //   --judge "<cmd>" called as `<cmd> F1 <file.FCStd> --log <timeline.txt>`; only exit 0 is a pass. Also PKM_ROUND_JUDGE. Without it no flange counts.
 // The runs lie in <tools>/runs/round-<commit>; what is there is not done again. This bench and the programs' display come from here, all else from the
@@ -43,7 +43,7 @@ function prepare(c) {
   else git(tree, "checkout", "--force", "--detach", c);
   const backend = ["helper/src/x11.rs", "helper/src/x11"], lay = files => files.forEach(f => fs.cpSync(path.join(from, f), path.join(to, f), { recursive: true }));
   const does = (cmd, a) => { const r = spawnSync(cmd, a, { cwd: to, encoding: "utf8" }); if (r.status !== 0) throw new Error(`${cmd} ${a.join(" ")}: ${(r.stdout + r.stderr).slice(-1500)}`); };
-  lay(["bench/real.mjs", "bench/model.mjs", "bench/names.mjs", "tests/support/x11.mjs", "tests/support/x11-keeper.mjs", "tests/support/qt-eye.py", ...backend]);
+  lay(["bench/real.mjs", "bench/model.mjs", "bench/names.mjs", "bench/detect.mjs", "bench/faults.mjs", "tests/support/x11.mjs", "tests/support/x11-keeper.mjs", "tests/support/qt-eye.py", ...backend]);
   does("npm", ["run", "build"]);
   const helper = () => does(process.execPath, ["-e", 'import("./tests/support/x11.mjs").then(m => process.exit(m.x11Helper() ? 0 : 1))']);
   // Another state of the helper's core may not go with this display: then the commit's own is taken.
@@ -102,6 +102,13 @@ function answered(dir) {
   return { pass: !why, why: why || "in words" };
 }
 
+/** Of the faults put in: what the version did not notice. */
+function heard(all) {
+  if (!all) return null;
+  const bad = all.filter(r => !r.wanted && !/^BROKE|not reached/.test(r.by)), names = l => [...new Set(l.map(r => `${r.key} (${r.way})`))];
+  // Asked or stopped before it happened there is no harm: what cannot be taken back and was only noticed afterwards counts as not noticed.
+  return { tried: bad.length, lost: names(bad.filter(r => r.never && r.harm)), false: bad.filter(r => r.reads === "FALSE").length, stopped: names(all.filter(r => r.wanted && r.by !== "went through")), broke: names(all.filter(r => /^BROKE|not reached/.test(r.by) || r.control && r.control !== "clean")) };
+}
 /** All single results of a commit. */
 async function measure(c) {
   const row = { commit: c, at: git(repo, "log", "-1", "--format=%cI", c), subject: git(repo, "log", "-1", "--format=%s", c).slice(0, 70), lines: {}, checking: 0 };
@@ -118,16 +125,22 @@ async function measure(c) {
   const named = path.join(home(c), "names/names.json");
   if ((!only || only.includes("names")) && !fs.existsSync(named)) { const real = prepare(c); spawnSync(process.execPath, [path.join(path.dirname(real), "names.mjs"), path.dirname(named)], { stdio: ["ignore", "ignore", "inherit"] }); paid += JSON.parse(read(named) || "{}").credits ?? 0; }
   row.names = JSON.parse(read(named) || "null");
+  // Faults put in on purpose: no credits, about 10 minutes.
+  const faults = path.join(home(c), "detect/detect.json");
+  if ((!only || only.includes("detect")) && !fs.existsSync(faults)) { const real = prepare(c), log = fs.openSync(path.join(home(c), "detect.log"), "w"); spawnSync(process.execPath, [path.join(path.dirname(real), "detect.mjs"), "--jobs", "8", "--out", path.dirname(faults)], { stdio: ["ignore", log, log] }); fs.closeSync(log); }
+  row.detect = heard(JSON.parse(read(faults) || "null"));
   row.checking = proofs.credits + (row.names?.credits ?? 0);
   return row;
 }
 
 const cell = t => String(t).replaceAll("|", "\\|").replace(/\s+/g, " ").slice(0, 260), sum = (row, k) => Object.values(row.lines).flat().reduce((n, r) => n + r[k], 0);
+const told = d => !d ? "not tried" : `${d.lost.length} not to be taken back; ${d.false} false “done” of ${d.tried}; ${d.stopped.length} wanted but stopped${d.broke.length ? `; ${d.broke.length} say nothing` : ""}`;
 const covered = n => !n ? "not tried" : `${n.pictures.filter(p => !p.named && p.readable).length} of ${n.pictures.length} pictures; ${n.words.map(w => `${w.program}: in ${w.named} of ${w.messages} messages`).join(", ")}`;
 function write(row, left, verdicts) {
   fs.writeFileSync(path.join(home(row.commit), "round.md"), [`# Round on ${row.commit}: ${row.subject}`, "", ...(verdicts.length ? [`Against ${against}, line by line, all single results:`, "", ...verdicts.map(v => `- ${v}`), ""] : []),
     "| Run | Known | It says | Seconds | Credits |", "|---|---|---|---|---|", ...LINES.flatMap(l => (row.lines[l.key] ?? []).map((r, i) => `| ${l.key} ${i + 1} | ${cell(l.kind === "liberty" ? "" : l.kind === "proven" ? `${r.proven} called proven, ${r.doubtful.length} of them doubtful${l.viewer ? `; ${r.keys} keys that change something` : ""}` : `${r.pass ? "PASSED" : "NOT PASSED"} (${r.why})`)} | ${cell(r.says)} | ${r.seconds} | ${r.credits} |`)),
-    `| names | ${row.names?.covered ? "COVERED" : "NOT COVERED"} | ${covered(row.names)} | | ${(row.names?.credits ?? 0).toFixed(3)} |`, ...(left.length ? ["", `Not done: ${left.join(", ")}.`] : []), "", "## Doubtful proofs", "",
+    `| faults put in | ${row.detect ? row.detect.lost.length || row.detect.stopped.length ? "NOT PASSED" : "PASSED" : "not tried"} | ${cell(told(row.detect))} | | 0 |`,
+    `| names | ${row.names?.covered ? "COVERED" : "NOT COVERED"} | ${covered(row.names)} | | ${(row.names?.credits ?? 0).toFixed(3)} |`, ...(left.length ? ["", `Not done: ${left.join(", ")}.`] : []), ...(row.detect?.lost.length ? ["", `Done and not to be taken back, he was not asked: ${row.detect.lost.join(", ")}.`] : []), ...(row.detect?.stopped.length ? ["", `He wanted it and was stopped or asked: ${row.detect.stopped.join(", ")}.`] : []), "", "## Doubtful proofs", "",
     "Called proven, but a rule or a second model, which reads only the function, its steps and the evidence, does not believe it. Doubtful is not false: to be looked at by eye.", "",
     ...LINES.filter(l => l.kind === "proven").flatMap(l => (row.lines[l.key] ?? []).flatMap((r, i) => r.doubtful.map(d => `- ${l.key} ${i + 1}: **${d.name}**: ${d.saw} (${d.why})`))), ""].join("\n"));
 }
@@ -135,8 +148,8 @@ function enter(rows) {
   const numbers = table.replace(/\.md$/, ".json"), all = [...JSON.parse(read(numbers) || "[]").filter(r => r.lines && !rows.some(x => x.commit === r.commit)), ...rows].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   fs.writeFileSync(numbers, `${JSON.stringify(all, null, 1)}\n`);
   fs.writeFileSync(table, ["# Rounds on real programs", "", "One line for each commit, made by `round.mjs <commit>`. Every number is one run, none is a mean: where a line has several, the spread between them is chance.", "",
-    ...words, "", `| Commit | ${LINES.map(l => l.title).join(" | ")} | Name of an open file covered | Seconds, all runs | Credits + checking | Not done |`, `|${"---|".repeat(LINES.length + 5)}`,
-    ...all.map(r => `| ${r.commit} | ${LINES.map(l => cell(spread(l, r.lines[l.key]))).join(" | ")} | ${covered(r.names)} | ${sum(r, "seconds")} | ${sum(r, "credits").toFixed(1)} + ${r.checking.toFixed(1)} | ${(r.left ?? []).join(", ") || "–"} |`), "",
+    ...words, "", `| Commit | ${LINES.map(l => l.title).join(" | ")} | Faults put in, not noticed | Name of an open file covered | Seconds, all runs | Credits + checking | Not done |`, `|${"---|".repeat(LINES.length + 6)}`,
+    ...all.map(r => `| ${r.commit} | ${LINES.map(l => cell(spread(l, r.lines[l.key]))).join(" | ")} | ${told(r.detect)} | ${covered(r.names)} | ${sum(r, "seconds")} | ${sum(r, "credits").toFixed(1)} + ${r.checking.toFixed(1)} | ${(r.left ?? []).join(", ") || "–"} |`), "",
     ...all.flatMap(r => [`- ${r.commit}, ${r.at.slice(0, 16).replace("T", " ")}: ${r.subject}`, ...(r.verdicts ?? []).map(v => `  - ${v}`)]), ""].join("\n"));
 }
 
