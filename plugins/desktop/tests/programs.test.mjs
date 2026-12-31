@@ -106,6 +106,18 @@ test("a manual is of one real program: by its place, not by a file name alone; g
   assert.ok(data.startsWith("iVBOR") && fs.readdirSync(path.join(e.host.dataDir("pkm.desktop"), "icons")).length === 1);
 });
 
+test("no program was named: the bar has the icon of the one it works in, on one screen too", { skip, timeout: 60_000 }, async t => {
+  let go; const holds = new Promise(r => { go = r; }), e = await setup(t, [async () => { await holds; return "done"; }]), list = async () => { await e.host.call("pkm.desktop", "programs.find", { q: "" }, undefined, USER); };
+  await list(); await e.helper().request("sim.scene", { show: "programs", programs: [{ id: "Mail!App", name: "Mail", exe: "OUTLOOK.EXE" }] }); await e.host.call("pkm.desktop", "programs.fresh", {}, undefined, USER); await list();
+  const { taskId } = await e.start("Write a line");
+  await e.click("grant", "allow");
+  const shows = async () => { const s = await e.helper().request("sim.state"), i = await e.helper().request("sim.ink"); return { icon: s.overlay.panel?.icon, logo: i.panel?.ink.find(x => x?.is === "logo"), look: s.overlay.where?.look }; };
+  let last; for (const end = Date.now() + 8000; Date.now() < end && !(last = await shows()).logo;) await new Promise(r => setTimeout(r, 100));
+  go();
+  assert.deepEqual([last.icon, last.look, last.logo?.at], ["Mail!App", "Float", [26, 10, 20, 20]]);
+  await e.until(taskId, x => ["done", "failed", "stopped"].includes(x.state));
+});
+
 test("a portable program by its path or its folder: the one with windows and the folder's name; another place of a known one is asked, and its manual goes with it", { skip, timeout: 60_000 }, async t => {
   const e = await show(t), USER = { actor: "user:local", userAction: true }, call = (m, a = {}) => e.host.call("pkm.desktop", m, a, undefined, USER), find = async q => { const r = await call("programs.find", { q }); return { ...r, programs: r.programs.map(p => [p.name, p.inside ?? "", p.other ?? ""]) }; };
   await call("programs.find", { q: "" });

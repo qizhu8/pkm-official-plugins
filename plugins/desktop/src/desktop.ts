@@ -520,7 +520,8 @@ export class DesktopTask {
   private updatePanel() {
     if (this.final) { this.panelSender.close(); clearInterval(this.ticks); return; }
     if (this.record.startedAt === undefined) return;
-    this.panelSender.update(panel(this.record, this.panelPhase, this.lang, this.watch ?? undefined, this.workedMs, this.phaseAt));
+    const icon = this.icon();
+    this.panelSender.update({ ...panel(this.record, this.panelPhase, this.lang, this.watch ?? undefined, this.workedMs, this.phaseAt), ...(icon ? { icon } : {}) });
     // The time at the top goes on while the model thinks.
     if (!this.ticks) (this.ticks = setInterval(() => { if (this.record.state === "running") this.updatePanel(); }, 1000)).unref?.();
   }
@@ -558,6 +559,21 @@ export class DesktopTask {
   known: Promise<void> | null = null;
   /** By what Windows starts them: file name → its entry. */
   programs?: Record<string, string>;
+  /** By what Windows starts a program of which only the file name is known: for its icon (programs.ts). */
+  entryOf?: (exe: string) => Promise<string | null>;
+  private readonly entries = new Map<string, string | null>();
+  /** The icon of the program it works in now: the one in front when it is one of this task's, else the first of them. Looked up once; the bar gets it then. */
+  private icon(): string | undefined {
+    const front = this.frame?.foreground?.app?.toLowerCase(), its = this.record.apps?.map(a => a.toLowerCase()), exe = this.record.way === "browser" ? undefined : its?.length ? front && its.includes(front) ? front : its[0] : front;
+    if (!exe) return undefined;
+    if (this.record.appEntries?.[exe]) return this.record.appEntries[exe];
+    if (!this.entries.has(exe)) {
+      this.entries.set(exe, null);
+      void this.entryOf?.(exe).then(id => { if (id) { this.entries.set(exe, id); this.updatePanel(); } }, () => undefined);
+    }
+    return this.entries.get(exe) ?? undefined;
+  }
+
   /** Which programs are meant by the names of the limit (programs.ts); in words why not, when nobody could say. */
   which?: () => Promise<string | null>;
   /** A name in an action, as a program: `null` when there is none like it, with the nearest in words. */

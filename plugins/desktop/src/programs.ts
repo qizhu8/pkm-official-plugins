@@ -162,6 +162,13 @@ export class Programs {
     const want = low(q), near = all.filter(p => !p.never).map(p => ({ p, d: Math.min(...[p.name, ...(p.names ?? []), stem(p.exe)].map(n => typos(want, low(n).slice(0, want.length + 2), 9))) })).sort((a, b) => a.d - b.d).slice(0, 3).filter(x => x.d <= Math.max(3, want.length / 2));
     return { programs: near.map(x => x.p), more: 0, nearest: true };
   }
+  /** By what Windows starts the program of this file name: as its manual says, else the only one of the list, the open one first. */
+  async entry(app: string, link?: HelperLink): Promise<string | null> {
+    const key = idOf(app), m = (await manuals(this.host.ctx())).find(x => x.app === key), k = m && keptOf(m);
+    if (k?.id || k?.path) return k.id || k.path!;
+    const its = (await this.all(link)).filter(p => idOf(p.exe) === key && (p.id || p.path)), p = its.find(x => x.window !== undefined) ?? (its.length === 1 ? its[0] : null);
+    return p ? p.id || p.path : null;
+  }
   /** Kept on this computer: the dock stands there at once. Asked again after a month. */
   icon(id: string): Promise<string | null> {
     if (!id || id.length > 1000) return Promise.resolve(null);

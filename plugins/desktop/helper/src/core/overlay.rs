@@ -1626,9 +1626,9 @@ impl View {
         }
         let buttons = self.list_buttons();
         let first = width - 12;
-        let logo = self.panel.as_ref().and_then(|p| icons::get(&p.icon)).filter(|_| !floats);
+        let logo = self.panel.as_ref().and_then(|p| icons::get(&p.icon));
         let from = if logo.is_some() { 52 } else { 26 };
-        out.extend(logo.map(|icon| Ink::Logo { icon, rect: rect(26, (HEAD - 20) / 2, 20, 20) }));
+        out.extend(logo.map(|icon| Ink::Logo { icon, rect: rect(26, (if floats { HANDLE } else { HEAD } - 20) / 2, 20, 20) }));
         let stop = self.stop_text();
         if floats {
             // Only its handle: the rest is in the part that lets clicks through.
