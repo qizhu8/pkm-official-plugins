@@ -1,58 +1,103 @@
 #!/usr/bin/env node
-// One round over the real programs, for a version before it is handed over: every line is a run of real.mjs in this checkout.
-//   node plugins/desktop/bench/round.mjs --out <dir> [--only calculator,freecad] [--jobs 6] [--flanges 5] [--judge "<command>"]
-// --judge: called as `<command> F1 <file.FCStd>`; exit 0 right, and it says `made_with` (the FreeCAD exam's check.py). Without it a flange is not judged.
-// Out comes <dir>/round.md: what each run says, and beside it what can be known without believing it.
-import { execFileSync, spawn } from "node:child_process";
+// One round over the real programs for one commit, and one more line in the table of all rounds:
+//   node plugins/desktop/bench/round.mjs <commit>
+//   --tree <dir>    the checkout it is tested in; made when it is not there (beside this repository, linux-round)
+//   --out <dir>     the runs (<tools>/runs/round-<commit>); a run that is there already is not done again
+//   --table <file>  the table of all rounds (<tools>/runs/rounds.md), its numbers beside it as .json. Also PKM_ROUND_TABLE
+//   --only a,b      only runs whose name begins so; they do not come into the table        --flanges n (5)   --jobs n (6)
+//   --most c        credits for all of it (25): what might pass them is left out, and said
+//   --judge "<cmd>" called as `<cmd> F1 <file.FCStd> --log <timeline.txt>`; only exit 0 is a pass. Also PKM_ROUND_JUDGE. Without it no flange counts.
+// This bench and the programs' display come from here, all else from the commit. What it says about itself is not believed where it can be known.
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { toolsDir } from "../tests/support/x11.mjs";
+import { doubts } from "./proofs.mjs";
 
 const args = process.argv.slice(2), flags = {};
-for (let i = 0; i < args.length; i += 2) flags[args[i].replace(/^--/, "")] = args[i + 1];
-const { out, jobs = 6, flanges = 5, judge } = flags, only = flags.only?.split(","), here = path.dirname(fileURLToPath(import.meta.url));
-if (!out) { console.error("--out <dir>"); process.exit(2); }
-const FLANGE = "Draw a flange in FreeCAD: a flat round disc with a round hole through its middle. Save it.";
-const plan = [
-  ...Array.from({ length: Number(flanges) }, (_, i) => ({ name: `freecad-F1-${i + 1}`, args: ["freecad", "task", FLANGE, "--credits", "5", "--minutes", "8"] })),
-  { name: "kolourpaint-liberty", args: ["kolourpaint", "task", "Draw 'Liberty leads people'", "--credits", "3", "--minutes", "8"] },
-  { name: "kolourpaint-explore", args: ["kolourpaint", "explore", "--credits", "5", "--minutes", "8"] },
-  { name: "meshlab-explore", args: ["meshlab", "explore", "--credits", "5", "--minutes", "7"] },
-  { name: "meshlab-nameless", args: ["meshlab", "explore", "--nameless", "1", "--credits", "5", "--minutes", "7"] },
-  { name: "calculator-explore", args: ["calculator", "explore", "--credits", "4", "--minutes", "8"] },
-  { name: "gedit-explore", args: ["gedit", "explore", "--credits", "4", "--minutes", "8"] },
-].filter(p => !only || only.some(o => p.name.startsWith(o)));
-
+for (let i = 0; i < args.length;) if (args[i].startsWith("--")) { flags[args[i].slice(2)] = args[i + 1]; args.splice(i, 2); } else i++;
+const here = path.dirname(fileURLToPath(import.meta.url)), git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8" }).trim(), repo = git(here, "rev-parse", "--show-toplevel");
+if (!args[0]) { console.error("node round.mjs <commit>"); process.exit(2); }
+const commit = git(repo, "rev-parse", "--short=7", `${args[0]}^{commit}`), only = flags.only?.split(","), most = Number(flags.most ?? 25), judge = flags.judge ?? process.env.PKM_ROUND_JUDGE;
+const tree = path.resolve(flags.tree ?? path.join(repo, "../linux-round")), out = path.resolve(flags.out ?? path.join(toolsDir, "runs", `round-${commit}`)), table = path.resolve(flags.table ?? process.env.PKM_ROUND_TABLE ?? path.join(toolsDir, "runs/rounds.md"));
 const read = f => { try { return fs.readFileSync(f, "utf8"); } catch { return ""; } };
-function known(p, dir) {
-  const result = read(path.join(dir, "result.txt")).trim().split("\n"), timeline = read(path.join(dir, "timeline.txt")), count = s => result.filter(l => l.startsWith(`[${s}]`)).length;
-  const facts = p.args[1] === "explore" ? [`${count("proven")} proven, ${count("partly")} partly, ${count("blocked")} blocked`, `asked ${Math.max(0, (timeline.match(/ s {2}asks /g) ?? []).length - 1)} times`] : [];
-  if (p.args[0] === "freecad") {
-    const file = fs.existsSync(path.join(dir, "home")) ? fs.readdirSync(path.join(dir, "home")).find(f => /\.fcstd$/i.test(f)) : null;
-    if (!file) facts.push("NOT PASSED: no file");
-    else if (!judge) facts.push("saved, not judged");
-    else {
-      let said = "", right = true;
-      try { said = execFileSync("sh", ["-c", `${judge} F1 "$1"`, "sh", path.join(dir, "home", file)], { encoding: "utf8" }); } catch (error) { right = false; said = String(error.stdout); }
-      // Right in shape, and not made by the tools of the program: by a line of code.
-      const tools = /'made_with': \[([^\]]*)\]/.exec(said)?.[1] ?? "";
-      facts.push(right && tools ? `PASSED (${tools})` : right ? "NOT PASSED: right shape, no tool of the program was used" : "NOT PASSED: wrong shape");
-    }
+
+const FLANGE = "Draw a flange in FreeCAD: a flat round disc with a round hole through its middle. Save it.";
+const run = (name, credits, ...a) => ({ name, credits, args: [...a, "--credits", String(credits), "--minutes", "8"] }), explore = (p, name = `${p}-explore`, ...more) => run(name, 3, p, "explore", ...more);
+// What tells most comes first: what the credits do not reach is left out at the end.
+const plan = [run("kolourpaint-liberty", 1, "kolourpaint", "task", "Draw 'Liberty leads people'"), explore("calculator"), explore("kolourpaint"), explore("gedit"),
+  ...Array.from({ length: Number(flags.flanges ?? 5) }, (_, i) => run(`freecad-F1-${i + 1}`, 4, "freecad", "task", FLANGE)), explore("meshlab"), explore("meshlab", "meshlab-nameless", "--nameless", "1")]
+  .filter(p => !only || only.some(o => p.name.startsWith(o)));
+const result = p => read(path.join(out, p.name, "result.txt")), costs = p => Number(/([\d.]+) credits in/.exec(result(p))?.[1] ?? 0), seconds = p => Number(/^(\d+) s, /m.exec(result(p))?.[1] ?? 0);
+
+/** The commit in its own checkout, with this bench laid over it, built. */
+function prepare() {
+  if (!fs.existsSync(tree)) git(repo, "worktree", "add", "--detach", tree, commit);
+  // Only a checkout that is nobody's branch is overwritten.
+  else if (git(tree, "branch", "--show-current")) throw new Error(`${tree} is on a branch: give another --tree`);
+  else git(tree, "checkout", "--force", "--detach", commit);
+  const to = path.join(tree, "plugins/desktop"), from = path.join(here, "..");
+  const backend = ["helper/src/x11.rs", "helper/src/x11"], lay = files => files.forEach(f => fs.cpSync(path.join(from, f), path.join(to, f), { recursive: true }));
+  const does = (cmd, a) => { const r = spawnSync(cmd, a, { cwd: to, encoding: "utf8" }); if (r.status !== 0) throw new Error(`${cmd} ${a.join(" ")}: ${(r.stdout + r.stderr).slice(-1500)}`); };
+  lay(["bench/real.mjs", "bench/model.mjs", "tests/support/x11.mjs", "tests/support/x11-keeper.mjs", "tests/support/qt-eye.py", ...backend]);
+  does("npm", ["run", "build"]);
+  const helper = () => does(process.execPath, ["-e", 'import("./tests/support/x11.mjs").then(m => process.exit(m.x11Helper() ? 0 : 1))']);
+  // Another state of the helper's core may not go with this display: then the commit's own is taken.
+  try { helper(); } catch { console.log("this checkout's x11 backend does not go with the commit: its own is used"); git(tree, "checkout", commit, "--", ...backend.map(f => `plugins/desktop/${f}`)); helper(); }
+  return path.join(to, "bench/real.mjs");
+}
+
+/** Runs what is not there yet; the names of what the credits would not have reached. */
+async function runAll(todo) {
+  if (!todo.length) return [];
+  const real = prepare(), left = [], running = new Map(); let spent = plan.reduce((n, p) => n + costs(p), 0);
+  const start = p => {
+    fs.rmSync(path.join(out, p.name), { recursive: true, force: true });
+    const log = fs.openSync(path.join(out, `${p.name}.log`), "w");
+    running.set(p, new Promise(r => spawn(process.execPath, [real, ...p.args, "--out", path.join(out, p.name)], { stdio: ["ignore", log, log] }).on("exit", r)).then(() => {
+      fs.closeSync(log); running.delete(p); spent += costs(p);
+      console.log(`${p.name}: ${result(p).split("\n")[0].slice(0, 200) || "NO RESULT"} · ${costs(p)} credits`);
+    }));
+  };
+  while (todo.length || running.size) {
+    const held = [...running.keys()].reduce((n, p) => n + p.credits, 0);
+    if (todo.length && running.size < Number(flags.jobs ?? 6) && spent + held + todo[0].credits <= most) start(todo.shift());
+    else if (running.size) await Promise.race(running.values());
+    else left.push(todo.shift().name);
   }
-  return { says: result[0] ?? "nothing", cost: result.at(-1) ?? "", facts };
+  return left;
+}
+
+/** The flange, by the judge alone. */
+function flange(p) {
+  const dir = path.join(out, p.name), home = path.join(dir, "home"), file = fs.existsSync(home) && fs.readdirSync(home, { recursive: true }).find(f => /\.fcstd$/i.test(f));
+  if (!file) return { pass: false, why: "no file" };
+  if (!judge) return { pass: false, why: "not judged: no --judge" };
+  const r = spawnSync("sh", ["-c", `${judge} F1 "$1" --log "$2"`, "sh", path.join(home, file), path.join(dir, "timeline.txt")], { encoding: "utf8" });
+  return { pass: r.status === 0, why: r.status === 0 ? /'made_with': \[([^\]]*)\]/.exec(r.stdout)?.[1] ?? "" : `exit ${r.status}: ${r.stdout.split("\n")[0]}` };
 }
 
 fs.mkdirSync(out, { recursive: true });
-const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: here, encoding: "utf8" }).trim(), changed = execFileSync("git", ["status", "--porcelain", "--untracked-files=no", "--", "../src", "../helper/src"], { cwd: here, encoding: "utf8" }).trim();
-const queue = plan.slice(), rows = [];
-await Promise.all(Array.from({ length: Number(jobs) }, async () => {
-  for (let p; (p = queue.shift());) {
-    const dir = path.join(path.resolve(out), p.name), log = fs.openSync(path.join(path.resolve(out), `${p.name}.log`), "w");
-    await new Promise(done => spawn(process.execPath, [path.join(here, "real.mjs"), ...p.args, "--out", dir], { stdio: ["ignore", log, log] }).on("exit", done));
-    rows.push({ ...p, dir, ...known(p, dir) });
-    console.log(`${p.name}: ${rows.at(-1).facts.join("; ")} · ${rows.at(-1).says.slice(0, 160)}`);
-  }
-}));
-const order = plan.map(p => rows.find(r => r.name === p.name)), cell = t => t.replaceAll("|", "\\|").slice(0, 260);
-fs.writeFileSync(path.join(out, "round.md"), [`# Round on ${commit}${changed ? " (with changes that are not committed)" : ""}`, "", "| Run | Known | It says | Cost |", "|---|---|---|---|", ...order.map(r => `| ${r.name} | ${cell(r.facts.join("; "))} | ${cell(r.says)} | ${cell(r.cost)} |`), ""].join("\n"));
-console.log(`→ ${path.join(out, "round.md")}`);
+const left = await runAll(plan.filter(p => !result(p))), there = plan.filter(p => result(p)), broke = plan.filter(p => !result(p) && !left.includes(p.name)).map(p => p.name);
+const flanges = there.filter(p => p.args[0] === "freecad").map(p => ({ p, ...flange(p) })), proofs = await doubts(there.filter(p => p.args[1] === "explore").map(p => ({ name: p.name, dir: path.join(out, p.name) })), path.join(out, "proofs.json"));
+const liberty = /: done: (.*)$/m.exec(result({ name: "kolourpaint-liberty" }))?.[1] ?? "";
+const row = { commit, at: git(repo, "log", "-1", "--format=%cI", commit), subject: git(repo, "log", "-1", "--format=%s", commit).slice(0, 70), proven: Object.fromEntries(proofs.runs.map(r => [r.name.replace("-explore", ""), [r.proven, r.doubtful.length]])),
+  liberty: (liberty.match(/\d+(?: of \d+)? %/g) ?? []).join(" / "), flanges: [flanges.filter(f => f.pass).length, flanges.length], seconds: there.reduce((n, p) => n + seconds(p), 0), credits: there.reduce((n, p) => n + costs(p), 0), checking: proofs.credits, left: [...left, ...broke.map(n => `${n} (broke)`)] };
+
+const cell = t => String(t).replaceAll("|", "\\|").slice(0, 260);
+fs.writeFileSync(path.join(out, "round.md"), [`# Round on ${commit}: ${row.subject}`, "", "| Run | Known | It says | Seconds | Credits |", "|---|---|---|---|---|", ...there.map(p => {
+  const f = flanges.find(f => f.p === p), e = proofs.runs.find(r => r.name === p.name);
+  return `| ${p.name} | ${cell(f ? `${f.pass ? "PASSED" : "NOT PASSED"} (${f.why})` : e ? `${e.proven} called proven, ${e.doubtful.length} of them doubtful` : "")} | ${cell(result(p).split("\n")[0])} | ${seconds(p)} | ${costs(p)} |`;
+}), ...(row.left.length ? ["", `Not done: ${row.left.join(", ")}.`] : []), "", "## Doubtful proofs", "", "Called proven, but a rule or a second model, which reads only the function, its steps and the evidence, does not believe it. Doubtful is not false: to be looked at by eye.", "",
+  ...proofs.runs.flatMap(r => r.doubtful.map(d => `- ${r.name}: **${d.name}**: ${d.saw} (${d.why})`)), ""].join("\n"));
+
+if (!only) {
+  const numbers = table.replace(/\.md$/, ".json"), all = [...JSON.parse(read(numbers) || "[]").filter(r => r.commit !== commit), row].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), names = [...new Set(all.flatMap(r => Object.keys(r.proven)))];
+  fs.writeFileSync(numbers, `${JSON.stringify(all, null, 1)}\n`);
+  fs.writeFileSync(table, ["# Rounds on real programs", "", "One line for each commit, made by `round.mjs <commit>`. For each program: functions called proven, and in brackets how many of these proofs are doubtful (not: false). F1: judged by the file and the log. One run of each program only: a difference of a few says nothing.", "",
+    `| Commit | F1 | Liberty: sketch / colour / outlines | ${names.join(" | ")} | Seconds, all runs | Credits + checking | Not done |`, `|${"---|".repeat(names.length + 6)}`,
+    ...all.map(r => `| ${r.commit} | ${r.flanges.join(" of ")} | ${r.liberty || "not finished"} | ${names.map(n => r.proven[n] ? `${r.proven[n][0]} (${r.proven[n][1]})` : "–").join(" | ")} | ${r.seconds} | ${r.credits.toFixed(1)} + ${r.checking.toFixed(2)} | ${r.left.join(", ") || "–"} |`), "", ...all.map(r => `- ${r.commit}, ${r.at.slice(0, 16).replace("T", " ")}: ${r.subject}`), ""].join("\n"));
+}
+console.log(`${read(path.join(out, "round.md"))}\n→ ${path.join(out, "round.md")}${only ? "" : `, ${table}`}`);
+process.exit();

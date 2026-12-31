@@ -250,6 +250,18 @@ impl Bus {
     }
 
     /// The showing elements of a window, each after its parent. `by`: so far its places are from those on the screen.
+    /// LibreOffice counts its menu bar only after the pointer moved over it: until then both bars it tells stand at one place, and all below is told too high.
+    pub fn too_high(&self, root: &Acc) -> bool {
+        let mut level: Vec<Acc> = vec![root.clone()];
+        let mut bars: Vec<i32> = Vec::new();
+        for _ in 0..6 {
+            let kids = self.all(&level.iter().map(|a| Ask(&a.at, ACCESSIBLE, "GetChildren", Body::Nothing)).collect::<Vec<_>>());
+            let next: Vec<_> = kids.iter().flat_map(|m| refs(m.as_ref())).take(40).map(|r| (r, None, 0)).collect();
+            level = self.level(next, true).into_iter().filter(|a| a.is(state::SHOWING)).collect();
+            bars.extend(level.iter().filter(|a| a.role == role::MENU_BAR).map(|a| a.rect.y));
+        }
+        bars.len() == 2 && bars[0] == bars[1]
+    }
     fn read(&self, root: &Acc, what: What, by: Point) -> Vec<Acc> {
         let until = Instant::now() + WINDOW;
         let shift = |mut a: Acc| { a.rect.x += by.x; a.rect.y += by.y; a };
@@ -285,6 +297,10 @@ impl Bus {
                 }
                 let menu = matches!(a.role, role::MENU | role::POPUP_MENU);
                 let a = shift(a);
+                // LibreOffice tells its menu bar twice; the second one, without height, cannot be seen.
+                if a.role == role::MENU_BAR && a.rect.height == 0 {
+                    continue;
+                }
                 let above = clip[a.parent.unwrap_or(0)];
                 let seen = a.rect.width > 0 && a.rect.height > 0;
                 // Scrolled away: many programs still say that it shows.
@@ -419,7 +435,19 @@ impl Bus {
     pub fn texts(&self, root: &Acc, by: Point) -> Vec<crate::core::Text> {
         let all = self.read(root, What::All, by);
         (0..all.len()).filter(|i| matches!(word(&all, *i), "edit" | "document") && all[*i].role != role::PASSWORD).take(60)
-            .map(|i| crate::core::Text { role: word(&all, i).into(), name: all[i].name.clone(), rect: Rect { x: all[i].rect.x + by.x, y: all[i].rect.y + by.y, ..all[i].rect }, text: self.whole_text(&all[i]), look: None, fixed: Some(!all[i].is(state::EDITABLE)) }).collect()
+            .map(|i| crate::core::Text { role: word(&all, i).into(), name: all[i].name.clone(), rect: Rect { x: all[i].rect.x + by.x, y: all[i].rect.y + by.y, ..all[i].rect }, text: self.whole_text(&all[i]).or_else(|| self.paragraphs(&all, i)), look: None, fixed: Some(!all[i].is(state::EDITABLE)) }).collect()
+    }
+    /// A document whose text is told by its paragraphs only (LibreOffice): those that are shown.
+    fn paragraphs(&self, all: &[Acc], doc: usize) -> Option<String> {
+        let inside = |mut i: usize| loop {
+            match all[i].parent {
+                Some(p) if p == doc => return true,
+                Some(p) => i = p,
+                None => return false,
+            }
+        };
+        let lines: Vec<String> = (0..all.len()).filter(|&i| matches!(all[i].role, 73 | 83) && inside(i)).filter_map(|i| self.whole_text(&all[i])).collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
     }
     /// The largest text piece by piece, each with how its letters look. Paragraphs are elements of their own there.
     pub fn runs(&self, root: &Acc, by: Point) -> Option<Vec<crate::core::Run>> {
@@ -553,6 +581,8 @@ fn word(all: &[Acc], i: usize) -> &'static str {
         91 => "tree item",
         role::TABLE => "table",
         56 if matches!(parent, role::TREE | role::TREE_TABLE) => "tree item",
+        // A list that opened at a combo box has a window of its own and is told as a table.
+        56 | 90 if std::iter::successors(a.parent, |p| all[*p].parent).any(|p| matches!(all[p].role, 69 | 23) && all[p].name.is_empty()) => "list item",
         56 | 90 => "data item",
         10 | 47 | 57 | 58 => "header item",
         71 => "header",

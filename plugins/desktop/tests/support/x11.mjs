@@ -26,17 +26,21 @@ const tools = {
   elements: first(["/usr/libexec/at-spi-bus-launcher", "/usr/lib/at-spi2-core/at-spi-bus-launcher"]),
 };
 
-// Of the same distribution: `apt-cache depends --recurse … kolourpaint`, unpacked into kde/, and meshlab/ in the same way. FreeCAD: its official AppImage, unpacked.
-const kde = path.join(toolsDir, "kde/usr"), meshlab = path.join(toolsDir, "meshlab/usr"), freecad = real(path.join(toolsDir, "freecad"));
+// Of the same distribution: `apt-cache depends --recurse … kolourpaint`, unpacked into kde/, and meshlab/ and gimp/ in the same way. FreeCAD: its official AppImage, unpacked.
+const kde = path.join(toolsDir, "kde/usr"), gimp = path.join(toolsDir, "gimp"), gimpLib = path.join(gimp, "usr/lib/x86_64-linux-gnu"), meshlab = path.join(toolsDir, "meshlab/usr"), freecad = real(path.join(toolsDir, "freecad")), office = path.join(toolsDir, "libreoffice/opt/libreoffice25.8/program");
 /** What runs there. `exe`: as the plugin would know it on Windows; `at`: the file that must be there; `env`: only for it; `home`: files it finds in
  * its home; `large`: the class of its windows that fill the screen. */
 export const PROGRAMS = {
   calculator: { exe: "gnome-calculator.exe", name: "Calculator", at: "/usr/bin/gnome-calculator", run: ["/usr/bin/gnome-calculator"] },
   gedit: { exe: "gedit.exe", name: "Text Editor", at: "/usr/bin/gedit", run: ["/usr/bin/gedit"], opens: ["txt", "md"] },
-  // An editor that formats: styles, lists, tables, links. No start picture and no question about an earlier crash.
-  writer: { exe: "soffice.bin.exe", name: "LibreOffice Writer", at: "/usr/bin/lowriter", run: ["/usr/bin/soffice", "--writer", "--norestore", "--nologo", "--nofirststartwizard"], opens: ["odt", "docx"], version: "6.4.7", large: "libreoffice*", env: { SAL_USE_VCLPLUGIN: "gtk3" } },
   kolourpaint: { exe: "kolourpaint.exe", name: "KolourPaint", at: path.join(kde, "bin/kolourpaint"), run: [path.join(kde, "bin/kolourpaint")], opens: ["png", "jpg", "bmp"], version: "19.12.3",
     env: { LD_LIBRARY_PATH: path.join(kde, "lib/x86_64-linux-gnu"), QT_PLUGIN_PATH: path.join(kde, "lib/x86_64-linux-gnu/qt5/plugins"), XDG_DATA_DIRS: `${kde}/share:/usr/share`, XDG_CONFIG_DIRS: path.join(toolsDir, "kde/etc/xdg") } },
+  // The official build (the one of this distribution draws no menu bar). As on Windows, swriter.exe starts soffice.bin, whose windows these are.
+  writer: { exe: "swriter.exe", name: "LibreOffice Writer", at: path.join(office, "soffice.bin"), run: [path.join(office, "soffice"), "--writer", "--norestore", "--nologo"], shows: "soffice.bin", opens: ["odt", "docx", "rtf"], version: "25.8.7",
+    env: { SAL_USE_VCLPLUGIN: "gtk3" } },
+  gimp: { exe: "gimp-2.10.exe", name: "GIMP", at: path.join(gimp, "usr/bin/gimp-2.10"), run: [path.join(gimp, "usr/bin/gimp-2.10"), "--no-splash"], opens: ["xcf"], version: "2.10.18", large: "Gimp*",
+    env: { LD_LIBRARY_PATH: [path.join(gimp, "usr/lib"), gimpLib, path.join(gimpLib, "blas"), path.join(gimpLib, "lapack")].join(":"), GIMP2_DATADIR: path.join(gimp, "usr/share/gimp/2.0"), GIMP2_SYSCONFDIR: path.join(gimp, "etc/gimp/2.0"), GIMP2_PLUGINDIR: path.join(gimp, "usr/lib/gimp/2.0"), GTK_MODULES: "gail:atk-bridge", GTK_PATH: path.join(gimpLib, "gtk-2.0"),
+      BABL_PATH: path.join(gimpLib, "babl-0.1"), GEGL_PATH: path.join(gimpLib, "gegl-0.4"), XDG_DATA_DIRS: `${gimp}/usr/share:/usr/share` } },
   // A viewer: a 3D view that is drawn, and a bar of icons. samples/flange.stl is a part of our own.
   meshlab: { exe: "meshlab.exe", name: "MeshLab", at: path.join(meshlab, "bin/meshlab"), run: [path.join(meshlab, "bin/meshlab"), "flange.stl"], opens: ["stl", "obj", "ply"], version: "2020.03", large: "[mM]esh[lL]ab*",
     env: { LD_LIBRARY_PATH: `${meshlab}/lib/x86_64-linux-gnu:${meshlab}/lib/x86_64-linux-gnu/meshlab:${meshlab}/lib/meshlab`, QT_PLUGIN_PATH: `${meshlab}/lib/x86_64-linux-gnu/qt5/plugins` }, home: { "flange.stl": path.join(toolsDir, "samples/flange.stl") } },

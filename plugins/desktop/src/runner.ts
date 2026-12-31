@@ -147,7 +147,7 @@ Call exactly one tool each turn:
 - ask_user: only the user knows or decides it. seen: the one value on the screen it is about.
 - handoff: only the user can do it: sign-in, password, code, captcha, admin prompt, a permission, or a step in a blocked app the task really needs. steps: exactly what to do.
 Start programs, files (whole path) and https addresses with the action open, whatever window is active; go to an open window with focus_app. Both bring the window to your screen by themselves: never drag it there. A blocked window in front (often PKM itself in VS Code) does not matter: do nothing in it.
-Use the program's buttons, menus and fields. Exact sizes and places are typed into the fields of its dialogs and property lists. Its console or macros are no shortcut: do not use them or ask for them unless the program has no other way at all; the user is then asked by itself.
+Use the program's buttons, menus and fields. Sizes are typed into fields; no console or macro unless nothing else does it, and never ask for one.
 Ask before you guess an account, a user name or a recipient. Never ask for, write or type a password or code. Never get around a block, an admin prompt or a refusal. Say in the intent when a step sends, posts, pays, deletes or installs: the user reviews those. Do not repeat a failed step unchanged. "Nothing was sent": it did not happen, do it when the screen is right. "May have been sent": never again; look whether it happened, and if you cannot tell, done check. The user may use the computer in between; that is no reason to end. Stop as soon as the goal is reached.`;
 
 const N = { type: "number" }, S = { type: "string" };
