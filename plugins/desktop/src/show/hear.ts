@@ -96,12 +96,12 @@ export const listenAt = (ctx: PluginContext, o: Offer) => apart.runInAsyncScope(
 /** He is about to talk: the first sentence need not wait for the models. An older Voice does not know it. */
 export const warm = (ctx: PluginContext) => void ctx.call("pkm.speech", "warm", {}, { deadlineMs: 8000 }).catch(() => undefined);
 
-export interface Tested { state: "starting" | "says" | "over"; say: string; level: number; words: string; device: string; /** The computer that listens, when it is another one. */ on?: string; verdict?: { ok: boolean; text: string; broken?: string }; /** This Voice has no test. */ none?: true }
+export interface Tested { state: "starting" | "says" | "over"; say: string; level: number; words: string; device: string; /** Those he can choose from. */ all: string[]; /** Seconds until he may talk. */ wait?: number; /** The computer that listens, when it is another one. */ on?: string; verdict?: { ok: boolean; text: string; broken?: string }; /** This Voice has no test. */ none?: true }
 /** The test before he talks: the very microphone and the very way that are used afterwards. Its sound is not kept. */
 export class Test {
-  readonly is: Tested = { state: "starting", say: "", level: 0, words: "", device: "" };
+  readonly is: Tested = { state: "starting", say: "", level: 0, words: "", device: "", all: [] };
   private duplex: ReturnType<PluginContext["callDuplex"]> | null = null;
-  constructor(private readonly ctx: PluginContext, private readonly zh: boolean, private readonly microphone: Microphone & { device(): string }, private readonly changed: () => void) {}
+  constructor(private readonly ctx: PluginContext, private readonly zh: boolean, private readonly microphone: Microphone & { device(): string; all(): string[] }, /** `often`: only its loudness, ten times a second. */ private readonly changed: (often?: boolean) => void) {}
   async run(): Promise<Tested> {
     const both = (t: unknown) => typeof t === "string" ? t : (t as Both | undefined)?.[this.zh ? "zh-hans" : "en"] ?? "", { is } = this, voiced = new Voiced();
     try {
@@ -111,8 +111,8 @@ export class Test {
         for await (const chunk of d.output as AsyncIterable<Uint8Array>) {
           rest += Buffer.from(chunk).toString("utf8"); const lines = rest.split("\n"); rest = lines.pop()!;
           for (const l of lines) if (l) {
-            const e = JSON.parse(l) as { ev: string; text?: unknown; at?: string; name?: string; ok?: boolean; broken?: string };
-            if (e.ev === "say") { is.say = both(e.text); is.state = "says"; } else if (e.ev === "where") { if (e.at === "server" && e.name) is.on = e.name; } else if (e.ev === "partial") is.words = both(e.text);
+            const e = JSON.parse(l) as { ev: string; text?: unknown; at?: string; name?: string; ms?: number; ok?: boolean; broken?: string };
+            if (e.ev === "say") { is.say = both(e.text); is.state = "says"; } else if (e.ev === "where") { if (e.at === "server" && e.name) is.on = e.name; } else if (e.ev === "preparing") is.wait = Math.ceil((Number(e.ms) || 0) / 1000); else if (e.ev === "prepared") delete is.wait; else if (e.ev === "partial") { delete is.wait; is.words = both(e.text); }
             else if (e.ev === "verdict") { is.verdict = { ok: e.ok === true, text: both(e.text), ...(e.broken ? { broken: e.broken } : {}) }; return; }
             this.changed();
           }
@@ -120,8 +120,8 @@ export class Test {
         await (d.output as { result?: Promise<unknown> }).result;
       })();
       reading.catch(() => undefined);
-      const said = await this.microphone.open(pcm => { voiced.add(pcm, Date.now()); is.level = voiced.level; void d.write(new Uint8Array(pcm)).catch(() => undefined); this.changed(); }).catch(e => String((e as Error).message));
-      is.device = this.microphone.device();
+      const said = await this.microphone.open(pcm => { voiced.add(pcm, Date.now()); is.level = voiced.level; void d.write(new Uint8Array(pcm)).catch(() => undefined); this.changed(true); }).catch(e => String((e as Error).message));
+      is.device = this.microphone.device(); is.all = this.microphone.all(); this.changed();
       if (said !== "on") is.verdict = { ok: false, broken: "microphone", text: said }; else await reading;
     } catch (error) {
       const e = error as { code?: string; message?: string };
@@ -167,6 +167,7 @@ export class Talk {
   /** Nobody listens here, but another computer of his would. */ offer: Offer | null = null;
   place: Place | null = null;
   /** No sound comes from the microphone: why, for the bar. */ silent: Both | null = null;
+  /** The models of the other computer load: so many ms more, then he may talk. */ preparing: number | null = null;
   readonly voiced = new Voiced();
   private begun = 0;
   private pieces = 0;
@@ -176,6 +177,7 @@ export class Talk {
   private reading: Promise<void> = Promise.resolve();
   /** All is understood that was said. */
   done: Promise<void> = Promise.resolve();
+  /** The microphone itself is closed: another one may be opened. */ closed: Promise<void> = Promise.resolve();
   constructor(private readonly ctx: PluginContext, private readonly microphone: Microphone, private readonly on: { heard(h: Heard): void; changed(): void; deaf(why: Deaf): void }) {}
 
   async start(): Promise<void> {
@@ -208,11 +210,12 @@ export class Talk {
     this.voiced.add(pcm, this.begun + this.pieces++ * PIECE_MS);
     void this.asr?.write(new Uint8Array(pcm)).catch(() => undefined);
   }
-  private event(e: { ev: string; at?: string; name?: string; text?: string; audioMs?: number; pauseMs?: number; asrMs?: number; heard?: string; fixed?: unknown }) {
+  private event(e: { ev: string; ms?: number; at?: string; name?: string; text?: string; audioMs?: number; pauseMs?: number; asrMs?: number; heard?: string; fixed?: unknown }) {
     if (e.ev === "gone") return this.ended === null ? this.fail("failed") : undefined;
     if (e.ev === "where") { this.place = e.at === "here" && !e.name ? null : e as unknown as Place; this.on.changed(); return; }
+    if (e.ev === "preparing" || e.ev === "prepared") { this.preparing = e.ev === "prepared" ? null : Number(e.ms) || null; this.on.changed(); return; }
     if (e.ev === "silent") { this.silent = e.text as unknown as Both; this.on.changed(); return; }
-    this.silent = null;
+    this.silent = null; this.preparing = null;
     if (e.ev === "partial") { this.words = String(e.text ?? ""); this.on.changed(); return; }
     if (e.ev !== "final") return;
     this.words = "";
@@ -233,8 +236,9 @@ export class Talk {
     this.ended = at;
     this.state = "over";
     this.words = "";
+    this.closed = this.microphone.close().catch(() => undefined);
     this.done = (async () => {
-      await this.microphone.close().catch(() => undefined);
+      await this.closed;
       this.asr?.end();
       await Promise.race([this.reading, new Promise(r => setTimeout(r, LAST_MS).unref?.())]);
       (this.asr?.output as { cancel?: () => void } | undefined)?.cancel?.();

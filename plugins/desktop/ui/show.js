@@ -52,17 +52,24 @@
   const begins = use => async () => { only = false; voice = await rec("talk", use ? { use } : {}); if (voice.offer) return; if (voice.test) await rec("mic.test", { lang: lang() }); else await start(true)(); };
   const cancel = () => small("close", "dc.show.cancel", () => { chosen = windows = wants = voice = null; clearTimeout(starts); starts = null; if (state.test) void rec("mic.tested"); });
   /** Is he heard? The level moves, his words come, then one line says it or what is wrong. */
+  const again = () => rec("mic.test", { lang: lang() });
+  /** Only when there are several. */
+  function which(x) {
+    if (!(x.all?.length > 1)) return null;
+    const s = el("select", { className: "pkm-input" }, ...x.all.map(n => el("option", { value: n, textContent: n, selected: n === x.device })));
+    s.setAttribute("aria-label", t("dc.show.mic.which")); s.onchange = () => during(null, () => rec("mic.test", { lang: lang(), name: s.value }));
+    return s;
+  }
   function trying(x) {
     const v = x.verdict, on = [x.device, x.on].filter(Boolean).join(" → ");
     if (!v && !x.none) {
       const level = el("meter", { min: 0, max: 1, value: Math.sqrt(x.level) }); level.setAttribute("aria-label", t("dc.show.level"));
-      return el("div", { className: "dc-row dc-mic" }, icon("mic"), Tip.set(el("strong", { textContent: x.words ? `“${x.words}”` : x.say ? t("dc.show.say", { text: x.say }) : t("dc.show.mic.starting"), dir: "auto", tabIndex: 0 }), on), level, button("dc.show.skip", only ? () => rec("mic.tested") : start(true)), cancel());
+      return el("div", { className: "dc-row dc-mic" }, icon("mic"), Tip.set(el("strong", { textContent: x.wait ? t("dc.show.wait", { n: x.wait }) : x.words ? `“${x.words}”` : x.say ? t("dc.show.say", { text: x.say }) : t("dc.show.mic.starting"), dir: "auto", tabIndex: 0 }), on), level, which(x), button("dc.show.skip", only ? () => rec("mic.tested") : start(true)), cancel());
     }
     if (v?.ok && !only || x.none) { starts ??= setTimeout(() => { starts = null; void during(null, start(true)); }, x.none ? 0 : 1200); }
     if (x.none) return el("div", { className: "dc-row" }, icon("mic"));
-    const again = () => rec("mic.test", { lang: lang() });
     return el("div", { className: "dc-row dc-mic" }, icon(v.ok ? "pass" : "error", v.ok ? "dc-ok" : "dc-bad"), Tip.set(el("strong", { textContent: v.text, dir: "auto", tabIndex: 0 }), on),
-      ...(v.ok ? only ? [button("dc.show.lesson.close", () => rec("mic.tested"))] : [] : [button("dc.show.mic.again", again, " primary"), ...(v.broken === "microphone" ? [button("dc.show.mic.settings", () => rec("mic.settings", { page: "sound" }))] : []), ...(only ? [] : [button("dc.show.mic.without", start(false))])]), cancel());
+      v.ok ? null : which(x), ...(v.ok ? only ? [button("dc.show.lesson.close", () => rec("mic.tested"))] : [] : [button("dc.show.mic.again", again, " primary"), ...(v.broken === "microphone" ? [button("dc.show.mic.settings", () => rec("mic.settings", { page: "sound" }))] : []), ...(only ? [] : [button("dc.show.mic.without", start(false))])]), cancel());
   }
   /** Asked each time, so that it is not forgotten; both begin at once. */
   function talk() {

@@ -271,6 +271,8 @@ PKM.i18n.register("en", {
   "dc.show.level": "How loud you are",
   "dc.show.say": "Say: “{text}”",
   "dc.show.mic.starting": "Getting ready to listen…",
+  "dc.show.wait": "Getting ready… {n} s, then talk",
+  "dc.show.mic.which": "Microphone",
   "dc.show.skip": "Skip",
   "dc.show.mic.again": "Try again",
   "dc.show.mic.settings": "Windows settings",

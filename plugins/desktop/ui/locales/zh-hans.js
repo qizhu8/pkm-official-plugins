@@ -271,6 +271,8 @@ PKM.i18n.register("zh-hans", {
   "dc.show.level": "你的音量",
   "dc.show.say": "请说：“{text}”",
   "dc.show.mic.starting": "正在准备听你说话…",
+  "dc.show.wait": "正在准备… {n} 秒后再说",
+  "dc.show.mic.which": "麦克风",
   "dc.show.skip": "跳过",
   "dc.show.mic.again": "再试一次",
   "dc.show.mic.settings": "Windows 设置",

@@ -113,12 +113,12 @@ fn stage(shared: &Arc<Shared>) -> Result<Box<dyn Stage>, String> {
     #[cfg(not(any(test, feature = "fake")))]
     Err("nothing can be shown here".into())
 }
-fn microphone(shared: &Arc<Shared>) -> Result<Box<dyn Mic>, String> {
+fn microphone(shared: &Arc<Shared>, wanted: &str) -> Result<Box<dyn Mic>, String> {
     #[cfg(windows)]
-    if shared.backend == "win" { return crate::win::mic::open(shared.clone()); }
+    if shared.backend == "win" { return crate::win::mic::open(shared.clone(), wanted); }
     let _ = shared;
     #[cfg(any(test, feature = "fake"))]
-    return Ok(Box::new(()));
+    return Ok(Box::new(if wanted.is_empty() { "Test microphone".to_string() } else { wanted.to_string() }));
     #[cfg(not(any(test, feature = "fake")))]
     Err("no-microphone".into())
 }
@@ -128,7 +128,13 @@ fn device() -> String {
     if cfg!(not(feature = "fake")) { return crate::win::mic::device(); }
     "Test microphone".into()
 }
-impl Mic for () { fn device(&self) -> String { "Test microphone".into() } }
+#[cfg(any(test, feature = "fake"))]
+impl Mic for String { fn device(&self) -> String { self.clone() } }
+fn devices() -> Vec<String> {
+    #[cfg(windows)]
+    if cfg!(not(feature = "fake")) { return crate::win::mic::all(); }
+    vec!["Test microphone".into(), "Headset".into()]
+}
 
 /// The fake desktop only notes it.
 #[cfg(any(test, feature = "fake"))]
@@ -193,14 +199,14 @@ pub fn handle(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String
         "pause" => { if p["on"] != false { shared.show.still.store(true, Ordering::SeqCst); *lock(&shared.show.mic) = None; } pause(shared, p["on"] != false); Ok(json!({})) }
         // One of two pages of Windows' own settings, by his click; nothing else.
         "settings" => { lock(&shared.desktop).start(if p["page"] == "sound" { "ms-settings:sound" } else { "ms-settings:privacy-microphone" }, None).map(|()| json!({})) }
-        "mic" if p["name"] == true => Ok(json!({ "device": device() })),
+        "mic" if p["name"] == true => Ok(json!({ "device": device(), "all": devices() })),
         "mic" => {
             // Off before a new one is on.
             *lock(&shared.show.mic) = None;
             if p["on"] == true {
                 // `test`: before he shows something, whether he is heard.
                 if p["test"] != true && !shared.show.on.load(Ordering::SeqCst) { return Err("nothing is recorded now".into()); }
-                let mic = microphone(shared)?;
+                let mic = microphone(shared, p["device"].as_str().unwrap_or(""))?;
                 let device = mic.device();
                 *lock(&shared.show.mic) = Some(mic);
                 return Ok(json!({ "on": true, "device": device }));
