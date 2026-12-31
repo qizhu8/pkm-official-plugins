@@ -351,10 +351,10 @@ impl Run<'_, '_> {
     }
 
     /// Before anything that changes what is in the window in front: it is PKM's page, or the user allows it.
-    fn keep_ok(&mut self) -> Result<(), Halt> {
+    fn keep_ok(&mut self, field: bool) -> Result<(), Halt> {
         // A console has its own question (console_ok), and is no page.
         if self.desktop.focused().and_then(|e| super::console::is(&e, None)).is_some() { return Ok(()) }
-        let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).refuses(&mut *self.desktop);
+        let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).refuses(&mut *self.desktop, field);
         why.map_or(Ok(()), |w| Err(Halt::Outside(w)))
     }
 
@@ -364,7 +364,7 @@ impl Run<'_, '_> {
         let why = self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).overwrites(&*self.desktop, Some(&e.name));
         if let Some(w) = why { return Err(Halt::Outside(w)) }
         self.drop_ok(Some(&e.name))?;
-        if super::his::changes(e) { self.keep_ok() } else { Ok(()) }
+        if super::his::changes(e) { self.keep_ok(false) } else { Ok(()) }
     }
 
     /// Before “Don't save”: text of his that was never saved is not thrown away.
@@ -660,7 +660,7 @@ impl Run<'_, '_> {
                 if let Some(name) = there.as_ref().filter(|_| text.is_some() && !self.ctx.consoles.iter().any(|a| a.eq_ignore_ascii_case(&app))).and_then(|e| super::console::is(e, None)) {
                     return Err(Halt::Outside(format!("CONSOLE: {app}: {name}")));
                 }
-                if text.is_some() { self.keep_ok()?; } else { self.press_ok(there.as_ref())?; }
+                if text.is_some() { self.keep_ok(there.as_ref().is_some_and(super::his::field))?; } else { self.press_ok(there.as_ref())?; }
                 self.sent = true;
                 let is = self.desktop.by_name(p, text);
                 (self.ctx.on_target)(None);
@@ -712,7 +712,7 @@ impl Run<'_, '_> {
                 self.front_ok()?;
                 let mut seen = self.keyboard_ok(true)?;
                 self.console_ok()?;
-                self.keep_ok()?;
+                { let field = self.desktop.focused().is_some_and(|e| super::his::field(&e)); self.keep_ok(field)?; }
                 let text = a["text"].as_str().unwrap_or("");
                 let was = self.desktop.field_text();
                 let exact = a["exact"] == true;
@@ -760,7 +760,7 @@ impl Run<'_, '_> {
                 if !start && self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).on {
                     let in_page = self.desktop.focused().is_some_and(|e| e.role == "document" || e.role == "edit" && e.rect.height > 60);
                     let all: Vec<Key> = self.held_keys.iter().chain(&chord).copied().collect();
-                    if !super::his::quiet(&all, in_page) && !self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).shows(&mut *self.desktop, &all) { self.keep_ok()?; }
+                    if !super::his::quiet(&all, in_page) && !self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).shows(&mut *self.desktop, &all) { { let field = self.desktop.focused().is_some_and(|e| super::his::field(&e)); self.keep_ok(field)?; } }
                     // Enter, the space bar and a letter with Alt press a button as well.
                     let presses = chord.iter().any(|k| matches!(k, Key::Vk(keys::VK_RETURN | keys::VK_SPACE))) || all.contains(&Key::Vk(keys::VK_MENU));
                     if presses && !in_page {

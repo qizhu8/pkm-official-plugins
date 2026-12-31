@@ -95,6 +95,8 @@ pub fn discards(name: &str) -> bool { let n = low(&name.replace(['&', '_'], "").
 fn says_no(name: &str) -> bool { let n = low(&name.replace(['&', '_'], "")); ["no", "nein", "non", "否"].contains(&n.as_str()) || n.starts_with("否(") || n.starts_with("否（") }
 /// The question that belongs to a plain “No”.
 fn saves(text: &str) -> bool { let t = low(text); t.len() < 600 && ["save", "保存", "speicher", "enregistrer", "guardar"].iter().any(|w| t.contains(w)) }
+/// A field one types in: a search, a name, a number.
+pub fn field(e: &Element) -> bool { matches!(e.role.as_str(), "combo box" | "spinner") || e.role == "edit" && e.rect.height <= 60 }
 /// A button that changes the page it belongs to.
 const CHANGES: [&str; 26] = ["cut", "paste", "delete", "clear", "erase", "undo", "redo", "bold", "italic", "underline", "save", "replace all", "remove", "insert", "format", "剪切", "粘贴", "删除", "清除", "撤销", "重做", "加粗", "保存", "全部替换", "插入", "移除"];
 pub fn changes(e: &Element) -> bool { let n = low(&e.name.replace(['&', '_'], "")); matches!(e.role.as_str(), "button" | "menu item" | "check box" | "split button") && CHANGES.iter().any(|c| n == *c || n.starts_with(&format!("{c} ")) || !c.is_ascii() && n.starts_with(c)) }
@@ -134,7 +136,8 @@ impl Keep {
         *self = Keep { on, asks, before: if on { d.windows().into_iter().filter(|(_, w, _)| !w.own).map(|(id, w, _)| Page { window: id, name: document(&w.title, &w.app) }).collect() } else { Vec::new() }, ..Default::default() };
     }
     /// The page that would be changed now, and why it may not be. None: it may.
-    pub fn refuses(&mut self, d: &mut dyn Desktop) -> Option<String> {
+    /// `field`: it goes into a small field, not to the page.
+    pub fn refuses(&mut self, d: &mut dyn Desktop, field: bool) -> Option<String> {
         if !self.on { return None }
         let f = d.front()?;
         let w = d.foreground();
@@ -145,9 +148,10 @@ impl Keep {
         let (is, text) = content(d);
         // A dialog, a calculator: no document. A document that only its title tells of was there before.
         if is == Content::None || is == Content::Unknown {
-            // Windows hides the ending as a rule ("holiday - Paint"): then it is a page when the keys go to no field, list or button.
-            let page_has_keys = || d.focused().is_none_or(|e| PAPERS.contains(&e.role.as_str()) || e.role == "document");
-            let his = !page.name.is_empty() && f.id == f.main && self.before.contains(&page) && (super::cover::file_like(&page.name) || page_has_keys() || self.paints(d, f.main, &w.title));
+            // With an ending or without: Windows hides it as a rule ("holiday - Paint"), and many a program never shows one. Wherever the keys go: Delete
+            // works just in a tree or a list. Only a small field one types in is no page. In a folder window the name is a place, with a question of its own.
+            let named = !page.name.is_empty() && f.id == f.main && self.before.contains(&page) && !w.app.eq_ignore_ascii_case("explorer.exe");
+            let his = named && (!field || super::cover::file_like(&page.name) || self.paints(d, f.main, &w.title));
             if !his { return None }
         }
         let say = |why: &str| Some(format!("HIS: {}\t{}\t{}\t{why}", page.window, w.app, page.name));
@@ -309,14 +313,14 @@ mod tests {
         let mut d = notepad("Untitled - Notepad", "");
         let mut k = Keep::default();
         k.begin(true, false, &d);
-        assert_eq!(k.refuses(&mut d), None);
+        assert_eq!(k.refuses(&mut d, false), None);
         asks(&mut d, "Do you want to save changes?", &["Don't save", "Cancel"]);
         assert_eq!(k.loses(&d, Some("Don't save")), None);
         let mut d = notepad("*list.txt - Notepad", "his words");
         k.begin(true, false, &d);
-        assert!(k.refuses(&mut d).is_some_and(|w| w.ends_with("list.txt\tfull")));
+        assert!(k.refuses(&mut d, false).is_some_and(|w| w.ends_with("list.txt\tfull")));
         k.allow_front(&d);
-        assert_eq!(k.refuses(&mut d), None);
+        assert_eq!(k.refuses(&mut d, false), None);
         asks(&mut d, "Do you want to save changes?", &["Don't save", "Cancel"]);
         assert!(k.loses(&d, Some("Don't save")).is_some(), "his own unsaved words may be in it");
     }    #[test]
@@ -350,13 +354,20 @@ mod tests {
         assert!(k.marks(&mut d, at, true).is_some(), "after his No a click asks, too");
         k.turns.push(d.windows[0].id);
         assert_eq!(k.marks(&mut d, at, false), None);
-        assert!(k.refuses(&mut d).is_some(), "Delete is no turning");
+        assert!(k.refuses(&mut d, false).is_some(), "Delete is no turning");
+        // Its tree has the keys: Delete works just there.
+        d.windows[0].elements.push(Element { role: "tree item".into(), name: "Bracket".into(), rect: Rect { x: r.x, y: r.y, width: 60, height: 20 }, enabled: true, ..Default::default() });
+        d.focus = Some((d.windows[0].title.clone(), "Bracket".into()));
+        assert_eq!(d.focused().map(|e| e.role), Some("tree item".into()));
+        assert!(k.refuses(&mut d, false).is_some());
+        assert_eq!(k.refuses(&mut d, true), None, "a search field of it is free");
+        d.focus = None;
         d.windows[0].elements.extend([button("Pencil"), button("Eraser")]);
         // Without its ending, as Windows shows it.
         d.windows[0].title = "holiday - Paint".into();
         k.begin(true, false, &d);
         for click in [false, true] { assert!(k.marks(&mut d, at, click).is_some_and(|w| w.ends_with("holiday\tdrag")), "{click}") }
-        assert!(k.refuses(&mut d).is_some_and(|w| w.ends_with("holiday\tfull")), "nor by a key");
+        assert!(k.refuses(&mut d, false).is_some_and(|w| w.ends_with("holiday\tfull")), "nor by a key");
         d.windows[0].title = "Untitled - Paint".into();
         k.begin(true, false, &d);
         for click in [false, true] { assert!(k.marks(&mut d, at, click).is_some_and(|w| w.ends_with("\t\tdrag")), "never saved, and something is on it: {click}") }
