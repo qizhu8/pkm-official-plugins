@@ -25,19 +25,20 @@
   const rows = () => { $("lendRow").hidden = !models.some(m => m.card?.there && m.installed); $("wishesRow").hidden = !models.some(m => m.use === "write" && m.installed) && !state?.far?.chosen; };
   /** His other computers with a graphics card: one switch each, and below it how it is now. */
   function far(f) {
-    const c = f.chosen, row = (id, name, checked, text, work) => {
+    const c = f.chosen, row = (id, name, checked, text, work, ask) => {
       const input = el("input", { type: "checkbox", checked, id }), label = el("label", { className: "vo-switch" }, input, el("span", { textContent: name }), el("small", { className: "pkm-muted", textContent: text }));
       input.setAttribute("role", "switch");
-      input.onchange = async () => { input.disabled = true; try { state = await call("far", work(input.checked)); } catch (error) { fail(error); } render(); void VoiceModels.load(); };
+      input.onchange = async () => { input.disabled = true; if (input.checked && ask && !await PKM.confirm({ title: name, message: `${say(ask.text)}\n\n${ask.lines.map(say).join("\n")}`, ok: t("fa.yes"), cancel: t("fa.no") })) { input.checked = false; input.disabled = false; return; } try { state = await call("far", work(input.checked)); } catch (error) { fail(error); } render(); void VoiceModels.load(); };
       return label;
     }, what = o => o.ear && o.speaker ? "both" : o.ear ? "ear" : "voice", focus = document.activeElement?.id;
-    $("farCard").hidden = !c && !f.offers.length && !f.empty.length;
-    $("far").replaceChildren(...(c ? [row("far-on", t("fa.use", { name: c.alias }), true, t("fa.text"), () => ({ on: false })),
-      el("p", { role: "status", className: c.up ? "" : "pkm-form-note warn", textContent: c.changed ? t("fa.changed", { name: c.alias }) : c.up ? t(`fa.now.${!c.voice && c.ear ? "ear" : what(c)}`, { name: c.alias }) : t("fa.away", { name: c.alias }) }),
+    const missing = [...(f.unmarked ?? []).map(name => t("fa.unmarked", { name })), ...(f.silent ?? []).map(name => t("fa.silent", { name }))], say = x => x?.[PKM.i18n.locale] ?? x?.en ?? "", lines = list => el("p", { className: "pkm-muted fa-lines" }, ...(list ?? []).map(x => el("span", { textContent: say(x) })));
+    $("farCard").hidden = !c && !f.offers.length && !f.empty.length && !missing.length;
+    $("far").replaceChildren(...(c ? [row("far-on", t("fa.use", { name: c.alias }), true, t(f.alone ? "fa.text.alone" : "fa.text"), () => ({ on: false })), lines(f.lines),
+      el("p", { role: "status", className: c.up ? "" : "pkm-form-note warn", textContent: c.changed ? t("fa.changed", { name: c.alias }) : c.up ? t(`fa.now.${!c.voice && c.ear ? "ear" : what(c)}`, { name: c.alias }) : t(f.alone ? "fa.away.alone" : "fa.away", { name: c.alias }) }),
       ...(c.changed ? [button(t("fa.again"), async () => { try { state = await call("far", { hostId: c.hostId }); } catch (error) { fail(error); } render(); })] : []),
       ...(c.speaker ? [row("far-voice", t("fa.voice", { speaker: c.speaker }), c.voice, "", voice => ({ voice }))] : [])] : []),
-      ...f.offers.map(o => row(`far-${o.hostId}`, t("fa.use", { name: o.alias }), false, c ? "" : `${t(`fa.can.${what(o)}`)} ${t("fa.text")}`, () => ({ hostId: o.hostId }))),
-      ...(c || f.offers.length ? [] : f.empty.map(name => el("p", { className: "pkm-muted", textContent: t("fa.empty", { name }) }))));
+      ...f.offers.map(o => row(`far-${o.hostId}`, t("fa.use", { name: o.alias }), false, c ? "" : `${t(`fa.can.${what(o)}`)} ${t(f.alone ? "fa.text.alone" : "fa.text")}`, () => ({ hostId: o.hostId }), o)), ...(c ? [] : f.offers.slice(0, 1).map(o => lines(o.lines))),
+      ...(c || f.offers.length ? [] : missing.map(text => el("p", { className: "pkm-muted", textContent: text }))), ...(c || f.offers.length ? [] : f.empty.map(name => el("p", { className: "pkm-muted", textContent: t("fa.empty", { name }) }))));
     if (focus?.startsWith("far-")) document.getElementById(focus)?.focus();
   }
   const button = (text, work) => { const b = el("button", { className: "pkm-btn", textContent: text }); b.onclick = work; return b; };

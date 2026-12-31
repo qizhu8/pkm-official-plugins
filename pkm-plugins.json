@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 95,
+  "sequence": 97,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -854,6 +854,42 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.23",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "b2874cf7fa76b56e9272ad4e0d0ea582af59472aa00e0439b6ef8347e6aafbf3",
+            "size": 2227874,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.23.tgz"
+          },
+          "manifestSha256": "673a3210c244bed4067746ab3165fc8fb73a5ed13bd9f736879c9dc3abd8d81e",
+          "changelog": "- **One list at the side for all of Desktop Control.** *Programs* and *Attempts* are the same in Tasks, Showroom and User manuals: only the right side changes. *Attempts* now has everything:\n  tasks, learning, what you showed, and the tests of the Showroom. A click opens an entry in the tab where it belongs; right-click for copy, again and delete. A past task could not be\n  opened from there in the last version; now it can.\n- **Your programs as a dock**, with their icons. The ring shows how much is proven, a dot that the program is open now. Drag them into your order, right-click to rename or take one out,\n  **+** to learn a new one.\n- **One box for a task.** Name a program that PKM has a User manual of, or click it in the dock, and it is used; × leaves it out.\n- **Draw a picture in any drawing program**: a task that names a picture file draws it stroke by stroke with the mouse and compares the result with the file. PKM finds paper and colours by\n  looking and measures the pens on the paper. It says how alike the result is, and how alike it could be at most with the colours of that program. If you take the mouse, it goes on afterwards.\n- **What came of everything can be read from elsewhere.** The tool `desktop_results` lists the newest attempts (programs learned, what you showed, tasks, Showroom runs) and gives the *Copy\n  result* text of one. It only reads; accounts, mail addresses, paths, file names and typed text are taken out, and there are no pictures. Another computer needs your permission in Portal\n  Connections, once.\n- **Copy link**: right-click an attempt or a task, a program or a function (or ⋯). The link says only which computer and which one, no name and no text. Clicked on this computer it opens that\n  run or that page; on another of your computers (both marked as yours, both with this version) it shows its text, read there. An agent takes the pasted link as it is.\n- *Copy result* is in the same menu for every kind of attempt, without accounts, paths, file names and typed text.\n- **A start that fails is no longer lost**: it is in that list with its reason, also when PKM ended before anything was written.\n- *Copy result* of something you showed no longer holds the title of the program's window.",
+          "publishedAt": "2026-12-31T00:16:08.048Z"
+        },
+        {
+          "version": "0.7.0-beta.22",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "244f79778b638a7fb894ee60eb32fb25f7a1a4399491325de0ddaefe0027e3a8",
+            "size": 2212052,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.22.tgz"
+          },
+          "manifestSha256": "49258167c879c27c2f2ee56388719160a70ca734f73df44ae1487aa2e6f8910a",
+          "changelog": "- **Agent explores** and **I'll show it** are both always there, also while the Agent is at work and afterwards.\n- **You show what the Agent could not do**: after a run PKM asks once and lists those functions. Tick only what you can show. For each one: *Skip* or *I don't know either*; PKM does not ask you for\n  that one again. You show it once, PKM practises it once at another place and checks it: then it is learned.\n- **Programs by the names you use**: a program is looked up in Windows' own list, with its icon. If the name fits none or several, PKM asks once and keeps your name for it. No list of\n  program names is built in any more.\n- **A task with a User manual.** Choose *Manual: Paint* beside *Start* and say what you want. PKM divides it into parts you see, takes what the manual has proven, and a program checks each part\n  before the next one. A part that did not come out is taken back and tried another way, at most twice; then PKM asks you. A button with another name is found again and the manual is corrected.\n  At most 20 credits and 10 minutes, and nothing is saved, sent or deleted.\n- **What is proven is an Action.** Every proven function of a manual can be used again with other places, texts and colours without working it out anew. How often it worked is counted, and the better way comes first.\n- **Your own Actions and Recipes come first.** When one of them does a part, PKM runs it in *Automation*, with your permission and its record there. If it fails, it is not repeated: PKM asks you.\n- **The bar on your screen says how each step is done**: by an Action, from the manual, worked out, or shown by you; how far it is, and when a manual was corrected. Its one question is answered there.\n- **No program is known by its name for drawing any more.** PKM draws where it sees a paper with colours beside it, or where a manual says how. The tools come from the manual or from what the window calls them, a colour also by its look.\n- The page has one line for each step. A click shows the rest.\n- What you name in the task (a colour, a shape, a number, words in quotation marks) is what is checked. If a number of yours is in none of the parts, PKM says so and does not call it done.",
+          "publishedAt": "2026-12-31T00:01:37.252Z"
+        },
         {
           "version": "0.7.0-beta.21",
           "channel": "prerelease",
@@ -2311,6 +2347,22 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.23",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.23"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.23"
+        },
+        {
+          "version": "1.1.0-beta.22",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.22"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.22"
+        },
+        {
           "version": "1.1.0-beta.21",
           "channel": "prerelease",
           "plugins": {
@@ -2735,5 +2787,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T23:26:09.228Z"
+  "generatedAt": "2026-12-31T00:16:08.048Z"
 }

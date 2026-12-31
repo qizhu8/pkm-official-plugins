@@ -14,9 +14,11 @@ import { type Can, parse, PIECE, POLL_MS } from "./lend.js";
 import { connect, type Line } from "./seal.js";
 
 /** The computer he chose with a click, and its key at that moment: with another key it is not that one any more. */
-export interface Chosen { hostId: string; alias: string; key: string; /** Its voice speaks too. */ voice: boolean }
-export interface FarTimes { /** An answer to a short question. */ answer: number; /** After it was gone, it is asked again so soon while he talks. */ again: number; /** While he talks it is kept awake. */ keep: number; /** One message of a voice. */ sound: number; /** Known to be there, or gone, for so long. */ fresh: number }
-const TIMES: FarTimes = { answer: 4000, again: 5000, keep: 40_000, sound: POLL_MS + 1000, fresh: 20_000 };
+export interface Chosen { hostId: string; alias: string; key: string; /** It could listen when he chose it. */ ear?: boolean; /** Its voice speaks too. */ voice: boolean }
+export interface FarTimes { /** An answer to a short question. */ answer: number; /** After it was gone, it is asked again so soon while he talks. */ again: number; /** While he talks it is kept awake. */ keep: number; /** One message of a voice. */ sound: number; /** Known to be there, or gone, for so long. */ fresh: number; /** A sentence that nobody here can read waits. */ longest: number }
+/** When only that computer can listen, a sentence waits for it so long. Its model needs some seconds to load the first time. */
+const LONGEST_MS = 25_000, LATELY_MS = 60_000;
+const TIMES: FarTimes = { answer: 4000, again: 5000, keep: 40_000, sound: POLL_MS + 1000, fresh: 20_000, longest: LONGEST_MS };
 const PATIENT_MS = 12_000, NAMES = 160;
 
 export async function askFar(ctx: PluginContext, node: string, args: object, ms: number): Promise<any> {
@@ -108,8 +110,30 @@ export class Far {
     try {
       const all = await Promise.all(Array.from({ length: of }, (_, part) => this.do({ op: "hear", id, part, of, first, names: names.slice(0, NAMES), wishes, wait: Math.max(200, wait - 150), ...(answer ? { answer } : {}) }, until - Date.now(), small.subarray(part * PIECE, (part + 1) * PIECE))));
       const read = all.map(a => a.m.read).find(r => r !== undefined);
+      this.tookMs = Math.round(Date.now() - (until - wait));
       return typeof read?.text === "string" && read.text.trim() ? { text: read.text, ...(typeof read.lang === "string" ? { lang: read.lang } : {}), ...(typeof read.sure === "number" ? { sure: read.sure } : {}), ...(Array.isArray(read.readings) ? { readings: read.readings.map(String).slice(0, 2) } : {}) } : null;
     } catch (error) { this.lost(error); return null; }
+  }
+
+  private readAt = 0;
+  /** From the end of a sentence here to its text from there, the last one. */
+  tookMs: number | null = null;
+  /**
+   * This computer has no recognizer: the sentence is read there. It is kept and asked again until there is an answer. null: that computer is away.
+   * `before`: how it was read a moment ago, while he still spoke; "" at the beginning.
+   */
+  async hear(pcm: Buffer, before: string, names: readonly string[], wishes: string, wait: number, how: { live: boolean; answer: boolean }): Promise<Read | null> {
+    // That computer throws away what is much longer than the first reading. There is none: about as much as one can say in this time.
+    const first: Read = { text: how.answer ? "" : before || "·".repeat(Math.min(24, Math.ceil(pcm.length / 5000))) }, until = Date.now() + (how.live ? 0 : this.times.longest);
+    for (let tries = 1; ; tries++) {
+      if (!this.up && !how.live) await this.look();
+      const read = await this.read(pcm, first, names, wishes, wait, how.answer), there = this.up && this.can.ear;
+      if (read) { this.readAt = Date.now(); const { sure: _s, readings: _r, ...plain } = read; return how.answer ? read : plain; }
+      // It answers, and finds no words in it: a noise.
+      if (there && tries > 1 && Date.now() - this.readAt < LATELY_MS) return { text: "" };
+      if (this.changed || Date.now() >= until) return there && !how.live ? { text: "" } : null;
+      await new Promise(r => setTimeout(r, there ? 300 : Math.min(1000, this.times.again)));
+    }
   }
 
   speaks(lang: Lang) { return this.to.voice && this.up && !!this.can.voice && speaksLanguage(this.can.voice.languages, lang) > 0; }

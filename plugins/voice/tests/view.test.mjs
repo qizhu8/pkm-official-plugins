@@ -253,7 +253,7 @@ for (const [name, state, locale, width, says, more] of [
 });
 
 test("his other computer with a graphics card: one switch, where he is heard, what happens without it", { skip: needsBrowser }, async t => {
-  const offer = { hostId: "srv", alias: "A6000-CG2", ear: true, speaker: "Mia" }, chosen = { ...offer, voice: true, up: true, changed: false }, none = { chosen: null, offers: [], empty: [] };
+  const offer = { hostId: "srv", alias: "A6000-CG2", ear: true, speaker: "Mia", text: { en: "Your voice goes from this computer to A6000-CG2, is written down there and not kept. Nothing goes to anybody else.", "zh-hans": "你的声音会从这台电脑传到 A6000-CG2，在那里写成文字，不保存。不会传给别人。" }, lines: [{ en: "This computer · Voice model not found", "zh-hans": "这台电脑 · 没有找到语音模型" }, { en: "A6000-CG2 · ready (Qwen3-ASR)", "zh-hans": "A6000-CG2 · 可以用（Qwen3-ASR）" }] }, chosen = { ...offer, voice: true, up: true, changed: false }, none = { chosen: null, offers: [], empty: [] };
   for (const [locale, width] of [["en-US", 900], ["zh-CN", 340]]) {
     const zh = locale === "zh-CN", asked = [];
     let far = { ...none, offers: [offer] };
@@ -266,6 +266,12 @@ test("his other computer with a graphics card: one switch, where he is heard, wh
     assert.match(await box.innerText(), zh ? /用 A6000-CG2 来听和说[\s\S]*全程加密/ : /Listen and speak with A6000-CG2[\s\S]*encrypted/);
     await shots(page, `far-offer-${width}`, width);
     await box.getByRole("switch").click();
+    await page.getByRole("button", { name: zh ? "不用" : "No", exact: true }).click();
+    assert.deepEqual([asked, await box.getByRole("switch").isChecked()], [[], false], "nothing goes there without his Yes");
+    await box.getByRole("switch").click();
+    await page.getByText(zh ? /传到 A6000-CG2，在那里写成文字，不保存/ : /goes from this computer to A6000-CG2, is written down there and not kept/).waitFor();
+    await shots(page, `far-ask-${width}`, width);
+    await page.getByRole("button", { name: zh ? "使用" : "Use it", exact: true }).click();
     await box.getByRole("status").waitFor();
     assert.match(await box.innerText(), zh ? /由 A6000-CG2 来听，也用它的声音说/ : /You are heard on A6000-CG2, and its voice speaks/);
     await shots(page, `far-on-${width}`, width);
@@ -279,6 +285,11 @@ test("his other computer with a graphics card: one switch, where he is heard, wh
     await again({ ...none, chosen: { ...chosen, up: false, changed: true } });
     await box.getByRole("button").click();
     assert.deepEqual(asked.at(-1), { hostId: "srv" });
+    await again({ ...none, alone: true, lines: offer.lines, chosen });
+    await page.waitForFunction(re => new RegExp(re).test(document.getElementById("farCard").innerText), zh ? "没有找到语音模型" : "Voice model not found");
+    await shots(page, `far-alone-${width}`, width);
+    await again({ ...none, unmarked: ["A6000-CG2"] });
+    await page.waitForFunction(re => new RegExp(re).test(document.getElementById("farCard").innerText), zh ? "没有标为" : "not marked Mine");
     await again({ ...none, empty: ["A6000-CG2"] });
     await page.waitForFunction(() => !document.getElementById("far-on"));
     assert.match(await box.innerText(), zh ? /A6000-CG2 有显卡/ : /A6000-CG2 has a graphics card/);

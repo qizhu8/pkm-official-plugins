@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0-beta.13
+
+**Another computer of yours can listen for this one, with nothing downloaded here**
+- **Settings › Voice › Listen and speak with …** now also works when this computer has no model at all, for example because your administrator blocks the source. For dictation, calls, Talk, and beside a
+  recording. It finds the pauses here with a small part that comes with Voice, and shows the words while you speak.
+- Before you switch it on, PKM says where your voice goes. While it listens, the call page always shows it beside the microphone (“→ name”), and says at once when it changes. Details when you point at it.
+- When that computer is away, a sentence waits up to 25 seconds for it. If it does not come back, PKM says so.
+- If it is connected but cannot help yet, Settings says what is missing, for example that it is not marked Mine.
+- When a source is blocked, PKM says who can allow it, instead of “check the internet”.
+
 ## 0.4.0-beta.12
 
 - **Talk while you show PKM a program** (Desktop Control 0.7.0-beta.17): as beside a recording in Real Browser, only while you have the microphone on, and the sound is not kept.

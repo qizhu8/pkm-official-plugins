@@ -52,11 +52,12 @@
     return [...over.map(x => ({ id: x.id, title: nameOf(x), at: x.endedAt ?? x.createdAt, task: x })), ...runs.filter(r => !ids.has(r.task)).map(r => ({ id: r.task, title: r.title, at: r.at }))].sort((a, b) => b.at - a.at);
   }
   const bin = id => { const b = Tip.set(el("button", { type: "button", className: "pkm-btn icon" }, icon("trash")), t("dc.jobs.delete")); b.setAttribute("aria-label", t("dc.jobs.delete")); b.onclick = () => void Known.drop([`task:${id}`]); return b; };
+  const link = id => { const b = Tip.set(el("button", { type: "button", className: "pkm-btn icon" }, icon("link")), t("dc.tree.link")); b.setAttribute("aria-label", t("dc.tree.link")); b.onclick = () => void Links.item(`task:${id}`).run(); return b; };
   function one({ id, title, at, task }) {
     const steps = (task?.steps ?? []).filter(s => s.intent), said = task?.result?.summary || (!task || ["done", "denied"].includes(task.state) ? "" : task.reason ?? ""), pictures = Saw.view(id), run = runs.find(r => r.task === id);
     const trail = Loop.steps(task), list = trail ? trail : steps.length ? el("details", { className: "pkm-details" }, el("summary", { textContent: t("dc.steps", { n: steps.length }) }), el("ol", {}, ...steps.map(s => el("li", { textContent: s.intent })))) : null;
     return [
-      el("div", { className: "dc-head" }, el("div", {}, el("h3", { textContent: title, dir: "auto" }), el("span", { className: "pkm-muted", textContent: [task && stateText(task), task && rows(task), date(at), run && Saw.count(run)].filter(Boolean).join(" · ") })), ...(task && !task.job ? [(b => { b.onclick = () => again(task); return b; })(el("button", { type: "button", className: "pkm-btn", textContent: t("dc.tree.again") }))] : []), ...(Saw.buttons(id).length ? Saw.buttons(id) : [bin(id)])),
+      el("div", { className: "dc-head" }, el("div", {}, el("h3", { textContent: title, dir: "auto" }), el("span", { className: "pkm-muted", textContent: [task && stateText(task), task && rows(task), date(at), run && Saw.count(run)].filter(Boolean).join(" · ") })), ...(task && !task.job ? [(b => { b.onclick = () => again(task); return b; })(el("button", { type: "button", className: "pkm-btn", textContent: t("dc.tree.again") }))] : []), link(id), ...(Saw.buttons(id).length ? Saw.buttons(id) : [bin(id)])),
       // With pictures the results stand above them, check by check.
       ...(said && !pictures ? [el("p", { className: "dc-said", textContent: said, dir: "auto" })] : []), ...(pictures ? [pictures] : []), ...(list ? [list] : []),
     ];
@@ -204,6 +205,8 @@
   Room.changed = render;
   Room.leaves = () => { if (Known.tab === "room") Known.leave(); };
   // "I'll show it" (show.js): while he is at it, the rest of this tab waits.
+  /** A link was followed. */
+  Links.opens = id => Known.refresh().then(() => Known.pick(id));
   WithMe.mount($("with-me-here"), { button: $("with-me"), program: () => Chooser.sure(), changed: possible => show("with-me-here", possible), busy: on => { $("app").style.display = on ? "none" : ""; $("learn-own").classList.toggle("primary", !on); }, opens: id => { if (id) Known.pick(`rec:${id}`); else void Known.follow(); } });
   Known.mount({ changed: render, more, chosen, jobs: () => jobs ?? [], job, page: (app, p) => inside({ app }, p), undo: Saw.undo, again, go: (tab, id) => { if (tab === "room" && id) void Room.pick(id.slice(5)); go(tab ?? part); } });
 

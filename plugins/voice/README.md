@@ -167,6 +167,12 @@ read. Links and markup are left out.
 `voices` → `{ voices: [{ id, name, languages, sounds?: { en, "zh-hans" }, kind }] }`, and `status` → `{ ready, languages, local, transcribe, listens }`
 (`languages` can be spoken, `listens` can be understood; codes like `fr`).
 
+Where he is heard: `status` also has `listensOn: { at: "here" | "server", name?, lines? }`, and `transcribe` is true only when it works now. When nobody listens yet but another
+computer of his would: `offer: { at: "server", id, name, text, lines }`. Show `text` (where his voice goes) with a yes and a no, and after his yes call `listenAt { at: "server", id }`.
+Only Real Browser and Desktop Control can, and their `record` capability must answer `listening` with `asked: true` for a few seconds after that click. While it listens there, the
+stream of `transcribe` begins with `{ ev: "where", at, name, lines, ms? }` and repeats it at every change: show it beside the microphone. `at: "nowhere"`: that computer is away. If
+it stays away, the call fails with `server-gone`. `lines` and `text` are `{ en, "zh-hans" }`.
+
 Several speakers in one conversation: take ids from `voices` and give one as `voice` with each text. The list is fixed: an id is the same person in every
 sentence, after every start and update, on every computer. Changing between persons of one model loads nothing. The answer's `voice` says who really
 spoke: another one while the graphics card is busy (each person of a natural voice has a fixed stand-in among Matcha's), or when that person does not

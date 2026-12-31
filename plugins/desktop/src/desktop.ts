@@ -86,6 +86,8 @@ export interface Display { id: string; number: number; place: string; x: number;
 export interface TaskRecord {
   id: string;
   kind: "task" | "session";
+  /** The version of Desktop Control that did it. */
+  plugin?: string;
   /** Who asked, as on the card. */
   who?: { name: string; kind: Who["kind"] };
   /** The plugin that asked for it (`tasks.start`); the goal and context are its words. */
@@ -484,7 +486,7 @@ export class DesktopTask {
     private readonly around: Around = {},
   ) {
     this.minute = timing.minuteMs ?? 60_000;
-    this.record = { id: randomUUID(), kind: goal.kind ?? "task", ...(around.who ? { who: { name: around.who.name, kind: around.who.kind } } : {}), continues: settings.continueByItself, usage: { ...NOTHING }, ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, ...(goal.hands ? { hands: true } : {}), ...(goal.most ? { most: goal.most } : {}), ...(goal.given ? { given: goal.given } : {}), ...(goal.checks ? { checks: goal.checks } : {}), ...(goal.ways ? { ways: { only: goal.ways } } : {}), ...(goal.job ? { job: goal.job } : {}), ...(goal.web ? { web: goal.web } : {}), context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
+    this.record = { id: randomUUID(), kind: goal.kind ?? "task", plugin: ctx.manifest?.version, ...(around.who ? { who: { name: around.who.name, kind: around.who.kind } } : {}), continues: settings.continueByItself, usage: { ...NOTHING }, ...(goal.asker ? { asker: goal.asker } : {}), goal: goal.goal, ...(goal.hands ? { hands: true } : {}), ...(goal.most ? { most: goal.most } : {}), ...(goal.given ? { given: goal.given } : {}), ...(goal.checks ? { checks: goal.checks } : {}), ...(goal.ways ? { ways: { only: goal.ways } } : {}), ...(goal.job ? { job: goal.job } : {}), ...(goal.web ? { web: goal.web } : {}), context: goal.context, apps: goal.apps, state: "needs-grant", createdAt: Date.now(), step: 0,
       steps: [], confirm: null, banner: null, steering: [], speed: settings.speed };
     if (timing.wholeScreen !== undefined) this.record.whole = timing.wholeScreen;
     this.seen = new Seen(ctx, settings.keepSeen !== false, { task: this.record.id, title: clean(goal.job?.title ?? goal.goal, 200), goal: goal.goal, at: this.record.createdAt, ...(around.who?.key ? { asker: around.who.key, askerName: around.who.name } : {}) });

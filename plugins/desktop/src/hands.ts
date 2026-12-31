@@ -26,7 +26,7 @@ interface One { ok: boolean; seconds?: number; /** What is compared with earlier
 /** What was measured, part by part, as the helper says it. */
 type Parts = Record<string, any>;
 export interface Hands extends Parts { at: number; helper: string; done: boolean; pace?: Pace; /** The newest result of each test, whichever run it is from. */ items?: Record<string, One & { at: number; run: string; best?: number }> }
-export interface Run { id: string; at: number; helper: string; /** What he asked for. */ asked: string[]; done: boolean; why?: string; /** `window`, `front`, `input` or `helper`: what went wrong. */ code?: string; seed?: number; items: Record<string, One>; table: Parts }
+export interface Run { id: string; at: number; helper: string; /** The version of Desktop Control. */ plugin?: string; /** What he asked for. */ asked: string[]; done: boolean; why?: string; /** `window`, `front`, `input` or `helper`: what went wrong. */ code?: string; seed?: number; items: Record<string, One>; table: Parts }
 
 /** `tests`: only these; without it all that need nothing from him but his hand at the end. `seed`: the same drawings and figures again. */
 export interface How { tests?: string[]; /** Look for the fastest paces anew. */ limits?: boolean; seed?: number }
@@ -109,6 +109,7 @@ export class HandsTest {
       runs: runs.map(({ table: _, ...run }) => run),
     };
   }
+  all = (): Promise<Run[]> => this.runs();
   async one(id: string): Promise<Run> {
     const run = (await this.runs()).find(r => r.id === id);
     if (!run) throw new Error("no such run");
@@ -143,7 +144,8 @@ export class HandsTest {
     return h.why === "stopped" ? w.stopped : w.failed[h.code as keyof typeof w.failed] ?? w.failed.input;
   }
   private async keep(run: Run, shots: Record<string, unknown> = {}) {
-    const { store, log } = this.ctx(), runs = await this.runs();
+    const { store, log, manifest } = this.ctx(), runs = await this.runs();
+    run.plugin = manifest?.version;
     // The number of the milliseconds it began at; two never begin in one.
     while (runs.some(r => r.id === run.id)) run.id = (parseInt(run.id, 36) + 1).toString(36);
     const some = Object.entries(shots).filter((s): s is [string, string] => typeof s[1] === "string" && TESTS.includes(s[0]) && !!run.items[s[0]]);
