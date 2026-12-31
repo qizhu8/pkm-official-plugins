@@ -1140,7 +1140,7 @@ mod tests {
 
     fn ctx<'a>(interrupt: &'a Interrupt, blocked: &'a [String]) -> Context<'a> {
         static ONE: std::sync::OnceLock<Vec<Monitor>> = std::sync::OnceLock::new();
-        Context { speed: Speed::Fast, pace: Pace::default(), pause: &|_| {}, blocked, allowed: &[], only: &[], consoles: &[], keep: &super::his::OFF, front: None, interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
+        Context { speed: Speed::Fast, pace: Pace::default(), pause: &|_| {}, blocked, allowed: &[], only: &[], consoles: &[], keep: &super::super::his::OFF, front: None, interrupt, map: WHOLE, screens: ONE.get_or_init(|| SimDesktop::scene().monitors()), within: None,
             point: &|_| 0, on_drag: &|_| {}, on_act: &|_, _| {}, on_target: &|_| {}, home: None, opening: &|_, _| {}, kin: &|_| {}, bring: &|_, _| {}, arrived: &|_| {}, make_way: &|_| {}, held: &|| false, sleep: &|_| {} }
     }
 
