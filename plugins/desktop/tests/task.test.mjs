@@ -69,6 +69,17 @@ test("a task in time and tokens is never interrupted; what came of it is said on
   assert.equal((await state(env)).overlay.card, null, "gone after some seconds");
 });
 
+test("a task that was not done stays on the screen with its reason until he clicks OK", { skip }, async t => {
+  const env = await begin(t, [small("Read the first page"), () => ({ name: "done", arguments: { status: "failed", summary: "The page needs another program." } })], { timing: { noticeMs: 100 } });
+  assert.equal((await env.ended()).state, "failed");
+  assert.match(texts(await card(env, "ended")), /Not done: .*The page needs another program/);
+  await wait(600);
+  assert.equal((await state(env)).overlay.card?.card, "ended", "still there, long after the usual seconds");
+  await env.click("ended", "ok");
+  for (let i = 0; i < 100 && (await state(env)).overlay.card; i++) await wait(20);
+  assert.equal((await state(env)).overlay.card, null);
+});
+
 // ---- the limits -----------------------------------------------------------------------------------------------------
 
 const usage = tokens => () => ({ inputTokens: tokens - 10, outputTokens: 10, cachedInputTokens: Math.round(tokens / 2) });

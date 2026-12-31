@@ -253,6 +253,8 @@ export interface Timing {
   minuteMs?: number;
   /** How long the screen says what came of a task. */
   noticeMs?: number;
+  /** How long the card of a task that was not done stays when nobody clicks OK. */
+  failedMs?: number;
   /** How long PKM Chat has to ask for a step of a task it started, before this plugin does. */
   chatMs?: number;
   /** How often it looks whether the user is done in a tab of the job, and whether a page still shows what they are asked about. */
@@ -989,7 +991,9 @@ export class DesktopTask {
     const line = fill(r.state === "done" ? w.endDone : r.state === "failed" ? w.endFailed : w.endStopped, { text });
     const items = r.job?.items.filter(i => i.values) ?? [], left = items.filter(i => i.state === "failed" || i.state === "open" && !!r.startedAt && (i.later || r.state !== "stopped"));
     const again = left.length && this.around.again ? this.around.again : undefined;
-    const notice = this.timing.noticeMs ?? 8000, ms = notice;
+    const notice = this.timing.noticeMs ?? 8000;
+    // What was not done is not gone before he has read it: it waits for his OK, or for the next task.
+    const ms = notice && r.state === "failed" ? this.timing.failedMs ?? 30 * 60_000 : notice;
     // Of a job of PKM's Jobs the result is there, with all of its rows.
     if (!ms || !this.link.alive || this.around.job) return;
     if (items.length) {
@@ -1008,7 +1012,7 @@ export class DesktopTask {
     }
     const shown = await this.link.request("card", { card: "ended", kind: "ended", copy: w.copy, copied: w.copied, caption: w.ask.feature, title: line, rows: [...(this.wentBack ? [w.wentBack] : []), ...(r.usage.calls ? [used(r, this.lang).line] : []), ...(r.how ? [r.how] : [])].map(text => ({ style: "note", text })),
       buttons: [{ id: "ok", label: "OK" }] }, 3000).then(() => true, () => false);
-    if (shown) await new Promise<void>(done => { const t = setTimeout(done, ms); const off = this.link.onEvent(e => { if (e.event === "exit" || e.event === "card" && e.card === "ended") { clearTimeout(t); off(); done(); } }); });
+    if (shown) await new Promise<void>(done => { const t = setTimeout(done, ms); t.unref?.(); this.closeList = () => { clearTimeout(t); off(); done(); }; const off = this.link.onEvent(e => { if (e.event === "exit" || e.event === "card" && e.card === "ended") { clearTimeout(t); off(); done(); } }); });
     await this.link.request("card.hide", { card: "*" }, 2000).catch(() => undefined);
   }
   /** He clicked "Let me show you". */
