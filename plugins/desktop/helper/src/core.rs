@@ -205,6 +205,17 @@ pub struct Text {
     pub look: Option<String>,
 }
 
+/// A piece of a text whose letters all look the same. None: it does not tell.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Run {
+    pub text: String,
+    pub size: Option<f64>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    /// "heading", "item", or what else its style is called.
+    pub style: Option<String>,
+}
+
 /// One node of a UI tree snapshot: an element and its parent's index.
 #[derive(Debug, Clone, Serialize)]
 pub struct Node {
@@ -301,6 +312,10 @@ pub trait Desktop: Send + open::Shell {
     fn field_text(&self) -> Option<String>;
     /// Every field and text of the window in front, whole. None: not asked, or nobody can say.
     fn texts(&self) -> Option<Vec<Text>> {
+        None
+    }
+    /// The largest text of the window in front, piece by piece as it looks. None: not asked, or it does not tell.
+    fn text_runs(&self) -> Option<Vec<Run>> {
         None
     }
     /// None: the window in front is no window of the task and was not asked.

@@ -13,10 +13,10 @@ const file = (t, pic) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pk
 
 const draws = (picture, more = {}) => ({ name: "draw_picture", arguments: { intent: "Draw the hills", picture, seconds: 6, ...more } }), done = { name: "done", arguments: { status: "done", summary: "The hills are drawn." } };
 /** `script`: gets the picture's file and the names of the tools of this program, from thin to broad, the bucket last. */
-async function asked(t, seed, script, during) {
+async function asked(t, seed, script, during, scene = {}) {
   const pic = landscape(seed), at = file(t, pic); let names = [], heard = [];
   const env = await setup(t, script.map(s => m => { heard.push(JSON.stringify(m)); return typeof s === "function" ? s(at, names, heard.at(-1)) : s; })), { taskId } = await env.start(`Draw the picture ${at} in the program Daub, in 6 seconds.`);
-  ({ names } = await env.helper().request("sim.scene", { show: "atelier", seed }));
+  ({ names } = await env.helper().request("sim.scene", { show: "atelier", seed, ...scene }));
   await env.click("grant", "allow");
   await during?.({ ...env, taskId });
   const task = await env.until(taskId, x => ["done", "failed", "stopped"].includes(x.state), 40_000);
@@ -31,6 +31,12 @@ for (const seed of [11, 12, 13, 14]) test(`asked for in words, in a drawing prog
   assert.match(r.heard[1], /done, the whole picture is there: \d+ % like the picture, of \d+ % that are possible with the \d+ colours/);
   assert.ok(r.off < 34, `${r.off} of 255 from the picture`);
   assert.deepEqual(r.task.steps.map(s => [s.intent, s.status]), [["Draw the hills", "completed"]]);
+});
+
+test("a program in which a colour can be dragged away: none is, however fast it draws", { skip, timeout: 60_000 }, async t => {
+  const r = await asked(t, 11, [(at, names) => draws(at, { tools: { sizes: names.slice(0, -1), fill: names.at(-1) } }), done], undefined, { touchy: true });
+  assert.equal(r.task.state, "done", r.task.reason);
+  assert.equal((await r.env.helper().request("sim.atelier", { size: true })).dragged, 0);
 });
 
 test("nothing is known of its tools: the pen it holds is measured, and that is enough; a wrong name says which there are", { skip, timeout: 60_000 }, async t => {

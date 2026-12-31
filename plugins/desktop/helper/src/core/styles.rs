@@ -2,7 +2,7 @@
 //! than the program has. Outlines: a poster, few even areas with smooth borders and a dark line around the forms. Sketch: light and dark by hatching that follows
 //! the form. What is drawn is planned for the colours and pens this program has; nothing here knows a program or a picture.
 
-use super::art::{self, areas, edges, lab, nearest, parts, simpler, smooth, Painter, Pic, Stroke};
+use super::art::{self, edges, lab, nearest, parts, simpler, smooth, Painter, Pic, Stroke};
 use super::easel::Rgb;
 
 fn linear(c: Rgb) -> [f32; 3] { c.map(|v| (v as f32 / 255.0).powf(2.2)) }
@@ -88,27 +88,50 @@ fn mixed(pic: &Pic, palette: &[Rgb]) -> Vec<usize> {
     out
 }
 
+/// What sets a dot: a pen as broad as the dot, or a thinner one that goes to and fro in it.
+#[derive(Clone, Copy)]
+pub struct Nib { pub pen: usize, side: i32, thin: i32 }
+impl Nib {
+    /// Those for dots on such a paper, the finest first. Where no pen has a size that is right for them the finest one makes them.
+    fn all(pens: &[i32], w: usize, h: usize) -> Vec<Nib> {
+        let most = (w.min(h) as i32 / 40).max(6);
+        let mut all: Vec<Nib> = (0..pens.len()).filter(|i| (2..=most).contains(&pens[*i])).map(|i| Nib { pen: i, side: pens[i], thin: pens[i] }).collect();
+        all.sort_by_key(|n| n.side);
+        let finest = all.first().map_or(i32::MAX, |n| n.side);
+        if let Some(pen) = (0..pens.len()).filter(|i| (1..=most).contains(&pens[*i]) && finest > 4 && pens[*i] * 3 < finest).min_by_key(|i| pens[*i]) {
+            all.insert(0, Nib { pen, side: pens[pen] * 3, thin: pens[pen] });
+        }
+        all
+    }
+    /// How many movements one costs.
+    fn cost(&self) -> f64 { if self.side == self.thin { 3.0 } else { (self.side / self.thin * 2 + 2) as f64 } }
+    /// `long`: so many beside each other in one go.
+    fn points(&self, x: i32, y: i32, long: i32) -> Vec<(i32, i32)> {
+        if self.side == self.thin && long < 2 { return vec![(x, y)]; }
+        let from = |v: i32| v - self.side / 2 + self.thin / 2;
+        let (left, right) = (from(x), from(x) + self.side * long - self.thin);
+        (0..self.side / self.thin).flat_map(|i| { let v = from(y) + i * self.thin; if i % 2 == 0 { [(left, v), (right, v)] } else { [(right, v), (left, v)] } }).collect()
+    }
+}
+
 /// Dots of one size beside each other, each in one colour of this program.
-pub struct Dots { pub pen: usize, w: usize, h: usize, cell: f64, is: Vec<usize>, first: Vec<f32> }
+pub struct Dots { pub nib: Nib, w: usize, h: usize, cell: f64, is: Vec<usize>, first: Vec<f32> }
 /// With the finest pens for which there is time (`most` movements), the larger ones first: all of the paper has its dots then, however early it ends, and finer
 /// ones come over them, first where somebody looks first.
 pub fn dots(lit: &Pic, painter: &Painter, most: usize) -> Vec<Dots> {
-    let side = lit.w.min(lit.h) as i32;
-    let mut order: Vec<usize> = (0..painter.pens.len()).filter(|i| painter.pens[*i] >= 2 && painter.pens[*i] <= (side / 40).max(6)).collect();
-    order.sort_by_key(|i| std::cmp::Reverse(painter.pens[*i]));
     let mut out: Vec<Dots> = Vec::new();
     let mut left = most as f64;
-    for pen in order {
-        let cell = painter.pens[pen] as f64 * 0.95;
+    for nib in Nib::all(&painter.pens, lit.w, lit.h).into_iter().rev() {
+        let cell = nib.side as f64 * if nib.side == nib.thin { 0.95 } else { 1.0 };
         let (w, h) = (((lit.w as f64 / cell) as usize).max(1), ((lit.h as f64 / cell) as usize).max(1));
         // About half of them have their colour from what lies under them.
-        let cost = (w * h) as f64 * 1.7;
+        let cost = (w * h) as f64 * 0.57 * nib.cost();
         // All of them, or at least those where it matters.
         if !out.is_empty() && cost * 0.35 > left { break; }
         // A larger one that leaves no time for the next is left out.
         left -= cost;
         let small = lit.scaled(w, h);
-        out.push(Dots { pen, is: mixed(&small, &painter.palette), first: telling(&small), w, h, cell });
+        out.push(Dots { nib, is: mixed(&small, &painter.palette), first: telling(&small), w, h, cell });
     }
     // Two sizes are enough: the rest is time for the finer ones.
     if out.len() > 2 { out.drain(..out.len() - 2); }
@@ -117,17 +140,50 @@ pub fn dots(lit: &Pic, painter: &Painter, most: usize) -> Vec<Dots> {
 impl Dots {
     /// Those that are not there yet, by what is seen: colour after colour, in each those first where somebody looks first.
     pub fn strokes(&self, pic: &Pic, palette: &[Rgb], seen: &Pic) -> Vec<Stroke> {
-        let mut all: Vec<(usize, bool, Stroke)> = Vec::new();
-        for y in 0..self.h { for x in 0..self.w {
+        let mut all: Vec<(usize, bool, (i32, i32), i32)> = Vec::new();
+        let made = self.nib.side != self.nib.thin;
+        for y in 0..self.h { let mut was = usize::MAX; for x in 0..self.w {
             let (k, at) = (y * self.w + x, (((x as f64 + 0.5) * self.cell) as i32, ((y as f64 + 0.5) * self.cell) as i32));
             let at = (at.0.min(pic.w as i32 - 1), at.1.min(pic.h as i32 - 1));
             let c = self.is[k];
-            if seen.px[at.1 as usize * seen.w + at.0 as usize].iter().zip(palette[c]).all(|(a, b)| a.abs_diff(b) <= 24) { continue; }
-            all.push((c, self.first[k] <= 0.2, Stroke { colour: c, pen: Some(self.pen), points: vec![at] }));
+            if seen.px[at.1 as usize * seen.w + at.0 as usize].iter().zip(palette[c]).all(|(a, b)| a.abs_diff(b) <= 24) { was = usize::MAX; continue; }
+            // A thin pen does those of one colour beside each other in one go.
+            if made && was == c { if let Some(a) = all.last_mut() { a.3 += 1; a.1 &= self.first[k] <= 0.2; continue; } }
+            was = c;
+            all.push((c, self.first[k] <= 0.2, at, 1));
         } }
-        all.sort_by_key(|a| (a.1, a.0, a.2.points[0].1, a.2.points[0].0));
-        all.into_iter().map(|a| a.2).collect()
+        all.sort_by_key(|a| (a.1, a.0, a.2.1, a.2.0));
+        let inside = |p: (i32, i32)| (p.0.clamp(0, pic.w as i32 - 1), p.1.clamp(0, pic.h as i32 - 1));
+        all.into_iter().map(|a| Stroke { colour: a.0, pen: Some(self.nib.pen), points: self.nib.points(a.2.0, a.2.1, a.3).into_iter().map(inside).collect() }).collect()
     }
+}
+
+/// How far its colours are from the picture's, seen from some distance (0 to about 100).
+pub fn off(pic: &Pic, on: &Pic) -> f64 {
+    pic.blurred(2).px.iter().zip(on.blurred(2).px).map(|(a, b)| { let (a, b) = (lab(*a), lab(b)); (a[0] - b[0]).hypot((a[1] - b[1]).hypot(a[2] - b[2])) as f64 }).sum::<f64>() / on.px.len() as f64 * 100.0
+}
+/// A place on the paper that has nothing to do with the picture, as a label or a tip that lies on it: even places of some size, all of them far off, while
+/// the rest is not. A colour that this program does not have is no such thing. Where it is.
+pub fn strange(want: &Pic, seen: &Pic, palette: &[Rgb]) -> Option<super::Rect> {
+    const CELL: usize = 8;
+    let (w, h) = (want.w / CELL, want.h / CELL);
+    if w < 8 || h < 8 { return None; }
+    let can = Pic::new(want.w, want.h, want.px.iter().map(|c| palette[nearest(palette, *c)]).collect());
+    let (a, b, can) = (want.scaled(w, h), seen.scaled(w, h), can.scaled(w, h));
+    let apart = |a: Rgb, b: Rgb| { let (a, b) = (lab(a), lab(b)); (a[0] - b[0]).hypot((a[1] - b[1]).hypot(a[2] - b[2])) };
+    let far: Vec<f32> = (0..w * h).map(|k| apart(a.px[k], b.px[k]).min(apart(can.px[k], b.px[k]))).collect();
+    let usual = { let mut all = far.clone(); all.sort_by(f32::total_cmp); all[all.len() * 9 / 10] };
+    let off: Vec<bool> = far.iter().map(|v| *v > (usual * 2.0).max(0.3)).collect();
+    let (of, all) = parts(&off, w);
+    let (id, _) = all.iter().enumerate().filter(|(_, p)| p.0 && p.1 >= 6).max_by_key(|(_, p)| p.1)?;
+    let at: Vec<(usize, usize)> = (0..w * h).filter(|k| of[*k] == id as u32).map(|k| (k % w, k / w)).collect();
+    let (x0, x1) = (at.iter().map(|p| p.0).min()?, at.iter().map(|p| p.0).max()?);
+    let (y0, y1) = (at.iter().map(|p| p.1).min()?, at.iter().map(|p| p.1).max()?);
+    // Filled, as such a thing is; a thin winding part is a hard edge of the picture.
+    if at.len() * 10 < (x1 - x0 + 1) * (y1 - y0 + 1) * 6 { return None; }
+    let (l, t) = ((x0 * CELL).saturating_sub(4), (y0 * CELL).saturating_sub(4));
+    let (r, u) = (((x1 + 1) * CELL + 4).min(want.w), ((y1 + 1) * CELL + 4).min(want.h));
+    Some(super::Rect { x: l as i32, y: t as i32, width: (r - l) as i32, height: (u - t) as i32 })
 }
 
 /// Whether mixing dots makes it more like the picture than its nearest colours do, in the time there is (`most` movements): with a photo it does, with an even
@@ -146,7 +202,9 @@ pub fn mixing(pic: &Pic, lit: &Pic, plain: &Painter, seen: &Pic, most: usize) ->
     for d in dots(lit, &under, left) { let s = d.strokes(pic, &plain.palette, &a); draw(&mut a, &s, &mut left); }
     let (mut b, mut left) = (seen.clone(), most);
     for _ in 0..5 { let s = plain.next(pic, &b, left * 4 / 10); if s.is_empty() { break; } draw(&mut b, &s, &mut left); }
-    art::likeness(pic, &a) > art::likeness(pic, &b)
+    let (mixed, plain) = ((art::likeness(pic, &a), off(pic, &a)), (art::likeness(pic, &b), off(pic, &b)));
+    // Nearer in its colours from some distance, and nothing of the forms is lost for it.
+    mixed.0 > plain.0 || mixed.0 > plain.0 * 0.92 && mixed.1 < plain.1
 }
 
 /// The map of what is still wrong, turned into strokes: seen from some distance (`seen` against `want`, both a little blurred), a dot goes where it makes
@@ -154,8 +212,9 @@ pub fn mixing(pic: &Pic, lit: &Pic, plain: &Painter, seen: &Pic, most: usize) ->
 /// or where no dot helps any more.
 pub fn better(want: &Pic, seen: &Pic, palette: &[Rgb], pens: &[i32], most: usize) -> Vec<Stroke> {
     let (w, h) = (want.w, want.h);
-    let fit: Vec<usize> = { let mut all: Vec<usize> = (0..pens.len()).filter(|i| pens[*i] >= 2 && pens[*i] as usize <= (w.min(h) / 40).max(6)).collect(); all.sort_by_key(|i| pens[*i]); all.truncate(2); all };
-    let Some(thin) = fit.first().map(|i| pens[*i]) else { return Vec::new() };
+    let mut fit = Nib::all(pens, w, h);
+    fit.truncate(2);
+    let Some(thin) = fit.first().map(|n| n.side) else { return Vec::new() };
     let far = ((w.max(h) as f32 / 320.0).round() as usize).max(1);
     let twice = |v: &[f32]| art::blur(&art::blur(v, w, h, far), w, h, far);
     let (has, tints): (Vec<[f32; 3]>, Vec<[f32; 3]>) = palette.iter().map(|c| (linear(*c), lab(*c))).unzip();
@@ -167,14 +226,14 @@ pub fn better(want: &Pic, seen: &Pic, palette: &[Rgb], pens: &[i32], most: usize
     let mut out: Vec<Stroke> = Vec::new();
     let mut spent = 0;
     // How much of a dot stays in its own place after the blur.
-    let stays: Vec<f32> = fit.iter().map(|p| { let n = 8 * far + pens[*p] as usize * 2 + 3; let mut v = Pic::new(n, n, vec![[0; 3]; n * n]); draws(&mut v, &[[255; 3]], pens, &[Stroke { colour: 0, pen: Some(*p), points: vec![(n as i32 / 2, n as i32 / 2)] }]); let v: Vec<f32> = v.px.iter().map(|c| c[0] as f32 / 255.0).collect(); let b = art::blur(&art::blur(&v, n, n, far), n, n, far); b.iter().zip(&v).map(|(a, b)| a * b).sum::<f32>() / v.iter().sum::<f32>() }).collect();
+    let stays: Vec<f32> = fit.iter().map(|p| { let n = 8 * far + p.side as usize * 2 + 3; let mut v = Pic::new(n, n, vec![[0; 3]; n * n]); draws(&mut v, &[[255; 3]], pens, &[Stroke { colour: 0, pen: Some(p.pen), points: p.points(n as i32 / 2, n as i32 / 2, 1) }]); let v: Vec<f32> = v.px.iter().map(|c| c[0] as f32 / 255.0).collect(); let b = art::blur(&art::blur(&v, n, n, far), n, n, far); b.iter().zip(&v).map(|(a, b)| a * b).sum::<f32>() / v.iter().sum::<f32>() }).collect();
     for _ in 0..10 {
         let is: Vec<[f32; 3]> = on.px.iter().map(|c| linear(*c)).collect();
         let part = |c: usize| twice(&(0..w * h).map(|k| is[k][c] - goal[k][c]).collect::<Vec<_>>());
         let off = [part(0), part(1), part(2)];
         let mut all: Vec<(f32, usize, usize, i32, i32)> = Vec::new();
-        for (n, pen) in fit.iter().enumerate() {
-            let p = pens[*pen];
+        for (n, nib) in fit.iter().enumerate() {
+            let p = nib.side;
             let (step, r) = ((p / 2).max(1), p / 2);
             for y in (r..h as i32 - r).step_by(step as usize) { for x in (r..w as i32 - r).step_by(step as usize) {
                 let (mut e, mut m, mut g, mut many) = ([0f32; 3], [0f32; 3], [0f32; 3], 0f32);
@@ -183,19 +242,20 @@ pub fn better(want: &Pic, seen: &Pic, palette: &[Rgb], pens: &[i32], most: usize
                 let win = |i: usize| (0..3).map(|c| { let (e, m, g, d) = (e[c] / many, m[c] / many, g[c] / many, has[i][c] - m[c] / many); -TINT[c] * (2.0 * e * d + stays[n] * d * d + 0.10 * ((has[i][c] - g).powi(2) - (m - g).powi(2))) }).sum::<f32>() - loud(place, tints[i]) * 0.06;
                 let (i, won) = (0..palette.len()).map(|i| (i, win(i))).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0, 0.0));
                 let won = won * many * weight[y as usize * w + x as usize];
-                if won > 0.004 * (thin * thin) as f32 { all.push((won, *pen, i, x, y)); }
+                if won > 0.004 * (thin * thin) as f32 { all.push((won / nib.cost() as f32 * 3.0, n, i, x, y)); }
             } }
         }
         all.sort_by(|a, b| b.0.total_cmp(&a.0));
         // Those near each other change each other's place: only the best of them, then it is looked at again.
         let mut taken = vec![false; w * h];
         let mut round: Vec<Stroke> = Vec::new();
-        for (_, pen, colour, x, y) in all {
-            if spent + round.len() * 3 > most { break; }
+        for (_, nib, colour, x, y) in all {
+            let nib = fit[nib];
+            if spent + round.len() * nib.cost() as usize > most { break; }
             if taken[y as usize * w + x as usize] { continue; }
-            let r = (pens[pen] + 1).max(far as i32 * 2);
+            let r = (nib.side + 1).max(far as i32 * 2);
             for v in (y - r).max(0)..(y + r).min(h as i32) { for u in (x - r).max(0)..(x + r).min(w as i32) { taken[v as usize * w + u as usize] = true; } }
-            round.push(Stroke { colour, pen: Some(pen), points: vec![(x, y)] });
+            round.push(Stroke { colour, pen: Some(nib.pen), points: nib.points(x, y, 1) });
         }
         if round.len() < 12 { break; }
         round.sort_by_key(|s| (s.pen, s.colour, s.points[0].1, s.points[0].0));
@@ -249,7 +309,9 @@ pub fn poster(lit: &Pic, palette: &[Rgb], most: usize) -> Poster {
     let near = telling(&calm);
     for k in 0..w * h { if near[k] > 0.3 { is[k] = first[k]; } }
     let least = (w * h / 2200).max(12);
-    is = art::areas_by(&flat(&is), palette, least, &|k| if near[k] > 0.3 { 5.0 } else { 1.0 });
+    // On a small paper a fifth of it would be a speck.
+    let fine = (least as f32 / 16.0).clamp(1.0, 5.0);
+    is = art::areas_by(&flat(&is), palette, least, &|k| if near[k] > 0.3 { fine } else { 1.0 });
     Poster { flat: flat(&is), is, lit: calm }
 }
 impl Poster {
@@ -361,6 +423,19 @@ mod tests {
         }
     }
     #[test]
+    fn a_label_on_the_paper_is_found_and_a_drawing_alone_has_none() {
+        let pic = scene();
+        let on = Pic::new(pic.w, pic.h, pic.px.iter().map(|c| PALETTE[nearest(&PALETTE, *c)]).collect());
+        assert!(strange(&pic, &on, &PALETTE).is_none());
+        // Without any red: the red area is far off, but it is the best there is.
+        let few: Vec<Rgb> = PALETTE.iter().copied().filter(|c| c[0] < c[1].max(c[2]) + 60).collect();
+        assert!(strange(&pic, &Pic::new(pic.w, pic.h, pic.px.iter().map(|c| few[nearest(&few, *c)]).collect()), &few).is_none());
+        let mut with = on.clone();
+        for y in 20..42 { for x in 160..216 { with.px[y * pic.w + x] = if (x / 3 + y / 5) % 4 == 0 { [0; 3] } else { [255; 3] }; } }
+        let at = strange(&pic, &with, &PALETTE).expect("it lies there");
+        assert!(at.x <= 164 && at.y <= 24 && at.x + at.width >= 212 && at.y + at.height >= 38 && at.width < 90 && at.height < 60, "{at:?}");
+    }
+    #[test]
     fn a_poster_has_few_colours_no_specks_and_skin_is_not_grey() {
         let pic = scene();
         let p = poster(&lit(&pic, 1.5, 0.45), &PALETTE, 10);
@@ -390,8 +465,9 @@ mod tests {
         let ground = bright.blurred(4);
         let p = Painter::new(&ground, palette.clone(), Vec::new(), Some(pens.clone()));
         let mut on = Pic::new(w, h, ground.px.iter().map(|c| palette[nearest(&palette, *c)]).collect());
-        for d in dots(&bright, &p, most) { let s = d.strokes(&pic, &palette, &on); println!("dots {} px: {} strokes", pens[d.pen], s.len()); draws(&mut on, &palette, &pens, &s); }
-        let off = |on: &Pic| pic.blurred(2).px.iter().zip(on.blurred(2).px).map(|(a, b)| { let (a, b) = (lab(*a), lab(b)); (a[0] - b[0]).hypot((a[1] - b[1]).hypot(a[2] - b[2])) as f64 }).sum::<f64>() / on.px.len() as f64 * 100.0;
+        for d in dots(&bright, &p, most) { let s = d.strokes(&pic, &palette, &on); println!("dots {} px: {} strokes", d.nib.side, s.len()); draws(&mut on, &palette, &pens, &s); }
+        let off = |on: &Pic| super::off(&pic, on);
+        println!("dots mixed: {}", mixing(&pic, &bright, &Painter::new(&pic, palette.clone(), Vec::new(), Some(pens.clone())), &Pic::new(w, h, vec![[255; 3]; w * h]), most));
         println!("dots before: {:.0} like, off {:.1}", art::likeness(&pic, &on), off(&on));
         for _ in 0..4 { let s = better(&bright, &on, &palette, &pens, var("MORE", "6000").parse().unwrap()); draws(&mut on, &palette, &pens, &s); println!("dots better: {} strokes {:.0} like, off {:.1}", s.len(), art::likeness(&pic, &on), off(&on)); }
         println!("dots: {:.0} like", art::likeness(&pic, &on)); save("dots", &on);

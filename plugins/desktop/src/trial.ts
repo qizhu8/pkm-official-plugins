@@ -6,6 +6,7 @@
  */
 import { drifted } from "./evidence.js";
 import type { DesktopTask } from "./desktop.js";
+import { looksLike } from "./document.js";
 import { type Fresh, judge, type Judged } from "./judge.js";
 import { hideOpen, title } from "./mask.js";
 import { clean } from "./request.js";
@@ -17,7 +18,9 @@ export type Spot = [number, number];
 /** Places are parts of the paper, from 0,0 at its upper left to 1,1. */
 export type Step = { press: string } | { key: string } | { drag: Spot[] } | { point: Spot } | { type: string } | { set: string; to: number } | { wait: number };
 export type Shape = "drag" | "line" | "rectangle" | "ellipse" | "point" | "area" | "shape";
-export type Check = { ink: Shape; colour?: string; filled?: boolean; /** So many px broad the line is wished. */ broad?: number } | { gone: true } | { view: true } | { picture: string } | { selected: string } | { text: string; in?: string } | { size: true } | { opens: string } | { width: "more" | "less" } | { value: string; is: "more" | "less" } | { changes: string };
+/** A piece of a text whose letters look the same, as the program tells it. */
+export interface Run { text: string; size?: number | null; bold?: boolean | null; italic?: boolean | null; style?: string | null }
+export type Check = { look: "title" | "heading" | "bold" | "italic" | "item" } | { ink: Shape; colour?: string; filled?: boolean; /** So many px broad the line is wished. */ broad?: number } | { gone: true } | { view: true } | { picture: string } | { selected: string } | { text: string; in?: string } | { size: true } | { opens: string } | { width: "more" | "less" } | { value: string; is: "more" | "less" } | { changes: string };
 export interface Plan { name: string; zh?: string; area: string; role?: string; expect: string; before?: Step[]; steps: Step[]; check: Check; undo?: Step[]; cautions?: Array<{ kind?: string; text: string }>; from?: string }
 /** `blocked`: it could not even be done, which says nothing about the function. */
 export type Verdict = "proven" | "partly" | "not-seen" | "not-tried" | "blocked" | "stopped";
@@ -961,6 +964,36 @@ export class Stage {
     if (!this.thing(k).via) return undefined;
     try { const x = await this.find(k); return x; } catch (e) { if (e instanceof Halt || e instanceof Interrupted) throw e; return undefined; } finally { await this.home(); }
   }
+
+  /** What is in sight and in no list yet: a program in a newer version, or after another mode was chosen. */
+  async news(): Promise<Thing[]> { const all = (await this.look()).filter(x => x.name && !this.things.some(b => this.same(b, x) || !b.via && this.like(b, x))), out = all.map(x => { const t: Thing = { ...x, k: this.number() }; this.things.push(t); return t; }); return out; }
+
+  // ---- a text ----
+
+  /** How the letters of its text look, piece by piece; null: it does not tell. */
+  async runs(): Promise<Run[] | null> { const r = await this.ask<{ runs: Run[] | null }>("text.runs", {}, 15_000).catch(e => { if (this.task.final) throw e; return { runs: null }; }), told = r.runs?.filter(x => x.text); return told?.some(x => x.size != null || x.bold != null || x.style != null) ? told : null; }
+  /** Only its words. */
+  async asRuns(): Promise<Run[] | null> { const all = (await this.texts()).texts?.filter(t => typeof t.text === "string"), t = all?.sort((a, b) => b.rect[2] * b.rect[3] - a.rect[2] * a.rect[3])[0]; return t ? [{ text: t.text! }] : null; }
+  /** Into the text of the window, from where the cursor stands: what is chosen, what is typed, no look in between. */
+  async writes(steps: Step[]) {
+    const field = (await this.look()).filter(t => /^(document|edit)$/.test(t.role)).sort((a, b) => (b.size?.[0] ?? 0) * (b.size?.[1] ?? 0) - (a.size?.[0] ?? 0) * (a.size?.[1] ?? 0))[0];
+    if (field) { await this.click(field); await this.rest(100); }
+    this.over = true;
+    // Keys and letters go in together; only what is pressed is looked for.
+    let line: Array<Record<string, unknown>> = [];
+    const out = async () => { if (line.length) await this.send(...line.splice(0)); };
+    for (const s of steps) {
+      if ("type" in s) line.push({ type: "type", text: s.type }); else if ("key" in s) line.push({ type: "keypress", keys: chord(s.key) }); else { await out(); await this.step(s); }
+      if (line.length >= 20) await out();
+    }
+    await out();
+    await this.rest(150);
+  }
+  /** What PKM wrote on its own page goes away; the page was empty before. */
+  async clears() { await this.send({ type: "keypress", keys: ["CTRL", "A"] }); await this.send({ type: "keypress", keys: ["DELETE"] }); await this.rest(200); }
+  /** What stands behind a control that opens a list belongs to it from now on. */
+  async behind(k: string) { const t = this.thing(k); this.adopt(t, await this.unfolded(t)); await this.home(); }
+
   /** Whether it is so now, and in words what was read. */
   is(plan: Plan, start: { size?: number[]; /** How wide the same line is without what is new. */ width?: number; number?: number; numbers?: Map<string, number>; /** All that was there, and what one control said. */ there?: Thing[]; told?: string; texts: string[]; /** What `was(plan)` said before the steps: in a task there is other ink already, and only what changed counts. */ was?: Array<number[] | null> }): Promise<{ yes: boolean; saw: string; measured?: Record<string, unknown> }> { return this.time.during("judge", () => this.isSo(plan, start)); }
   private async isSo(plan: Plan, start: Parameters<Stage["is"]>[1]): Promise<{ yes: boolean; saw: string; measured?: Record<string, unknown> }> {
@@ -982,6 +1015,10 @@ export class Stage {
       return { yes: fits && on >= w.ink.length * .8 && off <= w.bare.length * .15 && (!c.colour || !!mid && !!hue?.(mid[0], mid[1], mid[2])), saw: `${saw}${c.colour && mid ? hue ? hue(mid[0], mid[1], mid[2]) ? ` (${c.colour})` : ` (not ${c.colour})` : ` (“${c.colour}” cannot be measured)` : ""}${broad === null ? "" : `, ${broad} px broad${fits ? "" : `, not ${c.broad}`}`}`, measured };
     }
     if ("picture" in c || "view" in c) return { yes: false, saw: "" };
+    if ("look" in c) {
+      const typed = plan.steps.flatMap(s => "type" in s ? [s.type.trim()] : []).filter(Boolean).at(-1) ?? "", runs = await this.runs(), r = runs && looksLike(runs, typed, c.look);
+      return { yes: r === true, saw: runs === null ? "it does not tell how its letters look" : r === null ? `“${clean(typed, 40)}” does not stand there` : `“${clean(typed, 40)}” ${r ? "looks" : "does not look"} so` };
+    }
     if ("size" in c) { const p = await this.paper(), same = !p.paper || !start.size || Math.abs(p.paper[2] - start.size[2]) < 3 && Math.abs(p.paper[3] - start.size[3]) < 3; return { yes: !same, saw: `paper ${p.paper ? `${p.paper[2]} × ${p.paper[3]}` : "not found"}`, measured: { size: p.paper } }; }
     if ("width" in c) {
       const p = await this.paper(), way = this.way(plan.steps);
@@ -1219,6 +1256,7 @@ export class Stage {
     });
   }
   checkWords(c: Check): string {
+    if ("look" in c) return `what is typed then looks ${{ title: "like a title", heading: "like a heading", bold: "bold", italic: "italic", item: "like a point of a list" }[c.look]}`;
     if ("ink" in c) return `${{ drag: "ink along the way that was drawn", line: "a straight line between both ends", rectangle: "the four sides of a rectangle, nothing inside", shape: "a closed shape from one corner to the other", ellipse: "an oval, nothing inside", point: "ink at that place", area: "colour all around the place that was clicked" }[c.ink]}${c.filled ? ", filled" : ""}${c.colour ? `, in ${c.colour}` : ""}${c.broad ? `, about ${c.broad} px broad` : ""}`;
     if ("gone" in c) return "what was drawn last is gone";
     if ("picture" in c) return `the picture is ${c.picture}`;

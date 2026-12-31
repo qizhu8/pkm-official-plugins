@@ -49,7 +49,8 @@ describe("just enough for this task", { concurrency: 6 }, () => {
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
     assert.deepEqual([e.model.state.calls, e.manual.functions.map(f => [f.name, f.role, f.state])], [2, [["Draw with the pointer", "draw", "proven"], ["How thick a line is", "size", "proven"]]]);
     const two = await go(t, [], goal, { ...o, env: e });
-    assert.deepEqual([two.r.state, two.model.state.calls, two.picture.pens > 3, two.log.find(l => l.what === "enough").learned], ["done", 3, true, []], two.r.result?.summary);
+    assert.deepEqual([two.r.state, two.model.state.calls, two.picture.pens, two.log.find(l => l.what === "enough").learned], ["done", 3, e.picture.widths.length, []], two.r.result?.summary);
+    assert.ok(e.picture.widths.length > 3 && new Set(e.picture.widths.map(w => w.px)).size === e.picture.widths.length, "each width once");
     assert.ok(two.first < 6000, `known: drawing began after ${two.first} ms`);
   });
   test("nothing said about how: three ways, each on a paper of its own that stays, and all of them beside the picture on the page", { skip, timeout: 120_000 }, async t => {

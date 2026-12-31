@@ -37,7 +37,7 @@ const automation = { "automations.find": ({ task }) => ({ found: task.length > 7
   "automations.cards": ({ names }) => ({ cards: names.map(name => ({ name, kind: "action", card: { title: { en: OWN.find(o => o[0] === name)[1] } } })) }), "automations.call": p => { ran.push(p); return { status: "done", run: `run_${ran.length}`, summary: "Done." }; } };
 const host = await createTestHost([{ manifest, definition: createPlugin({ lang: "en", timing: { grantTimeoutMs: 5000, noticeMs: 0 }, link: async () => { const l = stdioLink(bin); links.push(l); await l.ready; return l; } }) }, model], { "pkm.workflows": automation, "pkm.settings": { values: () => ({ values: { model: `test.model/${MODEL}` } }) } });
 const call = (m, a = {}) => host.call("pkm.desktop", m, a, undefined, USER), wait = ms => new Promise(r => setTimeout(r, ms)), link = () => links.at(-1);
-const begin = async scene => { await link().request("sim.scene", { show: "basics", ...(process.env.REAL ? { real: true, calc: true, note: true } : {}), ...scene }); };
+const begin = async scene => { await link().request("sim.scene", { show: "basics", ...(process.env.REAL ? { real: true, calc: true, note: true, rich: !!process.env.RICH } : {}), ...scene }); };
 const allow = () => link().request("sim.physical", { kind: "card", card: "grant", button: "allow" });
 
 // MANUALS=<folder>: what was learned once is used again.
@@ -130,6 +130,7 @@ if (process.env.SAY) {
         for (const l of looks.filter(l => l.picture)) fs.writeFileSync(`${process.env.COPY}-${l.n}.jpg`, Buffer.from((await call("seen.picture", { taskId: id, n: l.n })).data, "base64"));
       }
       const s = await link().request("sim.state");
+      if (s.runs?.length) console.log(s.runs.map(r => `${r.style === "heading" ? r.size > 20 ? "\n# " : "\n## " : ""}${r.style === "item" && /(^|\n)$/.test(s.page.slice(0, s.page.indexOf(r.text))) ? "- " : ""}${r.bold && r.style !== "heading" ? `**${r.text}**` : r.italic ? `_${r.text}_` : r.text}`).join(""));
       console.log(`  ${x.state}: ${x.result?.summary ?? x.reason} · ${((nano - n) / 1e9).toFixed(3)} credits, ${calls - c0} calls · ${((Date.now() - from) / 1000).toFixed(0)} s\n${(x.shown?.en ?? []).map(s => `    ${s.state} ${s.text} [${s.how?.text}] ${(s.under ?? []).map(u => u.text).join(" / ")}`).join("\n")}\n  Calculator: ${s.display ?? "-"} · Notepad: ${JSON.stringify(s.tabs)}`);
       if (process.env.COPY) fs.writeFileSync(`${process.env.COPY}-say-${goal.length}.json`, (await call("loop.copy").catch(() => ({ text: "[]" }))).text);
     }
