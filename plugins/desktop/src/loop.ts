@@ -35,6 +35,8 @@ export interface LoopLimits { nano: number; minutes: number }
 const MORE_TRIES = 2, BETWEEN = 3, HANDS = 6;
 /** For a picture he gave; what is still off gets more. */
 const DRAW_S = 60;
+/** So long he is asked to show a part before PKM looks for a way itself. */
+const SHOW_MS = 60_000;
 class Limit extends Error {}
 interface Came { yes: boolean; saw: string; why?: string; kind?: "missing" | "between" | "hand"; /** The control. */ missing?: string; seen?: Tried["seen"]; before: string }
 type Look = { places: Spot[]; colours: Array<number[] | null>; texts: string };
@@ -70,7 +72,7 @@ export class Loop {
   private readonly given: Record<string, string>;
   get taskId() { return this.task.id; }
 
-  constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { app: string; goal: string; limits: LoopLimits; /** The task goes on without a manual where this one ends: nobody is asked, and what is left is handed over. `here`: its window is in front already. */ auto?: { here: boolean; /** For a part of a task in another program. */ inner?: true }; /** Other programs whose manuals can do a part. */ others?: Other[] }, private readonly lang: Lang) { this.stage = new Stage(task); this.given = nowIs(lang); }
+  constructor(private readonly ctx: PluginContext, private readonly task: DesktopTask, private readonly model: Chooser, private readonly o: { app: string; goal: string; limits: LoopLimits; /** The task goes on without a manual where this one ends: nobody is asked, and what is left is handed over. `here`: its window is in front already. */ auto?: { here: boolean; /** He started it himself and sits there: a part that fails he may show. */ his?: boolean; /** For a part of a task in another program. */ inner?: true }; /** Other programs whose manuals can do a part. */ others?: Other[] }, private readonly lang: Lang) { this.stage = new Stage(task); this.given = nowIs(lang); }
   private get w() { return words(this.lang).loop; }
   private note(what: string, more: Record<string, unknown> = {}) { this.log.push({ t: Date.now() - this.from, what, ...more }); }
 
@@ -153,10 +155,11 @@ export class Loop {
         if (await this.part(part, ids[i]) !== "done") { done--; left.push(part.plan.name); }
       }
       left.push(...cannot);
+      const open = left.filter(n => !this.leftOut(n));
       // What is left, or has to be proven in another way, is done as in any other task.
-      if (this.o.auto && !this.sketch && !this.task.final && (left.length || this.missed.length || this.task.record.checks?.some(c => !c.proof))) return this.rest(parts.filter(p => this.did.includes(p) && !left.includes(p.plan.name)).map(p => p.plan.name), left);
+      if (this.o.auto && !this.sketch && !this.task.final && (open.length || this.missed.length || this.task.record.checks?.some(c => !c.proof))) return this.rest(parts.filter(p => this.did.includes(p) && !left.includes(p.plan.name)).map(p => p.plan.name), open);
       // With one of his own in it the same words may mean something new the next time.
-      if (!left.length && !this.missed.length && !this.sketch && !parts.some(p => p.his)) await this.keepParts();
+      if (!left.length && !this.missed.length && !this.sketch && !this.byHim && !parts.some(p => p.his || this.by.get(p)?.byHim)) await this.keepParts();
       const says = `${left.length ? fill(this.w.left, { done, all, left: left.join(", ") }) : fill(this.w.done, { all })}${this.missed.length ? ` ${fill(this.w.look, { what: this.missed.join(", ") })}` : ""}${this.sketch ? `${left.length ? "." : ""} ${this.w.bySketch}` : ""}`;
       if (!this.task.final) await this.task.end(left.length || this.missed.length ? "failed" : "done", says, says);
       return null;
@@ -227,7 +230,7 @@ export class Loop {
     for (const [i, p] of d.parts.entries()) {
       if (i === d.before) before = parts.length;
       if (!p.other) { parts.push(p); continue; }
-      const l = new Loop(this.ctx, this.task, this.model, { app: p.other.app, goal: p.other.task, limits: { ...this.o.limits, nano: this.o.limits.nano - this.spent }, auto: { here: false, inner: true } }, this.lang);
+      const l = new Loop(this.ctx, this.task, this.model, { app: p.other.app, goal: p.other.task, limits: { ...this.o.limits, nano: this.o.limits.nano - this.spent }, auto: { here: false, inner: true, his: this.o.auto?.his } }, this.lang);
       l.log = this.log;
       let its: Part[] = [];
       try { const a = await l.ahead(), x = l.divided!; if (!a.doubt && !x.cannot.length && !x.odd.length && !x.missed.length) its = x.parts; else this.note("not there", { app: p.other.app, cannot: x.cannot, odd: x.odd, missed: x.missed }); } catch (error) { if (error instanceof Limit) throw error; this.note("not there", { app: p.other.app, why: (error as Error).message }); }
@@ -395,8 +398,18 @@ export class Loop {
           if (await another(!looked)) { looked = true; trail.turn(id, this.w.otherWay, this.how(part)); continue; }
         }
       } catch (error) { if (!(error instanceof Limit)) throw error; this.note("limit"); }
-      if (this.o.auto) { trail.end(id, { state: "failed", why: came.why ?? came.saw, nano: this.spent - nano }); return "left"; }
-      const answer = await trail.ask(fill(this.w.stuck, { what: part.plan.name, saw: clean(came.why ?? came.saw, 140) }), [{ id: "again", label: this.w.tryAgain, main: true }, { id: "skip", label: this.w.skip }, { id: "stop", label: this.w.stop }]);
+      const showing = !!this.task.showOne && !this.sketch;
+      if (this.o.auto) {
+        // He is asked once, and not waited for: a task goes on without him as it did before.
+        const said = this.o.auto.his && showing && !this.task.final ? await this.within(fill(this.w.showMe, { what: part.plan.name, n: Math.round((this.task.timing.showMs ?? SHOW_MS) / 1000) }), [{ id: "show", label: words(this.lang).trail.teach, main: true }, { id: "way", label: this.w.findWay }, { id: "skip", label: this.w.skip }, { id: "stop", label: this.w.stop }]) : "way";
+        if (said === "show" && await this.shown(part, id)) return "done";
+        trail.end(id, { state: "failed", why: came.why ?? came.saw, nano: this.spent - nano });
+        if (said === "stop") return "stop";
+        if (said === "skip") this.skipped.add(part.plan.name);
+        return "left";
+      }
+      const answer = await trail.ask(fill(this.w.stuck, { what: part.plan.name, saw: clean(came.why ?? came.saw, 140) }), [{ id: "again", label: this.w.tryAgain, main: true }, ...(showing ? [{ id: "show", label: words(this.lang).trail.teach }] : []), { id: "skip", label: this.w.skip }, { id: "stop", label: this.w.stop }]);
+      if (answer === "show" && await this.shown(part, id)) return "done";
       if (answer === "again" && tries < 99) { tries = MORE_TRIES; continue; }
       trail.end(id, { state: "failed", why: came.why ?? came.saw, nano: this.spent - nano });
       return answer === "skip" ? "left" : "stop";
@@ -408,6 +421,31 @@ export class Loop {
     trail.end(id, { state: "done", saw: this.sawWords(part.plan, came.saw), nano: this.spent - nano });
     return "done";
   }
+  private readonly skipped = new Set<string>();
+  /** Asked, but not waited for longer than this. */
+  private async within(text: string, buttons: Doubt["buttons"]): Promise<string> {
+    const late = setTimeout(() => this.task.trail.unask(), this.task.timing.showMs ?? SHOW_MS);
+    try { return await this.task.trail.ask(text, buttons) ?? "way"; } finally { clearTimeout(late); }
+  }
+  /** He does this part himself, on the same document, and it is written down as he did it. False: he showed nothing. */
+  private async shown(part: Part, id: string): Promise<boolean> {
+    const { trail } = this.task, name = part.learn?.name ?? part.plan.name, one = await this.task.showOne!({ app: this.stage.app, name, area: this.areaOf(part.learn?.area ?? part.plan.area) || "Other", expect: part.learn?.does || part.plan.expect, lang: this.lang === "en" ? "en" : "zh" }).catch(error => { this.note("not shown", { why: (error as Error).message }); return null; });
+    if (this.task.final) throw new Halt(this.w.stopped);
+    await this.task.resume("show");
+    this.note("shown", { part: name, recording: one?.recording, function: one?.fn?.id });
+    if (!one) return false;
+    this.m = this.take((await manual(this.ctx, this.o.app)) ?? this.m);
+    if (one.fn) { trail.turn(id, "", { how: "shown", name: this.nameOf(one.fn), ref: { app: this.m.app, function: one.fn.id } }); part.use = [one.fn.id]; }
+    await this.stage.settled();
+    // What he did is done; what it looks like now is where the next part begins.
+    this.touched = false;
+    trail.end(id, { state: "done" });
+    this.byHim = true;
+    return true;
+  }
+  private leftOut(name: string) { return this.skipped.has(name) || [...this.by.values()].some(l => l.skipped.has(name)); }
+  /** Then the same words are no task that PKM can repeat by itself. */
+  private byHim = false;
   private async still(part: Part): Promise<boolean> {
     if (part.his || !("ink" in part.plan.check || "text" in part.plan.check)) return true;
     const r = await this.stage.is({ ...part.plan, steps: part.aim.length ? part.aim : part.plan.steps }, { texts: [] }), m = r.measured as { on?: number; of?: number } | undefined;

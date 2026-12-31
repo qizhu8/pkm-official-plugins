@@ -284,7 +284,7 @@ export class Stage {
     }
   }
   /** Until the window stands still: its picture is there before it says what is in it, and what is judged then is judged wrongly. */
-  private async settled(ms = 8000) {
+  async settled(ms = 8000) {
     await new Promise(r => setTimeout(r, 150));
     let was = -1, same = 0;
     for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 150))) {

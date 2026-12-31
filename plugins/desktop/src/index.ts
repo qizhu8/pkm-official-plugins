@@ -426,7 +426,7 @@ export function createPlugin(options: Options = {}) {
     void (async () => {
       try {
         // A program whose manual has proven functions: they are taken first, from wherever the task comes. The rest goes on as in any task.
-        const byManual = (app: string, here: boolean, others: Other[] = []) => new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal: goal.goal, limits: { nano: Math.min(s.maxCredits, goal.most?.credits ?? Infinity) * 1e9, minutes: s.workMinutes }, auto: { here }, others }, lang);
+        const byManual = (app: string, here: boolean, others: Other[] = []) => new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal: goal.goal, limits: { nano: Math.min(s.maxCredits, goal.most?.credits ?? Infinity) * 1e9, minutes: s.workMinutes }, auto: { here, his: !who || fromChat }, others }, lang);
         const works = async (loop: Loop): Promise<boolean> => {
           const rest = await (working = loop).run();
           if (rest === null || task.final) return true;

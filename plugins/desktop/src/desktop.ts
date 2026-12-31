@@ -222,7 +222,7 @@ export interface Glance { what: "none" | "window" | "screen" | "area"; /** `area
 
 /** Timing knobs (tests shorten them). */
 export interface Timing {
-  /** How long a picture he gave is drawn. */ drawS?: number;
+  /** How long a picture he gave is drawn. */ drawS?: number; /** So long he is asked to show a part. */ showMs?: number;
   grantTimeoutMs: number; approveTimeoutMs?: number; /** They answered so short a time ago: no sound for the next question. */ thereMs?: number;
   /** A request that waits: shown again once after `remindMs`; the task ends after `waitMs` (default: the setting). */
   remindMs?: number; waitMs?: number;
