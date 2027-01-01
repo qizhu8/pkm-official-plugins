@@ -436,6 +436,24 @@ fn cached_element(e: &IUIAutomationElement) -> Element {
     }
 }
 
+/// All below `root` for which `which` holds. In a program with a control that silences it (`silent`) this goes from level to level and round that control, always:
+/// to look first whether it is there is not enough, for it comes with a dialog while the window is searched. One search through all of Paint's colour
+/// dialog kept the program from answering for 17 s.
+fn below(uia: &IUIAutomation, root: &IUIAutomationElement, app: &str, which: &IUIAutomationCondition) -> Vec<IUIAutomationElement> {
+    let list = |all: windows::core::Result<IUIAutomationElementArray>| all.map(|all| (0..unsafe { all.Length() }.unwrap_or(0)).filter_map(|i| unsafe { all.GetElement(i) }.ok()).collect::<Vec<_>>()).unwrap_or_default();
+    let shut = silent(app);
+    if shut.is_empty() { return list(unsafe { root.FindAll(TreeScope_Descendants, which) }); }
+    let (Ok(any), Ok(ids)) = (unsafe { uia.CreateTrueCondition() }, unsafe { uia.CreateCacheRequest() }) else { return Vec::new() };
+    if unsafe { ids.AddProperty(UIA_AutomationIdPropertyId) }.is_err() { return Vec::new() }
+    let (mut out, mut todo, from) = (Vec::new(), vec![root.clone()], std::time::Instant::now());
+    while let Some(e) = todo.pop() {
+        if from.elapsed().as_millis() > PARTS_MS { break }
+        out.extend(list(unsafe { e.FindAll(TreeScope_Children, which) }));
+        todo.extend(list(unsafe { e.FindAllBuildCache(TreeScope_Children, &any, &ids) }).into_iter().filter(|c| unsafe { c.CachedAutomationId() }.map_or(true, |id| !shut.contains(&id.to_string()))).rev());
+    }
+    out
+}
+
 /// A whole window, or a list of many hundred rows, may take longer than one question should.
 fn patient<T>(uia: &IUIAutomation, ask: impl FnOnce() -> T) -> T {
     let client = windows::core::Interface::cast::<IUIAutomation2>(uia).ok();
@@ -464,12 +482,12 @@ fn tree(hwnd: HWND, max_nodes: usize, depth: usize) -> Vec<Node> {
             }
         }
         // One control that does not answer keeps the whole window from being read at once: then it is read part by part, without that one.
+        // A program known for one is never read at once (`below` says why).
         let app = window_info(hwnd).app;
         let shut = silent(&app);
-        let there = |id: &String| uia.CreatePropertyCondition(UIA_AutomationIdPropertyId, &VARIANT::from(id.as_str())).and_then(|c| root.FindFirst(TreeScope_Descendants, &c)).is_ok();
         let gone = std::cell::Cell::new(false);
         let from = std::time::Instant::now();
-        let (cached, parts) = match if shut.iter().any(there) { None } else { 
+        let (cached, parts) = match if !shut.is_empty() { None } else {
             // The whole window gets its time: eDrawings needs 2 s, and one that is cut off in the middle does not answer the next question either.
             patient(&uia, || root.BuildUpdatedCache(&request).ok())
         } {
@@ -1251,7 +1269,7 @@ impl Desktop for WinDesktop {
             // Known by its tip only (`name_or_tip`).
             if id.is_empty() { which = uia.CreateOrCondition(&which, &uia.CreatePropertyCondition(UIA_HelpTextPropertyId, &VARIANT::from(is)).map_err(said)?).map_err(said)?; }
             let both = uia.CreateAndCondition(&uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(kind)).map_err(said)?, &which).map_err(said)?;
-            let e = root.FindFirst(TreeScope_Descendants, &both).map_err(|_| "it is not in the window")?;
+            let e = below(&uia, &root, &window_info(hwnd).app, &both).into_iter().next().ok_or("it is not in the window")?;
             if e.CurrentIsPassword().map_or(true, |p| p.as_bool()) || !e.CurrentIsEnabled().is_ok_and(|b| b.as_bool()) || e.CurrentIsOffscreen().is_ok_and(|b| b.as_bool()) {
                 return Err("it cannot be used now".into());
             }
@@ -1307,10 +1325,10 @@ impl Desktop for WinDesktop {
             let uia = uia()?;
             let kind = |k: UIA_CONTROLTYPE_ID| uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(k.0)).ok();
             let both = uia.CreateOrCondition(&kind(UIA_DocumentControlTypeId)?, &kind(UIA_EditControlTypeId)?).ok()?;
-            let all = uia.ElementFromHandle(front).ok()?.FindAll(TreeScope_Descendants, &both).ok()?;
+            let all = below(&uia, &uia.ElementFromHandle(front).ok()?, &window_info(front).app, &both);
             const MOST: i32 = 200_000;
             const LOOKS: [UIA_TEXTATTRIBUTE_ID; 8] = [UIA_FontNameAttributeId, UIA_FontSizeAttributeId, UIA_FontWeightAttributeId, UIA_IsItalicAttributeId, UIA_ForegroundColorAttributeId, UIA_BackgroundColorAttributeId, UIA_UnderlineStyleAttributeId, UIA_HorizontalTextAlignmentAttributeId];
-            Some((0..all.Length().ok()?.min(60)).filter_map(|i| all.GetElement(i).ok()).filter(|e| !e.CurrentIsPassword().map_or(true, |p| p.as_bool()) && !e.CurrentIsOffscreen().map_or(false, |o| o.as_bool())).map(|e| {
+            Some(all.into_iter().take(60).filter(|e| !e.CurrentIsPassword().map_or(true, |p| p.as_bool()) && !e.CurrentIsOffscreen().map_or(false, |o| o.as_bool())).map(|e| {
                 let range = e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok().and_then(|p| p.DocumentRange().ok());
                 let text = range.as_ref().and_then(|r| r.GetText(MOST).ok()).map(|t| t.to_string()).or_else(|| e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok()?.CurrentValue().ok().map(|v| v.to_string()));
                 // A text that is longer than that is not known to its end.
@@ -1332,9 +1350,9 @@ impl Desktop for WinDesktop {
             let uia = uia()?;
             let kind = |k: UIA_CONTROLTYPE_ID| uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(k.0)).ok();
             let both = uia.CreateOrCondition(&kind(UIA_DocumentControlTypeId)?, &kind(UIA_EditControlTypeId)?).ok()?;
-            let all = uia.ElementFromHandle(front).ok()?.FindAll(TreeScope_Descendants, &both).ok()?;
+            let all = below(&uia, &uia.ElementFromHandle(front).ok()?, &window_info(front).app, &both);
             let area = |e: &IUIAutomationElement| e.CurrentBoundingRectangle().map_or(0, |r| (r.right - r.left) as i64 * (r.bottom - r.top) as i64);
-            let e = (0..all.Length().ok()?.min(60)).filter_map(|i| all.GetElement(i).ok()).filter(|e| !e.CurrentIsPassword().map_or(true, |p| p.as_bool()) && !e.CurrentIsOffscreen().map_or(false, |o| o.as_bool())).max_by_key(area)?;
+            let e = all.into_iter().take(60).filter(|e| !e.CurrentIsPassword().map_or(true, |p| p.as_bool()) && !e.CurrentIsOffscreen().map_or(false, |o| o.as_bool())).max_by_key(area)?;
             let whole = e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok()?.DocumentRange().ok()?;
             let part = whole.Clone().ok()?;
             part.MoveEndpointByRange(TextPatternRangeEndpoint_End, &whole, TextPatternRangeEndpoint_Start).ok()?;

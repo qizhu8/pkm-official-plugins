@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0-beta.34
+
+Tried from beginning to end inside of a new Windows with nothing else on it.
+
+- **Drawing in colour no longer stands still while it looks for colours.** While Paint's *Edit colors* opened, PKM read the whole window, and one empty list in that dialog then kept all of Paint from answering for 17 seconds.
+  PKM goes round that list now, always.
+- **An Action finds the pencil by itself.** When Paint stands on *Select* or the bucket, or a thick brush is chosen, PKM takes the pencil and looks for the sliders and the bucket by their names. No model is asked.
+- **A pencil sketch is one fine pencil**: nothing is tried first, and it is there in a minute. In colour, filled outlines and true to the picture take three, if you don't say how long.
+- A sketch with hardly anything on it is no longer called good.
+
 ## 0.7.0-beta.33
 
 - **One picture in one window.** Each way of drawing is an Action of its own now: *Draw a pencil sketch*, *Draw in colour*, *Draw outlines and fill them*, *Draw it true to the picture*. While it thinks, the model takes the one

@@ -71,7 +71,7 @@ import { isChat, isPortal, NextTasks, Refused, whoAsks, type Who } from "./who.j
 export { HandsTest };
 export * as manual from "./manual.js";
 export { fitDrag, offBy, placeDrag } from "./drag.js";
-export { drawPicture, ownColours, toolsOf, goodEnough, nearEnough, pictureText, wrongText, said as drawnSaid } from "./picture.js";
+export { drawPicture, namedTools, ownColours, toolsOf, goodEnough, nearEnough, pictureText, wrongText, said as drawnSaid } from "./picture.js";
 export { made, meant, PRESETS } from "./behavior.js";
 export { fieldsOf, Mixer, mixOf } from "./mix.js";
 export { drawTogether, room as roomBeside } from "./four.js";

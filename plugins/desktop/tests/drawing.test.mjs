@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { apart, landscape } from "./support/hills.mjs";
 import { setup, skip } from "./support/session.mjs";
+import { namedTools } from "../dist/index.js";
 
 const PROGRAM = "daub.exe", wait = ms => new Promise(r => setTimeout(r, ms));
 async function studio(t, seed) {
@@ -18,7 +19,7 @@ async function studio(t, seed) {
   const run = async (method, args, { id = "r1", goesOn = false, scene = true, answer = "allow" } = {}) => {
     const old = env.helper(), first = await env.host.call("pkm.desktop", method, { ...args, $run: { id, work: id, attempt: 1, goesOn } }, undefined, { actor: "user:local" });
     assert.deepEqual(first, { $goesOn: true });
-    if (scene) { while (env.helper() === old) await wait(10); await env.helper().request("sim.scene", { show: "atelier", seed }); await env.click("grant", answer); }
+    if (scene) { while (env.helper() === old) await wait(10); await env.helper().request("sim.scene", scene === true ? { show: "atelier", seed } : scene); await env.click("grant", answer); }
     for (const end = Date.now() + 60_000; !over.has(id);) { if (Date.now() > end) throw new Error("it never ended"); await wait(30); }
     const r = over.get(id); over.delete(id); return r;
   };
@@ -81,6 +82,14 @@ test("a paper with something on it is not touched; the caller hears that it can 
   assert.deepEqual([no.$failed.code, no.$next, no.strokes], ["paper-used", [{ choice: "draw-over", with: { goes_on: true } }], 0]);
   const only = await e.run("picture.check", { picture: e.file, program: PROGRAM, more: false }, { id: "r3", scene: false });
   assert.deepEqual([only.strokes, only.like > 50, await e.off()], [0, true, was], JSON.stringify(only));
+});
+
+// A new Windows, 2027-01-01: Paint stood on Select, and the Action gave up with "the tool that is chosen does not draw".
+test("nobody knows its tools and another one is chosen: the pencil and its breadth are found by their names, without a model", { skip, timeout: 90_000 }, async t => {
+  assert.deepEqual(namedTools(["button|Paste", "button|Brush size", "button|Fill", "button|Eraser", "button|Pencil", "slider|Opacity", "slider|Size", "button|Brushes"].map(x => ({ role: x.split("|")[0], name: x.split("|")[1], at: {} }))), { pen: "Pencil", sizes: ["Size"], fill: "Fill" });
+  assert.deepEqual(namedTools([{ role: "button", name: "铅笔", at: {} }, { role: "slider", name: "粗细", at: {} }]), { pen: "铅笔", sizes: ["粗细"] });
+  const e = await studio(t, 5), r = await e.run("picture.draw.sketch", { picture: e.file, program: "mspaint.exe", seconds: 8 }, { scene: { show: "basics", real: true, tool: "Fill" } });
+  assert.equal(r.$failed, undefined, JSON.stringify(r)); assert.ok(r.strokes > 30 && r.like > 50, JSON.stringify(r)); assert.equal(e.model.state.calls, 0);
 });
 
 test("the program is not open: the Action opens it itself", { skip, timeout: 60_000 }, async t => {

@@ -17,7 +17,7 @@ function program({ button, fields, takes, adds, ok = "OK", breaks = 0 }) {
     else if (a.keys?.[0] === "ENTER" && open) ends(); else if (a.keys?.[0] === "ESC") open = null;
   };
   const link = { request: async (op, p) => { if (op === "paint.tools") return { colours: colours.map(c => ({ ...c })) }; said.push(...p.actions.map(a => a.type)); if (p.actions.some(a => a.type === "double_click") && ++count === breaks) { p.actions.forEach(does); return { status: "paused", reason: "he took the mouse" }; } p.actions.forEach(does); return { status: "completed" }; } };
-  return { task: { link, elements: async () => all() }, colours, said };
+  return { task: { link, timing: { dialogMs: 0 }, elements: async () => all() }, colours, said };
 }
 const HTML = c => [{ role: "spinner", name: "Hue:", value: "7" }, { role: "spinner", name: "Red:", value: String(c[0]) }, { role: "spinner", name: "Green:", value: String(c[1]) }, { role: "spinner", name: "Blue:", value: String(c[2]) }, { role: "edit", name: "HTML:", value: hex(c) }];
 const mix = (p, known = null, wishes = WISH, takes = true) => { const m = new Mixer(p.task, [0, 0, 10, 10], undefined, takes), had = p.colours.map(c => ({ ...c })); return m.all(known, wishes.map((rgb, i) => ({ rgb, instead: 4 - i })), had, Date.now() + 20_000).then(r => ({ ...r, why: m.why })); };
@@ -59,7 +59,7 @@ test("in his own window no colour of his palette is taken; a program that puts n
 // His Paint, 2027-01-01: it stood still while it looked for colours.
 test("a dialog that never answers: after its time it is closed, nothing is pressed any more, and the picture is drawn with the palette", async () => {
   const sent = [], told = [], palette = Array.from({ length: 6 }, (_, i) => ({ rgb: [i * 40, 0, 0], clicks: [[i, 0]] }));
-  let answer; const task = { timing: { coloursMs: 120 }, doing: d => told.push(d && `${d.kind} ${d.n}/${d.of}`), myTurn: async () => true, elements: () => new Promise(ok => { answer = ok; }),
+  let answer; const task = { timing: { coloursMs: 120, dialogMs: 0 }, doing: d => told.push(d && `${d.kind} ${d.n}/${d.of}`), myTurn: async () => true, elements: () => new Promise(ok => { answer = ok; }),
     link: { request: async (op, p) => { if (op === "paint.own") return { own: [{ rgb: [1, 2, 3], instead: 2 }, { rgb: [7, 8, 9], instead: 3 }] }; if (op === "paint.tools") return { colours: palette }; sent.push(p.actions); return { status: "completed" }; } } };
   const from = Date.now(), r = await ownColours(task, { picture: 1, canvas: [0, 0, 9, 9], colours: palette, most: 10, known: null, own: true });
   assert.ok(Date.now() - from < 1000); assert.deepEqual([r.colours.length, r.own], [6, { mixed: 0 }]);

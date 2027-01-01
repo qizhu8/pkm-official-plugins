@@ -12,7 +12,7 @@ import type { PluginContext } from "@pkm/sdk";
 
 export const WAYS = ["dots", "outlines", "sketch", "close"] as const;
 /** Names of the program's own controls. `sizes`: buttons, or one slider. */
-export interface Tools { pen?: string; sizes?: string[]; fill?: string; /** How broad this pen draws with the slider at `to` (0 to 1), as it was measured on the paper. */ widths?: Width[] }
+export interface Tools { /** Its thinnest line only: nothing is tried, and the pen is chosen once. */ fine?: boolean; pen?: string; sizes?: string[]; fill?: string; /** How broad this pen draws with the slider at `to` (0 to 1), as it was measured on the paper. */ widths?: Width[] }
 export interface Width { name: string; to?: number; px: number }
 export interface Wish { /** How its own colours are mixed, when it was found out before. */ mix?: Mix; /** Where the finished drawing is kept as a png, never over another file. */ save?: string; /** Its tools are what the manual says, not what somebody sees now. */ manual?: true; /** A file on this computer (png, jpeg), or one that the helper of this task has already. */ picture: string | { kept: number }; way?: typeof WAYS[number]; seconds?: number; tools?: Tools; /** With the colours that are there. */ plain?: true; /** PKM opened this window for the drawing: colours of its palette may give their places to others. In his own window none of his is taken. */ own?: true; /** What is on the paper stays; only what is missing is drawn. */ goesOn?: boolean; /** A paper with something on it is not touched. */ fresh?: boolean; /** Where the paper was in the window the last time, for `goesOn` in another task. */ paper?: number[]; /** Nothing is drawn. */ only?: "compare"; /** It ends at the next stroke. */ signal?: AbortSignal; seed?: number }
 export interface Drawn { ok: boolean; /** The drawing as a file. */ file?: string; why?: string; /** Somebody asked for the end. */ stopped?: true; /** There was something on the paper. */ used?: true; /** Where the paper is in the window, and the window's size. */ paper?: number[]; /** Of 100; a sketch has its brightness and its contours instead. */ like?: number; /** Colours of its own that stand in the palette now, how that is done there, and one of them. */ mixed?: number; mix?: Mix; proof?: string; /** The most that this program's colours allow. */ most?: number; bright?: number; lines?: number; /** Places that stayed bare. */ bare?: number; /** Something nobody drew lies on the paper and could not be drawn over. */ strange?: true; /** What a person would point at (core/faults.rs): small closed outlines that are missing, lines nobody meant, hardly any of the clear edges. */ wrong?: true; missing?: number; extra?: number; faint?: true; strokes?: number; seconds?: number; way?: string; colours?: number; pens?: number; /** How broad what is chosen for it draws, in px of the screen; one that draws nothing is not in it. */ widths?: Array<{ name: string; px: number }>; app?: string; /** The user took the mouse so often. */ taken?: number }
@@ -49,6 +49,14 @@ export function toolsOf(m: Manual | null): Tools {
 }
 
 export const said = ({ like, most, bright, lines, bare, strange, wrong, missing, extra, faint }: Record<string, any>) => ({ ...(wrong ? { wrong: true as const, ...(missing ? { missing } : {}), ...(extra ? { extra } : {}), ...(faint ? { faint: true as const } : {}) } : {}), ...like === undefined ? { bright, lines } : { like, bare, ...(strange ? { strange: true as const } : {}), ...(most === undefined ? {} : { most: Math.max(most, like) }) } });
+const PENS = [/^(pencil|铅笔|鉛筆|연필|bleistift|crayon( à papier)?|lápiz|matita|lápis|карандаш)$/i, /^((paint|art) ?)?(brush(es)?|画笔|刷子|ブラシ|브러시|pinsel|pinceaux?|pincel(es)?|pennell[oi]|кист[ьи])$/i, /\b(pencil|pen|brush|marker)\b|铅笔|画笔/i];
+const NO_PEN = /size|width|setting|option|eraser|粗细|大小|选项|设置|橡皮/i, BREADTH = /^((brush|pen|line|stroke|tool)\s*)?(size|thickness|width)\b|粗细|线宽|^(画笔)?大小|stärke|größe|épaisseur|taille|grosor|tamaño|spessore|dimensione|espessura|tamanho/i, BUCKET = /^((flood|bucket) ?fill|fill( with colou?r)?|(paint )?bucket|填充|用颜色填充|油漆桶|颜料桶|塗りつぶし|füllen|remplir|rellenar|riempimento|preencher)$/i;
+/** As a person who has never opened this program finds them: the pencil, what makes it thicker, the bucket, by what they are called. Nothing is asked of a model. */
+export function namedTools(all: Array<{ role: string; name: string; at?: unknown; enabled?: boolean }>): Tools {
+  const press = all.filter(e => e.at && e.name?.trim() && e.enabled !== false && /button|item|tab|radio|box/.test(e.role)).map(e => e.name.trim());
+  const pen = PENS.map(p => press.find(n => p.test(n) && !NO_PEN.test(n))).find(Boolean), size = all.find(e => e.at && e.role === "slider" && BREADTH.test(e.name?.trim() ?? "") && !isClear(e.name))?.name.trim(), fill = press.find(n => BUCKET.test(n));
+  return { ...(pen ? { pen } : {}), ...(size ? { sizes: [size] } : {}), ...(fill ? { fill } : {}) };
+}
 export type Clicks = number[][];
 export interface Has { colours: Array<{ rgb: number[]; clicks: Clicks }>; pens?: Array<{ width?: number; clicks: Clicks }>; fill?: Clicks }
 interface Placed { clicks: Clicks; name: string; to?: number; width?: number }
@@ -80,8 +88,8 @@ export async function findTools(task: DesktopTask, tools: Tools, manual: boolean
   // A pen is often half a button and half a list, the list below or at the right: its middle would open that, and the next click would only close it again.
   const half = (name: string): Clicks => { const [w, h] = (find(name) as { size?: [number, number] }).size ?? [0, 0]; return spot(name, w >= h ? .25 : .75); };
   const pen = tools.pen ? half(tools.pen) : [], sizes = (tools.sizes ?? []).flatMap(s => {
-    const known = tools.widths?.filter(w => w.name.trim().toLowerCase() === s.trim().toLowerCase()) ?? [];
-    return find(s).role === "slider" ? known.length > 1 && known.every(w => w.to !== undefined) ? known.map(w => ({ clicks: slide(s, w.to!), width: w.px, name: s, to: w.to })) : PLACES.map(to => ({ clicks: slide(s, to), name: s, to })) : [{ clicks: spot(s), name: s, ...(known[0] ? { width: known[0].px } : {}) }];
+    const known = tools.fine ? [] : tools.widths?.filter(w => w.name.trim().toLowerCase() === s.trim().toLowerCase()) ?? [];
+    return find(s).role === "slider" ? known.length > 1 && known.every(w => w.to !== undefined) ? known.map(w => ({ clicks: slide(s, w.to!), width: w.px, name: s, to: w.to })) : (tools.fine ? PLACES.slice(0, 1) : PLACES).map(to => ({ clicks: slide(s, to), name: s, to })) : [{ clicks: spot(s), name: s, ...(known[0] ? { width: known[0].px } : {}) }];
   });
   return { placed: sizes, ...(sizes.length || pen.length ? { pens: sizes.length ? sizes.map(({ clicks, width }: { clicks: Clicks; width?: number }) => ({ ...(width ? { width } : {}), clicks: [...pen, ...clicks] })) : [{ clicks: pen }] } : {}), ...(tools.fill ? { fill: spot(tools.fill) } : {}) };
 }
@@ -96,7 +104,7 @@ export async function ownColours(task: DesktopTask, o: { picture: number; canvas
   if (r === "late") {
     // A dialog that does not answer (Paint's own on some computers): it is closed, and what the palette shows now is what there is.
     late.abort();
-    await task.link.request("act", { actions: [{ type: "keypress", keys: ["ESC"] }], speed: "fast" }, 5000).catch(() => undefined);
+    await task.link.request("act", { actions: [{ type: "keypress", keys: ["ESC"] }], speed: "fast" }, 25_000).catch(() => undefined);
     const now = await mixer.squares();
     return { colours: now.length >= o.colours.length / 2 ? now : o.colours, own: { mixed: 0 } };
   }
@@ -132,6 +140,10 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
     // While something stands on the paper its colours stay as they are.
     const mixes = way !== "sketch" && !wish.goesOn && !wish.plain ? await ownColours(task, { picture, canvas: place.canvas, colours: has.colours, most: Math.min(24, Math.floor(seconds * COLOURS_PART / COLOUR_S)), known: wish.mix ?? mixOf(manual), own: wish.own === true, signal: wish.signal }) : null, own = mixes?.own ?? {};
     if (mixes) has.colours = mixes.colours;
+    // Nobody said with what, and no manual knows: whatever is chosen now may be a tool that draws nothing.
+    if (!wish.manual && !tools.pen) Object.assign(tools, { ...namedTools(await task.elements()), ...tools });
+    // A sketch is fine lines. In his Paint, trying eleven breadths and going back and forth between them took most of a minute, and the picture was not there.
+    if (way === "sketch") tools.fine = true;
     let placed: Placed[] = [];
     const others = async () => { const { placed: all, ...has } = await findTools(task, tools, wish.manual === true); placed = all; return has; };
     Object.assign(has, await others());
@@ -177,5 +189,7 @@ export function wrongText(d: Drawn, lang: Lang = "en"): string {
 /** Good enough to be called done: near what is possible here, and nothing in it that a person would point at. */
 export const goodEnough = (d: Drawn) => nearEnough(d) && !d.wrong;
 /** Whether more strokes could help: that is by its colours only. What is wrong stays wrong when the same is drawn once more. */
-export const nearEnough = (d: Drawn) => !d.strange && (d.like === undefined || d.like >= (d.most ?? 100) * .8);
+export const nearEnough = (d: Drawn) => !d.strange && (d.like === undefined ? Math.min(d.lines ?? 100, d.bright ?? 100) >= SEEN : d.like >= (d.most ?? 100) * .8);
+/** A sketch in which fewer of the lines and shades are there is none. */
+const SEEN = 50;
 export const pictureText = (d: Drawn) => d.ok ? `${goodEnough(d) ? "done, the whole picture is there" : "drawn, but parts are still off: goes_on true draws only what is missing"}: ${d.wrong ? `NOT RIGHT: ${wrongText(d)}. Tell the user so; ` : ""}${d.like === undefined ? `brightness ${d.bright} %, contours ${d.lines} %` : `${d.like} % like the picture${d.most === undefined ? "" : `, of ${d.most} % that are possible with the ${d.colours} colours of this program`}`}${d.strange ? ", but something lies on the paper that is not part of it" : ""}, compared on the screen by PKM; ${d.strokes} strokes, ${d.seconds} s${d.taken ? `; the user had the mouse ${d.taken}×, it went on afterwards` : ""}` : `not drawn: ${d.why}`;
