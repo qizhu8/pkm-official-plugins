@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -406,6 +407,29 @@ test("custom model: pinned revision required, file list from the hub, size shown
   await models("install", { custom: { repository: "acme/tiny-st", revision: rev } });
   const m = await until(async () => (await models("list")).models.find(x => x.id === "acme-tiny-st"));
   assert.deepEqual([m.dimensions, m.pinned, m.measured, m.revision, m.verified], [64, false, false, rev, true]);
+});
+
+test("a hub that is kept away: he is told what to bring and where; with all of it there the model is taken without the network", async t => {
+  const rev = "b".repeat(40), sha = v => createHash("sha256").update(v).digest("hex");
+  const files = { "modules.json": "[]", "1_Pooling/config.json": JSON.stringify({ word_embedding_dimension: 64 }), "config.json": JSON.stringify({ hidden_size: 64 }) };
+  let asked = 0;
+  const server = http.createServer((req, res) => {
+    if (req.url.startsWith("/api/")) { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ sha: rev, siblings: Object.entries(files).map(([rfilename, v]) => ({ rfilename, lfs: { sha256: sha(v), size: Buffer.byteLength(v) } })) })); }
+    asked++; res.writeHead(403); res.end();
+  });
+  await new Promise(r => server.listen(0, "127.0.0.1", r)); t.after(() => server.close());
+  const { host, models } = await setup(t), go = async (what, p) => { let r = await models(what, p); if (r.result.state === "needs-approval") { await host.decideApproval(r.result.approval.id, "approve"); r = await models(what, p); } return r; };
+  await models("configure", { baseUrl: `http://127.0.0.1:${server.address().port}` });
+  await go("inspect", { repository: "acme/kept-away", revision: rev });
+  await go("install", { custom: { repository: "acme/kept-away", revision: rev } });
+  const job = await until(async () => (await models("list")).jobs.find(j => j.id === "acme-kept-away" && j.state === "failed"));
+  const folder = /is written in (.+)/.exec(job.error)[1]; assert.ok(folder.endsWith("import"), job.error);
+  const list = fs.readFileSync(path.join(folder, fs.readdirSync(folder)[0]), "utf8"); for (const v of Object.values(files)) assert.ok(list.includes(sha(v)));
+  let n = 0; for (const v of Object.values(files)) fs.writeFileSync(path.join(folder, `download (${n++})`), v);
+  fs.writeFileSync(path.join(folder, "holiday.jpg"), "his"); asked = 0;
+  await go("install", { custom: { repository: "acme/kept-away", revision: rev } });
+  await until(async () => (await models("list")).models.find(x => x.id === "acme-kept-away"));
+  assert.equal(asked, 0); await until(async () => fs.readdirSync(folder).length === 1); assert.deepEqual(fs.readdirSync(folder), ["holiday.jpg"]);
 });
 
 test("downloads: one at a time — a second is refused unless it replaces the first (which stops); Cancel stops one", async t => {

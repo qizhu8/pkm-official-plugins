@@ -5,6 +5,7 @@
  * pinned cache, released when the package is removed. Nothing is ever downloaded without an explicit `install`, and
  * the network and folder access each need the user's grant (pkm.permissions).
  */
+import { askFor, brought, thanks } from "./brought.js";
 import { type PermissionRequest, type PluginContext, type ProcessRun, requestPermission } from "@pkm/sdk";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -247,7 +248,11 @@ async function fetchModel(context: PluginContext, spec: RemoteModel, baseUrl: st
   const total = Object.values(spec.files).reduce((n, f) => n + f.bytes, 0);
   ensureSpace(context, total);
   const base = new URL(baseUrl);
-  const pending = await permission(context, { network: hostsOf(base) }, `Download ${spec.name} (${mb(total)}, licence ${spec.licence}) from ${base.host}`,
+  const dir = path.join(context.dataDir, "import"), address = (name: string) => new URL(`${base.pathname.replace(/\/$/, "")}/${spec.repository}/resolve/${spec.revision}/${name}`, base);
+  const wanted = Object.entries(spec.files).map(([name, f]) => ({ name, url: address(name).href, bytes: f.bytes, sha256: f.sha256 })), own = new Map<string, string>();
+  for (const w of wanted) { const at = await brought(dir, w); if (at) own.set(w.name, at); }
+  // With all of it there nothing goes over the network.
+  const pending = own.size === wanted.length ? null : await permission(context, { network: hostsOf(base) }, `Download ${spec.name} (${mb(total)}, licence ${spec.licence}) from ${base.host}`,
     `download ${spec.name} (${mb(total)}) from ${base.host}`);
   if (pending) return pending;
   if (other) cancelDownload(other.id);
@@ -259,15 +264,15 @@ async function fetchModel(context: PluginContext, spec: RemoteModel, baseUrl: st
     try {
       const entries: Record<string, FileEntry> = {};
       for (const [name, want] of Object.entries(spec.files)) {
-        const url = new URL(`${base.pathname.replace(/\/$/, "")}/${spec.repository}/resolve/${spec.revision}/${name}`, base);
-        const response = await fetch(url, { redirect: "follow" });
-        if (!response.ok || !response.body) throw new Error(`download failed (${response.status}): ${name}`);
+        const his = own.get(name), response = his ? null : await fetch(address(name), { redirect: "follow" });
+        if (response && (!response.ok || !response.body)) throw new Error(`download failed (${response.status}): ${name}`);
+        const body = his ? fs.createReadStream(his, { highWaterMark: 1 << 20 }) : response!.body;
         const file = path.join(stage.abs, name);
         fs.mkdirSync(path.dirname(file), { recursive: true });
         const out = fs.openSync(file, "w", 0o600), h = createHash("sha256");
         let size = 0;
         try {
-          for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+          for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
             if (job.cancelled) throw new Error("the download was stopped");
             size += chunk.byteLength;
             if (size > want.bytes) throw new Error(`${name} is larger than the published file`);
@@ -282,12 +287,13 @@ async function fetchModel(context: PluginContext, spec: RemoteModel, baseUrl: st
         entries[name] = { bytes: size, sha256: digest };
       }
       await finish(context, stage, record({ dir: stage.abs, entries }));
+      thanks([...own.values()]);
       job.state = "done";
       tell(job);
       await options.onDone?.(spec.id).catch(error => context.log.warn(`after downloading ${spec.id}: ${(error as Error).message}`));
     } catch (error) {
       job.state = job.cancelled ? "cancelled" : "failed";
-      if (!job.cancelled) job.error = (error as Error).message;
+      if (!job.cancelled) { const bring = askFor(dir, spec.name, wanted.filter(w => !own.has(w.name))); job.error = [(error as Error).message, ...bring ?? []].join("\n"); }
       if (!job.cancelled) tell(job);
       fs.rmSync(stage.abs, { recursive: true, force: true });
       await context.call("pkm.gc", "release", { path: stage.rel }).catch(() => undefined);

@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
+import { askFor, brought, thanks } from "./brought.js";
 import type { Lang } from "./core/language.js";
 import type { Paths } from "./engine/main.js";
 
@@ -221,33 +222,7 @@ async function begun(file: string, bytes: number, hash: ReturnType<typeof create
   for await (const chunk of fs.createReadStream(file, { highWaterMark: 1 << 20 })) hash.update(chunk as Buffer);
   return size;
 }
-/** Where he puts files that he got himself, when this computer may not fetch them. What they are called does not matter: what is in them does. */
 export const broughtFolder = (ctx: PluginContext) => path.join(home(ctx), "import");
-const LIST = "what belongs here.txt";
-/** The published file among those he brought, down to the last byte. */
-async function brought(ctx: PluginContext, file: PartFile): Promise<string | null> {
-  const dir = broughtFolder(ctx);
-  let names: string[]; try { names = fs.readdirSync(dir); } catch { return null; }
-  for (const name of names) {
-    const at = path.join(dir, name);
-    try {
-      const is = fs.lstatSync(at); if (!is.isFile() || is.size !== file.bytes) continue;
-      const hash = createHash("sha256"); await begun(at, file.bytes, hash);
-      if (hash.digest("hex") === file.sha256) return at;
-    } catch { /* he is still copying it, or another program has it */ }
-  }
-  return null;
-}
-/** What is still missing, for him to get in another way that is allowed: in a file beside where it belongs. */
-function asks(ctx: PluginContext, part: Part, stage: string): string | undefined {
-  const dir = broughtFolder(ctx), open = part.files.filter(f => { try { return fs.statSync(path.join(stage, f.name)).size !== f.bytes; } catch { return true; } });
-  try {
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(path.join(dir, LIST), [`${part.name}: put these files into this folder, then click Get it again. Any file name will do; PKM checks the contents.`, `${part.name}：把这些文件放进这个文件夹，再点一次下载。文件名不限，PKM 会核对内容。`, "",
-      ...open.flatMap(f => [f.url, `  ${f.bytes} bytes, SHA-256 ${f.sha256}`])].join("\r\n"));
-    return dir;
-  } catch { return undefined; }
-}
 /** Fetch what is missing. A part is there completely, or not at all. One after the other: two models share parts. */
 export function install(ctx: PluginContext, parts: Part[], how: Fetched): Promise<void> {
   const work = installing.then(() => { how.signal.throwIfAborted(); return fetchAll(ctx, parts, how); });
@@ -281,7 +256,7 @@ async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fet
     try {
       for (const file of part.files) for (let first = true; ; first = false) {
         const to = path.join(stage, file.name);
-        if (first && (!fs.existsSync(to) || fs.statSync(to).size !== file.bytes)) { const his = await brought(ctx, file); if (his) { fs.copyFileSync(his, to); own.push(his); } }
+        if (first && (!fs.existsSync(to) || fs.statSync(to).size !== file.bytes)) { const his = await brought(broughtFolder(ctx), file); if (his) { fs.copyFileSync(his, to); own.push(his); } }
         let hash = createHash("sha256"), size = await begun(to, file.bytes, hash);
         const had = size > 0;
         if (!had) fs.rmSync(to, { force: true });
@@ -327,11 +302,10 @@ async function fetchAll(ctx: PluginContext, parts: Part[], { signal, report, fet
       for (const file of part.files) if (file.unpack) fs.rmSync(path.join(stage, file.name), { force: true, maxRetries: 10, retryDelay: 200 });
       fs.writeFileSync(path.join(stage, RECORD), JSON.stringify({ version: part.version, name: part.name, licence: part.licence, source: part.source, files: part.files.map(({ name, url, sha256 }) => ({ name, url, sha256 })) }, null, 2));
       await place(part);
-      for (const f of own) fs.rmSync(f, { force: true });
-      if (own.length) fs.rmSync(path.join(broughtFolder(ctx), LIST), { force: true });
+      thanks(own);
     } catch (error) {
       // What came stays for the next try, but not when he stopped it, when it is wrong, or when the disk is full.
-      if (!signal.aborted && !(error as { held?: boolean }).held && !/^(?:DAMAGED|ENOSPC|Z_.*)$/.test((error as { code?: string }).code ?? "")) (error as { bring?: string }).bring = asks(ctx, part, stage);
+      if (!signal.aborted && !(error as { held?: boolean }).held && !/^(?:DAMAGED|ENOSPC|Z_.*)$/.test((error as { code?: string }).code ?? "")) (error as { bring?: [string, string] | null }).bring = askFor(broughtFolder(ctx), part.name, part.files.filter(f => { try { return fs.statSync(path.join(stage, f.name)).size !== f.bytes; } catch { return true; } }));
       const code = (error as { code?: string }).code ?? "", whole = (f: PartFile) => { try { return fs.statSync(path.join(stage, f.name)).size > 0; } catch { return false; } };
       if (signal.aborted || code === "DAMAGED" || code === "ENOSPC" || /^Z_/.test(code) || !part.files.some(whole) && !fs.existsSync(path.join(stage, RECORD))) try { fs.rmSync(stage, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* held: the next try uses or removes it */ }
       throw error;
