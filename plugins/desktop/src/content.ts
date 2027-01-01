@@ -6,6 +6,7 @@ import { hideTheirs } from "./mask.js";
 import type { Thing } from "./trial.js";
 
 const PLURAL = /^(list item|tree item|data item)$/;
+const CELL = /^(edit|text|image)$/;
 const FILE = /\.[\p{L}\p{N}]{2,5}$|\b(19|20)\d\d[-/.]\d|\d{1,2}[:/.]\d\d/u;
 export interface Kind { group: string; role: string; one: string }
 /** Part of each question in which a model names functions. */
@@ -44,6 +45,9 @@ export class Content {
     const at = new Map(things.map(t => [t.k, t])), news: string[] = [];
     const one = (t: Thing): string | undefined => this.single.get(t.k) ?? (PLURAL.test(t.role) && (!t.via || at.get(t.via)?.mine) ? this.kind(t.group, t.role)?.one : undefined);
     for (const t of things) {
+      // The cells of such a list (name, date, size of each file) go with it.
+      const cell = CELL.test(t.role) && !t.via && !!t.group && this.kinds.find(k => k.group === t.group);
+      if (cell) { t.mine = cell.one; t.as = "cell"; continue; }
       const is = one(t);
       if (!is) continue;
       if (!t.mine) { t.mine = is; if (t.name.trim()) news.push(t.name.trim()); }

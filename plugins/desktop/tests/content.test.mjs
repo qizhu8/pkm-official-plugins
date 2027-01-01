@@ -11,8 +11,10 @@ const look = (app, things, said) => { const x = new Content(app), d = new Depth(
 test("a folder window: one folder stands for all of them, its own buttons are each tried", t => {
   t.after(forgetOpen);
   const nav = ["CG", "AutoLabeling", "Workspace"].map((n, i) => c(`n${i}`, n, { role: "tree item", group: "Navigation Pane" })), items = ["Taxes", "Photos 2026"].map((n, i) => c(`i${i}`, n, { group: "Items View" }));
+  // As the real File Explorer of Windows 11 tells it: each file has a field for its name, date, type and size in the same list.
+  const cells = ["Name", "Date modified", "Type"].map((n, i) => c(`e${i}`, n, { role: "edit", group: "Items View", value: "Taxes" })), heads = [c("h1", "Date modified", { role: "split button", group: "Items View" })];
   const own = [c("b1", "New tab", { role: "button" }), c("b2", "Sort", { role: "menu item", group: "Command bar" }), c("m1", "Name", { role: "menu item", via: "b2" })];
-  assert.deepEqual(look("explorer.exe", [...nav, ...items, ...own]), ["n0", "i0", "b1", "b2", "m1"]);
+  assert.deepEqual(look("explorer.exe", [...nav, ...items, ...cells, ...heads, ...own]), ["n0", "i0", "h1", "b1", "b2", "m1"]);
   assert.equal(mask("Go to AutoLabeling folder"), "Go to ‹folder› folder", "no name of his goes out");
   assert.equal(mask("Sort by name"), "Sort by name");
 });
