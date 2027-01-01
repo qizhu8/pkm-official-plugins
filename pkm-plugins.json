@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 110,
+  "sequence": 111,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -943,6 +943,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.35",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "454ad694a79acd1fd1ca383a0a8af2292324dc6456bb69a77760ed6420b17f05",
+            "size": 2820615,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.35.tgz"
+          },
+          "manifestSha256": "173025f045265a65ef6bceeac518ed71084b700f303e01d876c74c6f20403cba",
+          "changelog": "- **A program that PKM opened stays open when the task is over.** Before, FreeCAD, eDrawings or Word were ended together with PKM's own helper, with everything that was not saved. They are opened by the Windows desktop now, as with your own\n  double click.\n- **A program that starts slowly is waited for** (FreeCAD the first time: up to 90 seconds), and when a message box is in the way you are told what it says.\n- *Use the mouse* can make the window as large as the screen first, so that a Recipe which goes by places works the same on every computer.",
+          "publishedAt": "2027-01-01T10:55:28.619Z"
+        },
         {
           "version": "0.7.0-beta.34",
           "channel": "prerelease",
@@ -2710,6 +2728,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.34",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.35"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.35"
+        },
+        {
           "version": "1.1.0-beta.33",
           "channel": "prerelease",
           "plugins": {
@@ -3254,5 +3280,5 @@
       ]
     }
   ],
-  "generatedAt": "2027-01-01T10:00:46.028Z"
+  "generatedAt": "2027-01-01T10:55:28.619Z"
 }
