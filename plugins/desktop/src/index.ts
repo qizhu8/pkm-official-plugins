@@ -74,7 +74,7 @@ export * as manual from "./manual.js";
 export { fitDrag, offBy, placeDrag } from "./drag.js";
 export { drawPicture, namedTools, ownColours, toolsOf, goodEnough, nearEnough, pictureText, wrongText, said as drawnSaid } from "./picture.js";
 export { made, meant, PRESETS } from "./behavior.js";
-export { commandsIn, itsOwn, pages as gainedPages, together, usedOf } from "./gained.js";
+export { commandsIn, itsOwn, packedCommands, pages as gainedPages, together, usedOf } from "./gained.js";
 export { fieldsOf, Mixer, mixOf } from "./mix.js";
 export { drawTogether, room as roomBeside } from "./four.js";
 export * as route from "./route.js";

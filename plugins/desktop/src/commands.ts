@@ -6,7 +6,7 @@ import type { CallInfo } from "@pkm/sdk";
 import type { DesktopTask } from "./desktop.js";
 import type { DrawingHost } from "./drawing.js";
 import { meant } from "./behavior.js";
-import { commandsIn, type Found, kindOfError, started as startedIn } from "./gained.js";
+import { commandsIn, packedCommands, type Found, kindOfError, started as startedIn } from "./gained.js";
 import { Refusal } from "./own.js";
 import { clean } from "./request.js";
 
@@ -127,5 +127,6 @@ export const typeCommands = (host: DrawingHost, all: CommandArgs, info: CallInfo
     task.stepEnds(step);
     if (args.look) await sleep(Math.min(20, args.look) * 1000);
   }
+  found.commands.push(...packedCommands(lines).map(word => ({ word, ok: true, ms: Date.now() - from })));
   return { summary: `${lines.length} commands done in ${Math.round((Date.now() - from) / 1000)} s`, done: said.length, asked: lines.length, said, seconds: Math.round((Date.now() - from) / 1000) };
 }, "type_commands"));

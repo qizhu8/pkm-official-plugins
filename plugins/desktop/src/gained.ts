@@ -5,6 +5,7 @@
  *
  * Only what belongs to the program: no typed text, no value, no file, no title. The words of an error stay out too; only its kind is kept.
  */
+import { inflateSync } from "node:zlib";
 import type { PluginContext } from "@pkm/sdk";
 import type { DesktopTask } from "./desktop.js";
 import { ran } from "./made.js";
@@ -29,22 +30,36 @@ export interface Found {
   commands?: Array<{ word: string; ok: boolean; ms: number; why?: string }>; line?: Used["line"]; view?: Omit<NonNullable<Used["view"]>, keyof Count>;
 }
 const MOST = { controls: 500, commands: 400, traps: 80, pages: 200 }, AGAIN_MS = 24 * 3600_000;
+/** What he himself stopped or did not allow says nothing about the program. */
+const HIS_NO = /^(input|needs-ok|stopped)$/;
 export const usedOf = (m: Manual | null): Used => ({ v: 1, controls: {}, commands: {}, silent: [], traps: {}, ...(m?.data.used as Partial<Used> | undefined) });
 
 /** A name that the program itself gave: never a list of his, a file, or a person. */
 const ITS = /^(button|menu item|tab item|check box|radio button|combo box|edit|slider|spinner|split button|document|hyperlink)$/;
 export const itsOwn = (role: string, name: string) => ITS.test(role) && /\p{L}/u.test(name) && name.length <= 80 && !isHis(name) && mask(name) === name;
 
-/** The commands of a line, without values and without names that were given in it: `b = Part.makeBox(200, 100)` is `Part.makeBox`, `b.fuse(x)` is `….fuse`. */
+/** What belongs to Python and not to the program it runs in. */
+const PYTHON = /^(?:if|elif|while|for|and|or|not|in|return|print|lambda|exec|eval|len|range|str|int|float|bool|dict|list|tuple|set|zip|map|filter|sum|min|max|abs|round|open|enumerate|sorted|reversed|isinstance|getattr|setattr|hasattr|any|all|type|super|repr|next|iter|format|(?:math|os|sys|json|base64|zlib|re|time)\..+)$/;
+function wordsOf(line: string, own: Set<string>): string[] {
+  const l = line.replace(/(["'])(?:\\.|(?!\1).)*\1/g, '""');
+  for (const m of l.matchAll(/(?:^|[;,(\s])([\p{L}_][\w]*)\s*(?==(?!=)|\bin\b)/gu)) own.add(m[1]);
+  for (const m of l.matchAll(/\b(?:def|class)\s+(\w+)\s*\(([^)]*)/g)) { own.add(m[1]); for (const a of m[2].split(",")) if (/^\s*\*{0,2}(\w+)/.test(a)) own.add(/^\s*\*{0,2}(\w+)/.exec(a)![1]); }
+  const native = /^\s*(_[A-Za-z]{2,30})\b/.exec(l)?.[1], calls = [...l.matchAll(/(?<![\w.])([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*\(/g)].map(m => m[1]).filter(w => !PYTHON.test(w)).map(w => w.split("."));
+  return [...new Set([...(native ? [native] : []), ...calls.flatMap(p => p.length === 1 ? own.has(p[0]) ? [] : [p[0]] : [own.has(p[0]) || p.length > 3 ? `….${p.at(-1)}` : p.join(".")])])];
+}
+/** The commands of each line, without values and without names that were given there: `b = Part.makeBox(200, 100)` is `Part.makeBox`, `b.fuse(x)` is `….fuse`. */
 export function commandsIn(lines: string[]): string[][] {
   const own = new Set<string>();
-  return lines.map(line => {
-    const l = line.replace(/(["'])(?:\\.|(?!\1).)*\1/g, '""');
-    for (const m of l.matchAll(/(?:^|[;,(\s])([\p{L}_][\w]*)\s*(?==(?!=)|\bin\b)/gu)) own.add(m[1]);
-    const native = /^\s*(_[A-Za-z]{2,30})\b/.exec(l)?.[1];
-    return [...new Set([...(native ? [native] : []), ...[...l.matchAll(/([A-Za-z_][\w]*(?:\.[A-Za-z_]\w*)*)\s*\(/g)].map(m => m[1].split(".")).flatMap(p => p.length === 1 ? own.has(p[0]) || /^(if|elif|while|for|and|or|not|in|return|print|lambda)$/.test(p[0]) ? [] : [p[0]] : [own.has(p[0]) || p.length > 3 ? `….${p.at(-1)}` : p.join(".")])])];
-  });
+  // What a packed script defines is its own, too.
+  for (const l of scriptIn(lines)) wordsOf(l, own);
+  return lines.map(l => wordsOf(l, own));
 }
+/** A script that is handed over packed (`exec(zlib.decompress(base64.b64decode("…")))`), as lines. */
+function scriptIn(lines: string[]): string[] {
+  return lines.flatMap(l => /\bzlib\b/.test(l) ? [...l.matchAll(/(["'])([A-Za-z0-9+/=]{40,})\1/g)].flatMap(m => { try { return inflateSync(Buffer.from(m[2], "base64"), { maxOutputLength: 2_000_000 }).toString("utf8").split(/\r?\n/); } catch { return []; } }) : []);
+}
+/** Its commands: that they are right is known when every line that used it is done. */
+export function packedCommands(lines: string[]): string[] { const own = new Set<string>(), script = scriptIn(lines); for (const l of script) wordsOf(l, own); return [...new Set(script.flatMap(l => wordsOf(l, own)))]; }
 export const kindOfError = (text: string) => /\b[A-Z][A-Za-z]{2,40}(?:Error|Exception)\b/.exec(text)?.[0];
 
 const counted = (was: Count | undefined, ok: boolean, now: number, version?: string, ms?: number, why?: string): Count => {
@@ -58,8 +73,8 @@ export function together(was: Used, found: Found[], now: number, version?: strin
   const u = structuredClone(was);
   for (const f of found) {
     if (f.starts) u.starts = { n: (u.starts?.n ?? 0) + 1, ms: Math.round(u.starts ? u.starts.ms * .7 + f.starts * .3 : f.starts), longest: Math.max(u.starts?.longest ?? 0, Math.round(f.starts)) };
-    const c = f.control;
-    if (c && itsOwn(c.role, c.name)) {
+    const c = f.control, his = !f.ok && HIS_NO.test(f.code ?? "");
+    if (c && !his && itsOwn(c.role, c.name)) {
       const key = `${c.role}|${c.name}`, old = u.controls[key], ok = f.ok && !c.idle;
       u.controls[key] = { ...old, ...counted(old, ok, now, version, f.ms, c.idle ? "no-effect" : f.code), role: c.role, name: c.name, does: ok || !old ? c.does : old.does,
         ...(ok && c.seconds ? { seconds: c.seconds } : {}), ...(c.place ? { place: c.place.map(v => Math.round(v * 1000) / 1000) } : {}), ...(ok && c.opens ? { opens: true as const } : {}) };
@@ -68,8 +83,7 @@ export function together(was: Used, found: Found[], now: number, version?: strin
     if (f.line) u.line = { ...u.line, ...f.line };
     if (f.view) u.view = { ...counted(u.view, f.ok, now, version, f.ms, f.code), ...(f.ok || !u.view?.ok ? f.view : Object.fromEntries((["answer", "not", "corners_by", "edges_by", "again"] as const).flatMap(k => u.view![k] === undefined ? [] : [[k, u.view![k]]]))) };
     for (const s of f.silent ?? []) if (!u.silent.includes(s)) u.silent.push(s);
-    // What he himself stopped or did not allow says nothing about the program.
-    if (!f.ok && f.code && !/^(input|needs-ok|stopped)$/.test(f.code)) { const k = `${f.action}: ${f.code}`; u.traps[k] = { n: (u.traps[k]?.n ?? 0) + 1, at: now, ...(version ? { version } : {}) }; }
+    if (!f.ok && f.code && !his) { const k = `${f.action}: ${f.code}`; u.traps[k] = { n: (u.traps[k]?.n ?? 0) + 1, at: now, ...(version ? { version } : {}) }; }
   }
   return { ...u, controls: newest(u.controls, MOST.controls), commands: newest(u.commands, MOST.commands), traps: newest(u.traps, MOST.traps), silent: u.silent.slice(-40) };
 }
@@ -82,14 +96,14 @@ function pageOf(f: Found, u: Used): PageOf | null {
     const hand = ({ double_click: "Double-click", triple_click: "Click three times on", right_click: "Right-click", long_press: "Press and hold", drag: "Drag", firm_press: "Press firmly (a third of a second)" } as Record<string, string>)[c.does] ?? "Click";
     return /^(hover|scroll)$/.test(c.does) ? null : { area: "Controls", name: c.name, control: c.name, sentence: c.opens ? `The ${c.role} “${c.name}” opens a window.` : `The ${c.role} “${c.name}” changes what the window shows.`, steps: [`${hand} “${c.name}”`], check: c.opens ? "Another window is in front" : "Something changes in the window", saw: c.opens ? "a window opened" : "the window changed" };
   }
-  if (f.action === "type_commands" && f.line) return { area: "Commands", name: "Type commands", sentence: "The program has a command line that does what is typed there.", steps: [...(u.line?.menu?.length ? [`If it is not open: ${u.line.menu.map(x => `“${x}”`).join(" › ")}`] : []), `Click the field “${f.line.field}”`, "Type one line and press Enter", "Wait until it is ready for the next line"], check: `“${f.line.prompt}” stands there again and no error is said`, saw: "each line was done and the prompt came back" };
+  if (f.action === "type_commands" && f.line) return { area: "Commands", name: "Type commands", sentence: "The program has a command line that does what is typed there.", steps: [...(u.line?.menu?.length ? [`If it is not open: ${u.line.menu.map(x => `“${x}”`).join(" › ")}`] : []), f.line.field.trim() ? `Click the field “${f.line.field.trim()}”` : `Click the field whose last line is “${f.line.prompt}”`, "Type one line and press Enter", "Wait until it is ready for the next line"], check: `“${f.line.prompt}” stands there again and no error is said`, saw: "each line was done and the prompt came back" };
   if (f.action === "read_in_view" && f.view) { const by = [...new Set([f.view.corners_by, f.view.edges_by].filter(Boolean))]; return { area: "Measuring", name: "Read in the view", sentence: "The program says something about the corner or edge that is clicked.", steps: [...(by.length ? [`Choose what can be clicked: ${by.map(x => `“${x}”`).join(" or ")}`] : []), "Click a corner or an edge of what is shown", "Read the field with the answer", ...(f.view.again === false ? [] : ["Click the same place again to let it go"])], check: "The field shows a new answer", saw: "places were clicked and the program said something about them" }; }
   return null;
 }
 /** The pages: what worked gets one with its proof; what stands there already keeps its words and is only counted. */
 export function pages(m: Manual, found: Found[], u: Used, now: number, version?: string): void {
   for (const f of found) {
-    const p = pageOf(f, u); if (!p) continue;
+    const p = f.ok || !HIS_NO.test(f.code ?? "") ? pageOf(f, u) : null; if (!p) continue;
     const id = `${idOf(p.area)}/${idOf(p.name)}`, low = p.control?.trim().toLowerCase(), was = m.functions.find(x => x.id === id || x.also?.includes(id)) ?? (low ? m.functions.find(x => x.name.trim().toLowerCase() === low || x.labels.some(l => l.trim().toLowerCase() === low)) : undefined);
     if (!was && (!f.ok || idOf(p.name) === "" || m.functions.filter(x => /^(controls|fields)\//.test(x.id)).length >= MOST.pages)) continue;
     const fn: Fn = was ?? { id, name: p.name, area: p.area, labels: [], sentence: p.sentence, state: "partly", steps: p.steps, check: p.check, cautions: [], unknown: [], sources: [], by: "pkm", at: now }, ours = !was || was.by === "pkm" && was.id === id && !was.machine;
@@ -119,7 +133,7 @@ export class Gains {
     const w = all.find(w => w.front && (!program || low(w.app).startsWith(low(program)) || low(program).startsWith(low(w.app)))) ?? all.find(w => program && low(w.app) === low(program)) ?? all.find(w => w.front);
     if (!w || isHis(w.app)) return null;
     const about = w.window === undefined ? null : await task.link.request<{ version?: string; product?: string; maker?: string } | null>("about", { window: w.window }, 5000).catch(() => null);
-    return { app: /\.exe$/i.test(w.app) ? w.app.toLowerCase() : `${w.app.toLowerCase()}.exe`, ...(about?.version ? { version: about.version } : {}), ...(about?.product ? { product: clean(about.product, 120) } : {}), ...(about?.maker ? { maker: clean(about.maker, 120) } : {}) };
+    return { app: /\.exe$/i.test(w.app) ? w.app.toLowerCase() : `${w.app.toLowerCase()}.exe`, ...(about?.version && /[1-9]/.test(about.version) ? { version: about.version } : {}), ...(about?.product ? { product: clean(about.product, 120) } : {}), ...(about?.maker ? { maker: clean(about.maker, 120) } : {}) };
   }
   private whose(task: DesktopTask, program: string): Promise<Who | null> {
     const of = this.who.get(task) ?? new Map<string, Promise<Who | null>>(); this.who.set(task, of);
@@ -136,6 +150,7 @@ export class Gains {
     of.set(who.app, p); return p;
   }
   async add(task: DesktopTask, program: string, found: Found): Promise<void> {
+    if (!found.ok && HIS_NO.test(found.code ?? "") && !found.commands?.length) return;
     try {
       const who = await this.whose(task, program); if (!who) return;
       const { all } = await task.link.request<{ all: string[][] }>("silent", {}, 5000).catch(() => ({ all: [] as string[][] })), silent = all.filter(([a]) => a.toLowerCase() === who.app).map(([, id]) => id), w = this.waits.get(who.app) ?? { who, found: [] };

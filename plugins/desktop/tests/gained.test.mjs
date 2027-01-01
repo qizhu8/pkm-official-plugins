@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { commandsIn, gainedPages, itsOwn, together, usedOf } from "../dist/index.js";
+import { deflateSync } from "node:zlib";
+import { commandsIn, gainedPages, itsOwn, packedCommands, together, usedOf } from "../dist/index.js";
 import { setup, skip } from "./support/session.mjs";
 
 const empty = () => ({ app: "cad", name: "CAD", match: ["cad.exe"], at: 0, about: "", cautions: [], functions: [], data: {} });
@@ -13,6 +14,10 @@ const gain = (m, found, now = 1e12, version = "1.0.1") => { m.data.used = togeth
 test("of a line only the commands of the program are kept, never a value or a name that was given", () => {
   const words = commandsIn(["doc = App.newDocument('Secret 3')", "b = Part.makeBox(200, 100, 8, App.Vector(0,0,0))", "b = b.cut(Part.makeCylinder(4, 20))", "doc.addObject('Part::Feature', 'Mine').Shape = b", "for hole in holes: print(hole(1))", "_LINE", "SECRETLAYER"]);
   assert.deepEqual(words, [["App.newDocument"], ["Part.makeBox", "App.Vector"], ["….cut", "Part.makeCylinder"], ["….addObject"], [], ["_LINE"], []]);
+});
+test("a script that is handed over packed: the program's commands in it are kept, not Python's and not its own", () => {
+  const script = "import Part, math\ndef make(p, name):\n  s = Part.makeCylinder(p.r, 9)\n  s.translate(p.at)\n  return hull(s, len(name), math.sin(1))\ndef hull(s, *more): return s", lines = [`import zlib, base64; exec(zlib.decompress(base64.b64decode("${deflateSync(script).toString("base64")}")))`, "make(3, 'Secret')"];
+  assert.deepEqual([commandsIn(lines), packedCommands(lines)], [[[], []], ["Part.makeCylinder", "….translate"]]);
 });
 test("a control of the program is kept, what may be his is not", () => {
   assert.ok(itsOwn("button", "Measure") && itsOwn("menu item", "New Design"));
@@ -29,8 +34,8 @@ test("the same again is counted, a failure takes nothing back that is proven, an
   assert.equal(m.functions[0].proof.version, "2.0.0");
 });
 test("a failure alone makes no page; what he stopped is no trap; his own page keeps its words and is only counted", () => {
-  const m = gain(empty(), [{ ...press("Export"), ok: false, code: "not-there" }, { action: "type_commands", ok: false, ms: 1, code: "stopped" }]);
-  assert.deepEqual([m.functions.length, Object.keys(m.data.used.traps)], [0, ["mouse_behavior: not-there"]]);
+  const m = gain(empty(), [{ ...press("Export"), ok: false, code: "not-there" }, { action: "type_commands", ok: false, ms: 1, code: "stopped" }, { ...press("Save"), ok: false, code: "needs-ok" }]);
+  assert.deepEqual([m.functions.length, Object.keys(m.data.used.traps), Object.keys(m.data.used.controls)], [0, ["mouse_behavior: not-there"], ["button|Export"]]);
   m.functions.push({ id: "files/save", name: "Export", area: "Files", labels: [], sentence: "Mine", state: "partly", steps: ["My way"], check: "", cautions: [], unknown: [], sources: [], by: "you", at: 1 });
   gain(m, [press("Export")]);
   assert.deepEqual([m.functions.length, m.functions[0].steps, m.functions[0].state, m.functions[0].does[0].ok], [1, ["My way"], "partly", 1]);
