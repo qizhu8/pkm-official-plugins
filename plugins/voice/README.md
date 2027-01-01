@@ -44,6 +44,9 @@ and English mix (numbers in [DESIGN.md](DESIGN.md)).
 
 (The first download of each kind brings 12 to 14 MB more that all share.)
 
+**When your company blocks a download**, the page names a folder. In it, *what belongs here.txt* lists the files with their addresses. Get them from a source your company
+allows, put them into that folder and click **Get it** again. PKM takes only files that are exactly the published ones (size and SHA-256); their names do not matter.
+
 - **Speaking**: you can have several. Each sentence goes to a voice that speaks its language: first the one in use, else another one that is there.
   A Chinese sentence with English words stays with one voice. If nobody speaks the language, the page says so and the sentence is only shown.
 - **Better at Chinese with English words** needs a graphics card with 4 GB of free memory. It reads each finished sentence again and is told the words PKM knows:

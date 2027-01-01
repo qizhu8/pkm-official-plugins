@@ -715,7 +715,8 @@ function told(error: unknown): { error: SetupError; words: [en: string, zh: stri
     : /^(?:EBUSY|EPERM|EACCES|ENOTEMPTY)$/.test(code) ? ["Another program has a file of it open, perhaps the virus scanner. Try again in a minute.", "有别的程序正在使用其中的文件，可能是杀毒软件。请过一分钟重试。"]
     : /^(?:E[A-Z]+|UND_ERR_\w+)$/.test(code) || /fetch failed|terminated|network/i.test(e.message ?? "") ? ["The connection broke off, or this network does not allow it. Check the internet and try again.", "连接中断，或者这个网络不允许下载。请检查网络后重试。"]
     : ["Something went wrong. Try again.", "出了点问题，请重试。"];
-  const words: [string, string] = [text[0]!, text[1]!];
+  const bring = (error as { bring?: string }).bring;
+  const words: [string, string] = bring ? [`${text[0]} You can also bring the files yourself, from a source your company allows: which ones is written in ${bring}`, `${text[1]}也可以自己从公司允许的来源拿到这些文件放进去，需要哪些写在这个文件夹里：${bring}`] : [text[0]!, text[1]!];
   return { error: new SetupError(words[0], undefined, "download", L(...words)), words };
 }
 const bytesIn = async (stream: AsyncIterable<Uint8Array>) => { const parts: Uint8Array[] = []; for await (const part of stream) parts.push(part); return Buffer.concat(parts); };

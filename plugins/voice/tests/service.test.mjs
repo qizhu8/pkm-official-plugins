@@ -456,3 +456,20 @@ test("the volume: 60 % for who never moved it, also after an update; a chosen 10
   await w.host.restartPlugin("pkm.voice");
   assert.equal(await volume(), 1);
 });
+
+test("a download that is not let through: he brings the file himself, whatever it is called, and only the published one is taken", async t => {
+  const dir = fs.mkdtempSync(path.join(here, "tests/.scratch-")); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctx = { dataDir: dir, call: async () => ({}) }, data = Buffer.from("the published model"), other = Buffer.from("something else here"), sha256 = createHash("sha256").update(data).digest("hex");
+  const parts = [{ id: "vad", version: "bring-1", name: "A part", licence: "x", source: "x", files: [{ name: "a.onnx", url: "https://blocked.example/a.onnx", bytes: data.length, sha256 }] }];
+  let asked = 0; const how = { signal: new AbortController().signal, report() {}, fetch: async () => { asked++; return new Response("<html>", { status: 403 }); } };
+  const error = await install(ctx, parts, how).then(() => null, e => e);
+  assert.equal(error.code, "BLOCKED"); assert.ok(fs.existsSync(error.bring));
+  const list = fs.readdirSync(error.bring); assert.equal(list.length, 1);
+  assert.match(fs.readFileSync(path.join(error.bring, list[0]), "utf8"), new RegExp(`https://blocked\\.example/a\\.onnx[^]*${sha256}`));
+  assert.equal(other.length, data.length); fs.writeFileSync(path.join(error.bring, "wrong.bin"), other);
+  await assert.rejects(install(ctx, parts, how), { code: "BLOCKED" });
+  asked = 0; fs.writeFileSync(path.join(error.bring, "a (1).download"), data);
+  await install(ctx, parts, how);
+  assert.equal(asked, 0, "nothing was fetched"); assert.equal(fs.readFileSync(path.join(dir, "voice/vad-bring-1/a.onnx"), "utf8"), "the published model");
+  assert.deepEqual(fs.readdirSync(error.bring), ["wrong.bin"], "what was used is gone, the rest is his");
+});
