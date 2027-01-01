@@ -1840,9 +1840,24 @@ impl Desktop for WinDesktop {
         unsafe {
             // The program may bring its own window to the front.
             let _ = AllowSetForegroundWindow(u32::MAX);
+            if by_the_desktop(&file, argument.as_ref()).is_ok() { return Ok(()) }
             ShellExecuteExW(&mut info).map_err(|e| format!("Windows did not open it: {}", e.message()))
         }
     }
+}
+
+/// Opened by the Windows desktop, as with his own double click. What this helper starts itself belongs to PKM (its job) and is ended together with it: then
+/// FreeCAD was gone at the end of every task, with all that was not saved.
+unsafe fn by_the_desktop(file: &HSTRING, argument: Option<&HSTRING>) -> windows::core::Result<()> {
+    use windows::core::{Interface, BSTR};
+    let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL)?;
+    let mut hwnd = 0;
+    let desktop = windows.FindWindowSW(&VARIANT::from(0i32), &VARIANT::default(), SWC_DESKTOP, &mut hwnd, SWFO_NEEDDISPATCH)?;
+    let browser: IShellBrowser = desktop.cast::<IServiceProvider>()?.QueryService(&SID_STopLevelBrowser)?;
+    let back: IDispatch = browser.QueryActiveShellView()?.GetItemObject(SVGIO_BACKGROUND)?;
+    let shell: IShellDispatch2 = back.cast::<IShellFolderViewDual>()?.Application()?.cast()?;
+    let text = |t: &str| VARIANT::from(BSTR::from(t));
+    shell.ShellExecute(&BSTR::from(file.to_string().as_str()), &argument.map_or_else(VARIANT::default, |a| text(&a.to_string())), &VARIANT::default(), &text("open"), &VARIANT::from(SW_SHOWNORMAL.0))
 }
 
 // ---- overlay ---------------------------------------------------------------------------------------------------------

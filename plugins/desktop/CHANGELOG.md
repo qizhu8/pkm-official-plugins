@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0-beta.35
+
+- **A program that PKM opened stays open when the task is over.** Before, FreeCAD, eDrawings or Word were ended together with PKM's own helper, with everything that was not saved. They are opened by the Windows desktop now, as with your own
+  double click.
+- **A program that starts slowly is waited for** (FreeCAD the first time: up to 90 seconds), and when a message box is in the way you are told what it says.
+- *Use the mouse* can make the window as large as the screen first, so that a Recipe which goes by places works the same on every computer.
+
 ## 0.7.0-beta.34
 
 Tried from beginning to end inside of a new Windows with nothing else on it.

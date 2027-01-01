@@ -20,6 +20,8 @@ export interface CommandArgs { program?: string; lines?: string[]; /** What the 
 export class Not extends Error { constructor(readonly code: string, message: string) { super(message); } }
 interface Text { role: string; name: string; rect: number[]; text?: string | null }
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+/** A large program that was just opened shows its menus only after a while; the first time it may take a minute. */
+const STARTS_MS = 90_000;
 const WRONG = "\\b(error|exception|traceback|unknown command|invalid|not recognized)\\b|错误|未知命令|无效";
 
 /** What is there before he types: `>>> `, `Command: `, `C:\>`. */
@@ -73,8 +75,12 @@ export const typeCommands = (host: DrawingHost, all: CommandArgs, info: CallInfo
   if (!field && args.menu?.length) {
     const step = task.begins(args.menu.join(" › "), "type_commands", false);
     for (const name of args.menu) {
-      let at: { id?: string } | undefined; for (let k = 0; k < 12 && !(at = meant(await task.elements(), name, "menu item").at(-1) as { id?: string } | undefined); k++) await sleep(150);
-      if (!at?.id) throw new Not("not-there", `“${name}” is not in the menu`);
+      let at: { id?: string } | undefined; for (const end = Date.now() + (name === args.menu[0] ? STARTS_MS : 1800); !(at = meant(await task.elements().catch(() => []), name, "menu item").at(-1) as { id?: string } | undefined) && Date.now() < end && !task.final;) await sleep(250);
+      if (!at?.id) {
+        // A message of the program in front of everything is the usual reason: he hears what it says, not only what was looked for.
+        const says = clean((await task.elements().catch(() => [])).filter(e => e.role === "text" && e.name.trim().length > 12).map(e => e.name.trim()).slice(0, 3).join(" "), 240);
+        throw new Not("not-there", `“${name}” is not in the menu${says ? `. The window says: “${says}”` : ""}`);
+      }
       const r = await task.act([{ type: "click", element: at.id }] as never, step.intent, undefined, undefined, false, { step }); if (r.status !== "completed") throw new Not(/denied/.test(r.status) ? "needs-ok" : "different", r.reason ?? r.status);
       await sleep(250);
     }
