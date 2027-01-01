@@ -15,7 +15,7 @@ import type { AttentionOwnerResult } from "@pkm/sdk/contracts/attention";
 import { attentionOf } from "@pkm/sdk/contracts/attention";
 import { wants, type Heard, type How } from "./listen.js";
 import { LimitError, objectOf, type Model, type Used } from "./model.js";
-import { notesFor } from "./notes.js";
+import { notesFor, stillPublic } from "./notes.js";
 import type { Message, Messages } from "./page.js";
 import { pace } from "./pace.js";
 import { MOST_DRAFT, type Blind, type Shown } from "./pictures.js";
@@ -230,10 +230,11 @@ export class Drafts {
     if (!auto) return ask(how?.ended ? "ended" : "yours");
     if (k.stopped) return ask("stopped");
     if (quietNow(...(k.quiet ?? QUIET), new Date(this.now()))) return ask("quiet");
+    if (!await stillPublic(this.ctx, d.notes)) return ask("private");
     const r = await this.send(id, d.text, true);
     if (r.state === "sent") return this.due();
     if (r.why === "draft") return ask("typing");
-    if (r.why === "held") return ask(k.stopped ? "stopped" : (await this.t.how(d.chat))?.ended ? "ended" : "yours");
+    if (r.why === "held") return ask(k.stopped ? "stopped" : !await stillPublic(this.ctx, d.notes) ? "private" : (await this.t.how(d.chat))?.ended ? "ended" : "yours");
     if (r.state === "outdated" || r.state === "gone") return;
     this.miss({ chat: d.chat, name: d.name, kind: d.kind, basis: d.basis, who: d.who ?? "", q: d.q ?? "", state: r.state === "unknown" ? "unknown" : "failed", why: r.state === "unknown" ? "unknown" : r.why ?? "failed", ...(d.part ? { part: d.part } : {}) });
     await this.save();
@@ -252,7 +253,7 @@ export class Drafts {
     Object.assign(d, { state: "sending", text: said, why: undefined, due: undefined });
     await this.save();
     // Opening the chat takes a while: stopped, switched off or over in between counts too.
-    const may = itself ? async () => !k.stopped && (await this.t.how(d.chat))?.mode === "auto" : undefined;
+    const may = itself ? async () => !k.stopped && (await this.t.how(d.chat))?.mode === "auto" && await stillPublic(this.ctx, d.notes) : undefined;
     const r = await this.t.send(d.chat, said, d.basis, may).catch((): Written => ({ state: "unknown" }));
     if (r.state === "sent") {
       k.drafts = k.drafts.filter(x => x !== d);

@@ -93,7 +93,10 @@ sent through PKM. What was not answered although you switched it on stands there
 
 - The last line says "— PKM, automatic answer". You can change or remove it; then people cannot know that they did not talk to you.
 - It knows the conversation. If you choose folders of your notes, up to three fitting notes go to the model too, and what is in them can end
-  up in the chat. The answer shows which. Private folders are never used.
+  up in the chat. The answer shows which.
+- **Nothing private.** Folders marked private, and PKM's memory of you (`System`), never go to the model. PKM asks for the marks again when the notes are
+  read and right before an answer goes out: when a folder became private meanwhile, or PKM cannot say, it is held and you decide. Skills, tools, scripts
+  and servers are not available to answers at all, private or not.
 - What others write is only data for the model. It has no tools, and the rules above are checked by PKM after it, not by the model. They
   look for words, so they can miss something: use it where a wrong answer does no harm.
 

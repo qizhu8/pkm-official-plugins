@@ -1,6 +1,7 @@
 // Drafts, answers by themselves, summaries and tokens on a clock, with a model that the test plays. With a real browser:
 // the *.e2e.test.mjs files.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import fs from "node:fs";
 import { test } from "node:test";
 import { answeredText, askBecause, commandOf, estimate, linkOf, mayNotSend, parseLink, quietNow, routesOf, tidy } from "../dist/index.js";
@@ -158,6 +159,43 @@ test("notes: only of the chosen folders, never a private one, shown with the ans
   w.come("Who has the launch plan?");
   const [d] = await w.pass(35), data = w.prompts[0].messages[1].content;
   assert.deepEqual([d.notes, /with Ada/.test(data), /secret|other|Soup/.test(data)], [["Work › Launch plan"], true, false]);
+});
+
+const LAUNCH = { in: "Work", title: "Launch plan", body: "The launch plan is with Ada." };
+const notesDesk = (folders = ["Work"]) => { const w = desk({ mode: "auto", auto: { ...AUTO, instruction: "Answer from my notes.", folders } }); w.docs = [LAUNCH]; w.text = send("Ada has it."); return w; };
+const given = async w => { w.come("Who has the launch plan?"); await w.pass(35); assert.equal(w.prompts.length, 1); return /with Ada|secret/.test(w.prompts[0].messages[1].content); };
+
+test("private: nothing of it goes to the model, however it is written, also PKM's memory without a mark, and when PKM cannot say what is private", async () => {
+  assert.equal(await given(notesDesk()), true, "a folder that is not private is used");
+  for (const [what, change] of Object.entries({
+    "another case": w => { w.hidden = ["WORK"]; }, "a slash at the end": w => { w.hidden = ["work/"]; },
+    "marked while the notes were read": w => { w.reading = () => { w.hidden = ["Work"]; }; },
+    "no answer about the marks": w => { w.noMarks = true; }, "marks in no form PKM knows": w => { w.hidden = "Work"; },
+    "a Skill among the notes": w => { w.docs = [{ ...LAUNCH, content_type: "skill" }]; },
+    "a document from elsewhere": w => { w.docs = [{ ...LAUNCH, metadata: { legacy_uri: "pkm://notes/Diary/Launch%20plan" } }]; },
+    "a document that does not say where it is": w => { w.docs = [{ ...LAUNCH, metadata: {} }]; },
+  })) { const w = notesDesk(); change(w); assert.equal(await given(w), false, what); }
+  const system = notesDesk(["System"]); system.docs = [{ ...LAUNCH, in: "System" }];
+  assert.equal(await given(system), false, "PKM's memory");
+});
+
+test("private: an answer that waits is held when a note of it became private, or PKM cannot say so; the user can still send it", async () => {
+  for (const change of [w => { w.hidden = ["Work"]; }, w => { w.noMarks = true; }]) {
+    const w = notesDesk(); w.come("Who has the launch plan?");
+    const [d] = await w.pass(35); assert.deepEqual([d.state, d.notes], ["due", ["Work › Launch plan"]]);
+    change(w);
+    const [held] = await w.pass(90);
+    assert.deepEqual([held.state, held.asked.en, w.out.length], ["ready", "a note it was written from is private now", 0]);
+    assert.equal((await w.d.send(held.id, held.text)).state, "sent");
+  }
+  // In the moment before Send is pressed, too.
+  const w = notesDesk(); w.come("Who has the launch plan?"); await w.pass(35); w.before = () => { w.hidden = ["Work"]; };
+  const [late] = await w.pass(90); assert.deepEqual([late?.asked?.en, w.out.length], ["a note it was written from is private now", 0]);
+});
+
+test("private: answers have no way to Skills, tools, scripts or servers", () => {
+  const { requires } = JSON.parse(readFileSync(new URL("../pkm-plugin.json", import.meta.url), "utf8")), may = ["pkm.kernel", "pkm.realbrowser.app", "pkm.attention", "pkm.needs", "pkm.model", "pkm.notify.phone", "pkm.portal", "pkm.monitor", "pkm.sync", "pkm.settings", "pkm.knowledge"];
+  assert.deepEqual(Object.keys(requires.capabilities).filter(c => !may.includes(c)), [], "a new right: may an automatic answer reach something private with it? See src/notes.ts");
 });
 
 test("tokens: counted, summed for the day, and at the limit everything that needs a model stops", async () => {

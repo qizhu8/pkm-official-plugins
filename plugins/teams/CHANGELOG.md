@@ -2,6 +2,8 @@
 
 ## 0.5.0
 
+- **Nothing private in automatic answers, checked up to the last moment.** An answer that waits is held when a note it was written from became private
+  meanwhile, or when PKM cannot say what is private. PKM's memory of you is never used, also without a mark, and each note is checked by where it really is.
 - **You are always told when PKM answered for you.** This can no longer be switched off; if you had, it is on again, and PKM says so once. You choose
   when: at once, once an hour or once a day.
 - **"Answer by PKM" has an end**: 3 days, shown at the chat. Then PKM writes drafts there and tells you. Only your click gives it more time, 7 days at

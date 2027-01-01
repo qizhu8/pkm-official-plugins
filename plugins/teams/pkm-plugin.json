@@ -6,7 +6,7 @@
     "zh-hans": "Teams"
   },
   "description": "Optional (Preview): Microsoft Teams with PKM. Write “pkm” in your own Teams chat, from your phone, and PKM answers there how your computers are and what waits for you, and takes your answer. Choose chats, channels or threads: PKM tells you what is new, drafts an answer that you send, answers by itself what you allowed, or summarizes. It reads Teams' own data, never pictures of the screen, in a hidden browser of its own, and never touches your Teams window. Everything is off until you switch it on; needs Real Browser. No bot, app registration or admin.",
-  "version": "0.5.0-beta.4",
+  "version": "0.5.0-beta.5",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -145,7 +145,7 @@
     ]
   },
   "files": {
-    "dist/index.js": "7c089f7c648d50617b3527c5858b965df44f1da3b62af1e82e86b032ecd392d9",
+    "dist/index.js": "e887085cf091e24a79b1b1a5fbe0fe957c135299d865aaeba951ad3a352415b5",
     "ui/app.js": "c6b8887bb754222adfaad9d64354dfe12fd9078982ec083b91a563f25f6181e8",
     "ui/dom.js": "3f2b3b39cf38db851f61b366a01a919e450232597345f2fa65d63d8f0593bb70",
     "ui/index.html": "9e22e790aade7464b8573a6012b825c58ed9357547037069981bd867f2b11404",
