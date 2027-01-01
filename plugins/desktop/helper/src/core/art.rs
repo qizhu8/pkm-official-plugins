@@ -817,8 +817,10 @@ pub fn contours_drawn(pic: &Pic, drawn: &Pic) -> f64 {
     let (w, h) = (pic.w, pic.h);
     let k = (w.max(h) as f32 / 750.0).max(0.6);
     let (tones, is) = (blur(&for_pencil(pic), w, h, 1), drawn.greys());
-    let lines = contours(pic, eye(w, h));
-    let strongest = strongest(&lines, w, h);
+    // The lines a hand draws (`sketch`): of a photo those that say most, of a plain thing its rims.
+    let plain = super::pencil::flat(pic);
+    let lines = if plain { contours(pic, eye(w, h)) } else { super::pencil::lines(pic).into_iter().filter(|l| l.0 > 0.014).collect() };
+    let strongest = if plain { strongest(&lines, w, h) } else { 0.0 };
     // Where, and in which direction.
     let mut places: Vec<((f32, f32), (f32, f32))> = Vec::new();
     for (_, line) in lines.iter().filter(|l| l.0 > strongest * 0.06 && l.1.len() as f32 > w.max(h) as f32 / 25.0) {
