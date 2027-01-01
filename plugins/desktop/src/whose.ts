@@ -55,3 +55,7 @@ export function kept(reason: string | undefined): Kept | null {
   const file = /^REPLACE: (.*)$/s.exec(reason ?? "");
   return file ? { is: "file", file: clean(file[1], 260) } : null;
 }
+
+/** What he asked for is the open folder itself, or he says that it is to stay: then that one is not closed at the end. */
+export const staysOpen = (goal: string): boolean => /^\W*(?:(?:please|can you|could you|帮我|请|麻烦你?)\s*)*(?:open|show|bring up|go to|打开|显示|切换到)(?![^。.;；\n]*(?:\b(?:and|then)\b|，|,|然后|并|再))/i.test(goal)
+  || /\b(?:leave|keep) (?:it|them|the (?:window|folder)s?) open\b|\b(?:do not|don['’]?t) close\b|(?:不要|别|不用)关|留着|保持打开/i.test(goal);

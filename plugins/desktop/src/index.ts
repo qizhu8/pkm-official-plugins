@@ -51,7 +51,7 @@ import { purposeFrom, purposeOf, purposeSaid } from "./purpose.js";
 import { copyOf, copyOfHis, Explorer, modes, type Mode, type Session } from "./explore.js";
 import { knownTree, sayOf } from "./known.js";
 import { filled as filledIn, forgetOf as forgetWays, routeOf, type Values, wrongWay } from "./route.js";
-import { careIs, type Danger, forget as forgetLearned, functionText, groups, idOf, manuals as learnedManuals, restart, setData, tidy as tidyLearned } from "./store.js";
+import { careIs, putBack as putLearnedBack, takeOut, type Danger, forget as forgetLearned, functionText, groups, idOf, manuals as learnedManuals, restart, setData, tidy as tidyLearned } from "./store.js";
 import { again, programName, proved, RECORD, Showing, showMethods } from "./show/index.js";
 import { handsOf } from "./show/hands.js";
 import { answered, byId, left, Lesson, MOST, toPractise } from "./show/guide.js";
@@ -95,6 +95,7 @@ import { readWays, type Way as Given } from "./ways.js";
 export { byNames, readWays, toolsFor, wayLine } from "./ways.js";
 export { mayKey, mayPress, wanted } from "./trial.js";
 export { askable, forgetOpen, hide, hideOpen, mask, masked as maskAll, veiled } from "./mask.js";
+export { Content, contentIn, named1 } from "./content.js";
 export { asDepth, Depth, families, further, nextCosts, rootsOf, seenBefore, timeLeft } from "./depth.js";
 export { cover, levels, nextOf, usable } from "./cover.js";
 export { Reading } from "./expect.js";
@@ -1471,6 +1472,14 @@ export function createPlugin(options: Options = {}) {
           const KINDS = ["loses", "final", "costs", "asks", "sends"], text = (v: unknown) => typeof v === "string" ? v : null, now = args?.now;
           if (now?.kind !== undefined && !KINDS.includes(now.kind)) throw new Error("no such kind of caution");
           await careIs(ctx, String(args?.app), { ...(args?.fn ? { fn: String(args.fn) } : {}), ...(args?.area ? { area: String(args.area) } : {}) }, text(args?.was), now ? { ...(now.kind ? { kind: now.kind as Danger } : {}), text: String(now.text ?? "") } : null);
+          void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
+          return {};
+        },
+        /** He takes something out of what was learned, by hand, or puts it back. */
+        "known.remove": async (args: any, _c, info) => {
+          needUser(info, args);
+          const app = String(args?.app ?? "");
+          if (typeof args?.back === "string") await putLearnedBack(ctx, app, args.back); else await takeOut(ctx, app, typeof args?.area === "string" ? { area: args.area } : { fn: String(args?.fn ?? "") });
           void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
           return {};
         },

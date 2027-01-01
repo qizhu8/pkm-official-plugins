@@ -155,6 +155,10 @@ for (const [lang, width] of [["en", 760], ["zh-hans", 760], ["zh-hans", 320]]) t
   await app.locator("form input").fill("Save first");
   await app.locator("form input").press("Enter");
   assert.match((await e.calls("known\\.care", 1))[0], /"app":"mspaint","fn":"tools\/draw-a-line","was":null,"now":\{"kind":"loses","text":"Save first"\}/);
+  // What he does not want learned goes by a right click.
+  await line.click({ button: "right" });
+  await view.locator(".pkm-context").getByText(en ? "Delete, and do not learn it again" : "删除，以后不再学", { exact: true }).click();
+  assert.match((await e.calls("known\\.remove", 1))[0], /"app":"mspaint","fn":"tools\/draw-a-line"/);
   await e.fits();
 
   // Everything that was done, by day; deleted, and back again.

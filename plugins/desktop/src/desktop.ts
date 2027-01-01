@@ -35,7 +35,7 @@ import { panel, result, PanelSender, type PanelPhase } from "./panel.js";
 import { canSay, chatAsks, clean, clearNeed, lineOf, moreWords, type MoreSpec, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
 import { review, type Opening, type Probe, type Review } from "./safety.js";
 import { misplaced } from "./tidy.js";
-import { asksOnly, changes, drops, filesIn, kept, type Kept, means, names, over } from "./whose.js";
+import { asksOnly, changes, drops, filesIn, kept, type Kept, means, names, over, staysOpen } from "./whose.js";
 import { clock, fill, number, overlayLabels, words, type Lang } from "./text.js";
 import { byName, describe, holds, MOST_ACTIONS, needsPlan, parts, patience, type Raw } from "./plan.js";
 import type { TreeView } from "./tree.js";
@@ -1003,7 +1003,10 @@ export class DesktopTask {
     }
     // The user's own windows that PKM moved go back, when the task is over and not when somebody stopped it.
     const back = !this.emergency && (state !== "stopped" || reason.startsWith("not finished;"));
-    this.wentBack = await this.link.request<{ putBack?: number }>("session.end", back ? { putBack: true } : {}, 8000).then(r => (r?.putBack ?? 0) > 0, () => false);
+    // The folders it opened are closed, also when it failed or he stopped it; only after the emergency stop nothing moves any more.
+    const ended = await this.link.request<{ putBack?: number; closed?: number }>("session.end", { ...(back ? { putBack: true } : {}), ...(this.emergency ? {} : { tidy: true }), ...(state === "done" && staysOpen(this.record.goal) ? { keepFront: true } : {}) }, 8000).catch(() => null);
+    this.wentBack = (ended?.putBack ?? 0) > 0;
+    this.closed = ended?.closed ?? 0;
     if (half) await this.web?.leaves().catch(error => this.ctx.log.warn(`closing the dialog of the stopped row: ${(error as Error).message}`));
     await this.web?.end();
     await this.releaseFrame();
@@ -1037,7 +1040,7 @@ export class DesktopTask {
         return;
       }
     }
-    const shown = await this.link.request("card", { card: "ended", kind: "ended", copy: w.copy, copied: w.copied, caption: w.ask.feature, title: line, rows: [...(this.wentBack ? [w.wentBack] : []), ...(r.usage.calls ? [used(r, this.lang).line] : []), ...(r.how ? [r.how] : [])].map(text => ({ style: "note", text })),
+    const shown = await this.link.request("card", { card: "ended", kind: "ended", copy: w.copy, copied: w.copied, caption: w.ask.feature, title: line, rows: [...(this.wentBack ? [w.wentBack] : []), ...(this.closed ? [fill(w.closed, { n: this.closed })] : []), ...(r.usage.calls ? [used(r, this.lang).line] : []), ...(r.how ? [r.how] : [])].map(text => ({ style: "note", text })),
       buttons: [{ id: "ok", label: "OK" }] }, 3000).then(() => true, () => false);
     if (shown) await new Promise<void>(done => { const t = setTimeout(done, ms); t.unref?.(); this.closeList = () => { clearTimeout(t); off(); done(); }; const off = this.link.onEvent(e => { if (e.event === "exit" || e.event === "card" && e.card === "ended") { clearTimeout(t); off(); done(); } }); });
     await this.link.request("card.hide", { card: "*" }, 2000).catch(() => undefined);
@@ -1160,6 +1163,7 @@ export class DesktopTask {
   /** Esc twice, the shortcut or Stop on the screen: nothing moves any more. */
   private emergency = false;
   private wentBack = false;
+  private closed = 0;
   private spent: Usage = { ...NOTHING };
   private tokensBefore = 0;
   /** What it may use from now on. */

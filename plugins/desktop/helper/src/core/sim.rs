@@ -1136,6 +1136,7 @@ impl Desktop for SimDesktop {
         let page = argument.map(|a| name(a.split("window ").last().unwrap_or(a))).unwrap_or_else(|| if is_app { "New".into() } else { name(file) });
         let mut w = win(&app, &format!("{page} - {}", app.trim_end_matches(".exe")), Rect { x: 120, y: 90, width: 900, height: 560 }, [255, 255, 255], vec![el("edit", "Address", 130, 100, 700, 28), el("button", "Continue", 140, 300, 120, 30), el("edit", "Name", 140, 240, 300, 28), el("check box", "Remember me", 140, 340, 200, 24)]);
         w.elements[0].value = Some(argument.unwrap_or(file).into());
+        if app.eq_ignore_ascii_case("explorer.exe") { w.class = "CabinetWClass".into(); }
         self.windows.insert(1.min(self.windows.len()), w);
         if let Some(p) = self.opens_at {
             self.put(1.min(self.windows.len() - 1), p.x, p.y);
@@ -1150,6 +1151,13 @@ impl Desktop for SimDesktop {
         self.pages[i].2 = true;
         self.log.push(format!("tab {}", self.pages[i].1));
         Some(window)
+    }
+
+    fn close_folder(&mut self, window: isize) -> Result<(), String> {
+        let i = self.windows.iter().position(|w| w.id == window && super::folders::is_folder(&Self::info(w))).ok_or("no folder window")?;
+        let w = self.windows.remove(i);
+        self.log.push(format!("close {}", w.title));
+        Ok(())
     }
 
     fn raise(&mut self, window: isize) -> Result<(), String> {

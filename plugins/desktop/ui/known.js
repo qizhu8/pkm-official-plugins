@@ -209,12 +209,21 @@ const Known = (() => {
   async function follow(id) { adding = false; at = here = id ?? null; one = null; await refresh(); if (isRun(here)) { at = here; show("attempts"); } }
   /** As deep as it was, and the same branch. */
   const deepOf = s => s.look || !s.depth ? {} : { depth: s.depth.of, ...(s.depth.under ? { under: s.depth.under } : {}) };
+  /** One function, or all of an area: out of the manual, and not learned again until he puts it back. */
+  async function remove(root, n) {
+    const id = n.id.slice(root.id.length + 1);
+    await call("known.remove", { app: root.id, ...(n.gone ? { back: id.replace(/^gone:/, "") } : n.kind === "area" ? { area: n.name } : { fn: id }) });
+    await refresh();
+    if (!n.gone) PKM.toast(t("dc.tree.removed", { name: Tree.nameOf(n) }), { icon: "trash" });
+  }
   /** By right click, Shift+F10 or a long touch on an entry. */
   function entryMenu(row, n) {
     const id = row.dataset.key, a = tries.find(x => x.id === id), w = !a && !id.startsWith("job:") && where(id), link_ = id.startsWith("job:") ? [] : [Links.item(id)], open = { label: t("dc.tree.openIt"), icon: "go-to-file", run: () => pick(id) };
-    const node = n ?? (w ? w.node : null), whole = node && Tree.whole(node) && !tries.some(x => !OVER.includes(x.state) && x.kind === "own") ? [{ label: t("dc.depth.all"), icon: "type-hierarchy-sub", run: () => all(node) }, "-"] : [];
-    if (!w && whole.length) return whole.slice(0, 1);
-    if (w) { const root = w.above[0] ?? w.node; return [...whole, open, ...link_, ...(w.above.length ? [] : care(root))]; }
+    const node = n?.kind ? n : w ? w.node : null, whole = node && Tree.whole(node) && !tries.some(x => !OVER.includes(x.state) && x.kind === "own") ? [{ label: t("dc.depth.all"), icon: "type-hierarchy-sub", run: () => all(node) }, "-"] : [];
+    const root1 = typeof node?.id === "string" && trees.find(r => node.id.startsWith(`${r.id}/`)), live = tries.some(x => !OVER.includes(x.state) && x.kind === "own");
+    const out = root1 && !live && Tree.removable(node) ? [node.gone ? { label: t("dc.tree.back"), icon: "discard", run: does(() => remove(root1, node)) } : { label: t("dc.tree.remove"), icon: "trash", danger: true, run: does(() => remove(root1, node)) }] : [];
+    if (!w && (whole.length || out.length)) return [...whole.slice(0, 1), ...out];
+    if (w) { const root = w.above[0] ?? w.node; return [...whole, open, ...link_, ...(w.above.length ? out.length ? ["-", ...out] : [] : care(root))]; }
     if (!a) return id.startsWith("job:") ? [open] : null;
     const over = OVER.includes(a.state), copy = async () => PKM.copy((await call("result.copy", { id })).text);
     const again = !over ? null : a.kind === "own" ? { label: t("dc.tree.on"), icon: "debug-start", run: does(async () => { const { session: s } = await call("tried.get", { id }); await learn(s.title, { limit: s.limit >= 1 ? Math.round(s.limit) : limit(), ...deepOf(s) }); }) } : a.kind === "task" ? { label: t("dc.tree.again"), icon: "debug-start", run: does(async () => host.again((await call("tried.get", { id })).task)) } : null;

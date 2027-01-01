@@ -169,6 +169,7 @@ export const learn = (ctx: PluginContext, app: string, more: { name?: string; ma
   for (const c of more.cautions ?? []) if (!m.cautions.some(x => x.text === c.text)) m.cautions.push(c);
   for (const { task, replace: _r, apart, ...f } of more.functions ?? []) {
     const id = `${idOf(f.area) || "other"}/${idOf(f.name)}`, was = m.functions.find(isIt(id));
+    if (!was && (f.by ?? "pkm") === "pkm" && isGone(m, f)) continue;
     if (was && task && was.tasks?.includes(task)) continue;
     const next: Fn = { labels: [], sentence: "", steps: [], check: "", cautions: [], unknown: [], sources: [], by: "pkm", ...was, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)), id: was?.id ?? id, name: f.name, area: f.area, at: Date.now(),
       state: f.state ?? (f.steps?.length ? "partly" : was?.state ?? "new"), ...(task ? { tasks: [...was?.tasks ?? [], task].slice(-20) } : {}) };
@@ -183,6 +184,7 @@ export const learn = (ctx: PluginContext, app: string, more: { name?: string; ma
 /** Only for what a program saw (trial.ts); no agent and no model gets here. */
 export const prove = (ctx: PluginContext, app: string, id: string, p: { saw: string; version?: string; ms?: number }): Promise<Manual> => change(ctx, app, m => {
   const f = m.functions.find(isIt(id));
+  if (!f && goneOf(m).some(g => g.area ? id.startsWith(`${g.area}/`) : g.functions.some(x => x.id === id))) return;
   if (!f) throw new Error(`no function ${id}`);
   f.state = "proven"; delete f.why; delete f.apart;
   f.proof = { at: Date.now(), way: "desktop", saw: clean(p.saw, 300), digest: digestOf(f.steps, f.check), ...(p.version ? { version: p.version } : {}), ...(p.ms ? { ms: p.ms } : {}) };
@@ -212,6 +214,41 @@ export async function restart(ctx: PluginContext, app: string): Promise<void> {
   await Promise.all(gone.map(f => rm(path.join(folder(ctx, m.app), `${f.id}.md`), { force: true })));
 }
 export const setData = (ctx: PluginContext, app: string, data: Record<string, unknown>) => change(ctx, app, m => { m.data = { ...m.data, ...data }; });
+
+/** What he took out by hand: it is not learned again until he puts it back. With `area`: all that stands there, also what would come. */
+export interface Gone { id: string; name: string; zh?: string; area?: string; at: number; functions: Fn[] }
+export const goneOf = (m: Manual | null): Gone[] => Array.isArray(m?.data.gone) ? m!.data.gone as Gone[] : [];
+export const isGone = (m: Manual | null, f: { name: string; area: string }): boolean => { const area = idOf(f.area) || "other", name = f.name.trim().toLowerCase(); return goneOf(m).some(g => g.area ? g.area === area : g.functions.some(x => x.name.trim().toLowerCase() === name)); };
+export async function takeOut(ctx: PluginContext, app: string, at: { fn?: string; area?: string }): Promise<void> {
+  const files: string[] = [];
+  const m = await change(ctx, app, m => {
+    const area = at.area === undefined ? undefined : idOf(at.area) || "other", out = m.functions.filter(f => area ? (idOf(f.area) || "other") === area : isIt(at.fn ?? "")(f));
+    if (!out.length && !area) throw new Error("no such function");
+    const before = goneOf(m).filter(g => area && g.functions.some(f => (idOf(f.area) || "other") === area)), one = out[0];
+    m.functions = m.functions.filter(f => !out.includes(f));
+    files.push(...out.map(f => f.id));
+    m.data = { ...m.data, gone: [...goneOf(m).filter(g => !before.includes(g) && g.id !== (area ? `#${area}` : one?.id)), { id: area ? `#${area}` : one.id, name: area ? at.area! : one.name, ...(!area && one.labels[0] ? { zh: one.labels[0] } : {}), ...(area ? { area } : {}), at: Date.now(), functions: [...before.flatMap(g => g.functions), ...out] }] };
+  });
+  await Promise.all(files.map(id => rm(path.join(folder(ctx, m.app), `${id}.md`), { force: true })));
+}
+export const putBack = (ctx: PluginContext, app: string, id: string): Promise<Manual> => change(ctx, app, m => {
+  const g = goneOf(m).find(x => x.id === id);
+  if (!g) throw new Error("it is not there any more");
+  m.functions.push(...g.functions.filter(f => !m.functions.some(isIt(f.id))));
+  m.data = { ...m.data, gone: goneOf(m).filter(x => x !== g) };
+});
+/** Functions that an earlier run made of his own things ("Go to my Taxes folder"): the one for all of them takes their place. */
+export async function withoutTheirs(ctx: PluginContext, app: string, names: string[], one: string): Promise<string[]> {
+  const word = (t: string) => ` ${t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `, all = [...new Set(names.map(n => word(n)))].filter(n => n.trim().length > 1), has = (t: string) => all.some(n => word(t).includes(n));
+  const m = await manual(ctx, app), out = m?.functions.filter(f => f.by === "pkm" && has(f.name)) ?? [], said = m?.functions.filter(f => f.by === "pkm" && !has(f.name) && has(f.sentence)) ?? [];
+  if (!out.length && !said.length) return [];
+  await change(ctx, app, x => {
+    x.functions = x.functions.filter(f => !out.some(o => o.id === f.id));
+    for (const f of x.functions) if (said.some(o => o.id === f.id)) for (const n of [...names].sort((a, b) => b.length - a.length)) if (n.trim().length > 1) f.sentence = f.sentence.replaceAll(n.trim(), `‹${one}›`);
+  });
+  await Promise.all(out.map(f => rm(path.join(folder(ctx, m!.app), `${f.id}.md`), { force: true })));
+  return out.map(f => f.name);
+}
 
 /** The user adds, changes or takes away a caution: of a function, of an area, or of the whole program. `was`: the text that stands there. */
 export const careIs = (ctx: PluginContext, app: string, at: { fn?: string; area?: string }, was: string | null, now: { kind?: Danger; text: string } | null) => change(ctx, app, m => {

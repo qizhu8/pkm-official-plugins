@@ -4,13 +4,15 @@
  */
 import type { ChatMessage } from "@pkm/sdk/contracts/model";
 import { type Check, mayPress, type Plan, type Spot, type Step, type Thing, type Tried } from "./trial.js";
+import { CONTENT, contentIn } from "./content.js";
 import { clean } from "./request.js";
 import { masked } from "./mask.js";
 
 const MOST_LINES = 260;
-export const lines = (things: Thing[]) => masked(things).filter(t => t.name && !/^(text|image|separator|thumb|title bar|group|pane|custom|window)$/.test(t.role) || t.value || t.role === "text" && !t.via && t.name.length < 60).slice(0, MOST_LINES).map(t => `${t.k} ${t.role} "${t.name}"${t.state ? ` [${t.state}]` : ""}${t.id ? ` #${t.id}` : ""}${t.value ? ` ="${clean(t.value, 40)}"` : ""}${t.via ? ` in ${t.via}` : ""}`).join("\n");
+export const lines = (things: Thing[]) => masked(things.filter(t => !(t.mine && t.as))).filter(t => t.name && !/^(text|image|separator|thumb|title bar|group|pane|custom|window)$/.test(t.role) || t.value || t.role === "text" && !t.via && t.name.length < 60).slice(0, MOST_LINES).map(t => `${t.k} ${t.role} "${t.name}"${t.state ? ` [${t.state}]` : ""}${t.id ? ` #${t.id}` : ""}${t.value ? ` ="${clean(t.value, 40)}"` : ""}${t.via ? ` in ${t.via}` : ""}`).join("\n");
 
-export const FORM = `Answer with JSON only: {"about": "one sentence: what this program is for", "example": {"en": "a small everyday task for it in a few words, with values, using only what the functions below can do", "zh": the same in Chinese}, "functions": [ ... ]}.
+export const FORM = `Answer with JSON only: {"about": "one sentence: what this program is for", "example": {"en": "a small everyday task for it in a few words, with values, using only what the functions below can do", "zh": the same in Chinese}, "content": {}, "functions": [ ... ]}.
+${CONTENT}
 A function is one thing a user wants to do ("Draw a straight line"), never just a button. Each:
 {"name": short English name, "zh": the same in Chinese, "area": group, "role": one of tool|size|colour|draw|fill|erase|undo|zoom|text|calculate or omit, "expect": one sentence what it does,
  "before": [steps that make the check false first, if needed], "steps": [steps], "check": one check, "undo": [steps back; needed for what Ctrl+Z does not take back, like zoom or a view], "cautions": [{"kind": loses|final|asks|costs|sends, "text": ...}] or omit}
@@ -77,7 +79,7 @@ function check(v: any): Check | null {
   if (v?.width === "more" || v?.width === "less") return { width: v.width };
   return typeof v?.opens === "string" && v.opens.trim() ? { opens: v.opens } : null;
 }
-export interface Expected { about: string; example?: { en: string; zh?: string }; plans: Plan[]; /** Named, but with nothing that could be carried out. */ bare: Array<{ name: string; zh?: string; area: string; expect: string; role?: string; absent?: string }>; odd: string[] }
+export interface Expected { about: string; example?: { en: string; zh?: string }; /** Which controls are the user's own things. */ content?: Record<string, string>; plans: Plan[]; /** Named, but with nothing that could be carried out. */ bare: Array<{ name: string; zh?: string; area: string; expect: string; role?: string; absent?: string }>; odd: string[] }
 /** One function of the answer into the lists. */
 function take(f: any, out: Expected, names: Set<string>) {
   const name = clean(f?.name, 80), base = { name, ...(clean(f?.zh, 80) ? { zh: clean(f.zh, 80) } : {}), area: clean(f?.area, 40) || "Other", expect: clean(f?.expect, 240), ...(typeof f?.role === "string" ? { role: clean(f.role, 20) } : {}) };
@@ -101,6 +103,7 @@ export function read(text: string): Expected {
   // An answer that was cut off still has what was finished.
   try { v = JSON.parse(text.slice(from, to + 1)); } catch (error) { const r = new Reading(), some = r.feed(text); if (!some.plans.length && !some.bare.length) out.odd.push(`no JSON: ${(error as Error).message}`); return some.plans.length || some.bare.length ? { ...some, about: "" } : out; }
   out.about = clean(v.about, 300);
+  out.content = contentIn(v);
   Object.assign(out, exampleOf(v));
   for (const f of Array.isArray(v.functions) ? v.functions : []) take(f, out, names);
   return out;

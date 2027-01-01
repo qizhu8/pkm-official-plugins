@@ -1805,6 +1805,15 @@ impl Desktop for WinDesktop {
         }
     }
 
+    fn close_folder(&mut self, window: isize) -> Result<(), String> {
+        let hwnd = HWND(window as _);
+        // The number may belong to another window by now.
+        if !crate::core::folders::is_folder(&window_info(hwnd)) {
+            return Err("no folder window".into());
+        }
+        unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) }.map_err(|e| e.to_string())
+    }
+
     fn raise(&mut self, window: isize) -> Result<(), String> {
         let hwnd = HWND(window as _);
         unsafe {
