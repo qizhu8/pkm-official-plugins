@@ -773,13 +773,22 @@ pub fn hatching(pic: &Pic, plan: &Plan, most: usize, seed: u64, thin: i32, seen:
     let turn = Dice::new(seed).next(5) as f32 - 2.0;
     // Most of the paper stays light: a ground that is as dark as in the picture swallows the figures.
     let layers = |more: f32| -> Vec<Stroke> {
+        // Where there is less time the lines are farther apart and the pencil is blunter: else the shades are hardly there.
+        let pen = ((pen as f32 * more.sqrt()).round() as usize).clamp(pen, HATCH);
         [(0.74, 5.0, -52.0, 1, 90.0), (0.52, 4.0, -50.0, 2, 90.0), (0.33, 4.0, -28.0, 2, 90.0), (0.17, 3.4, -50.0, 3, 40.0)].into_iter().flat_map(|(limit, gap, way, lead, least)| {
             let part: Vec<bool> = (0..w * h).map(|i| tone[i] < limit && !rim[i]).collect();
-            super::pencil::shade(&part, w, h, gap * wide * more, way + turn, (least * k * k) as usize).into_iter().map(move |points| Stroke { colour: lead, pen: Some(CONTOUR + pen - 1), points })
+            super::pencil::shade(&part, w, h, gap * wide * more, way + turn, (least * k * k * more * more) as usize).into_iter().map(move |points| Stroke { colour: lead, pen: Some(CONTOUR + pen - 1), points })
         }).collect()
     };
     let (mut more, mut all) = (1.0f32, layers(1.0));
-    while cost(&all) > most && more < 12.0 { more *= 1.18; all = layers(more); }
+    while cost(&all) > most && more < 30.0 { more *= 1.18; all = layers(more); }
+    // With hardly any time the dark masses come first, and all over the paper before any of them is finished: whenever it ends, it is a whole picture.
+    if more > 2.5 {
+        let (n, lead) = (all.len(), |s: &Stroke| std::cmp::Reverse(s.colour));
+        let mut turns: Vec<(std::cmp::Reverse<usize>, usize, Stroke)> = all.into_iter().enumerate().map(|(i, s)| (lead(&s), i % 4 * n + i, s)).collect();
+        turns.sort_by_key(|t| (t.0, t.1));
+        all = turns.into_iter().map(|t| t.2).collect();
+    }
     all
 }
 

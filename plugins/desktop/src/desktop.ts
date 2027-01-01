@@ -349,6 +349,8 @@ export interface GrantAsk {
   minuteMs?: number;
 }
 
+/** Thinking that takes longer is said on the screen. */
+const THINKS_MS = 700;
 /** A promise and what fulfils it. */
 function later<T>() {
   let resolve!: (value: T) => void;
@@ -611,9 +613,19 @@ export class DesktopTask {
   /** The words it is kept under, with {names} for its values. */
   kept?: { template: string; values: Record<string, string | number> };
   chose?: (word: string) => Promise<void>;
+  /** What he clicked opens another question, or needs looking for: the card once more, with that. Null: all is settled and it can begin. */
+  settles?: (word: string) => Promise<Ahead | null>;
   waits(line: string[]) { if (this.final || String(this.record.line ?? []) === String(line)) return; if (line.length) this.record.line = line; else delete this.record.line; this.changed(); }
   /** Working out the parts, before he is asked. */
-  thinks(on: boolean) { if (on) this.record.thinks = true; else delete this.record.thinks; this.changed(); }
+  thinks(on: boolean) {
+    if (on) this.record.thinks = true; else delete this.record.thinks;
+    clearTimeout(this.thinking); this.thinking = undefined;
+    if (on) { this.thinking = setTimeout(() => { this.thinkingShown = true; const w = words(this.lang); void this.link.request("card", { card: "thinks", kind: "soon", caption: w.ask.feature, title: w.thinks, rows: [{ style: "text", text: clean(this.record.goal, 200) }, { style: "note", text: w.thinksFree }], buttons: [{ id: "stop", label: w.thinksStop }] }).catch(() => undefined); }, THINKS_MS); this.thinking.unref?.(); }
+    else if (this.thinkingShown) { this.thinkingShown = false; void this.link.request("card.hide", { card: "thinks" }).catch(() => undefined); }
+    this.changed();
+  }
+  private thinking?: NodeJS.Timeout;
+  private thinkingShown = false;
 
   /** Show the permission card on the screen and wait for the user's decision: the only question before it works. */
   async requestGrant(model: string, source?: Source, direct?: boolean): Promise<boolean> {
@@ -628,7 +640,15 @@ export class DesktopTask {
     if (task) this.record.limits = { tokens: this.settings.maxTokens, minutes: this.settings.workMinutes, steps: this.settings.maxSteps, ...this.shownLimits() };
     const nextUntil = Date.now() + this.settings.grantMinutes * this.minute;
     const next = task && this.around.who?.key && this.around.allowNext ? { short: this.around.who.short, until: nextUntil } : undefined;
-    const d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await this.askGrant({ kind: this.record.kind, goal: this.record.goal, ...(this.record.appNames ? { names: this.record.appNames } : {}), ...(this.record.appEntries ? { entries: this.record.appEntries } : {}), hands: this.record.hands, ways: this.record.ways?.only, most: this.record.most, ...(task && this.ahead ? { ahead: this.ahead } : {}), direct, ...(source?.copilot ? { credits: true } : {}), job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, ...(task && this.around.who?.key && this.settings.keepSeen !== false ? { shows: this.around.who.short } : {}), minuteMs: this.minute });
+    const asks = () => this.askGrant({ kind: this.record.kind, goal: this.record.goal, ...(this.record.appNames ? { names: this.record.appNames } : {}), ...(this.record.appEntries ? { entries: this.record.appEntries } : {}), hands: this.record.hands, ways: this.record.ways?.only, most: this.record.most, ...(task && this.ahead ? { ahead: this.ahead } : {}), direct, ...(source?.copilot ? { credits: true } : {}), job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, ...(task && this.around.who?.key && this.settings.keepSeen !== false ? { shows: this.around.who.short } : {}), minuteMs: this.minute });
+    let d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await asks();
+    // What is still open is settled first, with the mouse still his: nothing stands still on his screen because PKM has yet to look for something.
+    for (let next; d.allow && d.word && this.settles && !this.final; d = await asks()) {
+      this.thinks(true);
+      try { next = await this.settles(d.word); } finally { this.thinks(false); }
+      if (!next || this.final) break;
+      this.ahead = next;
+    }
     this.knows();
     if (!d.allow) {
       if (/^(user|approval):/.test(d.by)) this.around.refused?.();
@@ -856,6 +876,9 @@ export class DesktopTask {
           const o = (e.options ?? {}) as { screen?: string; minutes?: string; next?: boolean; shows?: boolean; page?: string };
           if (button === "deny") this.decideGrant(false, "user:screen");
           else if (button === "allow" || button.startsWith("allow:")) this.decideGrant(true, "user:screen", { ...(button.length > 6 ? { word: button.slice(6) } : {}), minutes: Number(o.minutes) || undefined, screen: Number(o.screen) || undefined, next: o.next === true, shows: o.shows === true, ...(o.page === "open" || o.page === "window" ? { page: o.page } : {}) });
+        } else if (card === "thinks") {
+          void this.link.request("card.hide", { card }).catch(() => undefined);
+          void this.end("stopped", "you stopped it");
         } else if (card === "soon") {
           if (button === "more") void this.extend("user:screen");
           else void this.link.request("card.hide", { card }).catch(() => undefined);

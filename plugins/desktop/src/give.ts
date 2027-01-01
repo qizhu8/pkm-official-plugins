@@ -91,10 +91,11 @@ export async function given(ctx: PluginContext, task: DesktopTask, button: strin
   }
   if (button !== "give:find") return null;
   let all: Found[];
-  try { all = await findPictures(what, lang, o.get); } catch (error) { ctx.log.warn(`looking for a picture: ${(error as Error).message}`); return again(w.offline); }
+  const looks = async <T>(does: Promise<T>) => { task.doing?.({ kind: "find", what: clean(what, 60) }); try { return await does; } finally { task.doing?.(null); } };
+  try { all = await looks(findPictures(what, lang, o.get)); } catch (error) { ctx.log.warn(`looking for a picture: ${(error as Error).message}`); return again(w.offline); }
   for (const [n, f] of all.entries()) {
     const yes = await task.trail.ask(fill(w.is, { title: f.title, by: f.by ? `, ${f.by}` : "" }), [{ id: "yes", label: w.yes, main: true }, ...(n + 1 < all.length ? [{ id: "next", label: w.next }] : []), { id: "other", label: w.other }]);
-    if (yes === "yes") try { return { picture: await fetchPicture(ctx, f, o.get), title: f.title, source: f.page }; } catch (error) { ctx.log.warn((error as Error).message); return again(w.offline); }
+    if (yes === "yes") try { return { picture: await looks(fetchPicture(ctx, f, o.get)), title: f.title, source: f.page }; } catch (error) { ctx.log.warn((error as Error).message); return again(w.offline); }
     if (yes === null) return null;
     if (yes === "other") break;
   }

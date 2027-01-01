@@ -477,6 +477,7 @@ export function createPlugin(options: Options = {}) {
         if (loop) {
           const mine = loop;
           task.chose = word => mine.chose(word);
+          task.settles = word => mine.settles(word);
           task.thinks(true);
           try { task.ahead = await loop.ahead(); } catch (error) { ctx.log.warn(`the parts of the task: ${(error as Error).message}`); }
           task.thinks(false);

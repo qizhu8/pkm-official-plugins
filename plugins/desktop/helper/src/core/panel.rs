@@ -249,6 +249,8 @@ pub struct Place {
     pub veil: usize,
     /// The floating list's handle is higher by this (units): it has another row of buttons.
     pub extra: i32,
+    /// So many rows at least: what is asked is never cut, however small he made it.
+    pub least: i32,
     /// It shows how each step is done: wider, unless the user changed its size.
     pub wide: bool,
 }
@@ -335,7 +337,7 @@ impl Place {
         let most = screen.units(screen.work.height) - 2 * GAP;
         let high = self.size.map_or(LIST.1, |s| s.1.max(LEAST.1)).min(most);
         let fit = ((high - HEAD - FOOT - BUTTONS - self.extra) / ROW).max(3);
-        if self.size.is_some() { fit } else { rows.min(fit).max(3) }
+        if self.size.is_some() { fit } else { rows.min(fit).max(3) }.max(self.least)
     }
 
     /// Its rectangle. `rows`: of an open list, or the lines the bar needs for what it does now.
@@ -474,7 +476,7 @@ mod tests {
 
     #[test]
     fn its_place_is_kept_as_plain_data() {
-        let p = Place { dock: Dock::Right, at: Some((0.5, 0.25)), size: Some((420, 600)), expanded: Some(true), screen: Some(r"\\.\DISPLAY2".into()), squeezed: true, extra: 0, wide: false, moved: Some(5), float: Some((0.25, 1.0)), aside: Some((0.0, 0.0)), veil: 2 };
+        let p = Place { dock: Dock::Right, at: Some((0.5, 0.25)), size: Some((420, 600)), expanded: Some(true), screen: Some(r"\\.\DISPLAY2".into()), squeezed: true, extra: 0, least: 0, wide: false, moved: Some(5), float: Some((0.25, 1.0)), aside: Some((0.0, 0.0)), veil: 2 };
         assert_eq!(Place::read(&p.value()), Some(Place { squeezed: false, moved: None, aside: None, ..p }));
         let old = Place::read(&json!({ "dock": "top", "expanded": false, "screen": "a", "float": [0.5, 0.5], "veil": 1 })).unwrap();
         assert_eq!(old, Place { float: Some((0.5, 0.5)), veil: 1, ..Place::default() }, "a bar at the top, folded long ago, is open again");
