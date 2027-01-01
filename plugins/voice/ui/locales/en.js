@@ -113,6 +113,7 @@ PKM.i18n.register("en", {
   "tk.rooms": "Rooms",
   "tk.open": "Talk",
   "tk.opened": "Opened in your browser.",
+  "tk.unreached": "The page has not reached PKM. If it stays empty, open it again: PKM then uses another address.",
   "tk.copyIt": "Open this address in the browser of this computer. It works once, within two minutes.",
   "tk.copy": "Copy",
   "tk.manager": "PKM",

@@ -41,8 +41,19 @@ window.TalkCard = (box, on = () => {}) => {
       opened.textContent = t(page.opened ? "tk.opened" : "tk.copyIt");
       linkRow.hidden = page.opened;
       link.textContent = url;
+      if (page.opened) void arrival(url);
     } catch (error) { VoiceModels.oops(error); } finally { restore(); }
   };
+  // From a remote window the way to this page can be dead, and the browser only shows an empty one: PKM knows that nobody came.
+  async function arrival(mine) {
+    for (let i = 0, told = false; i < 20; i++) {
+      await new Promise(done => setTimeout(done, i ? 3000 : 6000));
+      const state = await call("call.state").catch(() => null);
+      if (url !== mine || !state) return;
+      if (!state.unreached) { if (told) opened.textContent = t("tk.opened"); return; }
+      if (!told) { told = true; opened.textContent = t("tk.unreached"); }
+    }
+  }
   copy.onclick = () => PKM.copy(url);
   addEventListener("pkm:locale", fill);
   fill();

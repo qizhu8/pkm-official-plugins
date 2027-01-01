@@ -113,6 +113,7 @@ PKM.i18n.register("zh-hans", {
   "tk.rooms": "聊天室",
   "tk.open": "通话",
   "tk.opened": "已在浏览器中打开。",
+  "tk.unreached": "页面还没有连上 PKM。如果它一直是空的，请再打开一次：PKM 会换一个地址。",
   "tk.copyIt": "请在这台电脑的浏览器里打开这个地址。只能用一次，两分钟内有效。",
   "tk.copy": "复制",
   "tk.manager": "PKM 管家",

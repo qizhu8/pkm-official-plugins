@@ -23,6 +23,8 @@ import { acceptWebSockets, serveIngress, type WsConnection } from "./ws.js";
 
 /** Always the same port when it is free: a browser remembers the microphone's permission for one address. */
 export const PORTS = [47_880, 47_881, 47_882, 47_883, 47_884];
+/** A page that did not ask for anything by then is not coming on this port. */
+const UNREACHED_MS = 4000;
 const TICKET_MS = 2 * 60_000, AWAY_MS = 20_000, REST_MS = 60_000, LONGEST_MS = 2 * 3600_000, LONGEST_TRY = 15 * 32_000;
 const FILES: Record<string, string> = { "/": "call.html", "/call.js": "call.js", "/call-mic.js": "call-mic.js", "/call-level.js": "call-level.js", "/call-ask.js": "call-ask.js", "/pkm-ui/pkm-ui.css": "pkm-ui/pkm-ui.css", "/pkm-ui/codicon.css": "pkm-ui/codicon.css", "/pkm-ui/codicon.ttf": "pkm-ui/codicon.ttf",
   "/pkm-ui/pkm-ui.js": "pkm-ui/pkm-ui.js", "/locales/en.js": "locales/en.js", "/locales/zh-hans.js": "locales/zh-hans.js" };
@@ -36,7 +38,7 @@ export function lookOf(raw: unknown): Look {
   for (const [k, v] of Object.entries(r.vars ?? {}).slice(0, 400)) if (/^--(?:vscode|pkm)-[\w-]{1,80}$/.test(k) && typeof v === "string" && /^[#\w(),.%"' /-]{1,160}$/.test(v) && !/url\(/i.test(v)) vars[k] = v;
   return { kind: ["vscode-light", "vscode-dark", "vscode-high-contrast", "vscode-high-contrast-light"].includes(String(r.kind)) ? String(r.kind) : "vscode-dark", vars };
 }
-interface Ticket { code: string; session: string; /** Null: only the microphone is tried. */ target: Target | null; name: string; look: Look; locale: string; until: number; used: boolean; /** The model behind it; a room has none of its own. */ brain?: Brain }
+interface Ticket { code: string; session: string; /** Null: only the microphone is tried. */ target: Target | null; name: string; look: Look; locale: string; until: number; used: boolean; opened: number; /** A browser asked for the page. */ reached: boolean; /** The model behind it; a room has none of its own. */ brain?: Brain }
 export interface CallsDeps { /** A call began or ended. */ changed?(active: boolean): void; /** Where he is heard, when he chose another computer of his for it. */ heard?(): Where | null; tools(): CallTools; voiceReady(): Promise<boolean>; warm(): void; /** The model the user chose last in a call, for new Chats. */ wanted: { get(): Wanted | undefined; set(w: Wanted): Promise<void> }; takeBackMs?: number; holdMs?: number; joinMs?: number }
 
 /** One sentence to try the microphone with: its words go back to the page while it is spoken, as in a call, and nothing is kept. */
@@ -72,6 +74,8 @@ export class Calls {
   active: Call | null = null;
   last: { name: string; seconds: number; usage: Usage | null; delays: ReturnType<typeof delays> } | null = null;
   private ticket: Ticket | null = null;
+  /** Ports a page was opened on and never came: a forward of a remote window that is dead, or another program on the user's computer. */
+  private readonly dead = new Set<number>();
   private server: { port: number; close(): Promise<void> } | null = null;
   private opening: Promise<{ port: number }> | null = null;
   private socket: WsConnection | null = null;
@@ -87,9 +91,11 @@ export class Calls {
 
   /** The user's click: an address for one call. */
   async open(target: Target | null, name: string, look: Look, locale: string): Promise<{ url: string }> {
+    const before = this.ticket;
+    if (before && this.server && !before.reached && !this.active && Date.now() - before.opened > UNREACHED_MS) { this.dead.add(this.server.port); await this.close(); }
     const { port } = await this.listen();
     const code = randomBytes(24).toString("base64url");
-    const t: Ticket = this.ticket = { code, session: randomBytes(24).toString("base64url"), target, name, look, locale, until: Date.now() + TICKET_MS, used: false };
+    const t: Ticket = this.ticket = { code, session: randomBytes(24).toString("base64url"), target, name, look, locale, until: Date.now() + TICKET_MS, used: false, opened: Date.now(), reached: false };
     // The manager has its own model: what is chosen here is not for other new Chats.
     if (target?.kind === "manager") t.brain = new Brain(this.ctx, async () => { const c = this.active?.callee, id = c instanceof ManagerCallee ? c.id : (await this.ctx.call<{ chatId?: string | null }>("pkm.chat", "manager.get", {})).chatId; if (!id) throw new Error("the manager was not opened yet"); return id; }, { get: () => undefined, set: async () => undefined });
     if (target?.kind === "chat") t.brain = new Brain(this.ctx, () => t.target?.kind === "chat" ? t.target.id : undefined, this.deps.wanted);
@@ -98,7 +104,7 @@ export class Calls {
   }
   state() {
     const c = this.active;
-    return { active: c ? { name: c.callee.name, kind: c.callee.kind, link: c.callee.link, seconds: c.seconds, usage: c.usage, state: c.now, delays: delays(c.timings), turns: c.timings.length } : null, last: this.last };
+    return { active: c ? { name: c.callee.name, kind: c.callee.kind, link: c.callee.link, seconds: c.seconds, usage: c.usage, state: c.now, delays: delays(c.timings), turns: c.timings.length } : null, last: this.last, unreached: !!this.ticket && !this.ticket.reached };
   }
   async hangUp() { await this.active?.end(); }
 
@@ -109,7 +115,7 @@ export class Calls {
     server.keepAliveTimeout = 5000;
     acceptWebSockets(server, { maxPayload: 256 * 1024, accept: q => q.url === "/call" && LOCAL.test(q.headers.host ?? "") && q.headers.origin === `http://${q.headers.host}` ? undefined : 403 }, ws => this.connected(ws));
     let listener;
-    for (const port of [...PORTS, 0]) try { listener = await this.ctx.network.listen({ port, bind: "loopback" }); break; } catch (error) { if (port === 0) throw error; }
+    for (const port of [...PORTS.filter(p => !this.dead.has(p)), 0]) try { listener = await this.ctx.network.listen({ port, bind: "loopback" }); break; } catch (error) { if (port === 0) throw error; }
     const served = serveIngress(server, listener!);
     await this.keep.hold();
     return this.server = { port: listener!.port, close: async () => { await served.close(); server.close(); await this.keep.release(); } };
@@ -120,6 +126,7 @@ export class Calls {
       "Content-Security-Policy": `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' ws://${LOCAL.test(host) ? host : "127.0.0.1"}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'` };
     // Another name for this address is a trick of a page elsewhere (DNS rebinding).
     if (!LOCAL.test(host) || q.method !== "GET" || !file) { s.writeHead(LOCAL.test(host) ? 404 : 403, headers); return void s.end(); }
+    if (this.ticket) this.ticket.reached = true;
     fs.readFile(path.join(this.ctx.pluginDir, "ui", file), (error, data) => {
       if (error) { s.writeHead(404, headers); return void s.end(); }
       s.writeHead(200, { ...headers, "Content-Type": TYPES[file.split(".").pop()!] }); s.end(data);

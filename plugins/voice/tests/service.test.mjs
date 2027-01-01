@@ -149,6 +149,23 @@ test("whom to call: Chats and rooms with their members; only what is there can b
   assert.deepEqual([state.active, state.listens], [null, []]);
 });
 
+test("a page that never came: the next one is opened on another port; one that came keeps its port", async t => {
+  const w = await world(t);
+  const open = async () => new URL((await w.call("call.open", { target: { kind: "chat" }, locale: "en" })).url).port;
+  const now = Date.now(); let later = 0;
+  t.mock.method(Date, "now", () => now + later);
+  const first = await open();
+  assert.equal((await w.call("call.state")).unreached, true);
+  assert.equal(await open(), first, "two clicks in a row are not a dead address");
+  later += 5000;
+  const second = await open();
+  assert.notEqual(second, first);
+  await fetch(`http://127.0.0.1:${second}/`);
+  assert.equal((await w.call("call.state")).unreached, false);
+  later += 5000;
+  assert.equal(await open(), second);
+});
+
 test("Pause stops in the sentence and starts it again; Stop is at once", async () => {
   const played = [];
   const player = { play: (s, signal) => new Promise((resolve, reject) => { played.push(s.n); const t = setTimeout(resolve, 150); signal.addEventListener("abort", () => { clearTimeout(t); reject(new Error("stopped")); }); }) };
