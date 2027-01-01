@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 113,
+  "sequence": 114,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -1845,6 +1845,23 @@
       "optional": true,
       "versions": [
         {
+          "version": "0.5.0-beta.5",
+          "channel": "prerelease",
+          "minKernel": "0.2.0",
+          "pluginApi": 3,
+          "sdk": "^1.103.0",
+          "platforms": [
+            "any"
+          ],
+          "artifact": {
+            "sha256": "95118098541e35335516942c7ec57f43fd549549d690ea3e30c71d23ae991e43",
+            "size": 228488,
+            "path": "artifacts/pkm.teams-0.5.0-beta.5.tgz"
+          },
+          "manifestSha256": "e5fe09a7b7ad25d02548b0ef41bbe7a46fdfbaae1df48d9839e5421a48f605c4",
+          "publishedAt": "2027-01-01T19:47:09.668Z"
+        },
+        {
           "version": "0.5.0-beta.4",
           "channel": "prerelease",
           "minKernel": "0.2.0",
@@ -3357,5 +3374,5 @@
       ]
     }
   ],
-  "generatedAt": "2027-01-01T19:46:20.659Z"
+  "generatedAt": "2027-01-01T19:47:09.668Z"
 }
