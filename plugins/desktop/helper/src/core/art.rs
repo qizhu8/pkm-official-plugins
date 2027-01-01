@@ -763,7 +763,8 @@ pub fn hatching(pic: &Pic, plan: &Plan, most: usize, seed: u64, thin: i32, seen:
         // The farther apart the lines are the larger are the parts with one direction: in a small one no line would have room.
         let flow = super::styles::flow(&form, w, h, (w.max(h) / 40).max(3).max((gap * 2.5) as usize));
         // Where there is less time the lines are farther apart and longer, and the pencil is blunter.
-        let pen = ((gap / 2.5).round() as usize).clamp(1, HATCH);
+        // On a small paper never so blunt that it looks like a brush: then it is lighter instead.
+        let pen = ((gap / 2.5).round() as usize).clamp(1, HATCH).min((w.min(h) / 220).max(1));
         let soft = blur(&g, w, h, ((gap * 0.4) as usize).max(1));
         let mut dice = Dice::new(seed);
         let far = (w as f32).hypot(h as f32) / 2.0;

@@ -278,7 +278,11 @@ impl Run<'_, '_> {
         Ok(())
     }
 
-    fn click(&mut self, p: Point, b: Button, count: u32) -> Result<(), Halt> {
+    /// `hold`: how long the button is down, `gap`: how long it is up between two. No hand presses for no time at all, and controls that guard against a
+    /// touch by mistake take such a press for none.
+    fn click(&mut self, p: Point, b: Button, count: u32, hold: u64, gap: u64) -> Result<(), Halt> {
+        // A 3D view looks for what is under the pointer only when it moves.
+        if self.desktop.cursor() == p { self.desktop.move_to(Point { x: p.x - 1, y: p.y }); self.wait(15)?; }
         self.move_to(p)?;
         let (brisk, dwell) = (self.ctx.speed == Speed::Brisk, self.ctx.speed.click_dwell());
         // Shown for no time it is not seen.
@@ -296,7 +300,7 @@ impl Run<'_, '_> {
                 if !(brisk && self.framed.get()) { (self.ctx.on_act)(Act::Click { button: b, count }, 0) }
             }
             if i > 0 {
-                (self.ctx.sleep)(40);
+                self.wait(gap)?;
             }
             self.check()?;
             self.pointer_ok(p)?;
@@ -306,6 +310,7 @@ impl Run<'_, '_> {
             self.sent = true;
             self.desktop.button(b, true);
             self.held_buttons.push(b);
+            self.wait(hold)?;
             self.desktop.button(b, false);
             self.held_buttons.retain(|x| *x != b);
         }
@@ -623,7 +628,8 @@ impl Run<'_, '_> {
             "click" | "double_click" | "triple_click" => {
                 let b = Button::parse(a["button"].as_str()).ok_or_else(|| Halt::Failed("unknown button".into()))?;
                 let p = self.target(a)?;
-                self.click(p, b, match kind { "double_click" => 2, "triple_click" => 3, _ => 1 })
+                let count = match kind { "double_click" => 2, "triple_click" => 3, _ => 1 };
+                self.click(p, b, count, a["hold_ms"].as_u64().unwrap_or(if count > 1 { 60 } else { 120 }).min(10_000), a["gap_ms"].as_u64().unwrap_or(80).min(1000))
             }
             "move" => {
                 let p = self.target(a)?;
@@ -1510,7 +1516,7 @@ mod tests {
         let act = |kind: &str, more: Value| { let mut a = pencil.clone(); a["type"] = json!(kind); a.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); a };
         let out = run(&mut d, &[act("click", json!({}))], &c);
         assert_eq!((out.status, log.borrow().join(" ")), ("completed", "aim".into()), "{:?}", out.results);
-        assert!((1..=super::super::motion::BRISK_MS).contains(&slept.get()), "{} ms on the way", slept.get());
+        assert!((121..=super::super::motion::BRISK_MS + 120).contains(&slept.get()), "{} ms on the way", slept.get());
         log.borrow_mut().clear();
         // Nobody knows what is there: then the ring says where it was pressed.
         run(&mut d, &[json!({ "type": "click", "x": w.x + 37, "y": w.y + 77, "space": "screen" })], &c);
@@ -1530,7 +1536,7 @@ mod tests {
         let c = Context { speed: Speed::Instant, point: &|p| { log.borrow_mut().push(format!("to {},{}", p.x, p.y)); 250 }, on_act: &|act, _| log.borrow_mut().push(act.name().into()),
             on_drag: &|_| log.borrow_mut().push("drag".into()), sleep: &|ms| slept.set(slept.get() + ms), ..ctx(&i, &[]) };
         run(&mut d, &[json!({ "type": "click", "x": 300, "y": 300 })], &c);
-        assert_eq!((log.borrow().join(" "), slept.get()), ("to 300,300 click".into(), 250));
+        assert_eq!((log.borrow().join(" "), slept.get()), ("to 300,300 click".into(), 250 + 120));
         log.borrow_mut().clear();
         run(&mut d, &[json!({ "type": "drag", "path": [{ "x": 300, "y": 300 }, { "x": 320, "y": 330 }] })], &c);
         assert_eq!(log.borrow().join(" "), "to 300,300 drag drag");

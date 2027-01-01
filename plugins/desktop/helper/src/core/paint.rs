@@ -280,7 +280,15 @@ impl<'a> Painting<'a> {
             b.colour = s.colour;
         }
         if s.pen != b.pen {
-            out.extend(match s.pen { Some(p) => b.tools.pens[p].1.clone(), None => b.tools.fill.clone().unwrap_or_default() });
+            out.extend(match s.pen {
+                Some(p) => {
+                    let all = &b.tools.pens[p].1;
+                    // The same tool in another width: only the width is chosen.
+                    let same = b.pen.filter(|q| *q < b.tools.pens.len()).is_some_and(|q| all.len() > 1 && b.tools.pens[q].1.first().is_some_and(|c| c.at == all[0].at));
+                    all[same as usize..].to_vec()
+                }
+                None => b.tools.fill.clone().unwrap_or_default(),
+            });
             b.pen = s.pen;
         }
         out
@@ -613,7 +621,7 @@ impl<'a> Painting<'a> {
         Ok(count)
     }
 
-    /// How broad each pen is that nobody knows yet: a line with it, and a look at the line. That place is covered afterwards. One that draws nothing is left out.
+    /// How broad each pen is that nobody knows yet: a line with it, a look at the line, and it is undone, so that the paper is as it was. One that draws nothing is left out.
     fn measures(&mut self, has: &mut Tools) -> Is<()> {
         if has.pens.iter().all(|p| p.0 > 0) {
             return Ok(());
@@ -649,9 +657,19 @@ impl<'a> Painting<'a> {
             let is = self.look(strip)?;
             let mut wide: Vec<i32> = [3, 4, 5].iter().map(|k| { let x = is.w * k / 8; (0..is.h).filter(|y| is.px[y * is.w + x].iter().zip(was.px[y * is.w + x]).any(|(a, b)| a.abs_diff(b) > 60)).count() as i32 }).collect();
             wide.sort_unstable();
+            // To the very edge of the strip: it goes on beyond it, so what was counted is not its width.
+            let over = [3, 4, 5].iter().any(|k| [0, is.h - 1].iter().any(|y| { let i = y * is.w + is.w * k / 8; is.px[i].iter().zip(was.px[i]).any(|(a, b)| a.abs_diff(b) > 60) }));
             // As broad as the strip or more: nobody knows how broad, and too much for this paper.
-            if wide[1] > 0 && (wide[1] < strip.height - 2 || has.pens.is_empty()) && !has.pens.iter().any(|p| p.0 == wide[1]) {
+            if wide[1] > 0 && (!over && wide[1] < strip.height - 2 || has.pens.is_empty()) && !has.pens.iter().any(|p| p.0 == wide[1]) {
                 has.pens.push((wide[1], clicks));
+            }
+            // Only what was seen is undone: else it would be something of his.
+            if wide[1] > 0 {
+                self.acts(&[json!({ "type": "keypress", "keys": ["CTRL", "Z"] })], Pace::default())?;
+                for _ in 0..10 {
+                    (self.sleep)(60);
+                    if self.look(strip)?.px == was.px { break; }
+                }
             }
         }
         if has.pens.is_empty() { Err(End::Broken("tools: a line that was drawn is not seen on the paper: the tool that is chosen does not draw".into())) } else { Ok(()) }

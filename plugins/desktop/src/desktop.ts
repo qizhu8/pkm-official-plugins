@@ -1302,7 +1302,7 @@ export class DesktopTask {
     this.disturbed = this.userBusy !== null;
     const from = performance.now(), looks = this.record.looks ??= { ...NO_LOOKS };
     const r = await this.link.request<any>("observe", { maxEdge: options.maxEdge ?? 1366, quality: 70, settleMs: options.settleMs ?? 0, ...(options.image ? { image: options.image } : {}), ...(options.screen ? { screen: options.screen } : {}),
-      uiTree: options.uiTree === false ? null : { maxNodes: 700, depth: 25, ...(options.uiTree === "same" ? { same: true } : {}) } }, 20_000);
+      uiTree: options.uiTree === false ? null : { maxNodes: 700, depth: 60, ...(options.uiTree === "same" ? { same: true } : {}) } }, 20_000);
     looks.n++;
     looks.pipe += Math.max(0, performance.now() - from - (r.tookMs ?? 0));
     for (const k of ["still", "capture", "compare", "elements", "encode"] as const) looks[k] += r.ms?.[k] ?? 0;
@@ -1330,7 +1330,7 @@ export class DesktopTask {
   private async peek(view: TreeView): Promise<void> {
     this.disturbed = this.userBusy !== null;
     await this.blind.more();
-    const r = await this.link.request<any>("observe", { quick: true, uiTree: { maxNodes: 700, depth: 25 } }, 20_000);
+    const r = await this.link.request<any>("observe", { quick: true, uiTree: { maxNodes: 700, depth: 60 } }, 20_000);
     this.pictured = false;
     this.frame = { ...this.frame!, ref: undefined, foreground: r.foreground, frontId: r.frontId, uiTree: r.uiTree, unread: r.uiTree?.unread === true };
     this.tree = r.uiTree;
@@ -1355,6 +1355,10 @@ export class DesktopTask {
   // ---- act --------------------------------------------------------------------------------------------------------
 
   /** Element targets → their middle on the desktop (from the last UI tree), with the element's name to verify when it runs. */
+  /** Windows that never say what is in them. */
+  private readonly bare = new Set<string>();
+  /** How long a button is down in the next step, in ms; null: as always. */
+  hold: number | null = null;
   private resolve(actions: Action[]): { actions: Array<Record<string, unknown>>; error?: string } {
     const nodes = new Map((this.tree?.nodes ?? []).map(n => [n.id, n]));
     const out: Array<Record<string, unknown>> = [];
@@ -1370,6 +1374,7 @@ export class DesktopTask {
       if (mark && this.record.ways && !this.record.ways.only.includes("mouse")) return { actions: out, error: `“${node.name}” has no name for Windows, PKM only knows how it looks: without the mouse it cannot be used` };
       out.push({ ...rest, ...(at ? { ...at, space: "screen" } : { x: node.rect.x + node.rect.width / 2, y: node.rect.y + node.rect.height / 2 }), ...(mark ? {} : { verify: { name: node.name, role: node.role } }) });
     }
+    if (this.hold !== null) for (const a of out) if (/click$/.test(String(a.type))) a.hold_ms = this.hold;
     return { actions: byNames(out, this.record.ways?.only) };
   }
 
@@ -1530,7 +1535,7 @@ export class DesktopTask {
   }
 
   /** `ownAgent`: PKM's own loop, which may use `open` and works without pictures; then a review waits for one. */
-  async act(actions: Action[], intent: string, expect?: Expectation[], next?: string, ownAgent = false, of: { step?: StepRecord; more?: boolean; said?: string[]; /** The user said yes to exactly this, with its values. */ reviewed?: boolean; /** An Action of PKM opens the program it works in. */ opens?: true } = {}): Promise<Acted> {
+  async act(actions: Action[], intent: string, expect?: Expectation[], next?: string, ownAgent = false, of: { step?: StepRecord; more?: boolean; said?: string[]; /** The user said yes to exactly this, with its values. */ reviewed?: boolean; /** An Action of PKM opens the program it works in. */ opens?: true; /** What it changes is looked at. */ judge?: true } = {}): Promise<Acted> {
     this.record.next = next?.trim() ? withoutTyped(next, Array.isArray(actions) ? actions : []) : undefined;
     const frame = this.frame;
     const bounds = frame ? { width: frame.width, height: frame.height } : undefined;
@@ -1644,7 +1649,7 @@ export class DesktopTask {
 
     const approved = verdict.level !== "ok" || !!of.reviewed;
     // What it changes is judged here, from two pictures that go nowhere.
-    const judged = ownAgent && !of.more && resolved.actions.some(a => /click|drag|path|type|key|scroll/.test(String(a.type)));
+    const judged = (ownAgent || of.judge) && !of.more && resolved.actions.some(a => /click|drag|path|type|key|scroll/.test(String(a.type)));
     let r: any;
     for (;;) {
       // Before every try, also after the user's click on the card: is it still what was planned, and allowed?
@@ -1813,7 +1818,11 @@ export class DesktopTask {
 
   /** What is in the window in front now, with places on the screen. */
   async elements(): Promise<Array<UiTree["nodes"][number] & { at?: { x: number; y: number } }>> {
-    const r = await this.link.request<any>("observe", { quick: true, uiTree: { maxNodes: 900, depth: 25 } }, 20_000);
+    const look = () => this.link.request<any>("observe", { quick: true, uiTree: { maxNodes: 900, depth: 60 } }, 20_000);
+    let r = await look();
+    // Some say at first that there is nothing in their window (eDrawings, Paint just opened): asked again, until it is known that this one never says more.
+    const bare = () => (r.uiTree?.nodes?.length ?? 0) < 3 && !this.final, key = () => `${r.foreground?.app}|${r.frontId}`;
+    if (bare() && !this.bare.has(key())) { for (let i = 0; bare() && i < 8; i++) { await new Promise(ok => setTimeout(ok, 300)); r = await look(); } if (bare()) this.bare.add(key()); }
     if (r.uiTree) this.tree = r.uiTree;
     return r.uiTree?.nodes ?? [];
   }

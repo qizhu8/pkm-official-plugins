@@ -1693,6 +1693,898 @@
       {
         "calls": {
           "capability": "pkm.desktop",
+          "method": "mouse.behavior"
+        },
+        "card": {
+          "name": "mouse_behavior",
+          "title": {
+            "en": "Use the mouse",
+            "zh-hans": "鼠标操作"
+          },
+          "about": {
+            "en": "Does one thing with the mouse on a control of a program: press, hold, double click, drag and others. Then it looks whether something came of it.",
+            "zh-hans": "用鼠标操作程序里的一个控件：按、按住、双击、拖等。做完看有没有反应。"
+          },
+          "version": "1.0",
+          "when": "Use this as a step of a Recipe when one control of a Windows program is to be used with the mouse, by its name. The preset brings its times; give numbers only to change them.",
+          "notWhen": "The program has an interface of its own for it, or a whole task is to be done: use that, or desktop_task.",
+          "asks": [
+            "press Edit colors in Paint",
+            "双击画图里的颜色",
+            "hold this button for two seconds"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "on": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Its name as the program shows it",
+                "title": "Control",
+                "titles": {
+                  "zh-hans": "控件"
+                }
+              },
+              "behavior": {
+                "type": "string",
+                "enum": [
+                  "press",
+                  "firm_press",
+                  "long_press",
+                  "double_click",
+                  "triple_click",
+                  "right_click",
+                  "drag",
+                  "hover",
+                  "scroll"
+                ],
+                "default": "press",
+                "description": "press: 0.12 s; firm_press: 0.35 s, for what ignores a short touch; long_press: 1.5 s",
+                "title": "What the mouse does",
+                "titles": {
+                  "zh-hans": "鼠标做什么"
+                }
+              },
+              "program": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "title": "Program",
+                "titles": {
+                  "zh-hans": "程序"
+                }
+              },
+              "role": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "Only when several are called the same: button, check box, slider, …",
+                "title": "Kind of control",
+                "titles": {
+                  "zh-hans": "控件种类"
+                }
+              },
+              "part": {
+                "type": "string",
+                "enum": [
+                  "middle",
+                  "upper",
+                  "lower",
+                  "left",
+                  "right"
+                ],
+                "description": "For a button that is two: upper is the tool, lower its menu",
+                "title": "Which part of it",
+                "titles": {
+                  "zh-hans": "点哪一部分"
+                }
+              },
+              "seconds": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10,
+                "title": "Seconds held down",
+                "titles": {
+                  "zh-hans": "按住几秒"
+                }
+              },
+              "by": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "Pixels to the right and down",
+                "title": "Dragged by",
+                "titles": {
+                  "zh-hans": "拖多远"
+                }
+              },
+              "notches": {
+                "type": "number",
+                "minimum": -50,
+                "maximum": 50,
+                "description": "Down; negative: up",
+                "title": "Wheel",
+                "titles": {
+                  "zh-hans": "滚几格"
+                }
+              },
+              "more": {
+                "type": "boolean",
+                "description": "Only inside of a longer desktop task",
+                "title": "Another step follows here",
+                "titles": {
+                  "zh-hans": "后面还有步骤"
+                }
+              },
+              "task": {
+                "type": "string",
+                "description": "Only the id of a desktop task that is open now, never words"
+              },
+              "unless": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Name, or role:name. When it is there, nothing is done: for what opens and closes with the same button",
+                "title": "Not when this is there",
+                "titles": {
+                  "zh-hans": "已经有这个就不做"
+                }
+              },
+              "which": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500,
+                "description": "Which one from the top, when several are called the same",
+                "title": "Which one",
+                "titles": {
+                  "zh-hans": "第几个"
+                }
+              },
+              "at": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "A place in the window instead of a name: across and down, 0 to 1. Only for pictures, which have no controls",
+                "title": "Place",
+                "titles": {
+                  "zh-hans": "位置"
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "behavior",
+              "on",
+              "changed"
+            ],
+            "properties": {
+              "behavior": {
+                "type": "string"
+              },
+              "on": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "seconds": {
+                "type": "number"
+              },
+              "changed": {
+                "type": "boolean"
+              },
+              "window": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "right": {
+                "type": "boolean"
+              }
+            }
+          },
+          "effects": [
+            "write-local"
+          ],
+          "again": "once",
+          "reasons": {
+            "needs-ok": {
+              "en": "You did not allow it",
+              "zh-hans": "你没有允许"
+            },
+            "not-there": {
+              "en": "This control is not there",
+              "zh-hans": "找不到这个控件"
+            },
+            "several": {
+              "en": "Several are called the same",
+              "zh-hans": "有几个同名的"
+            },
+            "no-effect": {
+              "en": "Nothing changed after it",
+              "zh-hans": "做了，但没有反应"
+            },
+            "covered": {
+              "en": "The program did not come to the front",
+              "zh-hans": "程序没有到最前面"
+            },
+            "different": {
+              "en": "The screen was not as expected",
+              "zh-hans": "屏幕和预想的不一样"
+            }
+          },
+          "runs": {
+            "platforms": [
+              "windows"
+            ],
+            "longest": 120
+          },
+          "proof": [
+            "$output.right == true"
+          ]
+        }
+      },
+      {
+        "calls": {
+          "capability": "pkm.desktop",
+          "method": "commands.type"
+        },
+        "card": {
+          "name": "type_commands",
+          "title": {
+            "en": "Type commands",
+            "zh-hans": "输入命令"
+          },
+          "about": {
+            "en": "Types lines into the command line of a program, one after the other, and waits until each is done. An error ends it.",
+            "zh-hans": "在程序的命令行里逐行输入命令，每行做完再输下一行，出错就停。"
+          },
+          "version": "1.0",
+          "when": "Use this as a step of a Recipe when a Windows program has a command line on the screen (FreeCAD Python console, AutoCAD, a terminal) and what it is to do is known as lines.",
+          "notWhen": "The commands are not known yet, or nobody needs to see it: use the interface of the program.",
+          "asks": [
+            "type these commands into FreeCAD",
+            "在 FreeCAD 里一步一步建这个模型",
+            "run this script line by line in AutoCAD"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "lines"
+            ],
+            "properties": {
+              "lines": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 500,
+                "items": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "title": "Commands",
+                "titles": {
+                  "zh-hans": "命令"
+                }
+              },
+              "program": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "title": "Program",
+                "titles": {
+                  "zh-hans": "程序"
+                }
+              },
+              "field": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Name of the field for commands; else the text that ends with a prompt",
+                "title": "Field",
+                "titles": {
+                  "zh-hans": "命令行的名字"
+                }
+              },
+              "wrong": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "What an error looks like (regular expression)",
+                "title": "Error looks like",
+                "titles": {
+                  "zh-hans": "出错的样子"
+                }
+              },
+              "seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3600,
+                "default": 120,
+                "description": "At most for one line",
+                "title": "Seconds for a line",
+                "titles": {
+                  "zh-hans": "每行最多几秒"
+                }
+              },
+              "look": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 20,
+                "default": 0,
+                "description": "Seconds to look at the result of each line",
+                "title": "Pause to look",
+                "titles": {
+                  "zh-hans": "每行停几秒给人看"
+                }
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 120,
+                "title": "Name",
+                "titles": {
+                  "zh-hans": "名称"
+                }
+              },
+              "more": {
+                "type": "boolean",
+                "description": "Only inside of a longer desktop task",
+                "title": "Another step follows here",
+                "titles": {
+                  "zh-hans": "后面还有步骤"
+                }
+              },
+              "task": {
+                "type": "string",
+                "description": "Only the id of a desktop task that is open now, never words"
+              },
+              "answers": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                  "type": "string",
+                  "maxLength": 400
+                },
+                "description": "What the program must say to each line (regular expression); empty: anything",
+                "title": "Expected answers",
+                "titles": {
+                  "zh-hans": "每行应有的回答"
+                }
+              },
+              "menu": {
+                "type": "array",
+                "maxItems": 5,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "description": "Menu items that open the command line, one after the other, when it is not open",
+                "title": "Way in the menu",
+                "titles": {
+                  "zh-hans": "打开命令行的菜单"
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "summary"
+            ],
+            "properties": {
+              "summary": {
+                "type": "string"
+              },
+              "done": {
+                "type": "integer"
+              },
+              "said": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "seconds": {
+                "type": "integer"
+              },
+              "asked": {
+                "type": "integer"
+              }
+            }
+          },
+          "effects": [
+            "write-local"
+          ],
+          "again": "once",
+          "reasons": {
+            "needs-ok": {
+              "en": "You did not allow it",
+              "zh-hans": "你没有允许"
+            },
+            "not-there": {
+              "en": "This control is not there",
+              "zh-hans": "找不到这个控件"
+            },
+            "covered": {
+              "en": "The program did not come to the front",
+              "zh-hans": "程序没有到最前面"
+            },
+            "different": {
+              "en": "The screen was not as expected",
+              "zh-hans": "屏幕和预想的不一样"
+            },
+            "wrong": {
+              "en": "The program reported an error",
+              "zh-hans": "程序报错了"
+            },
+            "slow": {
+              "en": "One command took too long",
+              "zh-hans": "有一行太久没有做完"
+            },
+            "stopped": {
+              "en": "You stopped it",
+              "zh-hans": "你停止了它"
+            }
+          },
+          "runs": {
+            "platforms": [
+              "windows"
+            ],
+            "longest": 3600
+          },
+          "counts": {
+            "en": "commands",
+            "zh-hans": "行"
+          },
+          "proof": [
+            "$output.done == $output.asked"
+          ]
+        }
+      },
+      {
+        "calls": {
+          "capability": "pkm.desktop",
+          "method": "field.fill"
+        },
+        "card": {
+          "name": "fill_field",
+          "title": {
+            "en": "Fill in a field",
+            "zh-hans": "填写输入框"
+          },
+          "about": {
+            "en": "Writes a text into a field of a program and sees that it stands there.",
+            "zh-hans": "在程序的输入框里填写文字，并确认填对了。"
+          },
+          "version": "1.0",
+          "when": "Use this as a step of a Recipe when one field of a Windows program is to be filled in: a search box, a size, a name.",
+          "notWhen": "Many fields at once, or a form in a browser: use what is made for that.",
+          "asks": [
+            "write M20 into the filter",
+            "在筛选框里填 外管",
+            "set the width field to 80"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 4000,
+                "title": "Text",
+                "titles": {
+                  "zh-hans": "文字"
+                }
+              },
+              "on": {
+                "type": "string",
+                "maxLength": 200,
+                "title": "Field",
+                "titles": {
+                  "zh-hans": "输入框"
+                }
+              },
+              "role": {
+                "type": "string",
+                "maxLength": 40,
+                "title": "Kind of field",
+                "titles": {
+                  "zh-hans": "输入框的种类"
+                }
+              },
+              "which": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200,
+                "title": "Which one",
+                "titles": {
+                  "zh-hans": "第几个"
+                },
+                "description": "From the top, when several are there"
+              },
+              "near": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "title": "Near this place",
+                "titles": {
+                  "zh-hans": "靠近这个位置"
+                },
+                "description": "Across and down in the window, 0 to 1"
+              },
+              "enter": {
+                "type": "boolean",
+                "default": false,
+                "title": "Press Enter",
+                "titles": {
+                  "zh-hans": "按回车"
+                }
+              },
+              "program": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "title": "Program",
+                "titles": {
+                  "zh-hans": "程序"
+                }
+              },
+              "more": {
+                "type": "boolean",
+                "description": "Only inside of a longer desktop task",
+                "title": "Another step follows here",
+                "titles": {
+                  "zh-hans": "后面还有步骤"
+                }
+              },
+              "task": {
+                "type": "string",
+                "description": "Only the id of a desktop task that is open now, never words"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "summary"
+            ],
+            "properties": {
+              "summary": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "right": {
+                "type": "boolean"
+              }
+            }
+          },
+          "effects": [
+            "write-local"
+          ],
+          "again": "once",
+          "reasons": {
+            "needs-ok": {
+              "en": "You did not allow it",
+              "zh-hans": "你没有允许"
+            },
+            "not-there": {
+              "en": "This control is not there",
+              "zh-hans": "找不到这个控件"
+            },
+            "covered": {
+              "en": "The program did not come to the front",
+              "zh-hans": "程序没有到最前面"
+            },
+            "different": {
+              "en": "The screen was not as expected",
+              "zh-hans": "屏幕和预想的不一样"
+            }
+          },
+          "runs": {
+            "platforms": [
+              "windows"
+            ],
+            "longest": 120
+          },
+          "proof": [
+            "$output.right == true"
+          ]
+        }
+      },
+      {
+        "calls": {
+          "capability": "pkm.desktop",
+          "method": "view.read"
+        },
+        "card": {
+          "name": "read_in_view",
+          "title": {
+            "en": "Read in a view",
+            "zh-hans": "在画面里点选并读数"
+          },
+          "about": {
+            "en": "Clicks the corners and edges of what is shown, one after the other, and reads what the program says about each.",
+            "zh-hans": "依次点画面里物体的角和边，读出程序对每一处的说明，比如尺寸和坐标。"
+          },
+          "version": "1.0",
+          "when": "Use this as a step of a Recipe when a CAD viewer or a similar program shows a part and says the size or place of what is clicked.",
+          "notWhen": "The program can export the numbers, or the values stand in fields that can be read without clicking.",
+          "asks": [
+            "measure all edges of this part in eDrawings",
+            "把这个零件的每条边都量一遍",
+            "read the coordinates of its corners"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "answer"
+            ],
+            "properties": {
+              "answer": {
+                "type": "string",
+                "maxLength": 400,
+                "title": "Answer looks like",
+                "titles": {
+                  "zh-hans": "回答的样子"
+                },
+                "description": "Regular expression; the field with the answer is found by it"
+              },
+              "not": {
+                "type": "string",
+                "maxLength": 400,
+                "title": "Does not count",
+                "titles": {
+                  "zh-hans": "不算数的回答"
+                }
+              },
+              "what": {
+                "type": "array",
+                "maxItems": 2,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "corners",
+                    "edges"
+                  ]
+                },
+                "title": "What is clicked",
+                "titles": {
+                  "zh-hans": "点什么"
+                }
+              },
+              "corners_by": {
+                "type": "string",
+                "maxLength": 200,
+                "title": "Button for corners",
+                "titles": {
+                  "zh-hans": "选角的按钮"
+                }
+              },
+              "edges_by": {
+                "type": "string",
+                "maxLength": 200,
+                "title": "Button for edges",
+                "titles": {
+                  "zh-hans": "选边的按钮"
+                }
+              },
+              "within": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "minItems": 4,
+                "maxItems": 4,
+                "title": "Part of the window",
+                "titles": {
+                  "zh-hans": "窗口的哪一块"
+                },
+                "description": "left, top, right, bottom; 0 to 1"
+              },
+              "without": {
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "minItems": 4,
+                  "maxItems": 4
+                },
+                "title": "Not these parts",
+                "titles": {
+                  "zh-hans": "除去这些地方"
+                }
+              },
+              "places": {
+                "type": "array",
+                "maxItems": 300,
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "title": "Places",
+                "titles": {
+                  "zh-hans": "指定的位置"
+                }
+              },
+              "most": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 300,
+                "default": 60,
+                "title": "At most of each",
+                "titles": {
+                  "zh-hans": "每种最多几处"
+                }
+              },
+              "again": {
+                "type": "boolean",
+                "default": true,
+                "title": "Click again to let go",
+                "titles": {
+                  "zh-hans": "再点一下放开"
+                }
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 120,
+                "title": "Name",
+                "titles": {
+                  "zh-hans": "名称"
+                }
+              },
+              "program": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "title": "Program",
+                "titles": {
+                  "zh-hans": "程序"
+                }
+              },
+              "more": {
+                "type": "boolean",
+                "description": "Only inside of a longer desktop task",
+                "title": "Another step follows here",
+                "titles": {
+                  "zh-hans": "后面还有步骤"
+                }
+              },
+              "task": {
+                "type": "string",
+                "description": "Only the id of a desktop task that is open now, never words"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "summary"
+            ],
+            "properties": {
+              "summary": {
+                "type": "string"
+              },
+              "read": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "what": {
+                      "type": "string"
+                    },
+                    "at": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      }
+                    },
+                    "says": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "different": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "missed": {
+                "type": "integer"
+              },
+              "seconds": {
+                "type": "integer"
+              },
+              "count": {
+                "type": "integer"
+              }
+            }
+          },
+          "effects": [
+            "write-local"
+          ],
+          "again": "once",
+          "reasons": {
+            "needs-ok": {
+              "en": "You did not allow it",
+              "zh-hans": "你没有允许"
+            },
+            "not-there": {
+              "en": "This control is not there",
+              "zh-hans": "找不到这个控件"
+            },
+            "covered": {
+              "en": "The program did not come to the front",
+              "zh-hans": "程序没有到最前面"
+            },
+            "different": {
+              "en": "The screen was not as expected",
+              "zh-hans": "屏幕和预想的不一样"
+            },
+            "stopped": {
+              "en": "You stopped it",
+              "zh-hans": "你停止了它"
+            },
+            "no-effect": {
+              "en": "The program said nothing about it",
+              "zh-hans": "点了，但程序没有给出数值"
+            }
+          },
+          "runs": {
+            "platforms": [
+              "windows"
+            ],
+            "longest": 3600
+          },
+          "counts": {
+            "en": "places",
+            "zh-hans": "处"
+          },
+          "proof": [
+            "$output.count > 0"
+          ]
+        }
+      },
+      {
+        "calls": {
+          "capability": "pkm.desktop",
           "method": "picture.read"
         },
         "card": {
@@ -2712,8 +3604,8 @@
   },
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
-    "bin/win32-x64/pkm-desktop-helper.exe": "1690f729eff132e0c65a15668c8179dad40ce4d35f9f12c562744c1fb5b83643",
-    "dist/index.js": "23b44c3342dc557e732cfef361aaf86f5cc260e94e60fdf8ff001039f46d78fe",
+    "bin/win32-x64/pkm-desktop-helper.exe": "1604535f741f25c46e9436c19e91c38c92a07811833e1e9bf0a482e50dd88a20",
+    "dist/index.js": "9508008414c077e6df8f4c90c9cf1e1323fe8398f8faf5fb7dbfebf5ba44990f",
     "ui/app.js": "e28189986218a866799532f8bbf9b4c443065baf02ddb836ca8e4d8a36bdcd73",
     "ui/dock.js": "b0fb806760484a8a7d48c8b8fd8129d2d20e19ad5ae8589ec2ee13452156c6cd",
     "ui/exams.js": "cb7a4c2522acdd7e3548ad9f067a434dbb5e76187982292de7a4889ba8ac3062",

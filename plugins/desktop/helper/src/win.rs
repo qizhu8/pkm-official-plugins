@@ -62,7 +62,8 @@ pub mod target;
 use windows::Win32::UI::Controls::{CreateSyntheticPointerDevice, DestroySyntheticPointerDevice, HSYNTHETICPOINTERDEVICE, POINTER_FEEDBACK_NONE, POINTER_TYPE_INFO, POINTER_TYPE_INFO_0};
 use windows::Win32::UI::Input::Pointer::*;
 
-/// `dwExtraInfo` of every input event we send: tells ours from anyone else's.
+/// `dwExtraInfo` of the keys and movements we send: tells ours from anyone else's. Buttons and the wheel go without it to other programs: a 3D view
+/// (eDrawings) takes no click that has any. Those are known by `SENT`.
 const TAG: usize = 0x504B_4D44; // "PKMD"
 const WM_COMMAND_QUEUE: u32 = WM_APP + 1;
 const WM_SESSION_CHANGE: u32 = 0x02B1;
@@ -316,11 +317,30 @@ struct Client(IUIAutomation);
 unsafe impl Send for Client {}
 static UIA: std::sync::Mutex<Option<Client>> = std::sync::Mutex::new(None);
 
+/// So long one question to another program may take, and all of them for one look at a window that answers in parts only.
+const ANSWER_MS: u32 = 1500;
+const PARTS_MS: u128 = 4000;
+
+/// Controls that keep their whole program from answering when they are asked what is in them: program and automation id. Paint's empty list of own colours
+/// does; others are found out by their silence, once.
+static SILENT: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+fn silent(app: &str) -> Vec<String> {
+    let mut all = SILENT.lock().unwrap_or_else(|e| e.into_inner());
+    if all.is_empty() { all.push(("mspaint.exe".into(), "CustomColorGrid".into())); }
+    all.iter().filter(|(a, _)| a.eq_ignore_ascii_case(app)).map(|(_, id)| id.clone()).collect()
+}
+
 fn uia() -> Option<IUIAutomation> {
     com();
     let mut client = UIA.lock().unwrap_or_else(|e| e.into_inner());
     if client.is_none() {
-        *client = unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.ok().map(Client);
+        // Without a limit of its own Windows waits for ever for a control that does not answer.
+        let limited = unsafe { CoCreateInstance::<_, IUIAutomation2>(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }.ok().and_then(|c| unsafe {
+            c.SetConnectionTimeout(ANSWER_MS).ok()?;
+            c.SetTransactionTimeout(ANSWER_MS).ok()?;
+            windows::core::Interface::cast::<IUIAutomation>(&c).ok()
+        });
+        *client = limited.or_else(|| unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.ok()).map(Client);
     }
     client.as_ref().map(|c| c.0.clone())
 }
@@ -416,6 +436,16 @@ fn cached_element(e: &IUIAutomationElement) -> Element {
     }
 }
 
+/// A whole window, or a list of many hundred rows, may take longer than one question should.
+fn patient<T>(uia: &IUIAutomation, ask: impl FnOnce() -> T) -> T {
+    let client = windows::core::Interface::cast::<IUIAutomation2>(uia).ok();
+    let limit = |ms: u32| if let Some(c) = &client { let _ = unsafe { c.SetTransactionTimeout(ms) }; let _ = unsafe { c.SetConnectionTimeout(ms) }; };
+    limit(15_000);
+    let answer = ask();
+    limit(ANSWER_MS);
+    answer
+}
+
 fn tree(hwnd: HWND, max_nodes: usize, depth: usize) -> Vec<Node> {
     let Some(uia) = uia() else { return Vec::new() };
     unsafe {
@@ -433,14 +463,42 @@ fn tree(hwnd: HWND, max_nodes: usize, depth: usize) -> Vec<Node> {
                 let _ = request.SetTreeFilter(&both);
             }
         }
-        let Ok(cached) = root.BuildUpdatedCache(&request) else { return Vec::new() };
+        // One control that does not answer keeps the whole window from being read at once: then it is read part by part, without that one.
+        let app = window_info(hwnd).app;
+        let shut = silent(&app);
+        let there = |id: &String| uia.CreatePropertyCondition(UIA_AutomationIdPropertyId, &VARIANT::from(id.as_str())).and_then(|c| root.FindFirst(TreeScope_Descendants, &c)).is_ok();
+        let gone = std::cell::Cell::new(false);
+        let from = std::time::Instant::now();
+        let (cached, parts) = match if shut.iter().any(there) { None } else { 
+            // The whole window gets its time: eDrawings needs 2 s, and one that is cut off in the middle does not answer the next question either.
+            patient(&uia, || root.BuildUpdatedCache(&request).ok())
+        } {
+            Some(c) => (c, false),
+            None => {
+                let _ = request.SetTreeScope(TreeScope(TreeScope_Element.0 | TreeScope_Children.0));
+                let Ok(c) = root.BuildUpdatedCache(&request) else { return Vec::new() };
+                (c, true)
+            }
+        };
         let texts = std::cell::Cell::new(0);
         crate::core::tree::pick(cached, max_nodes, depth, |e| {
+            let id = || e.CachedAutomationId().map(|s| s.to_string()).unwrap_or_default();
+            if parts && (gone.get() || shut.contains(&id())) { return Vec::new() }
+            let asked = std::time::Instant::now();
+            let fresh = if parts && from.elapsed().as_millis() < PARTS_MS { e.BuildUpdatedCache(&request).ok() } else { None };
+            // After it nothing in this window answers.
+            if parts && fresh.is_none() && asked.elapsed().as_millis() + 200 >= ANSWER_MS as u128 {
+                gone.set(true);
+                if !id().is_empty() { SILENT.lock().unwrap_or_else(|e| e.into_inner()).push((app.clone(), id())); }
+            }
+            if parts && fresh.is_none() { return Vec::new() }
+            let e = fresh.as_ref().unwrap_or(e);
             let Ok(children) = e.GetCachedChildren() else { return Vec::new() };
             (0..children.Length().unwrap_or(0)).filter_map(|i| children.GetElement(i).ok()).collect()
         }, |e| {
             let mut element = cached_element(e);
             // Without a picture the text of a field is only known from here. Each costs a call to the other program.
+            let asked = std::time::Instant::now();
             if !element.password && matches!(element.role.as_str(), "edit" | "combo box" | "document" | "slider") && texts.get() < 40 {
                 texts.set(texts.get() + 1);
                 element.value = text_of(e);
@@ -448,6 +506,8 @@ fn tree(hwnd: HWND, max_nodes: usize, depth: usize) -> Vec<Node> {
                 texts.set(texts.get() + 1);
                 element.value = slider_value(e);
             }
+            // One that did not answer: no more are asked.
+            if asked.elapsed().as_millis() >= ANSWER_MS as u128 { texts.set(40) }
             element
         })
     }
@@ -530,6 +590,26 @@ fn send(inputs: &[INPUT]) {
     }
 }
 
+/// Buttons and wheel sent without the mark, until they come back as raw input.
+static SENT: Mutex<crate::core::guard::Unmarked> = Mutex::new(crate::core::guard::Unmarked::new());
+
+/// A button or the wheel: without the mark, unless it goes to a window of our own, where a click of ours must never pass for the user's.
+fn plain(mut i: INPUT) -> INPUT {
+    let own = unsafe {
+        let (mut p, mut pid) = (POINT::default(), 0);
+        let _ = GetCursorPos(&mut p);
+        GetWindowThreadProcessId(WindowFromPoint(p), Some(&mut pid));
+        pid == GetCurrentProcessId()
+    };
+    if !own {
+        unsafe {
+            i.Anonymous.mi.dwExtraInfo = 0;
+            SENT.lock().unwrap_or_else(|e| e.into_inner()).sent(i.Anonymous.mi.dwFlags.0 >> 1, now_ms());
+        }
+    }
+    i
+}
+
 fn mouse(flags: MOUSE_EVENT_FLAGS, dx: i32, dy: i32, data: i32) -> INPUT {
     INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: data as u32, dwFlags: flags, time: 0, dwExtraInfo: TAG } } }
 }
@@ -547,7 +627,7 @@ fn button_event(b: Button, down: bool) -> INPUT {
         (Button::Middle, true) => MOUSEEVENTF_MIDDLEDOWN,
         (Button::Middle, false) => MOUSEEVENTF_MIDDLEUP,
     };
-    mouse(flags, 0, 0, 0)
+    plain(mouse(flags, 0, 0, 0))
 }
 
 const IMC_GETCONVERSIONMODE: usize = 1;
@@ -1288,16 +1368,33 @@ impl Desktop for WinDesktop {
             }
             // Its other windows are asked only when they are the task's, too.
             let mine = |id: &isize| *id == front.0 as isize || self.0.may(&window_info(HWND(*id as _)), || web(HWND(*id as _)));
-            pieces::joined(ids.into_iter().filter(mine).map(|id| {
+            // Some programs put the picture into one window and the buttons into another of the same name behind it (eDrawings): that one is read, and the program
+            // is not taken for one that never answers.
+            static TWINS: Mutex<Vec<(isize, isize)>> = Mutex::new(Vec::new());
+            let known = TWINS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|t| t.0 == front.0 as isize && unsafe { IsWindowVisible(HWND(t.1 as _)) }.as_bool()).map(|t| t.1);
+            if let Some(id) = known { return tree(HWND(id as _), max_nodes, depth); }
+            let all: Vec<isize> = ids.clone();
+            let mut slow = Vec::new();
+            let own = pieces::joined(ids.into_iter().filter(mine).map(|id| {
                 let w = window_info(HWND(id as _));
                 if self.0.is_mute(&w) {
                     return Vec::new();
                 }
                 let from = std::time::Instant::now();
                 let nodes = tree(HWND(id as _), max_nodes, depth);
-                self.0.took(&w, from.elapsed().as_millis() as u64, &nodes);
+                slow.push((w, from.elapsed().as_millis() as u64, nodes.clone()));
                 nodes
-            }).collect(), max_nodes)
+            }).collect(), max_nodes);
+            if own.len() < 3 {
+                let this = window_info(front);
+                let twin = self.pieces().into_iter().find(|p| !all.contains(&p.id) && p.usable && !this.title.is_empty() && { let w = window_info(HWND(p.id as _)); w.pid == this.pid && w.title == this.title } && mine(&p.id));
+                if let Some(nodes) = twin.map(|p| (p.id, tree(HWND(p.id as _), max_nodes, depth))).filter(|t| t.1.len() > 2) {
+                    TWINS.lock().unwrap_or_else(|e| e.into_inner()).push((front.0 as isize, nodes.0));
+                    return nodes.1;
+                }
+            }
+            for (w, ms, nodes) in &slow { self.0.took(w, *ms, nodes); }
+            own
         })
     }
 
@@ -1532,10 +1629,10 @@ impl Desktop for WinDesktop {
             return;
         }
         if dy != 0 {
-            send(&[mouse(MOUSEEVENTF_WHEEL, 0, 0, dy)]);
+            send(&[plain(mouse(MOUSEEVENTF_WHEEL, 0, 0, dy))]);
         }
         if dx != 0 {
-            send(&[mouse(MOUSEEVENTF_HWHEEL, 0, 0, dx)]);
+            send(&[plain(mouse(MOUSEEVENTF_HWHEEL, 0, 0, dx))]);
         }
     }
 
@@ -2007,6 +2104,13 @@ fn change<T>(f: impl FnOnce(&mut View) -> (Vec<Op>, T)) -> Result<T, String> {
 fn apply(cmd: Cmd) -> Done {
     let scene = scene();
     change(|v| (v.apply(cmd, scene, now_ms()), ()))
+}
+
+/// The times and distances by which Windows itself tells one click from two, and a click from a drag, as the user set them.
+pub fn mouse_times() -> serde_json::Value {
+    let (mut hover, size) = (400u32, |i| unsafe { GetSystemMetrics(i) });
+    let _ = unsafe { SystemParametersInfoW(SPI_GETMOUSEHOVERTIME, 0, Some(&mut hover as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    serde_json::json!({ "doubleMs": unsafe { GetDoubleClickTime() }, "double": [size(SM_CXDOUBLECLK), size(SM_CYDOUBLECLK)], "drag": [size(SM_CXDRAG), size(SM_CYDRAG)], "hoverMs": hover })
 }
 
 /// Whether the user lets Windows animate.
@@ -2532,7 +2636,8 @@ fn raw_input(lparam: LPARAM) {
         let named = !raw.header.hDevice.0.is_null();
         if raw.header.dwType == RIM_TYPEMOUSE.0 {
             let m = raw.data.mouse;
-            let from = InputFrom::raw(named, m.ulExtraInformation as usize == TAG, source());
+            let ours = m.ulExtraInformation as usize == TAG || !named && m.ulExtraInformation == 0 && SENT.lock().unwrap_or_else(|e| e.into_inner()).came(m.Anonymous.Anonymous.usButtonFlags as u32, now_ms());
+            let from = InputFrom::raw(named, ours, source());
             if from == InputFrom::Ours {
                 return;
             }

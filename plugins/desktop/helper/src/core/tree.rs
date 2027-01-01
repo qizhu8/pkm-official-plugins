@@ -18,7 +18,8 @@ pub fn pick<T>(root: T, max: usize, depth: usize, children: impl Fn(&T) -> Vec<T
     let mut visited = 0;
     while let Some((e, parent, level)) = stack.pop() {
         visited += 1;
-        if visited > VISITED {
+        // A long list has several elements in each row; who asks for many gets them.
+        if visited > VISITED.max(max * 12) {
             break;
         }
         let found = element(&e);

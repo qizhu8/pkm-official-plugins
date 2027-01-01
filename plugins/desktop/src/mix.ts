@@ -11,7 +11,7 @@ import { learn, type Manual, prove } from "./store.js";
 type Rgb = number[];
 interface Sign { role: string; name: string; /** Which of those that are called the same. */ n: number }
 /** `open`: the button; none: a double click on a field of the palette. `most`: the largest number a field takes (255, or 100 of a hundred). */
-export interface Mix { open?: Sign; hex?: Sign; hash?: boolean; rgb?: Sign[]; most?: number; ok?: Sign }
+export interface Mix { open?: Sign; hex?: Sign; hash?: boolean; rgb?: Sign[]; most?: number; ok?: Sign; /** Where its button, fields and OK were: as long as the button is there, nobody has to read the dialog again. */ spots?: { open: number[]; fields: number[][]; ok?: number[] } }
 type El = Awaited<ReturnType<DesktopTask["elements"]>>[number];
 
 const FIELD = /^(edit|spinner|combo box)$/, BUTTON = /^(button|menu item|hyperlink)$/, OPEN = /\b(edit|custom|more|other|add|define|mix|choose)\b.{0,12}\bcolou?rs?\b|(编辑|自定义?|更多|其他|规定|添加).{0,4}颜色|farben? (bearbeiten|definieren)|(modifier|autres).{0,6}couleurs/i;
@@ -34,6 +34,8 @@ export function fieldsOf(all: El[], was?: Rgb): Pick<Mix, "hex" | "hash" | "rgb"
 export class Mixer {
   constructor(private readonly task: DesktopTask, private readonly canvas: number[], private readonly signal?: AbortSignal, /** Colours that are there may give their places away. */ private readonly takes = true) {}
   why = ""; broken = false;
+  /** Where the button is now: the same place as when the spots were learnt, or they are not used. */
+  private button?: number[];
   private squares = () => this.task.link.request<{ colours: Swatch[] }>("paint.tools", { canvas: this.canvas }, 20_000).then(r => r.colours, () => [] as Swatch[]);
   private async act(...actions: Array<Record<string, unknown>>): Promise<void> {
     const r = await this.task.link.request<{ status: string; reason?: string }>("act", { actions, speed: "fast" }, 20_000);
@@ -54,8 +56,18 @@ export class Mixer {
     await this.act(...m.hex ? put(m.hex, `${m.hash ? "#" : ""}${hexOf(c)}`) : m.rgb!.flatMap((s, i) => put(s, String(Math.round(c[i] * (m.most ?? 255) / 255)))));
     const ok = find(all, m.ok); await this.act(ok?.at ? { type: "click", ...this.at(ok) } : { type: "keypress", keys: ["ENTER"] });
   }
+  /** By the places alone: the palette says whether it worked. */
+  private async blind(m: Mix, c: Rgb): Promise<boolean> {
+    const s = m.spots, b = this.button, at = ([x, y]: number[]) => ({ x, y, space: "screen" }); if (!s || !b || Math.hypot(s.open[0] - b[0], s.open[1] - b[1]) > 3) return false;
+    const texts = m.hex ? [`${m.hash ? "#" : ""}${hexOf(c)}`] : c.map(v => String(Math.round(v * (m.most ?? 255) / 255)));
+    await this.act({ type: "click", ...at(s.open) }); await sleep(600);
+    await this.act(...s.fields.flatMap((f, i) => [{ type: "triple_click", ...at(f) }, { type: "keypress", keys: ["CTRL", "A"] }, { type: "type", text: texts[i] }, { type: "keypress", keys: ["TAB"] }]), s.ok ? { type: "click", ...at(s.ok) } : { type: "keypress", keys: ["ENTER"] });
+    for (let i = 0; i < 8; i++) { await sleep(150); if ((await this.squares()).some(q => close(q.rgb, c))) return true; }
+    await this.act({ type: "keypress", keys: ["ESC"] }); await sleep(300); this.button = undefined; return false;
+  }
   /** One colour in the place of this field of the palette. Whether it is seen is asked by whoever calls. */
   async one(m: Mix, square: Swatch, c: Rgb, before: Set<string>): Promise<boolean> {
+    if (await this.blind(m, c)) return true;
     const open = await this.opens(m.open, square, undefined, before, m);
     if (!open) { this.why = "its dialog did not open"; return false; }
     await this.enters(open.all, m, c);
@@ -70,6 +82,8 @@ export class Mixer {
       const o = await this.opens(open, square, open ? undefined : square.rgb, before).catch(() => null);
       if (!o) { await this.act({ type: "keypress", keys: ["ESC"] }).catch(() => undefined); continue; }
       const ok = o.all.find(e => e.role === "button" && e.at && OK.test(plain(e.name))), m: Mix = { ...(open ? { open } : {}), ...o.is, ...(ok ? { ok: signOf(o.all, ok) } : {}) };
+      const at = (s?: Sign) => { const e = find(o.all, s); return e?.at && [e.at.x, e.at.y]; }, b = find(now, open)?.at, fields = [m.hex, ...m.rgb ?? []].filter(Boolean).map(at);
+      if (b && fields.every(Boolean)) { this.button = [b.x, b.y]; m.spots = { open: this.button, fields: fields as number[][], ...(at(m.ok) ? { ok: at(m.ok) } : {}) }; }
       await this.enters(o.all, m, c);
       await this.until(all => !all.some(e => !before.has(key(e)) && FIELD.test(e.role)), 2000);
       // The palette says it, not the dialog: this colour is there now, and it was not before.
@@ -81,7 +95,7 @@ export class Mixer {
   /** `wishes`: which colour, and in the place of which one. What is there afterwards is read from the palette. */
   async all(known: Mix | null, wishes: Array<{ rgb: Rgb; instead: number }>, colours: Swatch[], until: number): Promise<{ mix: Mix | null; colours: Swatch[]; mixed: number }> {
     if (known && !known.open && !this.takes) return { mix: null, colours, mixed: 0 };
-    let mix = known, mixed = 0, failed = 0; const before = new Set((await this.task.elements()).map(key));
+    let mix = known, mixed = 0, failed = 0; const seen = await this.task.elements(), before = new Set(seen.map(key)), b = find(seen, known?.open)?.at; if (b) this.button = [b.x, b.y];
     for (const w of wishes) {
       if (Date.now() > until || this.signal?.aborted || failed > 1) break;
       const square = colours[w.instead];
