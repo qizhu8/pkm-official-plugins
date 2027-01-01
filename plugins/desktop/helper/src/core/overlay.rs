@@ -562,8 +562,10 @@ impl View {
                     self.labels = labels;
                 }
                 let asks = |s: &str| matches!(s, "confirm" | "handoff");
+                // A question of the task may have come just before: it stays open for that one.
+                let asked = self.panel.as_ref().and_then(|c| c.trail.as_ref()).is_some_and(|t| !t.asks.is_empty());
                 if asks(&state) != asks(&self.state) {
-                    self.unfolded = asks(&state) && self.place.expanded == Some(false);
+                    self.unfolded = (asks(&state) || asked) && self.place.expanded == Some(false);
                 }
                 (self.text, self.title, self.state) = (text, title, state);
                 if self.on() {
@@ -1265,7 +1267,8 @@ impl View {
             return vec![self.now_text()];
         }
         if let Some(t) = self.trail() {
-            return wrap(&t.sum, self.place.width(&self.list_on().screen, Look::Line) - 38, 1);
+            // Folded by him all the same: what is asked stands there, not only the buttons for it.
+            return if t.asks.is_empty() { wrap(&t.sum, self.place.width(&self.list_on().screen, Look::Line) - 38, 1) } else { wrap(&t.asks, self.place.width(&self.list_on().screen, Look::Line) - 38, 3) };
         }
         // How far it is comes first.
         let short = self.panel.as_ref().map(|p| p.short.clone()).filter(|t| !t.is_empty());
@@ -1379,6 +1382,8 @@ impl View {
         self.place.rows(&self.list_on().screen, self.all_rows())
     }
 
+    fn asks(&self) -> bool { self.trail().is_some_and(|t| !t.asks.is_empty()) }
+
     fn all_rows(&self) -> i32 {
         (self.head().len() + self.body().len()) as i32
     }
@@ -1436,6 +1441,8 @@ impl View {
             }
         }
         self.place.extra = 0;
+        // Buttons without their question mean nothing.
+        self.place.least = if self.asks() { self.head().len() as i32 + 2 } else { 0 };
         if self.floats() && self.state != "ended" {
             self.place.extra = self.tool_boxes(self.place.width(&self.list_on().screen, Look::Float) - 14).last().map_or(0, |b| b.rect.y + BUTTON + 4);
         } else if self.open() && self.state != "ended" {
@@ -2279,6 +2286,31 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// His screen, 2027-01-01: three buttons without the question they belong to, and "Looking at the screen" for 45 s.
+    #[test]
+    fn a_question_is_read_also_when_the_state_comes_after_it_and_in_the_folded_bar() {
+        let monitors = screens::desks::all().into_iter().map(|d| d.1).find(|m| m.len() > 1).unwrap();
+        let at = scene(&monitors, 0, monitors[0].bounds.center());
+        let mut v = View::default();
+        let status = |v: &mut View, s: &str| v.apply(Cmd::Status(s.into(), "PKM".into(), "Draw".into(), Value::Null), at.clone(), 0);
+        let panel = |v: &mut View, asks: &str| v.apply(Cmd::Panel(json!({ "stop": "Stop", "title": "Draw", "steps": [], "trail": { "now": "Your turn", "sum": "0:37", "asks": asks } })), at.clone(), 0);
+        status(&mut v, "working");
+        panel(&mut v, "");
+        let asked = |v: &View| lines(v, Win::Panel).iter().any(|l| l.contains("Is it this picture?"));
+        panel(&mut v, "Is it this picture?");
+        assert!(v.list_look() == Look::List && asked(&v), "in a list that is open and short: {:?}", lines(&v, Win::Panel));
+        panel(&mut v, "");
+        v.apply(Cmd::Fold, at.clone(), 0);
+        status(&mut v, "confirm");
+        panel(&mut v, "Is it this picture?");
+        status(&mut v, "working");
+        assert!(v.open() && asked(&v), "the question came before the state: {:?}", lines(&v, Win::Panel));
+        v.apply(Cmd::Fold, at.clone(), 0);
+        assert!(!v.open() && asked(&v), "he folds it all the same: {:?}", lines(&v, Win::Panel));
+        panel(&mut v, "");
+        assert!(lines(&v, Win::Panel).iter().any(|l| l.contains("0:37")));
     }
 
     #[test]

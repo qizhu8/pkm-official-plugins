@@ -58,6 +58,7 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
     : record.state === "handoff" ? w.panelLooking
     : record.state === "running" && watch?.waiting && running ? fill(w.web.stepWaits, { what: running.intent })
     : record.state === "running" && record.waiting ? record.waiting
+    : record.state === "running" && record.trail?.asks ? w.panelYourTurn
     : record.state === "running" && record.doing ? doingLine(record.doing, w.trail)
     : record.state === "running" ? running && `${running.intent}${way(running, w)}${running.moved ? w.movedHere : ""}` || `${phase === "looking" ? w.panelLooking : w.panelChoosing}${waited(since, w.trail)}`
     : w.panelYourTurn;

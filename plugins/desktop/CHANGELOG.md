@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0-beta.32
+
+- **PKM thinks first and takes your mouse afterwards.** To draw a picture it is now looked for, shown by name and fetched while your mouse and keyboard are still yours; a card says that PKM is thinking, with *Cancel*.
+  Only after *This one, start* does it open the program, and then it draws.
+- **A question always stands in the bar**, also when you folded it. Before, only its buttons were there, under "Looking at the screen".
+- Looking for a picture is said in the task list.
+- When a program becomes slow while a sketch is drawn, the dark parts come first: it is a whole picture whenever it ends.
+
 ## 0.7.0-beta.31
 
 - **Better pencil sketches**: finer lines round things, and shading back and forth as a hand does it. The score counts the lines that are drawn now.

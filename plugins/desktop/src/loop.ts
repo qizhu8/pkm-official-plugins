@@ -15,7 +15,7 @@ import { clean } from "./request.js";
 import { complete, follows, FROM, hisPicture, HOW, hueOf, LOOKING, TEXT, forgotten, MANY, measured, promised, type Other, type Part, planOf, readParts, shaky, signs, splitQuestion } from "./split.js";
 import { type Block, type Look as Styled, ofManual, wordsOf, Writer } from "./document.js";
 import { Enough, type Way } from "./enough.js";
-import { given, type Given, waysToGive } from "./give.js";
+import { fetchPicture, findPictures, type Found, given, type Given, waysToGive } from "./give.js";
 import { type Beside, drawTogether, room } from "./four.js";
 import { drawPicture, nearEnough, wrongText, type Drawn, keepWidths, PLACES, toolsOf, WAYS, type Width, widthsOf } from "./picture.js";
 import { keepMix, mixOf } from "./mix.js";
@@ -213,7 +213,24 @@ export class Loop {
   private lastSaw = "";
   private unseen = false;
   /** What he clicked on the card. */
-  async chose(word: string) { this.word = word; }
+  async chose(word: string) { this.word = this.file ? "picture" : word; }
+  private offers: Found[] = [];
+  /** The picture is found, shown and fetched before the task begins. What only the clipboard has is taken at once then. */
+  async settles(word: string): Promise<Ahead | null> {
+    const g = words(this.lang).give, what = this.divided?.needs ?? "", ask = (text: string, buttons: Doubt["buttons"]): Ahead => ({ parts: [], doubt: { text, buttons } });
+    const ways = (text: string) => ask(text, [...waysToGive(what, this.lang).map(({ main: _, ...b }, i) => ({ ...b, ...(i ? {} : { main: true }) })), ...this.others]);
+    const offer = (): Ahead => { const [f] = this.offers; return ask(fill(g.is, { title: f.title, by: f.by ? `, ${f.by}` : "" }), [{ id: "found", label: g.start, main: true }, ...(this.offers.length > 1 ? [{ id: "found:next", label: g.next }] : []), { id: "found:other", label: g.other }]); };
+    const has = (way: string, file: string, more: Record<string, unknown> = {}) => { this.file = file; this.word = "picture"; this.note("given", { way, what, ...more }); return null; };
+    try {
+      if (word === "own") return ask(this.w.which, [...waysToGive("", this.lang).map((b, i) => ({ ...b, ...(i ? {} : { main: true }) })), ...this.others]);
+      if (word === "give:file") { const r = await this.task.link.request<{ path?: string }>("picture.pick", {}, 600_000).catch(() => null); return r?.path ? has(word, r.path) : ways(g.noFile); }
+      if (word === "give:find") { this.offers = await findPictures(what, this.lang); return this.offers.length ? offer() : ways(fill(g.nothing, { what: clean(what, 60) })); }
+      if (word === "found:next") { this.offers.shift(); return offer(); }
+      if (word === "found:other") return ways(g.which);
+      if (word === "found") { const [f] = this.offers; return has("give:find", await fetchPicture(this.ctx, f), { title: f.title, source: f.page }); }
+    } catch (error) { this.ctx.log.warn(`looking for a picture: ${(error as Error).message}`); return ways(g.offline); }
+    return null;
+  }
   private get others() { return [{ id: "sketch", label: this.w.sketch }, { id: "stop", label: this.w.drop }]; }
   /** The picture he gives, or the word he said instead. */
   private async picture(way: string): Promise<string> {

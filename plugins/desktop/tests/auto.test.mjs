@@ -40,6 +40,8 @@ test("what is open already, and what he does not want opened, is told from work 
   for (const g of ["do not open another one", "Don't open a new window", "不要打开新的窗口", "别再开了"]) assert.match(g, NO_OTHER);
 });
 
+/** The card with this button: one question after the other, before anything begins. */
+const nextCard = async (e, id) => { for (const end = Date.now() + 20_000; Date.now() < end; await new Promise(r => setTimeout(r, 20))) { const c = (await e.helper().request("sim.state")).overlay?.card; if (c?.card === "grant" && c.buttons.some(b => b.id === id)) return c; } throw new Error(`no card with ${id}`); };
 describe("a program with proven functions", { concurrency: 14 }, () => {
   test("his sentence, his box: one question to the model, every press is a proven one or the colour he said, none is wrong", { skip, timeout: 60_000 }, async t => {
     const e = await go(t, [TWO, () => assert.fail("a second question")], "In Paint: draw a red rectangle and below it a blue line");
@@ -110,7 +112,7 @@ describe("a program with proven functions", { concurrency: 14 }, () => {
     assert.equal(e.r.steps.length, 0);
   });
   test("he gives a picture: it is drawn from it, and what came of it is read from the paper", { skip, timeout: 60_000 }, async t => {
-    const e = await go(t, [() => ({ text: '{"needs": "picture", "subject": "Liberty", "style": "dots"}' }), () => assert.fail("a second question")], LIBERTY, { answer: "allow:own", pick: process.env.PICK ?? photo(t, 7), during: async e => { const r = await e.until(e.taskId, x => x.trail?.asks || x.endedAt, 20_000); await e.call("trail.answer", { taskId: e.taskId, ask: r.trail.asks.id, button: "give:file" }); } });
+    const e = await go(t, [() => ({ text: '{"needs": "picture", "subject": "Liberty", "style": "dots"}' }), () => assert.fail("a second question")], LIBERTY, { answer: "allow:own", pick: process.env.PICK ?? photo(t, 7), during: async e => { await nextCard(e, "allow:give:file"); await e.click("grant", "allow:give:file"); } });
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
     assert.match(e.r.result.summary, /^The picture is drawn: \d+ of \d+ % possible with the colours of Paint\.$/);
     assert.equal(e.calls(), 1);
@@ -118,9 +120,10 @@ describe("a program with proven functions", { concurrency: 14 }, () => {
   test("his sentence, and Find: looked up after his click only, shown with its maker, drawn after his Yes; the list names the Action with its run", { skip, timeout: 60_000 }, async t => {
     const w = wiki(), was = globalThis.fetch; globalThis.fetch = w.get; t.after(() => { globalThis.fetch = was; });
     const e = await go(t, [() => { assert.equal(w.asked.length, 0); return { text: '{"needs": "picture", "subject": "Liberty Leading the People", "style": "dots"}' }; }, () => assert.fail("a second question")], LIBERTY, { answer: "allow:give:find", during: async e => {
-      const r = await e.until(e.taskId, x => x.trail?.asks || x.endedAt, 20_000);
-      assert.match(r.trail.asks?.text ?? r.result?.summary, /^“Liberty Leading the People”, Eugène Delacroix\. Wikimedia Commons, free to use\. This one\?$/);
-      await e.call("trail.answer", { taskId: e.taskId, ask: r.trail.asks.id, button: "yes" });
+      const card = await nextCard(e, "allow:found");
+      assert.match(JSON.stringify(card.rows), /“Liberty Leading the People”, Eugène Delacroix\. Wikimedia Commons, free to use\. This one\?/);
+      assert.equal((await e.task(e.taskId)).startedAt, undefined, "the mouse is still his: nothing has begun while it looked and asked");
+      await e.click("grant", "allow:found");
     } });
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
     assert.match(e.r.result.summary, /^The picture is drawn: \d+ of \d+ % possible/);
