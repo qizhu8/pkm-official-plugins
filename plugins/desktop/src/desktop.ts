@@ -235,7 +235,7 @@ export interface Glance { what: "none" | "window" | "screen" | "area"; /** `area
 
 /** Timing knobs (tests shorten them). */
 export interface Timing {
-  /** How long a picture he gave is drawn. */ drawS?: number; /** So long he is asked to show a part. */ showMs?: number; /** Before the next one that waits begins. */ lineMs?: number;
+  /** How long a picture he gave is drawn. */ drawS?: number; /** So long its own colours may take. */ coloursMs?: number; /** So long he is asked to show a part. */ showMs?: number; /** Before the next one that waits begins. */ lineMs?: number;
   grantTimeoutMs: number; approveTimeoutMs?: number; /** They answered so short a time ago: no sound for the next question. */ thereMs?: number;
   /** A request that waits: shown again once after `remindMs`; the task ends after `waitMs` (default: the setting). */
   remindMs?: number; waitMs?: number;
@@ -393,7 +393,7 @@ export function grantCard(lang: Lang, ask: GrantAsk) {
       ...(right ? [text(fill(w.web.right, { right }))] : []), ...web, note(learn ? w.web.learns : w.web.noModel), ...(learn ? [note(fill(w.grantModel, { model: ask.model })), ...(ask.direct ? [note(w.grantDirect)] : [])] : []), ...(ask.job.save ? [text(w.save.card)] : learn || steps?.some(s => s.do === "submit") ? [note(w.web.reviews)] : []), note(w.web.stop)] };
   }
   // What will be done says the most; the rest in two lines. What the caller limits or whom it comes from needs all of it.
-  if (ask.ahead && !ask.who && !ask.web && !ask.ways && !ask.job) return { ...base, caption: words(lang).ask.feature, title: w.grantTitle, rows: [{ style: "task", text: ask.goal }, ...parts.slice(0, 12).map((p, i) => text(`${i + 1}. ${p}`)), ...(parts.length > 12 ? [text("…")] : []), ...(doubt ? [text(doubt.text)] : []), ...(ask.ahead.note ? [note(ask.ahead.note)] : []), apps, ...reads, ...screens,
+  if (ask.ahead && !ask.who && !ask.web && !ask.ways && !ask.job) return { ...base, caption: words(lang).ask.feature, title: w.grantTitle, rows: [{ style: "task", text: ask.goal }, ...parts.slice(0, 12).map((p, i) => text(`${i + 1}. ${p}`)), ...(parts.length > 12 ? [text("…")] : []), ...(doubt ? [text(doubt.text)] : []), ...(ask.ahead.choice ? [{ style: "choice", id: "way", ...ask.ahead.choice }] : []), ...(ask.ahead.note ? [note(ask.ahead.note)] : []), apps, ...reads, ...screens,
     note(fill(w.grantShort, { model: ask.model })), ...(ask.direct ? [note(w.grantDirect)] : []), note(fill(w.grantShortEnds, { minutes: settings.workMinutes, credits: Math.min(settings.maxCredits ?? DEFAULTS.maxCredits, ask.most?.credits ?? Infinity) }))] };
   return { ...base, caption: ask.who ? fill(w.grantFrom, { who: ask.who }) : words(lang).ask.feature, title: w.grantTitle, rows: [
     { style: "task", text: ask.job && ask.job.only === undefined ? whole(ask.goal, ask.job, lang) : ask.goal }, ...parts.slice(0, 12).map((p, i) => text(`${i + 1}. ${p}`)), ...(doubt ? [text(doubt.text)] : []), ...web, ...(ask.ways ? [text(fill(w.ways.card, { ways: ask.ways.map(o => w.ways.names[o]).join(w.ways.and) }))] : []), apps, ...reads, ...screens, ...(ask.hands ? [note(w.ownCard), note(w.ownEnds)] : [note(fill(w.grantModel, { model: ask.model })), ...(ask.direct ? [note(w.grantDirect)] : []),
@@ -407,7 +407,7 @@ function mostLine(most: TaskRecord["most"], lang: Lang): string[] {
   return what.length ? [fill(w.grantMost, { what: what.join(w.used.comma) })] : [];
 }
 
-interface Decision { allow: boolean; /** On a card with a doubt: what he chose. */ word?: string; by: string; minutes?: number; screen?: number; next?: boolean; shows?: boolean; page?: "open" | "window" }
+interface Decision { allow: boolean; /** On a card with a doubt: what he chose. */ word?: string; /** How it is done, when the card offers several ways. */ way?: string; by: string; minutes?: number; screen?: number; next?: boolean; shows?: boolean; page?: "open" | "window" }
 
 /** Where it works in Real Browser, and with which files. */
 function webLines(web: NonNullable<TaskRecord["web"]>, w: ReturnType<typeof words>): string[] {
@@ -615,6 +615,8 @@ export class DesktopTask {
   chose?: (word: string) => Promise<void>;
   /** What he clicked opens another question, or needs looking for: the card once more, with that. Null: all is settled and it can begin. */
   settles?: (word: string) => Promise<Ahead | null>;
+  /** The way he took on the card. */
+  takes?: (way: string) => void;
   waits(line: string[]) { if (this.final || String(this.record.line ?? []) === String(line)) return; if (line.length) this.record.line = line; else delete this.record.line; this.changed(); }
   /** Working out the parts, before he is asked. */
   thinks(on: boolean) {
@@ -643,7 +645,8 @@ export class DesktopTask {
     const asks = () => this.askGrant({ kind: this.record.kind, goal: this.record.goal, ...(this.record.appNames ? { names: this.record.appNames } : {}), ...(this.record.appEntries ? { entries: this.record.appEntries } : {}), hands: this.record.hands, ways: this.record.ways?.only, most: this.record.most, ...(task && this.ahead ? { ahead: this.ahead } : {}), direct, ...(source?.copilot ? { credits: true } : {}), job: this.record.job, web: this.record.web, apps: limit, who: this.who, model, settings: this.settings, displays: this.around.displays, next, ...(task && this.around.who?.key && this.settings.keepSeen !== false ? { shows: this.around.who.short } : {}), minuteMs: this.minute });
     let d = task && this.around.job?.allowed ? { allow: true, by: "permission" } as Decision : task && this.around.until ? { allow: true, by: "user:earlier" } as Decision : await asks();
     // What is still open is settled first, with the mouse still his: nothing stands still on his screen because PKM has yet to look for something.
-    for (let next; d.allow && d.word && this.settles && !this.final; d = await asks()) {
+    if (d.allow && d.way) this.takes?.(d.way);
+    for (let next; d.allow && d.word && this.settles && !this.final; d = await asks(), d.allow && d.way && this.takes?.(d.way)) {
       this.thinks(true);
       try { next = await this.settles(d.word); } finally { this.thinks(false); }
       if (!next || this.final) break;
@@ -788,10 +791,10 @@ export class DesktopTask {
   }
 
   /** The user's decision (a click in PKM's UI). `minutes`: only a session has them. */
-  decideGrant(allow: boolean, by: string, more: { word?: string; minutes?: number; screen?: number; next?: boolean; shows?: boolean } = {}): boolean {
+  decideGrant(allow: boolean, by: string, more: { word?: string; way?: string; minutes?: number; screen?: number; next?: boolean; shows?: boolean } = {}): boolean {
     if (!this.grantDecision) return false;
     const { minutes, screen } = more;
-    this.grantDecision({ allow, by, ...(more.word ? { word: more.word } : {}), ...(minutes && minutes >= 5 && minutes <= 480 ? { minutes } : {}), ...(screen && this.around.displays?.some(d => d.number === screen) ? { screen } : {}), ...(more.next === true ? { next: true } : {}), ...(more.shows === true ? { shows: true } : {}) });
+    this.grantDecision({ allow, by, ...(more.word ? { word: more.word } : {}), ...(more.way ? { way: more.way } : {}), ...(minutes && minutes >= 5 && minutes <= 480 ? { minutes } : {}), ...(screen && this.around.displays?.some(d => d.number === screen) ? { screen } : {}), ...(more.next === true ? { next: true } : {}), ...(more.shows === true ? { shows: true } : {}) });
     return true;
   }
 
@@ -873,9 +876,9 @@ export class DesktopTask {
       case "card": {
         const card = String(e.card ?? ""), button = String(e.button ?? "");
         if (card === "grant") {
-          const o = (e.options ?? {}) as { screen?: string; minutes?: string; next?: boolean; shows?: boolean; page?: string };
+          const o = (e.options ?? {}) as { way?: string; screen?: string; minutes?: string; next?: boolean; shows?: boolean; page?: string };
           if (button === "deny") this.decideGrant(false, "user:screen");
-          else if (button === "allow" || button.startsWith("allow:")) this.decideGrant(true, "user:screen", { ...(button.length > 6 ? { word: button.slice(6) } : {}), minutes: Number(o.minutes) || undefined, screen: Number(o.screen) || undefined, next: o.next === true, shows: o.shows === true, ...(o.page === "open" || o.page === "window" ? { page: o.page } : {}) });
+          else if (button === "allow" || button.startsWith("allow:")) this.decideGrant(true, "user:screen", { ...(button.length > 6 ? { word: button.slice(6) } : {}), minutes: Number(o.minutes) || undefined, screen: Number(o.screen) || undefined, next: o.next === true, shows: o.shows === true, ...(o.page === "open" || o.page === "window" ? { page: o.page } : {}), ...(o.way ? { way: o.way } : {}) });
         } else if (card === "thinks") {
           void this.link.request("card.hide", { card }).catch(() => undefined);
           void this.end("stopped", "you stopped it");

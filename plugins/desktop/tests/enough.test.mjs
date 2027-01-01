@@ -11,7 +11,7 @@ import { setup, skip } from "./support/session.mjs";
 const USER = { actor: "user:local", userAction: true }, kind = p => ({ text: JSON.stringify({ picture: p }) });
 /** By the list it is given, as a model would: `is(name)` says what a name is. */
 const tools = is => m => { const all = [...m.map(x => x.content).join("\n").matchAll(/^(k\d+) (.+?) "(.*?)"/gm)].map(([, k, role, name]) => ({ k, role, name, is: is(name, role) })), of = w => all.filter(x => x.is === w).map(x => x.k); assert.match(JSON.stringify(m), /drawing tools of a program/); return { text: JSON.stringify({ pens: of("pen"), sizes: of("size"), fill: of("fill"), not: of("not") }) }; };
-async function go(t, script, goal, { scene, button, app, name, seed = 3, own, tool, opacity, real, limit = 60_000, spoil, env: had } = {}) {
+async function go(t, script, goal, { scene, button, app, name, seed = 3, own, way, tool, opacity, real, limit = 60_000, spoil, env: had } = {}) {
   const env = had ?? await setup(t, script, { timing: { drawS: 10, showMs: 100 } }), call = (m, a = {}) => env.host.call("pkm.desktop", m, a, undefined, USER);
   const { taskId } = await call("user.start", { goal, ...(app ? { app } : {}) }), h = env.helper(); if (spoil) { const ask = h.request.bind(h); h.request = async (op, ...more) => { const r = await ask(op, ...more); if (op === "paint.draw") spoil(r); return r; }; }
   let names; if (scene === "paint") await h.request("sim.scene", { show: "basics", real: true, ...(tool ? { tool } : {}), ...(opacity ? { opacity } : {}), ...real }); else ({ names } = await h.request("sim.scene", { show: "atelier", seed }));
@@ -19,7 +19,7 @@ async function go(t, script, goal, { scene, button, app, name, seed = 3, own, to
   for (const end = Date.now() + 5000; Date.now() < end && (await h.request("sim.state")).overlay?.card?.card !== "grant";) await new Promise(r => setTimeout(r, 20));
   const { card } = (await h.request("sim.state")).overlay, from = Date.now();
   await env.click("grant", button ?? "allow");
-  if (own) { for (const end = Date.now() + 20_000; Date.now() < end && !(await h.request("sim.state")).overlay?.card?.buttons?.some(b => b.id === "allow:give:file");) await new Promise(r => setTimeout(r, 20)); await env.click("grant", "allow:give:file"); }
+  if (own) { for (const end = Date.now() + 20_000; Date.now() < end && !(await h.request("sim.state")).overlay?.card?.buttons?.some(b => b.id === "allow:give:file");) await new Promise(r => setTimeout(r, 20)); if (way) await h.request("sim.physical", { kind: "card", card: "grant", button: `option:way:${way}` }); await env.click("grant", "allow:give:file"); }
   const r = await env.until(taskId, x => x.endedAt, limit), first = (r.trail?.steps[0]?.at ?? 0) - from;
   const log = JSON.parse((await call("loop.copy")).text), book = path.join(env.host.dataDir("pkm.desktop"), "user-manuals"), manual = fs.existsSync(book) ? fs.readdirSync(book).map(d => JSON.parse(fs.readFileSync(path.join(book, d, "_data/desktop.json"), "utf8")))[0] : null;
   if (process.env.LOG) console.error(JSON.stringify({ state: r.state, says: r.result?.summary ?? r.reason, first, all: Date.now() - from, calls: env.model.state.calls, log: log.map(l => ({ ...l, seen: undefined, said: l.said?.slice(0, 200) })) }).slice(0, 3500));
@@ -78,13 +78,21 @@ describe("just enough for this task", { concurrency: 6 }, () => {
     assert.ok(e.picture.widths.length > 3 && new Set(e.picture.widths.map(w => w.px)).size === e.picture.widths.length, "each width once");
     assert.ok(two.first < 6000, `known: drawing began after ${two.first} ms`);
   });
-  test("nothing said about how: four ways, each on a paper of its own that stays, and all of them beside the picture on the page", { skip, timeout: 160_000 }, async t => {
+  for (const way of [undefined, "dots"]) test(`nothing said about how: one window and one picture; the card offers the four ways, ${way ? "and he takes another" : "a sketch is chosen"}`, { skip, timeout: 90_000 }, async t => {
     const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-pic-")), "hills.png"); t.after(() => fs.rmSync(path.dirname(f), { recursive: true, force: true })); fs.writeFileSync(f, landscape(5).png);
-    const e = await go(t, [() => kind({ subject: "hills", from: "name", style: "any" }), tools((n, role) => n === "Size" && role === "slider" ? "size" : n === "Pencil" ? "pen" : n === "Fill" ? "fill" : "")], "In Paint: draw hills", { scene: "paint", button: "allow:own", own: f, limit: 130_000 }); // four pictures of 10-18 s each, some in two rounds: 94 to 98 s when nothing else runs
+    const e = await go(t, [() => kind({ subject: "hills", from: "name", style: "any" }), tools((n, role) => n === "Size" && role === "slider" ? "size" : n === "Pencil" ? "pen" : "")], "In Paint: draw hills", { scene: "paint", button: "allow:own", own: f, way });
+    const row = e.card.rows.find(r => r.id === "way");
+    assert.deepEqual([row.value, row.items.map(i => i.label)], ["sketch", ["Pencil sketch", "In colour", "Outlines, filled", "As close as possible"]]);
+    assert.deepEqual([e.r.state, e.log.filter(l => l.what === "picture").map(d => d.way), (await e.helper().request("sim.state")).papers ?? 1], ["done", [way ?? "sketch"], 1], e.r.result?.summary ?? e.r.reason);
+    assert.match(JSON.stringify(e.card.rows), /Draw a picture: hills/);
+  });
+  test("asked for in four ways, each on a paper of its own that stays, and all of them beside the picture on the page", { skip, timeout: 160_000 }, async t => {
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-pic-")), "hills.png"); t.after(() => fs.rmSync(path.dirname(f), { recursive: true, force: true })); fs.writeFileSync(f, landscape(5).png);
+    const e = await go(t, [() => kind({ subject: "hills", from: "name", actions: ["draw_sketch", "draw_in_colour", "draw_filled_outlines", "draw_true_to_picture"] }), tools((n, role) => n === "Size" && role === "slider" ? "size" : n === "Pencil" ? "pen" : n === "Fill" ? "fill" : "")], "In Paint: draw hills in four ways", { scene: "paint", button: "allow:own", own: f, limit: 130_000 }); // four pictures of 10-18 s each, some in two rounds: 94 to 98 s when nothing else runs
     const drawn = e.log.filter(l => l.what === "picture");
     assert.deepEqual([e.r.state, drawn.map(d => d.way), e.r.trail.steps.map(s => s.state)], ["done", ["sketch", "dots", "outlines", "close"], ["done", "done", "done", "done"]], e.r.result?.summary ?? e.r.reason);
     assert.equal(e.model.state.calls, 2, "what was learned for the first is used by the others");
-    assert.match(JSON.stringify(e.card), /four ways/);
+    assert.match(JSON.stringify(e.card), /Draw a pencil sketch: hills.*Draw in colour: hills.*Draw outlines and fill them: hills.*Draw it true to the picture: hills/s);
     assert.equal((await e.helper().request("sim.state")).papers, 4);
     const { looks } = await e.call("seen.list", { taskId: e.taskId });
     assert.deepEqual(looks.map(l => [l.step, !!l.picture]), [["Original", true], ["Pencil sketch", true], ["In colour", true], ["Outlines, filled", true], ["As close as possible", true]]);
@@ -93,7 +101,7 @@ describe("just enough for this task", { concurrency: 6 }, () => {
   test("all four are there, two of them with lines nobody meant: drawn, and said what is not right; it is no failure and nothing begins anew", { skip, timeout: 160_000 }, async t => {
     const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pkm-pic-")), "hills.png"); t.after(() => fs.rmSync(path.dirname(f), { recursive: true, force: true })); fs.writeFileSync(f, landscape(5).png);
     const spoil = r => { const all = r.parts ?? [r]; for (const p of all) Object.assign(p, p.way === "sketch" ? { wrong: true, extra: 13 } : p.way === "outlines" ? { wrong: true, extra: 1 } : {}); };
-    const e = await go(t, [() => kind({ subject: "hills", from: "name", style: "any" }), tools((n, role) => n === "Size" && role === "slider" ? "size" : n === "Pencil" ? "pen" : n === "Fill" ? "fill" : "")], "In Paint: draw hills", { scene: "paint", button: "allow:own", own: f, limit: 130_000, spoil });
+    const e = await go(t, [() => kind({ subject: "hills", from: "name", actions: ["draw_sketch", "draw_in_colour", "draw_filled_outlines", "draw_true_to_picture"] }), tools((n, role) => n === "Size" && role === "slider" ? "size" : n === "Pencil" ? "pen" : n === "Fill" ? "fill" : "")], "In Paint: draw hills in four ways", { scene: "paint", button: "allow:own", own: f, limit: 130_000, spoil });
     assert.deepEqual([e.r.state, e.r.result.status, e.r.trail.steps.map(s => s.state)], ["done", "partly", ["done", "done", "done", "done"]]);
     assert.match(e.r.result.summary, /^Drawn: 4 pictures\. Not right: 13 lines too many in “Pencil sketch”, 1 line too many in “Outlines, filled”\. Pencil sketch: \d+ % like it · /);
     assert.equal((await e.helper().request("sim.state")).papers, 4, "each once");

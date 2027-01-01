@@ -1,7 +1,7 @@
 // Colours of its own in programs PKM has never seen: each has another dialog. What counts is the palette afterwards.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fieldsOf, Mixer } from "../dist/index.js";
+import { fieldsOf, Mixer, ownColours } from "../dist/index.js";
 
 const WISH = [[51, 102, 153], [200, 30, 40], [90, 80, 70]], rgbOf = t => [1, 3, 5].map(i => parseInt(t.slice(i, i + 2), 16)), hex = c => `#${c.map(v => v.toString(16).padStart(2, "0")).join("")}`;
 /** `button`: how the dialog is opened, else by a double click. `fields(colour)`: what stands in it. `takes(values, colour)`: the new colour, or null when it stays open. */
@@ -54,4 +54,15 @@ test("in his own window no colour of his palette is taken; a program that puts n
   const p = program({ fields: HTML, takes: v => rgbOf(v[4]) }), was = JSON.stringify(p.colours), r = await mix(p, null, WISH, false); assert.deepEqual([r.mixed, r.mix, JSON.stringify(p.colours) === was, p.said.includes("double_click")], [0, null, true, false]);
   const known = await mix(program({ fields: HTML, takes: v => rgbOf(v[4]) })), again = await mix(p, known.mix, WISH, false); assert.deepEqual([again.mixed, JSON.stringify(p.colours) === was], [0, true]);
   const adds = program({ button: "Edit colors", adds: true, fields: () => ["Red", "Green", "Blue"].map(name => ({ role: "edit", name, value: "0" })), takes: v => v.map(Number) }); assert.equal((await mix(adds, null, WISH, false)).mixed, 3);
+});
+
+// His Paint, 2027-01-01: it stood still while it looked for colours.
+test("a dialog that never answers: after its time it is closed, nothing is pressed any more, and the picture is drawn with the palette", async () => {
+  const sent = [], told = [], palette = Array.from({ length: 6 }, (_, i) => ({ rgb: [i * 40, 0, 0], clicks: [[i, 0]] }));
+  let answer; const task = { timing: { coloursMs: 120 }, doing: d => told.push(d && `${d.kind} ${d.n}/${d.of}`), myTurn: async () => true, elements: () => new Promise(ok => { answer = ok; }),
+    link: { request: async (op, p) => { if (op === "paint.own") return { own: [{ rgb: [1, 2, 3], instead: 2 }, { rgb: [7, 8, 9], instead: 3 }] }; if (op === "paint.tools") return { colours: palette }; sent.push(p.actions); return { status: "completed" }; } } };
+  const from = Date.now(), r = await ownColours(task, { picture: 1, canvas: [0, 0, 9, 9], colours: palette, most: 10, known: null, own: true });
+  assert.ok(Date.now() - from < 1000); assert.deepEqual([r.colours.length, r.own], [6, { mixed: 0 }]);
+  answer([{ role: "button", name: "Edit colors", at: { x: 1, y: 1 } }]); await new Promise(ok => setTimeout(ok, 50));
+  assert.deepEqual(sent, [[{ type: "keypress", keys: ["ESC"] }]], "what comes late does nothing any more"); assert.equal(told.at(-1), null);
 });

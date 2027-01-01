@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0-beta.33
+
+- **One picture in one window.** Each way of drawing is an Action of its own now: *Draw a pencil sketch*, *Draw in colour*, *Draw outlines and fill them*, *Draw it true to the picture*. While it thinks, the model takes the one
+  that fits, and **the card offers the four with a click** before anything begins. Several windows only when you ask for several ways.
+- **Colours never hold it up.** Mixing colours takes 20 seconds at most; then the dialog is closed and PKM draws with the colours that are there. The bar says "Mixing colours (3 of 12)".
+
 ## 0.7.0-beta.32
 
 - **PKM thinks first and takes your mouse afterwards.** To draw a picture it is now looked for, shown by name and fetched while your mouse and keyboard are still yours; a card says that PKM is thinking, with *Cancel*.

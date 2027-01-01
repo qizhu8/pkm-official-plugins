@@ -29,6 +29,8 @@ export async function keepWidths(ctx: PluginContext, app: string, m: Manual | nu
 }
 /** Slider positions that are tried when nothing is known: close together where it is thin. */
 /** What part of the time colours of its own may take, and how long one takes. */
+/** So long at most its own colours may take, whatever its dialog does: then it draws with those that are there. */
+const OWN_MS = 20_000;
 const COLOURS_PART = .3, COLOUR_S = 1.1;
 export const PLACES = [.02, .035, .05, .065, .08, .1, .16, .22, .3, .4, .5];
 /** What its manual says: the proven functions that draw, choose a size and fill, by their role, never by their names. */
@@ -87,7 +89,17 @@ export async function findTools(task: DesktopTask, tools: Tools, manual: boolean
 export async function ownColours(task: DesktopTask, o: { picture: number; canvas: number[]; colours: Has["colours"]; most: number; known: Mix | null; own: boolean; signal?: AbortSignal }): Promise<{ colours: Has["colours"]; own: Pick<Drawn, "mixed" | "mix" | "proof"> }> {
   const { own: wishes } = o.most ? await task.link.request<{ own: Array<{ rgb: number[]; instead: number }> }>("paint.own", { picture: o.picture, colours: o.colours.map(c => c.rgb), most: o.most }, 20_000).catch(() => ({ own: [] })) : { own: [] };
   if (!wishes.length) return { colours: o.colours, own: {} };
-  const mixer = new Mixer(task, o.canvas, o.signal, o.own), r = await mixer.all(o.known, wishes, o.colours, Date.now() + o.most * COLOUR_S * 1000 + 5000).catch(() => null);
+  const ms = task.timing?.coloursMs ?? OWN_MS, late = new AbortController(), mixer = new Mixer(task, o.canvas, o.signal ? AbortSignal.any([o.signal, late.signal]) : late.signal, o.own, (n, of) => { if (!late.signal.aborted) task.doing?.({ kind: "colours", n, of }); });
+  let timer: NodeJS.Timeout | undefined;
+  const r = await Promise.race([mixer.all(o.known, wishes, o.colours, Date.now() + Math.min(ms, o.most * COLOUR_S * 1000 + 5000)).catch(() => null), new Promise<"late">(ok => { timer = setTimeout(() => ok("late"), ms); })]);
+  clearTimeout(timer); task.doing?.(null);
+  if (r === "late") {
+    // A dialog that does not answer (Paint's own on some computers): it is closed, and what the palette shows now is what there is.
+    late.abort();
+    await task.link.request("act", { actions: [{ type: "keypress", keys: ["ESC"] }], speed: "fast" }, 5000).catch(() => undefined);
+    const now = await mixer.squares();
+    return { colours: now.length >= o.colours.length / 2 ? now : o.colours, own: { mixed: 0 } };
+  }
   if (mixer.broken && !(await task.myTurn())) throw new Error("the task is over");
   return r ? { colours: r.colours, own: { mixed: r.mixed, ...(r.mix ? { mix: r.mix, proof: `#${wishes[0].rgb.map(v => v.toString(16).padStart(2, "0")).join("")}` } : {}) } } : { colours: o.colours, own: {} };
 }

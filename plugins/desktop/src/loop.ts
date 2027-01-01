@@ -12,7 +12,7 @@ import type { DesktopTask } from "./desktop.js";
 import { askAgain, read } from "./expect.js";
 import type { Chooser } from "./explore.js";
 import { clean } from "./request.js";
-import { complete, follows, FROM, hisPicture, HOW, hueOf, LOOKING, TEXT, forgotten, MANY, measured, promised, type Other, type Part, planOf, readParts, shaky, signs, splitQuestion } from "./split.js";
+import { complete, DRAWS_IT, follows, FROM, hisPicture, HOW, hueOf, LOOKING, TEXT, forgotten, MANY, measured, promised, type Other, type Part, planOf, readParts, shaky, signs, splitQuestion, waysOf } from "./split.js";
 import { type Block, type Look as Styled, ofManual, wordsOf, Writer } from "./document.js";
 import { Enough, type Way } from "./enough.js";
 import { fetchPicture, findPictures, type Found, given, type Given, waysToGive } from "./give.js";
@@ -32,7 +32,7 @@ import { callUsage, estimateInput } from "./usage.js";
 /** What he is asked before anything is done: that it cannot become what he means, or that most of it is not known. */
 export interface Doubt { text: string; buttons: Array<{ id: string; label: string; main?: boolean }> }
 /** For the card: the parts in words, and what is doubtful. */
-export interface Ahead { parts: string[]; doubt: Doubt | null; /** One line more. */ note?: string; /** A third button of the card, between yes and no. */ other?: { id: string; label: string } }
+export interface Ahead { parts: string[]; doubt: Doubt | null; /** One line more. */ note?: string; /** In how many ways it can be done, and the one that is taken unless he takes another. */ choice?: { text: string; value: string; items: Array<{ id: string; label: string }> }; /** A third button of the card, between yes and no. */ other?: { id: string; label: string } }
 type Divided = ReturnType<typeof readParts> & { missed: string[] };
 export interface LoopLimits { nano: number; minutes: number }
 /** So often another way is tried after the first; what came in between, or his hand, is no try. */
@@ -41,7 +41,6 @@ const MORE_TRIES = 2, BETWEEN = 3, HANDS = 6;
 const DRAW_S = 60, MORE_S = 90;
 /** So long he is asked to show a part before PKM looks for a way itself. */
 const SHOW_MS = 60_000;
-const ALL_WAYS: readonly Way[] = ["sketch", "dots", "outlines", "close"];
 /** Another window of the same program. */
 const AGAIN_MS = 8000;
 class Limit extends Error {}
@@ -71,7 +70,7 @@ export class Loop {
   /** Nothing is known of this program yet. */
   private isFresh = false;
   /** How it is drawn; when he did not say it, every way there is, each on a paper of its own. The one that needs least goes first. */
-  private ways: readonly Way[] = ALL_WAYS;
+  private ways: readonly Way[] = ["sketch"];
   /** What was done, for the next time with the same words. */
   private readonly did: Part[] = [];
   /** Some of it is done already when it hands over. */
@@ -126,7 +125,7 @@ export class Loop {
     const d = this.divided = await this.divide();
     if (d.looking) { this.looks = true; return { parts: [], doubt: null }; }
     if (d.document) return { parts: [this.aboutText(d.document)], doubt: null };
-    return { parts: d.needs ? [] : [...d.parts.map(p => this.by.has(p) || p.other ? `${p.plan.name} · ${p.other?.title ?? this.by.get(p)!.title}` : p.plan.name), ...d.cannot], doubt: this.doubt(d), ...(d.needs && !d.style ? { note: this.three } : {}) };
+    return { ...this.choice(d), parts: d.needs ? this.drawing(d) : [...d.parts.map(p => this.by.has(p) || p.other ? `${p.plan.name} · ${p.other?.title ?? this.by.get(p)!.title}` : p.plan.name), ...d.cannot], doubt: this.doubt(d), ...(d.needs && (d.ways?.length ?? 1) > 1 ? { note: this.three } : {}) };
   }
   /** Is a picture to be drawn, which, and how. `about`: the program, or a list to choose from. */
   private async sorts(about: string, choose = ""): Promise<any> {
@@ -153,8 +152,8 @@ export class Loop {
     if (this.wants) { this.divided = { parts: [], cannot: [], look: [], odd: [], missed: [], document: this.wants }; return { parts: [this.aboutText(this.wants)], doubt: null, note }; }
     if (this.looks) return { parts: [], doubt: null };
     if (!v.picture) return { parts: [], doubt: null, note };
-    const d = this.divided = { parts: [], cannot: [], look: [], odd: [], missed: [], needs: clean(v.picture.subject, 48) || "picture", ...(v.picture.from === "screen" ? { screen: true as const } : {}), ...(hisPicture(v.picture) ? { his: true as const } : {}), ...(WAYS.includes(v.picture.style) ? { style: v.picture.style as Way } : {}) };
-    return { parts: [], note: d.style ? note : `${note} ${this.three}`, doubt: this.doubt(d) };
+    const d = this.divided = { parts: [], cannot: [], look: [], odd: [], missed: [], needs: clean(v.picture.subject, 48) || "picture", ...(v.picture.from === "screen" ? { screen: true as const } : {}), ...(hisPicture(v.picture) ? { his: true as const } : {}), ways: waysOf(v.picture) };
+    return { ...this.choice(d), parts: this.drawing(d), note: d.ways!.length > 1 ? `${note} ${this.three}` : note, doubt: this.doubt(d) };
   }
   /** His screen as it is before the program opens: it stays in the helper's memory and goes to no model. */
   private async screen(): Promise<void> {
@@ -217,7 +216,7 @@ export class Loop {
   private offers: Found[] = [];
   /** The picture is found, shown and fetched before the task begins. What only the clipboard has is taken at once then. */
   async settles(word: string): Promise<Ahead | null> {
-    const g = words(this.lang).give, what = this.divided?.needs ?? "", ask = (text: string, buttons: Doubt["buttons"]): Ahead => ({ parts: [], doubt: { text, buttons } });
+    const g = words(this.lang).give, what = this.divided?.needs ?? "", ask = (text: string, buttons: Doubt["buttons"]): Ahead => ({ ...this.choice(this.divided), parts: this.divided ? this.drawing(this.divided) : [], doubt: { text, buttons } });
     const ways = (text: string) => ask(text, [...waysToGive(what, this.lang).map(({ main: _, ...b }, i) => ({ ...b, ...(i ? {} : { main: true }) })), ...this.others]);
     const offer = (): Ahead => { const [f] = this.offers; return ask(fill(g.is, { title: f.title, by: f.by ? `, ${f.by}` : "" }), [{ id: "found", label: g.start, main: true }, ...(this.offers.length > 1 ? [{ id: "found:next", label: g.next }] : []), { id: "found:other", label: g.other }]); };
     const has = (way: string, file: string, more: Record<string, unknown> = {}) => { this.file = file; this.word = "picture"; this.note("given", { way, what, ...more }); return null; };
@@ -241,10 +240,19 @@ export class Loop {
     if (g && "picture" in g) { this.file = g.picture; return "picture"; }
     return g?.button ?? "stop";
   }
-  private get three() { return fill(this.w.three, { n: Math.ceil(ALL_WAYS.length * DRAW_S / 60) }); }
+  private get three() { return fill(this.w.three, { n: Math.ceil((this.divided?.ways?.length ?? 1) * DRAW_S / 60) }); }
+  /** One picture: how it is drawn stands on the same card, with the way the model took; a click takes another. */
+  private choice(d: Divided | null): Pick<Ahead, "choice"> {
+    const t = words(this.lang).picture;
+    return !d?.needs || (d.ways?.length ?? 1) > 1 ? {} : { choice: { text: t.how, value: d.ways?.[0] ?? "sketch", items: (["sketch", "dots", "outlines", "close"] as const).map(id => ({ id, label: this.w.ways[id] })) } };
+  }
+  /** He took another way on the card. */
+  takes(way: string) { const d = this.divided; if (d?.needs && (WAYS as readonly string[]).includes(way) && (d.ways?.length ?? 1) < 2) this.ways = d.ways = [way as Way]; }
+  /** The plan as he reads it: the Action, and of what. With a choice beside it, only of what. */
+  private drawing(d: Divided): string[] { return d.ways?.length === 1 ? [`${words(this.lang).picture.actions.one}: ${d.screen || d.his ? this.title : d.needs}`] : (d.ways ?? ["sketch"] as Way[]).map(way => `${words(this.lang).picture.actions[way]}: ${d.screen || d.his ? this.title : d.needs}`); }
   private doubt(d: Divided): Doubt | null {
     const { w } = this, stop = { id: "stop", label: w.drop }, find = waysToGive(d.needs ?? "", this.lang).filter(b => b.id === "give:find"), other = [...find, { id: "own", label: w.own, ...(find.length ? {} : { main: true }) }, ...this.others];
-    this.ways = d.style ? [d.style] : ALL_WAYS;
+    this.ways = d.ways ?? ["sketch"];
     if (d.screen) return { text: w.screenAsk, buttons: [{ id: "screen", label: w.screenNow, main: true }, { id: "own", label: w.own }, stop] };
     if (d.his) return { text: w.which, buttons: [{ id: "own", label: w.own, main: true }, stop] };
     // Of a program that is not known yet nobody can say what else it draws.
@@ -314,7 +322,7 @@ export class Loop {
   private async byPicture(over = false): Promise<null> {
     if (over) await this.stage.open(this.o.app, 4000).catch(() => undefined);
     const { enough } = this;
-    const { trail } = this.task, w = words(this.lang), { ways, original } = this.w, all = this.ways, one = all.length === 1, bucket = all.includes("outlines"), how = { how: "action" as const, name: w.picture.action, ref: { automation: "draw_picture", app: this.m.app } };
+    const { trail } = this.task, w = words(this.lang), { ways, original } = this.w, all = this.ways, one = all.length === 1, bucket = all.includes("outlines"), by = (way: Way) => ({ how: "action" as const, name: w.picture.actions[way], ref: { automation: DRAWS_IT[way], app: this.m.app } });
     let got = await enough.draw(this.m, all[0], bucket), good = 0, sizes = got.learned.includes("thickness"), pen: string | undefined;
     this.task.doing(null);
     if (got.missing) {
@@ -325,11 +333,11 @@ export class Loop {
       pen = press && this.stage.things.find(t => t.k === press.press)?.name;
     }
     this.m = this.take(got.manual);
-    const ids = trail.plan(all.map(way => ({ words: one ? this.w.drawIt : ways[way], ...how }))), came: string[] = [], wrong: string[] = [];
+    const ids = trail.plan(all.map(way => ({ words: one ? this.w.drawIt : ways[way], ...by(way) }))), came: string[] = [], wrong: string[] = [];
     if (!one) await this.shows(original, "", typeof this.file === "string" ? { path: this.file } : { picture: this.file!.kept });
     const beside = one ? null : await this.beside(got, all, bucket, pen);
     for (const [i, way] of all.entries()) {
-      trail.begin({ words: one ? this.w.drawIt : ways[way], ...how, run: this.runs = randomUUID() }, ids[i]);
+      trail.begin({ words: one ? this.w.drawIt : ways[way], ...by(way), run: this.runs = randomUUID() }, ids[i]);
       let r: Drawn = { ok: false, way };
       try {
         this.inTime();
