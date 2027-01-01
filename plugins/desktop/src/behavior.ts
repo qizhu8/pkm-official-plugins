@@ -16,7 +16,7 @@ export const PRESETS = {
   drag: { does: "drag", by: [60, 0] }, hover: { does: "move" }, scroll: { does: "scroll", notches: 1 },
 } as const;
 export type Behavior = keyof typeof PRESETS;
-export interface BehaviorArgs { behavior?: Behavior; on?: string; role?: string; program?: string; part?: keyof typeof PARTS; seconds?: number; by?: number[]; notches?: number; /** It is so already when this is there, by its name or `role:name`: then nothing is done. */ unless?: string; /** Which of those that are called the same: 1 is the topmost. */ which?: number; /** A place in the window instead of a control, across and down, 0 to 1: a picture has no names. */ at?: number[]; task?: string; more?: boolean }
+export interface BehaviorArgs { /** Its window takes all of the screen first. */ large?: boolean; behavior?: Behavior; on?: string; role?: string; program?: string; part?: keyof typeof PARTS; seconds?: number; by?: number[]; notches?: number; /** It is so already when this is there, by its name or `role:name`: then nothing is done. */ unless?: string; /** Which of those that are called the same: 1 is the topmost. */ which?: number; /** A place in the window instead of a control, across and down, 0 to 1: a picture has no names. */ at?: number[]; task?: string; more?: boolean }
 const PARTS = { middle: [.5, .5], upper: [.5, .22], lower: [.5, .8], left: [.2, .5], right: [.8, .5] } as const;
 type El = Awaited<ReturnType<DesktopTask["elements"]>>[number];
 const CONTROL = /button|check box|radio|switch|tab item|link|combo|edit|slider|spinner|item/;
@@ -52,6 +52,11 @@ export async function mouseBehavior(host: DrawingHost, args: BehaviorArgs, info:
       if (task.final) throw new Not("needs-ok", "the user did not allow it");
     }
     const mine = host.hands(task); if (mine && program) await mine.front(program);
+    if (args.large) {
+      // Where things stand in a window hangs on its size: so they stand alike on every computer.
+      const all = (await task.link.request<{ windows: Array<{ app: string; window: number; front?: boolean }> }>("own.windows", {}, 15_000)).windows, its = all.find(w => w.front) ?? all.find(w => !program || w.app.toLowerCase().startsWith(program.toLowerCase().replace(/\.exe$/, "")));
+      if (its) { await task.link.request("paint.tile", { windows: [its.window] }, 15_000); await new Promise(r => setTimeout(r, 700)); }
+    }
     if (args.unless) {
       const [, kind, called] = /^(?:([a-z ]+):)?(.+)$/.exec(args.unless)!, there = (await task.elements()).some(e => e.at && e.name.trim().toLowerCase() === called.trim().toLowerCase() && (!kind || e.role === kind));
       if (there) return { behavior, on: name, role: "", seconds: 0, changed: false, right: true, summary: `“${called}” is there already: nothing to do` };

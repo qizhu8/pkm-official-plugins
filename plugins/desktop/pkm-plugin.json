@@ -15,7 +15,7 @@
     "ru": "Управление рабочим столом"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.7.0-beta.34",
+  "version": "0.7.0-beta.35",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -1857,6 +1857,14 @@
                 "titles": {
                   "zh-hans": "位置"
                 }
+              },
+              "large": {
+                "type": "boolean",
+                "title": "Window as large as the screen",
+                "titles": {
+                  "zh-hans": "先把窗口放到最大"
+                },
+                "description": "For Recipes that go by places in the window: they are the same on every computer then"
               }
             }
           },
@@ -4420,7 +4428,7 @@
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
     "bin/win32-x64/pkm-desktop-helper.exe": "a63c9361bf1bbfc3d0ff8744e43dea8f2eb6734e6173304f0ef2608d2127cf6b",
-    "dist/index.js": "e21441126ad68076675630ac9d5b11790b90f37909613e25a76137d322fa938c",
+    "dist/index.js": "4b9956a6f02541f13146990e5f9852c63d8d73f9c3b49b5645af9583e1e887ce",
     "ui/app.js": "e28189986218a866799532f8bbf9b4c443065baf02ddb836ca8e4d8a36bdcd73",
     "ui/dock.js": "b0fb806760484a8a7d48c8b8fd8129d2d20e19ad5ae8589ec2ee13452156c6cd",
     "ui/exams.js": "cb7a4c2522acdd7e3548ad9f067a434dbb5e76187982292de7a4889ba8ac3062",
