@@ -23,6 +23,7 @@ import { askerOf, notYours, readTask, refuse, shownName, stateFor, type Asker } 
 import { Doer, DOER } from "./doer.js";
 import { type BehaviorArgs, mouseBehavior } from "./behavior.js";
 import { type CommandArgs, typeCommands } from "./commands.js";
+import { Gains } from "./gained.js";
 import { type FillArgs, fillField, type ReadArgs, readInView } from "./inview.js";
 import { Drawing, type DrawingHost, PICTURE_RECIPE } from "./drawing.js";
 import { readList } from "./list.js";
@@ -73,6 +74,7 @@ export * as manual from "./manual.js";
 export { fitDrag, offBy, placeDrag } from "./drag.js";
 export { drawPicture, namedTools, ownColours, toolsOf, goodEnough, nearEnough, pictureText, wrongText, said as drawnSaid } from "./picture.js";
 export { made, meant, PRESETS } from "./behavior.js";
+export { commandsIn, itsOwn, packedCommands, pages as gainedPages, together, usedOf } from "./gained.js";
 export { fieldsOf, Mixer, mixOf } from "./mix.js";
 export { drawTogether, room as roomBeside } from "./four.js";
 export * as route from "./route.js";
@@ -821,7 +823,9 @@ export function createPlugin(options: Options = {}) {
   /** The drawing engine as Actions (drawing.ts). */
   /** A helper for one question, outside of any task. */
   async function forAMoment<T>(use: (link: HelperLink) => Promise<T>): Promise<T> { const { link } = await readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays })); try { return await use(link); } finally { await link.close().catch(() => undefined); } }
+  const gains = new Gains(() => ctx, options.timing?.keepMs);
   const handsHost: DrawingHost = {
+    gains,
     ctx: () => ctx, lang: () => lang, find: id => find(id), hands: task => own.get(task.id), finished: (run, output) => finished(run, output),
     helper: use => forAMoment(use),
     open: () => [...tasks.values()].find(t => !t.final && own.has(t.id)) ?? null,
@@ -1058,6 +1062,7 @@ export function createPlugin(options: Options = {}) {
       void cutOff().catch(error => ctx.log.warn(`tasks that ended with PKM: ${(error as Error).message}`));
     },
     async deactivate() {
+      await gains.flush().catch(() => undefined);
       await teams.stop();
       await showing.gone("PKM ended");
       await hands.close();

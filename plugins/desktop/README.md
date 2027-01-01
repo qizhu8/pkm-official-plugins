@@ -419,6 +419,11 @@ administrator), such as the on-screen keyboard: they can press the buttons, as t
 its functions, each one thing you may want to do. A function is *proven* only when the program itself read back every check of a task that did it; the version
 of the program is written beside it, and a newer one (first two numbers) makes it *check again*. *Described* means that somebody said or did it.
 
+**It fills itself.** Whatever a run finds out is kept there without a model and without a question, also when the Actions *Use the mouse*, *Fill in a field*, *Type commands* or *Read in the view*
+run in a Recipe (`src/gained.ts`, `used` in the manual's data): each control with what it does, where it stands, how often it went right and wrong; each command of a command line, without what was
+given to it; how long the program takes to start; controls that must not be asked; what went wrong. What worked gets a page with its proof. The next run goes by it. Typed text, values, files and
+titles are not kept.
+
 - A finished task writes down what it found out (`learned` of `done`). Text that was handed over (`guide`) is divided at its headings; what was tried out by
   program stands beside the functions that speak of it. All behind one module, `src/manual.ts`.
 - A task is told a small manual whole. Of a large one it gets the cautions, the contents and the pages its goal is about, at most about 1,100 tokens, and

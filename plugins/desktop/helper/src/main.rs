@@ -1831,6 +1831,13 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         #[cfg(any(test, feature = "fake"))]
         op if op.starts_with("sim.") && shared.backend != "win" => fake::asked(shared, op, p),
         "about" => show::about(shared, p),
+        // Controls that must not be asked what is in them: those found out before are told (`know`), all are said.
+        "silent" => {
+            for k in p["know"].as_array().into_iter().flatten().take(200) {
+                if let (Some(app), Some(id)) = (k[0].as_str(), k[1].as_str()) { core::tree::keeps_silent(app, id) }
+            }
+            Ok(json!({ "all": core::tree::silent() }))
+        }
         // What is at a point, from the inside to the outside, and which window: said when a press was refused.
         "under" => {
             let desktop = lock(&shared.desktop);

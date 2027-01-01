@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0-beta.36
+
+- **What a run finds out about a program is kept by itself**, in that program's user manual: which controls and fields were used and what came of them, where they stand, which commands of a
+  command line worked and which did not, how long the program takes to start, and what went wrong. No model is asked and there is nothing to write; the same again is only counted, and what worked gets
+  a page with its proof. Before, only *Learn a program*, tasks and drawings did this; now the mouse, fields, commands and reading in a view do it too, also in your Recipes.
+- **The next run goes by it**: a button that needs a firm press gets one at once, the way to a command line is known, a program that starts slowly is waited for as long as it needs, and a control that
+  keeps a whole program from answering is not asked again, on your other computers neither.
+- What you typed, values, files and titles are not kept. Like every manual it is private until you share it.
+
 ## 0.7.0-beta.35
 
 - **A program that PKM opened stays open when the task is over.** Before, FreeCAD, eDrawings or Word were ended together with PKM's own helper, with everything that was not saved. They are opened by the Windows desktop now, as with your own

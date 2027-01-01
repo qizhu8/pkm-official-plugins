@@ -4,6 +4,7 @@
  *
  * It runs inside an ordinary task: one permission for the run, limited to this program; his hand stops it at once; Stop ends it. No picture is taken.
  */
+import { usedOf } from "./gained.js";
 import { randomUUID } from "node:crypto";
 import type { PluginContext } from "@pkm/sdk";
 import { type ChatMessage, type ChatResult, readChatChunks } from "@pkm/sdk/contracts/model";
@@ -132,7 +133,8 @@ export class Explorer {
       await this.opens();
       this.is("looks");
       await this.held(() => this.stage.tips((n, of) => { if (n > 1) this.task.doing({ kind: "look", n, of }); }).then(() => undefined));
-      const had = await manual(this.ctx, s.app), v = await this.version(), mine = !s.look && s.mode === "own" && this.o.read !== false && !this.o.want?.length;
+      const had = await manual(this.ctx, s.app), quiet = usedOf(had).silent; if (quiet.length) await this.task.link.request("silent", { know: quiet.map(id => [/\.exe$/i.test(s.app) ? s.app : `${s.app}.exe`, id]) }, 5000).catch(() => undefined);
+      const v = await this.version(), mine = !s.look && s.mode === "own" && this.o.read !== false && !this.o.want?.length;
       // Beside the look: it needs no mouse.
       if (mine && (had?.data.read as { version?: string } | undefined)?.version !== (v.version ?? "")) this.reading = this.reader.pages([`${this.called()} help: all tools and features`, `${this.called()} keyboard shortcuts`, `how to use ${this.called()}`], this.product.maker, 4, 9000).catch(() => []);
       const looked = had?.data.looked as { version?: string } | undefined;

@@ -6,6 +6,7 @@ import type { CallInfo } from "@pkm/sdk";
 import type { DesktopTask } from "./desktop.js";
 import type { DrawingHost } from "./drawing.js";
 import { meant } from "./behavior.js";
+import { commandsIn, packedCommands, type Found, kindOfError, started as startedIn } from "./gained.js";
 import { Refusal } from "./own.js";
 import { clean } from "./request.js";
 
@@ -43,8 +44,9 @@ export async function followed<A extends object>(host: DrawingHost, args: A, doe
 }
 
 /** A task of the caller's own, one that is open, or a new one; it is ended here only when it was begun here. */
-export async function inProgram<T>(host: DrawingHost, a: { program?: string; task?: string; more?: boolean }, goal: string, info: CallInfo | null, does: (task: DesktopTask) => Promise<T & { summary: string }>): Promise<T | Record<string, unknown>> {
-  const program = clean(a.program, 120); let task: DesktopTask | null = null, started = false;
+export async function inProgram<T>(host: DrawingHost, a: { program?: string; task?: string; more?: boolean }, goal: string, info: CallInfo | null, does: (task: DesktopTask, found: Found) => Promise<T & { summary: string }>, action?: Found["action"]): Promise<T | Record<string, unknown>> {
+  const program = clean(a.program, 120); let task: DesktopTask | null = null, started = false, from = Date.now(); const found: Found = { action: action ?? "fill_field", ok: false, ms: 0 };
+  const keep = async (code?: string) => { if (action && task) await host.gains?.add(task, program, { ...found, ok: !code, ms: Date.now() - from, ...(code ? { code } : {}) }); };
   try {
     task = a.task ? host.find(a.task) : host.open();
     if (!task) {
@@ -54,16 +56,17 @@ export async function inProgram<T>(host: DrawingHost, a: { program?: string; tas
       if (task.final) throw new Not("needs-ok", "the user did not allow it");
     }
     const mine = host.hands(task); if (mine && program) await mine.front(program);
-    const r = await does(task);
+    from = Date.now(); const r = await does(task, found); await keep();
     if (started && !a.more || !started && a.more === false && mine) await task.end("done", r.summary, r.summary);
     return r;
   } catch (error) {
-    const e = error as Error; if (started && task && !task.final) await task.end("failed", e.message);
-    return { summary: e.message, $failed: { code: e instanceof Not ? e.code : e instanceof Refusal && /^(covered|needs-ok|input)$/.test(e.code) ? e.code : "different", message: e.message } };
+    const e = error as Error, code = e instanceof Not ? e.code : e instanceof Refusal && /^(covered|needs-ok|input)$/.test(e.code) ? e.code : "different"; await keep(code);
+    if (started && task && !task.final) await task.end("failed", e.message);
+    return { summary: e.message, $failed: { code, message: e.message } };
   }
 }
 
-export const typeCommands = (host: DrawingHost, all: CommandArgs, info: CallInfo | null) => followed(host, all, args => inProgram(host, args, clean(args.title, 120) || `Commands in ${clean(args.program, 80)}`, info, async task => {
+export const typeCommands = (host: DrawingHost, all: CommandArgs, info: CallInfo | null) => followed(host, all, args => inProgram(host, args, clean(args.title, 120) || `Commands in ${clean(args.program, 80)}`, info, async (task, found) => {
   const lines = (args.lines ?? []).map(String).filter(l => l.trim()), wrong = new RegExp(args.wrong || WRONG, "i"), from = Date.now(), said: string[] = [];
   if (!lines.length || lines.some(l => /[\r\n]/.test(l))) throw new Not("input", "lines: each a line of its own");
   const texts = async () => (await task.link.request<{ texts: Text[] | null }>("texts", {}, 20_000)).texts ?? [], want = clean(args.field, 200).toLowerCase();
@@ -71,27 +74,32 @@ export const typeCommands = (host: DrawingHost, all: CommandArgs, info: CallInfo
   const find = (all: Text[]) => want ? all.find(t => t.name.toLowerCase().includes(want)) : all.filter(t => t.text && /[>:$#\]]\s*$/.test(promptOf(t.text))).sort((a, b) => b.text!.length - a.text!.length)[0];
   let field: Text | undefined;
   const looks = async (ms: number) => { for (const end = Date.now() + ms; !(field = find(await texts())) && Date.now() < end;) await sleep(250); };
-  await looks(args.menu?.length ? 900 : 5000);
-  if (!field && args.menu?.length) {
-    const step = task.begins(args.menu.join(" › "), "type_commands", false);
-    for (const name of args.menu) {
-      let at: { id?: string } | undefined; for (const end = Date.now() + (name === args.menu[0] ? STARTS_MS : 1800); !(at = meant(await task.elements().catch(() => []), name, "menu item").at(-1) as { id?: string } | undefined) && Date.now() < end && !task.final;) await sleep(250);
+  const known = await host.gains?.knows(task, clean(args.program, 120)), menu = args.menu?.length ? args.menu : known?.line?.menu, mine = host.hands(task), starts = Math.max(STARTS_MS, 1.5 * (known?.starts?.longest ?? 0));
+  await looks(menu?.length ? 900 : 5000);
+  if (!field && menu?.length) {
+    const step = task.begins(menu.join(" › "), "type_commands", false);
+    for (const name of menu) {
+      let at: { id?: string } | undefined; for (const end = Date.now() + (name === menu[0] ? starts : 1800); !(at = meant(await task.elements().catch(() => []), name, "menu item").at(-1) as { id?: string } | undefined) && Date.now() < end && !task.final;) await sleep(250);
       if (!at?.id) {
         // A message of the program in front of everything is the usual reason: he hears what it says, not only what was looked for.
         const says = clean((await task.elements().catch(() => [])).filter(e => e.role === "text" && e.name.trim().length > 12).map(e => e.name.trim()).slice(0, 3).join(" "), 240);
         throw new Not("not-there", `“${name}” is not in the menu${says ? `. The window says: “${says}”` : ""}`);
       }
+      found.starts ??= startedIn(mine);
       const r = await task.act([{ type: "click", element: at.id }] as never, step.intent, undefined, undefined, false, { step }); if (r.status !== "completed") throw new Not(/denied/.test(r.status) ? "needs-ok" : "different", r.reason ?? r.status);
       await sleep(250);
     }
     task.stepEnds(step); await looks(4000);
   }
   if (!field) throw new Not("not-there", want ? `no field called “${args.field}”` : "no command line is open in this program");
-  const prompt = promptOf(field.text ?? ""), now = async () => (await texts()).find(t => t.role === field!.role && t.name === field!.name && Math.abs(t.rect[0] - field!.rect[0]) < 4)?.text ?? "";
+  found.starts ??= startedIn(mine);
+  const words = commandsIn(lines), prompt = promptOf(field.text ?? ""), now = async () => (await texts()).find(t => t.role === field!.role && t.name === field!.name && Math.abs(t.rect[0] - field!.rect[0]) < 4)?.text ?? "";
   const act = async (actions: Array<Record<string, unknown>>, step: ReturnType<DesktopTask["begins"]>) => { const r = await task.act(actions as never, step.intent, undefined, undefined, false, { step }); if (r.status !== "completed") throw new Not(/denied/.test(r.status) ? "needs-ok" : "different", r.reason ?? r.status); };
   const box = (await task.elements()).filter(e => e.at && /edit|document/.test(e.role) && e.name === field!.name).sort((a, b) => b.rect.width * b.rect.height - a.rect.width * a.rect.height)[0] as { id?: string } | undefined;
   if (!box?.id) throw new Not("not-there", "the command line cannot be clicked");
+  found.line = { field: field.name, role: field.role, prompt: prompt.length <= 12 ? prompt : prompt.slice(-1), ...(menu?.length ? { menu } : {}) }; found.commands = [];
   for (const [i, line] of lines.entries()) {
+    const begun = Date.now(), its = words[i].map(word => ({ word, ok: false, ms: 0, why: undefined as string | undefined })); found.commands.push(...its);
     await tells(host, args, i, lines.length, line);
     // Some write a note of their own a moment after they are done (FreeCAD): right into what is typed by then.
     let before = await now(); for (let same = 0, k = 0; same < 3 && k < 40; k++) { await sleep(110); const t = await now(); same = t === before ? same + 1 : 0; before = t; }
@@ -114,9 +122,11 @@ export const typeCommands = (host: DrawingHost, all: CommandArgs, info: CallInfo
       if (answer === null) quiet = 0; else if (!quiet) quiet = Date.now(); else if (Date.now() - quiet > 6000) throw new Not("wrong", `line ${i + 1}, ${line.slice(0, 80)}: it did not say ${args.answers![i].slice(0, 80)}, but: ${answer.slice(-200)}`);
       if (Date.now() > end) throw new Not("slow", `line ${i + 1} is not done after ${args.seconds ?? 120} s: ${line.slice(0, 120)}`); await sleep(120); }
     const own = answer.startsWith(line) ? answer.slice(line.length).trim() : answer; said.push(own.slice(0, 2000));
+    if (wrong.test(own)) { for (const x of its) x.why = kindOfError(own) ?? "wrong"; } else for (const x of its) { x.ok = true; x.ms = Date.now() - begun; }
     if (wrong.test(own)) throw new Not("wrong", `line ${i + 1}, ${line.slice(0, 80)}: ${own.slice(-300)}`);
     task.stepEnds(step);
     if (args.look) await sleep(Math.min(20, args.look) * 1000);
   }
+  found.commands.push(...packedCommands(lines).map(word => ({ word, ok: true, ms: Date.now() - from })));
   return { summary: `${lines.length} commands done in ${Math.round((Date.now() - from) / 1000)} s`, done: said.length, asked: lines.length, said, seconds: Math.round((Date.now() - from) / 1000) };
-}));
+}, "type_commands"));

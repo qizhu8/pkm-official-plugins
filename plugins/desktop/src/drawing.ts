@@ -9,6 +9,7 @@ import path from "node:path";
 import type { CallInfo, PluginContext } from "@pkm/sdk";
 import type { DesktopTask } from "./desktop.js";
 import { fetchPicture, findPictures, tidy } from "./give.js";
+import type { Gains } from "./gained.js";
 import type { HelperLink } from "./link.js";
 import { type OwnHands, Refusal } from "./own.js";
 import { drawPicture, type Drawn, goodEnough, keepWidths, type Tools, toolsOf, WAYS, wrongText } from "./picture.js";
@@ -19,6 +20,7 @@ import { fill, type Lang, words } from "./text.js";
 interface RunOf { id: string; work: string; goesOn: boolean }
 interface Args { picture?: string; number?: number; program?: string; way?: typeof WAYS[number]; seconds?: number; repair?: number; goes_on?: boolean; more?: boolean; /** Where the drawing is kept as a png. */ file?: string; tools?: Tools; task?: string; $run?: RunOf }
 export interface DrawingHost {
+  /** What is found out about a program is kept here. */ gains?: Gains;
   ctx(): PluginContext; lang(): Lang;
   /** A helper for a moment, outside of any task. */ helper<T>(use: (link: HelperLink) => Promise<T>): Promise<T>;
   find(task: string): DesktopTask;
