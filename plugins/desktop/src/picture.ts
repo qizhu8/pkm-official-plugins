@@ -14,7 +14,7 @@ export const WAYS = ["dots", "outlines", "sketch", "close"] as const;
 /** Names of the program's own controls. `sizes`: buttons, or one slider. */
 export interface Tools { pen?: string; sizes?: string[]; fill?: string; /** How broad this pen draws with the slider at `to` (0 to 1), as it was measured on the paper. */ widths?: Width[] }
 export interface Width { name: string; to?: number; px: number }
-export interface Wish { /** Where the finished drawing is kept as a png, never over another file. */ save?: string; /** Its tools are what the manual says, not what somebody sees now. */ manual?: true; /** A file on this computer (png, jpeg), or one that the helper of this task has already. */ picture: string | { kept: number }; way?: typeof WAYS[number]; seconds?: number; tools?: Tools; /** With the colours that are there. */ plain?: true; /** PKM opened this window for the drawing: colours of its palette may give their places to others. In his own window none of his is taken. */ own?: true; /** What is on the paper stays; only what is missing is drawn. */ goesOn?: boolean; /** A paper with something on it is not touched. */ fresh?: boolean; /** Where the paper was in the window the last time, for `goesOn` in another task. */ paper?: number[]; /** Nothing is drawn. */ only?: "compare"; /** It ends at the next stroke. */ signal?: AbortSignal; seed?: number }
+export interface Wish { /** How its own colours are mixed, when it was found out before. */ mix?: Mix; /** Where the finished drawing is kept as a png, never over another file. */ save?: string; /** Its tools are what the manual says, not what somebody sees now. */ manual?: true; /** A file on this computer (png, jpeg), or one that the helper of this task has already. */ picture: string | { kept: number }; way?: typeof WAYS[number]; seconds?: number; tools?: Tools; /** With the colours that are there. */ plain?: true; /** PKM opened this window for the drawing: colours of its palette may give their places to others. In his own window none of his is taken. */ own?: true; /** What is on the paper stays; only what is missing is drawn. */ goesOn?: boolean; /** A paper with something on it is not touched. */ fresh?: boolean; /** Where the paper was in the window the last time, for `goesOn` in another task. */ paper?: number[]; /** Nothing is drawn. */ only?: "compare"; /** It ends at the next stroke. */ signal?: AbortSignal; seed?: number }
 export interface Drawn { ok: boolean; /** The drawing as a file. */ file?: string; why?: string; /** Somebody asked for the end. */ stopped?: true; /** There was something on the paper. */ used?: true; /** Where the paper is in the window, and the window's size. */ paper?: number[]; /** Of 100; a sketch has its brightness and its contours instead. */ like?: number; /** Colours of its own that stand in the palette now, how that is done there, and one of them. */ mixed?: number; mix?: Mix; proof?: string; /** The most that this program's colours allow. */ most?: number; bright?: number; lines?: number; /** Places that stayed bare. */ bare?: number; /** Something nobody drew lies on the paper and could not be drawn over. */ strange?: true; /** What a person would point at (core/faults.rs): small closed outlines that are missing, lines nobody meant, hardly any of the clear edges. */ wrong?: true; missing?: number; extra?: number; faint?: true; strokes?: number; seconds?: number; way?: string; colours?: number; pens?: number; /** How broad what is chosen for it draws, in px of the screen; one that draws nothing is not in it. */ widths?: Array<{ name: string; px: number }>; app?: string; /** The user took the mouse so often. */ taken?: number }
 
 /** A slider for how much shows through, in the languages of Windows programs. */
@@ -30,7 +30,7 @@ export async function keepWidths(ctx: PluginContext, app: string, m: Manual | nu
 /** Slider positions that are tried when nothing is known: close together where it is thin. */
 /** What part of the time colours of its own may take, and how long one takes. */
 const COLOURS_PART = .3, COLOUR_S = 1.1;
-export const PLACES = [.02, .04, .06, .1, .16, .27, .45, .8];
+export const PLACES = [.02, .035, .05, .065, .08, .1, .16, .22, .3, .4, .5];
 /** What its manual says: the proven functions that draw, choose a size and fill, by their role, never by their names. */
 export function toolsOf(m: Manual | null): Tools {
   // By what it does (its check says "broader") as well as by its role: one that was learned before there were roles is found, too.
@@ -55,7 +55,8 @@ export async function findTools(task: DesktopTask, tools: Tools, manual: boolean
   const { link } = task;
   const named = async () => tools.pen || tools.sizes?.length || tools.fill ? (await task.elements()).filter(n => n.name && n.at) : [];
   let all = await named();
-  const there = (name: string) => { const its = all.filter(e => e.name.trim().toLowerCase() === name.trim().toLowerCase()); return its.find(e => e.role === "slider") ?? its[0]; }, at = tools.pen ? there(tools.pen) : undefined;
+  // A group is often called like the button in it: what can be pressed goes before it.
+  const there = (name: string) => { const its = all.filter(e => e.name.trim().toLowerCase() === name.trim().toLowerCase()); return its.find(e => e.role === "slider") ?? its.find(e => /button|item|tab|box/.test(e.role)) ?? its[0]; }, at = tools.pen ? there(tools.pen) : undefined;
   // How thick it draws is often shown only while a pen is chosen, and the bucket was used last.
   if (at?.at && (tools.sizes ?? []).some(s => !there(s) || isClear(s))) {
     const r = await link.request<{ status: string }>("act", { actions: [{ type: "click", x: at.at.x, y: at.at.y, space: "screen", verify: { name: at.name, role: at.role } }], speed: "fast" }, 20_000).catch(() => null);
@@ -71,10 +72,14 @@ export async function findTools(task: DesktopTask, tools: Tools, manual: boolean
   // A manual may know more than this window shows now.
   if (manual) { if (tools.sizes) tools.sizes = tools.sizes.filter(there); if (tools.fill && !there(tools.fill)) delete tools.fill; }
   const find = (name: string) => { const n = there(name); if (!n) throw new Error(`nothing called “${name}” is in this window. It has: ${all.map(e => e.name.trim()).filter(Boolean).slice(0, 60).join(", ")}`); return n; };
+  /** A click on its own knob moves nothing, and the knob covers the next few places: first far away from there. */
+  const slide = (name: string, to: number): Clicks => [...spot(name, to < .55 ? .85 : .15).map(([x, y]) => [x, y, 40] as [number, number, number]), ...spot(name, to)];
   const spot = (name: string, part = .5): Clicks => { const n = find(name), at = n.at!, [w, h] = (n as { size?: [number, number] }).size ?? [0, 0], c = w >= h ? { x: at.x + w * (part - .5), y: at.y } : { x: at.x, y: at.y - h * (part - .5) }; return [[Math.round(c.x), Math.round(c.y), 150]]; };
-  const pen = tools.pen ? spot(tools.pen) : [], sizes = (tools.sizes ?? []).flatMap(s => {
+  // A pen is often half a button and half a list, the list below or at the right: its middle would open that, and the next click would only close it again.
+  const half = (name: string): Clicks => { const [w, h] = (find(name) as { size?: [number, number] }).size ?? [0, 0]; return spot(name, w >= h ? .25 : .75); };
+  const pen = tools.pen ? half(tools.pen) : [], sizes = (tools.sizes ?? []).flatMap(s => {
     const known = tools.widths?.filter(w => w.name.trim().toLowerCase() === s.trim().toLowerCase()) ?? [];
-    return find(s).role === "slider" ? known.length > 1 && known.every(w => w.to !== undefined) ? known.map(w => ({ clicks: spot(s, w.to), width: w.px, name: s, to: w.to })) : PLACES.map(to => ({ clicks: spot(s, to), name: s, to })) : [{ clicks: spot(s), name: s, ...(known[0] ? { width: known[0].px } : {}) }];
+    return find(s).role === "slider" ? known.length > 1 && known.every(w => w.to !== undefined) ? known.map(w => ({ clicks: slide(s, w.to!), width: w.px, name: s, to: w.to })) : PLACES.map(to => ({ clicks: slide(s, to), name: s, to })) : [{ clicks: spot(s), name: s, ...(known[0] ? { width: known[0].px } : {}) }];
   });
   return { placed: sizes, ...(sizes.length || pen.length ? { pens: sizes.length ? sizes.map(({ clicks, width }: { clicks: Clicks; width?: number }) => ({ ...(width ? { width } : {}), clicks: [...pen, ...clicks] })) : [{ clicks: pen }] } : {}), ...(tools.fill ? { fill: spot(tools.fill) } : {}) };
 }
@@ -113,7 +118,7 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
     }
     if (!has.colours.length) throw new Error("no palette is seen in this window, also not after it was made larger: small fields in different colours beside the paper");
     // While something stands on the paper its colours stay as they are.
-    const mixes = way !== "sketch" && !wish.goesOn && !wish.plain ? await ownColours(task, { picture, canvas: place.canvas, colours: has.colours, most: Math.min(24, Math.floor(seconds * COLOURS_PART / COLOUR_S)), known: mixOf(manual), own: wish.own === true, signal: wish.signal }) : null, own = mixes?.own ?? {};
+    const mixes = way !== "sketch" && !wish.goesOn && !wish.plain ? await ownColours(task, { picture, canvas: place.canvas, colours: has.colours, most: Math.min(24, Math.floor(seconds * COLOURS_PART / COLOUR_S)), known: wish.mix ?? mixOf(manual), own: wish.own === true, signal: wish.signal }) : null, own = mixes?.own ?? {};
     if (mixes) has.colours = mixes.colours;
     let placed: Placed[] = [];
     const others = async () => { const { placed: all, ...has } = await findTools(task, tools, wish.manual === true); placed = all; return has; };
@@ -148,7 +153,7 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
       if (r.status !== "done") throw new Error(r.why ?? r.status);
       // What stands on the paper now, as a file of its own: whoever goes on with it needs no window.
       const file = wish.save && r.at ? (await link.request<{ file: string }>("paint.read", { region: r.at, save: wish.save, new: true }, 30_000)).file : undefined;
-      return { ok: true, way, app, paper, ...(file ? { file } : {}), ...own, colours: has.colours.length, pens: has.pens?.length ?? 1, widths: widths(r.widths), strokes: r.strokes, seconds: r.seconds, ...said(r), ...(taken ? { taken } : {}) };
+      return { ok: true, way, app, paper, ...(file ? { file } : {}), ...own, colours: has.colours.length, pens: has.pens?.length ?? 1, widths: widths(r.widths), ...(placed.filter(p => p.to !== undefined).length > 1 && new Set(widths(r.widths).map(w => w.px)).size < 2 && !placed.some(p => p.width) ? { dead: [...new Set(placed.map(p => p.name))] } : {}), strokes: r.strokes, seconds: r.seconds, ...said(r), ...(taken ? { taken } : {}) };
     }
   } catch (error) { return { ok: false, why: (error as Error).message, way, ...(app ? { app } : {}), ...(taken ? { taken } : {}) }; }
 }

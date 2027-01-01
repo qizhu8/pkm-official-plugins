@@ -26,6 +26,25 @@ impl InputFrom {
     }
 }
 
+/// What we sent without our mark. Each counts for one event that comes back just like it and soon; anything else is somebody else's.
+#[derive(Debug, Default)]
+pub struct Unmarked(Vec<(u32, u64)>);
+
+impl Unmarked {
+    const SOON_MS: u64 = 1000;
+    pub const fn new() -> Self {
+        Unmarked(Vec::new())
+    }
+    pub fn sent(&mut self, what: u32, now: u64) {
+        self.0.retain(|s| now.saturating_sub(s.1) < Self::SOON_MS);
+        self.0.push((what, now));
+    }
+    pub fn came(&mut self, what: u32, now: u64) -> bool {
+        self.0.retain(|s| now.saturating_sub(s.1) < Self::SOON_MS);
+        what != 0 && self.0.iter().position(|s| s.0 == what).map(|i| self.0.remove(i)).is_some()
+    }
+}
+
 /// Windows' own word on where a mouse message comes from (`INPUT_MESSAGE_SOURCE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Source {
@@ -155,6 +174,18 @@ impl MouseMotion {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unmarked_click_of_ours_counts_once_and_only_soon() {
+        let mut u = Unmarked::new();
+        u.sent(1, 100);
+        assert!(!u.came(4, 110), "another button is the user's");
+        assert!(!u.came(0, 110), "a movement is the user's");
+        assert!(u.came(1, 120));
+        assert!(!u.came(1, 130), "the second one is the user's");
+        u.sent(1, 200);
+        assert!(!u.came(1, 1300), "too late to be ours");
+    }
 
     #[test]
     fn esc_twice_within_600ms() {

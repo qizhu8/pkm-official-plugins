@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0-beta.31
+
+- **Better pencil sketches**: finer lines round things, and shading back and forth as a hand does it. The score counts the lines that are drawn now.
+- **New Actions for every program**: *Use the mouse* (click, hold, drag, wheel), *Type commands*, *Fill in a field*, and *Click in a view and read the number*. Recipes are made of them.
+- **Clicks arrive in 3D viewers** such as eDrawings, which ignore clicks that a program marked as its own.
+- Pens are chosen by the size of the paper, and each breadth of a pen is found once; the canvas keeps its size.
+
 ## 0.7.0-beta.30
 
 - **Paint in a small window, or one that has just opened**: PKM no longer gives up with "no palette is seen". It waits for the toolbar, makes the window larger when the colours are folded away, and finds everything again at its new place.

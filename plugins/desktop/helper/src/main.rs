@@ -698,7 +698,7 @@ fn windows_on(monitors: &[Monitor], desktop: &dyn Desktop, may: &dyn Fn(&WindowI
 
 /// The elements of the window in front, in the last picture's pixels, and where to point at each. `readable`: it may be read.
 fn tree_json(shared: &Shared, desktop: &dyn Desktop, tree: &Value, map: &Mapping, readable: bool) -> Value {
-    let max = tree["maxNodes"].as_u64().unwrap_or(150).clamp(1, 1500) as usize;
+    let max = tree["maxNodes"].as_u64().unwrap_or(150).clamp(1, 6000) as usize;
     let depth = tree["depth"].as_u64().unwrap_or(12).clamp(1, 60) as usize;
     let snapshot = shared.snapshot.fetch_add(1, Ordering::SeqCst) + 1;
     let front = desktop.front();
@@ -1663,6 +1663,23 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             Ok(json!({ "runs": desktop.text_runs() }))
         })(),
         // Where the paper of the drawing program in front is, and the colours at places of the screen.
+        // Corners and edges of what is shown in a part of the window in front, as places of the screen.
+        "view.marks" => (|| {
+            let mut desktop = lock(&shared.desktop);
+            let front = desktop.front().ok_or("no window is in front")?;
+            let info = desktop.foreground();
+            let s = lock(&shared.session);
+            if let Some(why) = policy::refusal(&info, &s.blocked, &s.allowed).or_else(|| policy::outside(&info, &s.only)) {
+                return Err(why);
+            }
+            drop(s);
+            let n = |i: usize, other: i32| p["at"][i].as_i64().map_or(other, |v| v as i32);
+            let r = front.rect;
+            let area = r.intersect(Rect { x: n(0, r.x), y: n(1, r.y), width: n(2, r.width), height: n(3, r.height) }).ok_or("that is outside of the window")?;
+            let off: Vec<Rect> = p["off"].as_array().into_iter().flatten().map(|q| { let n = |i: usize| q[i].as_i64().unwrap_or(0) as i32; Rect { x: n(0) - area.x, y: n(1) - area.y, width: n(2), height: n(3) } }).collect();
+            let m = crate::core::corners::find(&desktop.capture(area)?, p["most"].as_u64().unwrap_or(60) as usize, &off);
+            Ok(json!({ "corners": m.corners.iter().map(|c| [c.0 + area.x, c.1 + area.y]).collect::<Vec<_>>(), "edges": m.edges.iter().map(|e| [e.0 + area.x, e.1 + area.y, e.2]).collect::<Vec<_>>() }))
+        })(),
         "paper" => (|| {
             let mut desktop = lock(&shared.desktop);
             let front = desktop.front().ok_or("no window is in front")?;
@@ -2015,7 +2032,11 @@ fn main() {
             if let Ok(mut d) = watched.desktop.try_lock() { d.leave_out(false); watched.hidden.store(0, Ordering::SeqCst); }
         }
     });
-    shared.emit(json!({ "event": "ready", "version": VERSION, "backend": backend }));
+    #[cfg(windows)]
+    let mouse = win::mouse_times();
+    #[cfg(not(windows))]
+    let mouse = Value::Null;
+    shared.emit(json!({ "event": "ready", "version": VERSION, "backend": backend, "mouse": mouse }));
     for line in rx {
         let msg: Value = match serde_json::from_str(&line) {
             Ok(v) => v,

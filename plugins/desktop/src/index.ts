@@ -21,7 +21,10 @@ import { appNames } from "./apps.js";
 import { fits, meant, namesOf, type Program, Programs, search } from "./programs.js";
 import { askerOf, notYours, readTask, refuse, shownName, stateFor, type Asker } from "./asker.js";
 import { Doer, DOER } from "./doer.js";
-import { Drawing, PICTURE_RECIPE } from "./drawing.js";
+import { type BehaviorArgs, mouseBehavior } from "./behavior.js";
+import { type CommandArgs, typeCommands } from "./commands.js";
+import { type FillArgs, fillField, type ReadArgs, readInView } from "./inview.js";
+import { Drawing, type DrawingHost, PICTURE_RECIPE } from "./drawing.js";
 import { readList } from "./list.js";
 import { copyOfRun, copyOfStart, copyOfTask, dropLogs, keepLog, results, Starts } from "./results.js";
 import { veiling, masked } from "./mask.js";
@@ -69,6 +72,7 @@ export { HandsTest };
 export * as manual from "./manual.js";
 export { fitDrag, offBy, placeDrag } from "./drag.js";
 export { drawPicture, toolsOf, goodEnough, nearEnough, pictureText, wrongText, said as drawnSaid } from "./picture.js";
+export { made, meant, PRESETS } from "./behavior.js";
 export { fieldsOf, Mixer, mixOf } from "./mix.js";
 export { drawTogether, room as roomBeside } from "./four.js";
 export * as route from "./route.js";
@@ -815,13 +819,14 @@ export function createPlugin(options: Options = {}) {
   /** The drawing engine as Actions (drawing.ts). */
   /** A helper for one question, outside of any task. */
   async function forAMoment<T>(use: (link: HelperLink) => Promise<T>): Promise<T> { const { link } = await readyLink(displays => grantCard(lang, { kind: "task", goal: "…", model: "…", settings: DEFAULTS, displays })); try { return await use(link); } finally { await link.close().catch(() => undefined); } }
-  const drawing = new Drawing({
+  const handsHost: DrawingHost = {
     ctx: () => ctx, lang: () => lang, find: id => find(id), hands: task => own.get(task.id), finished: (run, output) => finished(run, output),
     helper: use => forAMoment(use),
     open: () => [...tasks.values()].find(t => !t.final && own.has(t.id)) ?? null,
     begin: async (goal, program, info) => startOwn({ goal, apps: [program] }, false, info ? await whoAsks(ctx, info, lang) : undefined),
     keep: async (run, open) => { if (open) begunHere.add(run.work); await ctx.store.commit({ changes: [{ key: `${KEPT}${run.work}`, value: open ? { run: run.id, at: Date.now(), parts: [], once: false } : null }] }); },
-  });
+  };
+  const drawing = new Drawing(handsHost);
   /** A task of his that was kept in Automation, or a step of a Recipe: the same as in his box, and the run learns what came of it. */
   async function ownPlace(name: string): Promise<string> {
     const day = new Date(), two = (n: number) => String(n).padStart(2, "0"), folder = `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())} ${two(day.getHours())}.${two(day.getMinutes())} ${name.replace(/\.\w+$/, "")}`;
@@ -1344,6 +1349,10 @@ export function createPlugin(options: Options = {}) {
           }
           return { name };
         },
+        "mouse.behavior": (args: BehaviorArgs, _c, info) => mouseBehavior(handsHost, args ?? {}, info),
+        "commands.type": (args: CommandArgs, _c, info) => typeCommands(handsHost, args ?? {}, info),
+        "view.read": (args: ReadArgs, _c, info) => readInView(handsHost, args ?? {}, info),
+        "field.fill": (args: FillArgs, _c, info) => fillField(handsHost, args ?? {}, info),
         "picture.read": (args: any) => drawing.read(args ?? {}), "picture.draw": (args: any, _c, info) => drawing.draw(args ?? {}, args?.$run ? null : info), "picture.check": (args: any, _c, info) => drawing.check(args ?? {}, args?.$run ? null : info),
         kept: (args: any) => keptRun(args ?? {}),
         // Who looked at what it made says that it is not right: nobody goes that way again.
