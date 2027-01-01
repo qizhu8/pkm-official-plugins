@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 112,
+  "sequence": 113,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -960,6 +960,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.36",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "5b686ca0abeb87b008467a4ee2d72a914b163a3fa788b073576cf59b1070c342",
+            "size": 2826496,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.36.tgz"
+          },
+          "manifestSha256": "e34bc7955c63a9a15a8cc3f1f2c261209ecfe5dec0e07ece0463f522c2b0656a",
+          "changelog": "- **What a run finds out about a program is kept by itself**, in that program's user manual: which controls and fields were used and what came of them, where they stand, which commands of a\n  command line worked and which did not, how long the program takes to start, and what went wrong. No model is asked and there is nothing to write; the same again is only counted, and what worked gets\n  a page with its proof. Before, only *Learn a program*, tasks and drawings did this; now the mouse, fields, commands and reading in a view do it too, also in your Recipes.\n- **The next run goes by it**: a button that needs a firm press gets one at once, the way to a command line is known, a program that starts slowly is waited for as long as it needs, and a control that\n  keeps a whole program from answering is not asked again, on your other computers neither.\n- What you typed, values, files and titles are not kept. Like every manual it is private until you share it.",
+          "publishedAt": "2027-01-01T19:46:20.659Z"
+        },
         {
           "version": "0.7.0-beta.35",
           "channel": "prerelease",
@@ -2771,6 +2789,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.35",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.36"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.36"
+        },
+        {
           "version": "1.1.0-beta.34",
           "channel": "prerelease",
           "plugins": {
@@ -3331,5 +3357,5 @@
       ]
     }
   ],
-  "generatedAt": "2027-01-01T19:16:57.051Z"
+  "generatedAt": "2027-01-01T19:46:20.659Z"
 }
