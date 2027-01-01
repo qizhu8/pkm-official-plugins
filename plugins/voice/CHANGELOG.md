@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0-beta.16
+
+- **Talk opens also where the first port does not get through** (VS Code connected to another computer): when the page never reaches PKM, the card says so and the next
+  one opens on another port. Before, the page stayed empty.
+- **Models can be brought by hand** where this computer may not download them: Voice says which files are missing and into which folder they
+  belong (a list lies in it). What they are called does not matter; only the published file is taken.
+
 ## 0.4.0-beta.15
 
 - **When the models of your other computer still have to load, PKM says how long**: "getting ready… 5 s", on the call page and in the bar of a recording. What you say before that is not lost, it only takes longer.

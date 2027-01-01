@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.1
+
+- **Models can be brought by hand** where this computer may not download them: Settings › Retrieval models says which files are missing and into which folder they
+  belong (a list lies in it). What they are called does not matter; only the published file is taken.
+
 ## 1.5.0
 
 - `near` of `pkm.retrieval.backend` (read only): how near some short texts are to a question, without an index. PKM uses it to find

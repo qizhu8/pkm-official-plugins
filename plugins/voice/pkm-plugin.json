@@ -6,7 +6,7 @@
     "zh-hans": "语音"
   },
   "description": "Optional (Preview): talk with PKM. Call it from PKM Chat: a page opens in your browser, and it speaks and listens there. Or click the microphone in an input and your words appear in it. It reads a reply aloud when you click for it, and by itself it says nothing. Everything runs on your own machines; no cloud. It speaks and understands Chinese and English, and with other models Japanese, Korean, French, Spanish, German and more. Voices of Windows or macOS need no download.",
-  "version": "0.4.0-beta.15",
+  "version": "0.4.0-beta.16",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
