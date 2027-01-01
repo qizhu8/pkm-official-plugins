@@ -6,6 +6,19 @@
 
 use super::{Element, Node};
 
+/// Controls that keep their whole program from answering when they are asked what is in them: program and automation id. Paint's empty list of own colours
+/// does; others are found out by their silence, once, and the plugin keeps them for the next time.
+static SILENT: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+fn with_silent<T>(f: impl FnOnce(&mut Vec<(String, String)>) -> T) -> T {
+    let mut all = SILENT.lock().unwrap_or_else(|e| e.into_inner());
+    if all.is_empty() { all.push(("mspaint.exe".into(), "CustomColorGrid".into())); }
+    f(&mut all)
+}
+pub fn silent() -> Vec<(String, String)> { with_silent(|all| all.clone()) }
+pub fn keeps_silent(app: &str, id: &str) {
+    with_silent(|all| if !app.is_empty() && !id.is_empty() && !all.iter().any(|(a, i)| a.eq_ignore_ascii_case(app) && i == id) { all.push((app.into(), id.into())); })
+}
+
 /// Looked at in all; a page with more on the screen is cut there.
 const VISITED: usize = 4000;
 /// Of what is kept, this part comes from the end.

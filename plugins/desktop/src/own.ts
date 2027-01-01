@@ -122,6 +122,8 @@ export class OwnHands {
     if (this.task.state !== "running") throw new Refusal("busy", `the task is ${this.task.state}`);
   }
 
+  /** When it opened a program that has not answered yet (gained.ts). */
+  openedAt = 0;
   /** Starts a program or opens a file, unless it is open. */
   async open(app: string, target?: string) {
     return this.inTurn(async () => {
@@ -129,8 +131,9 @@ export class OwnHands {
       const { windows } = await this.task.link.request<{ windows: Array<{ window?: number; app: string; title?: string }> }>("own.windows", {}, 15_000), low = (s: unknown) => String(s ?? "").toLowerCase().replace(/\.exe$/, "");
       if (!target && windows.some(w => w.window !== undefined && (low(w.app) === low(app) || low(w.title).includes(low(app))))) return;
       await this.seen();
-      const r = await this.task.act([{ type: "open", app, ...(target ? { target } : {}) } as never], `Open ${app}`, undefined, undefined, false, { opens: true });
+      const from = Date.now(), r = await this.task.act([{ type: "open", app, ...(target ? { target } : {}) } as never], `Open ${app}`, undefined, undefined, false, { opens: true });
       if (r.status !== "completed") throw new Refusal("different", `${app} did not open: ${r.results.map(x => (x as { error?: string }).error).find(Boolean) ?? r.reason ?? r.status}. If it has to be open, ask the user to open it`);
+      this.openedAt = from;
     });
   }
 

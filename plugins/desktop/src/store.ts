@@ -153,6 +153,8 @@ async function changeHere(ctx: PluginContext, app: string, how: (m: Manual) => v
   await write(ctx, m);
   return m;
 }
+/** For what programs find out by themselves (gained.ts). */
+export const edit = (ctx: PluginContext, app: string, how: (m: Manual) => void): Promise<Manual> => change(ctx, app, how);
 export interface Learned extends Partial<Omit<Fn, "id" | "at" | "proof" | "tasks" | "state" | "apart">> { apart?: Facts["apart"] | false; name: string; area: string; state?: Exclude<State, "proven">; /** The same task twice writes once. */ task?: string;
   /** The digest (`digestOf`) of the steps that he saw there and wants replaced. Without it, steps he wrote himself in PKM's Library stay. */ replace?: string }
 const isIt = (id: string) => (f: Fn) => f.id === id || !!f.also?.includes(id);

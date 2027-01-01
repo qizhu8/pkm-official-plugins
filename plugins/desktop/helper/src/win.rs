@@ -323,12 +323,7 @@ const PARTS_MS: u128 = 4000;
 
 /// Controls that keep their whole program from answering when they are asked what is in them: program and automation id. Paint's empty list of own colours
 /// does; others are found out by their silence, once.
-static SILENT: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
-fn silent(app: &str) -> Vec<String> {
-    let mut all = SILENT.lock().unwrap_or_else(|e| e.into_inner());
-    if all.is_empty() { all.push(("mspaint.exe".into(), "CustomColorGrid".into())); }
-    all.iter().filter(|(a, _)| a.eq_ignore_ascii_case(app)).map(|(_, id)| id.clone()).collect()
-}
+fn silent(app: &str) -> Vec<String> { crate::core::tree::silent().into_iter().filter(|(a, _)| a.eq_ignore_ascii_case(app)).map(|(_, id)| id).collect() }
 
 fn uia() -> Option<IUIAutomation> {
     com();
@@ -507,7 +502,7 @@ fn tree(hwnd: HWND, max_nodes: usize, depth: usize) -> Vec<Node> {
             // After it nothing in this window answers.
             if parts && fresh.is_none() && asked.elapsed().as_millis() + 200 >= ANSWER_MS as u128 {
                 gone.set(true);
-                if !id().is_empty() { SILENT.lock().unwrap_or_else(|e| e.into_inner()).push((app.clone(), id())); }
+                if !id().is_empty() { crate::core::tree::keeps_silent(&app, &id()); }
             }
             if parts && fresh.is_none() { return Vec::new() }
             let e = fresh.as_ref().unwrap_or(e);
