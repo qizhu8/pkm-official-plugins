@@ -30,9 +30,9 @@ async function world(t, said) {
   fs.copyFileSync(path.join(here, "tests/support/fake-engine.mjs"), path.join(copy, "dist/engine.js"));
   fs.cpSync(path.join(pkmRepo, "plugins/chat/tests/fixtures/fake-model"), model, { recursive: true });
   // A second model: bigger, dearer, with a thinking effort.
-  const source = path.join(model, "index.mjs"), one = " }] }; },", code = fs.readFileSync(source, "utf8");
+  const source = path.join(model, "index.mjs"), code = fs.readFileSync(source, "utf8"), one = [" }] }; },", "...m }))] }; },"].find(x => code.includes(x)), ends = one?.indexOf("]");
   assert.equal(code.split(one).length, 2);
-  fs.writeFileSync(source, code.replace(one, ' }, { id: "fake-big", label: "Fake Opus 5.6", contextWindow: 1000000, maxOutputTokens: 1024, status: "active", capabilities: { tools: true, vision: true, reasoning: { efforts: ["low", "high"], default: "high" } }, pricing: { tier: "premium", multiplier: 10 } }] }; },'));
+  fs.writeFileSync(source, code.replace(one, () => `${one.slice(0, ends)}, { id: "fake-big", label: "Fake Opus 5.6", contextWindow: 1000000, maxOutputTokens: 1024, status: "active", capabilities: { tools: true, vision: true, reasoning: { efforts: ["low", "high"], default: "high" } }, pricing: { tier: "premium", multiplier: 10 } }${one.slice(ends)}`));
   fs.cpSync(path.join(pkmRepo, "plugins/chat/tests/fixtures/fake-tools"), tools, { recursive: true });
   pin(copy); pin(model); pin(tools);
   const k = await startKernel(root, ["--dev", "--http", "127.0.0.1:0", "--ui", uiShell]);
