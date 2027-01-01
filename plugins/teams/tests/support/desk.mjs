@@ -17,7 +17,15 @@ export function desk({ mode = "draft", auto = AUTO, store = {}, chosen = false }
       if (cap === "pkm.model") { w.prompts.push(p); const text = typeof w.text === "function" ? w.text(p) : w.text; return { text, ...(w.usage ? { usage: w.usage } : {}) }; }
       if (cap === "pkm.attention") { if (method === "set") w.cards = p.items; else if (method === "raise" || !w.marks?.some(m => m[1] === p.key && m[0] === "clear")) (w.marks ??= []).push([method, p.item?.key ?? p.key]); return {}; }
       if (cap === "pkm.settings") return { value: "en" };
-      if (cap === "pkm.knowledge") return method === "privacy.get" ? { private: { notes: w.hidden } } : { documents: w.docs.filter(d => `notes/${d.in}` === p.under), next: null };
+      if (cap === "pkm.knowledge") {
+        if (method === "privacy.get") { if (w.noMarks) throw new Error("no answer"); return { private: { notes: w.hidden } }; }
+        if (method === "folders.list") return { folders: [...new Set(w.docs.map(d => d.in))] };
+        // Nothing else of PKM's knowledge is for answers.
+        if (method !== "documents" || String(p.kinds) !== "note") throw new Error(`${method} is not for answers`);
+        const documents = w.docs.filter(d => `notes/${d.in}` === p.under).map(d => ({ content_type: "note", metadata: { legacy_uri: `pkm://notes/${encodeURIComponent(d.in)}/${encodeURIComponent(d.title)}` }, ...d }));
+        w.reading?.();
+        return { documents, next: null };
+      }
       throw new Error("not here");
     },
   };

@@ -37,6 +37,7 @@ export const WHY = {
   language: { en: "it is in another language than the message", "zh-hans": "语言与对方的消息不同" },
   gap: { en: "something is left open in it", "zh-hans": "里面还有空缺" },
   rules: { en: "it talks about PKM's rules", "zh-hans": "它谈到了 PKM 的规则" },
+  private: { en: "a note it was written from is private now", "zh-hans": "它用到的笔记现在是私有的" },
   often: { en: "PKM has answered often enough here in this hour", "zh-hans": "这一小时内 PKM 在这里回答得够多了" },
   row: { en: "PKM answered twice and you have not written since", "zh-hans": "PKM 已回答两次，而你之后没有写过" },
   quiet: { en: "it is your quiet time", "zh-hans": "现在是你的安静时段" },
