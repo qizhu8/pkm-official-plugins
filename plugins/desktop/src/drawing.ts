@@ -32,6 +32,8 @@ export interface DrawingHost {
 class Not extends Error { constructor(readonly code: string, message: string, readonly more: Record<string, unknown> = {}) { super(message); } }
 const TOLD_MS = 2000, PAPER = "drawing:paper:";
 
+/** So long each way takes when nobody says: a sketch is there soon, colours cover the whole paper. */
+const DRAWS_S = { sketch: 60, dots: 180, outlines: 180, close: 180 };
 export class Drawing {
   private readonly works = new Map<string, { task: string; started: boolean }>();
   constructor(private readonly host: DrawingHost) {}
@@ -97,7 +99,7 @@ export class Drawing {
       if (mine && program) await mine.front(program);
       // What stands there from a run that was cut off is part of this drawing.
       const goesOn = args.goes_on === true || run?.goesOn === true || !!alive, repair = Math.min(600, Math.max(0, Math.round(args.repair ?? 0)));
-      const seconds = what === "check" ? repair : args.seconds ?? 30, stop = new AbortController();
+      const seconds = what === "check" ? repair : args.seconds ?? DRAWS_S[(args.way ?? "dots") as keyof typeof DRAWS_S] ?? 180, stop = new AbortController();
       const told = run && seconds ? this.tell(run, seconds, fill(w.draws, { what: name }), stop) : null;
       let r: Drawn;
       try {

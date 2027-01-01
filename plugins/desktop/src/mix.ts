@@ -34,6 +34,7 @@ export function fieldsOf(all: El[], was?: Rgb): Pick<Mix, "hex" | "hash" | "rgb"
 export class Mixer {
   constructor(private readonly task: DesktopTask, private readonly canvas: number[], private readonly signal?: AbortSignal, /** Colours that are there may give their places away. */ private readonly takes = true, private readonly tell: (n: number, of: number) => void = () => undefined) {}
   why = ""; broken = false;
+  private get comes() { return this.task.timing?.dialogMs ?? 1200; }
   /** Where the button is now: the same place as when the spots were learnt, or they are not used. */
   private button?: number[];
   squares = () => this.task.link.request<{ colours: Swatch[] }>("paint.tools", { canvas: this.canvas }, 20_000).then(r => r.colours, () => [] as Swatch[]);
@@ -50,6 +51,8 @@ export class Mixer {
   private async opens(how: Sign | undefined, square: Swatch, was: Rgb | undefined, before: Set<string>, known?: Mix): Promise<{ all: El[]; is: NonNullable<ReturnType<typeof fieldsOf>> } | null> {
     if (how) { const b = find(await this.task.elements(), how); if (!b?.at) return null; await this.act({ type: "click", ...this.at(b) }); }
     else { const [[x, y]] = square.clicks; await this.act({ type: "double_click", x, y, space: "screen" }); }
+    // Read while it is still coming, Paint's dialog makes the whole program silent: its empty list of own colours is not known yet, and is asked.
+    await sleep(this.comes);
     return this.until(all => { const fresh = all.filter(e => !before.has(key(e))), is = known ? [known.hex, ...known.rgb ?? []].every(s => !s || find(fresh, s)?.at) && known : fresh.some(e => FIELD.test(e.role)) && fieldsOf(fresh, was); return is ? { all: fresh, is } : null; });
   }
   private async enters(all: El[], m: Mix, c: Rgb): Promise<void> {
