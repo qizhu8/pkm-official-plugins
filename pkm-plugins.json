@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 114,
+  "sequence": 115,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -960,6 +960,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.37",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "822f205a52665d35a3e75da76073a64ceae6fab9b6f1a68cf9aaf74575fa6666",
+            "size": 2834149,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.37.tgz"
+          },
+          "manifestSha256": "a0d4f728de980eef37586cbd514295288c052001d75f9000616f378dbb4ef936",
+          "changelog": "- **PKM tidies up after itself.** Folder windows that a task opened are closed when it is over: done, failed, stopped by you, or when PKM itself ends. The result says how many. What you had open before, opened yourself meanwhile or\n  clicked into stays, and so does the folder you asked to see (\"open my Downloads\", \"leave it open\"). After an emergency stop (Esc Esc) nothing on the screen moves any more, so they stay then.\n- **Learn a program learns the program, not your things.** Your folders, files, mails and chats were taken for functions (\"Go to my Taxes folder\"). Now one of each kind stands for all of them (\"Open a folder\"), and their names go\n  into no manual and to no model. What an earlier run wrote about them goes the next time you learn that program.\n- **Delete what you do not want learned**: right click a function or a whole group, *Delete, and do not learn it again*. It stands under *Not to be learned* and can be put back with its proof.\n- Other programs are not closed by force, as they may hold something that is not saved; the model is told to close what it only looked something up in.",
+          "publishedAt": "2027-01-01T22:04:27.617Z"
+        },
         {
           "version": "0.7.0-beta.36",
           "channel": "prerelease",
@@ -2806,6 +2824,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.36",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.37"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.37"
+        },
+        {
           "version": "1.1.0-beta.35",
           "channel": "prerelease",
           "plugins": {
@@ -3374,5 +3400,5 @@
       ]
     }
   ],
-  "generatedAt": "2027-01-01T19:47:09.668Z"
+  "generatedAt": "2027-01-01T22:04:27.617Z"
 }
