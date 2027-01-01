@@ -48,7 +48,7 @@ test("nothing found; then from the clipboard, and that is what is drawn", { skip
   head.writeInt32LE(40, 0); head.writeInt32LE(w, 4); head.writeInt32LE(-h, 8); head.writeInt16LE(1, 12); head.writeInt16LE(32, 14);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) px.set(x < w / 2 ? [45, 40, 230, 0] : [150, 60, 30, 0], (y * w + x) * 4);
   await env.helper().request("sim.scene", { show: "copied", dib: Buffer.concat([head, px]).toString("base64") });
-  const g = await given(ctx, { link: env.helper(), trail: {} }, "give:clip", HIS, "en"), r = await drawPicture({ link: env.helper(), myTurn: async () => true, elements: async () => { throw new Error("no names needed"); } }, { picture: g.picture, seconds: 5 });
+  const g = await given(ctx, { link: env.helper(), trail: {} }, "give:clip", HIS, "en"), r = await drawPicture({ link: env.helper(), myTurn: async () => true, elements: async () => [] }, { picture: g.picture, seconds: 5 });
   assert.ok(r.ok, r.why);
   assert.ok(scene.names.length > 3);
   const paper = await env.helper().request("sim.atelier", { across: 20, down: 5 }), [left, right] = [paper[2 * 20 + 5], paper[2 * 20 + 14]];

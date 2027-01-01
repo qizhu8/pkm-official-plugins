@@ -15,7 +15,7 @@
     "ru": "Управление рабочим столом"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.7.0-beta.33",
+  "version": "0.7.0-beta.34",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -4420,7 +4420,7 @@
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
     "bin/win32-x64/pkm-desktop-helper.exe": "45b79a96b3d835315c5f751ea89eaae57177d4eb0f33ef575dd6312a7390e62f",
-    "dist/index.js": "0fd5d5b730099008af1b513963ee8a801646c45986f7582e3db57307692b2111",
+    "dist/index.js": "294e72e5804bfe3328dd94a173b253b1fcea311cfb10155aecc531612cf9fb7e",
     "ui/app.js": "e28189986218a866799532f8bbf9b4c443065baf02ddb836ca8e4d8a36bdcd73",
     "ui/dock.js": "b0fb806760484a8a7d48c8b8fd8129d2d20e19ad5ae8589ec2ee13452156c6cd",
     "ui/exams.js": "cb7a4c2522acdd7e3548ad9f067a434dbb5e76187982292de7a4889ba8ac3062",
