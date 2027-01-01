@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 109,
+  "sequence": 110,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -943,6 +943,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.34",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "82a941ca358df7f5d548cd7f92a647ca61256d333e1047557a37d90ac42beef3",
+            "size": 2819082,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.34.tgz"
+          },
+          "manifestSha256": "c5ea20522d3c0bab619b471277bf2caa50a1cb99d15df8fd7d2f8f68379da3ff",
+          "changelog": "Tried from beginning to end inside of a new Windows with nothing else on it.\n\n- **Drawing in colour no longer stands still while it looks for colours.** While Paint's *Edit colors* opened, PKM read the whole window, and one empty list in that dialog then kept all of Paint from answering for 17 seconds.\n  PKM goes round that list now, always.\n- **An Action finds the pencil by itself.** When Paint stands on *Select* or the bucket, or a thick brush is chosen, PKM takes the pencil and looks for the sliders and the bucket by their names. No model is asked.\n- **A pencil sketch is one fine pencil**: nothing is tried first, and it is there in a minute. In colour, filled outlines and true to the picture take three, if you don't say how long.\n- A sketch with hardly anything on it is no longer called good.",
+          "publishedAt": "2027-01-01T10:00:46.028Z"
+        },
         {
           "version": "0.7.0-beta.33",
           "channel": "prerelease",
@@ -2692,6 +2710,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.33",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.34"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.34"
+        },
+        {
           "version": "1.1.0-beta.32",
           "channel": "prerelease",
           "plugins": {
@@ -3228,5 +3254,5 @@
       ]
     }
   ],
-  "generatedAt": "2027-01-01T08:22:19.122Z"
+  "generatedAt": "2027-01-01T10:00:46.028Z"
 }
