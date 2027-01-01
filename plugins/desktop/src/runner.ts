@@ -465,6 +465,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   /** Programs whose manual was asked. */
   const takes = new Set<string>();
   let shown = "", opened = "", acted = false, before: Line[] = [];
+  let tidies = false;
   const inThePage = async (args: any): Promise<string> => {
     words = args.read === true;
     try {
@@ -950,6 +951,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           else if (r.reason?.includes(HIDDEN_TAB)) { await task.waitsHidden(); outcome = "not done: the user had hidden this tab from you. It is shown again now; look at it before you go on"; want = { why: "user", glance: WINDOW }; }
           else if (r.status !== "completed") want = { why: "went-wrong", glance: WINDOW };
           // A program or window the step named is no surprise.
+          if (r.status === "completed" && !tidies && actions.some(a => a.type === "open")) { tidies = true; outcome += ". What you open only to look something up, close again when you have it"; }
           if (r.status === "completed" && actions.some(a => a.type === "open" || a.type === "focus_app" || a.type === "keypress")) wasThere = "";
           break;
         }

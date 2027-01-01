@@ -348,6 +348,7 @@ impl Desktop for SimBox {
     fn put_behind(&mut self, window: isize) { self.0.put_behind(window) }
     fn find_windows(&self, app: &str) -> Vec<(isize, crate::core::WindowInfo)> { self.0.find_windows(app) }
     fn raise(&mut self, window: isize) -> Result<(), String> { self.0.raise(window) }
+    fn close_folder(&mut self, window: isize) -> Result<(), String> { self.0.close_folder(window) }
     fn start(&mut self, file: &str, argument: Option<&str>) -> Result<(), String> { self.0.start(file, argument) }
     fn show_page(&mut self, windows: &[isize], page: &str, title: &str) -> Option<isize> { self.0.show_page(windows, page, title) }
     fn as_sim(&mut self) -> Option<&mut crate::core::sim::SimDesktop> { Some(&mut self.0) }

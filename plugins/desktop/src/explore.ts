@@ -26,11 +26,15 @@ import { dragSaid } from "./drag.js";
 import { firstOf, type Purpose, purposeOf, purposeSaid } from "./purpose.js";
 import { Strokes } from "./strokes.js";
 import { Viewer } from "./viewer.js";
-import { type By, change1, type Fn, idOf, learn, manual, prove, setData } from "./store.js";
+import { type By, change1, type Fn, type Gone, goneOf, idOf, isGone, learn, manual, prove, setData, withoutTheirs } from "./store.js";
+import { Content, named1 } from "./content.js";
 import { Halt, Lost, type Need, needOf, reasonOf, Interrupted, type Plan, type Say, Stage, type Thing, type Tried } from "./trial.js";
 import { fill, words } from "./text.js";
 import { timeLine, type Timeline } from "./timeline.js";
 import { callUsage, estimateInput } from "./usage.js";
+
+/** The control a function ends with. */
+const lastOf = (f: Fn): string | undefined => { const e = (f.machine as { elements?: Array<{ name?: string }> } | undefined)?.elements; return e?.at(-1)?.name; };
 
 export type Mode = "own" | "with";
 export interface Item { id: string; name: string; zh?: string; area: string; expect: string; state: "expected" | "trying" | "proven" | "partly" | "absent" | "not-tried" | "blocked"; why?: string; saw?: string; ms?: number; tries: number; by?: By; /** The reason for a person; `why` is the technical one. */ say?: Say; /** What this run did to it: proven for the first time, or once more in a new version. */ is?: "new" | "confirmed" }
@@ -70,7 +74,8 @@ export class Explorer {
     this.stage.guarded = true;
     this.stage.say = (what, more) => this.note(what, more);
     this.about = o.about ?? "";
-    this.depth = new Depth(o.under ? 0 : asDepth(o.depth ?? 3), () => this.stage.things, () => !!this.stage.view);
+    this.depth = new Depth(o.under ? 0 : asDepth(o.depth ?? 3), () => this.stage.things, () => !!this.stage.view, () => this.sorts());
+    this.content = new Content(o.app);
     this.stage.may = t => this.depth.opens(t);
     this.stage.keeps = t => this.depth.keeps(t);
     this.reader = new Reader(ctx, (what, more) => this.note(what, more), () => task.final, o.readMs);
@@ -78,6 +83,24 @@ export class Explorer {
   }
   private readonly about: string;
   private readonly depth: Depth;
+  private readonly content: Content;
+  /** His own things among the controls, and what he took out of the manual: neither is tried. */
+  private sorts() {
+    for (const n of this.content.mark(this.stage.things)) this.his.add(n);
+    const all = this.stage.things, low = (t?: string) => (t ?? "").trim().toLowerCase(), by = new Map(all.map(t => [t.k, t]));
+    for (const g of this.gone) for (const t of all) if (!t.as && !t.mine && (g.area ? idOf(t.group ?? "") === g.area || !!t.via && idOf(by.get(t.via)?.name ?? "") === g.area : g.functions.some(f => low(lastOf(f)) === low(t.name)))) t.as = "gone";
+  }
+  private readonly his = new Set<string>();
+  private gone: Gone[] = [];
+  /** A model said which controls are his. */
+  private async theirs(said?: Record<string, string>) {
+    if (said && this.content.add(said, this.stage.things)) { this.depth.again(); this.depth.look(); }
+    if (!this.his.size) return;
+    const names = [...this.his]; this.his.clear();
+    await setData(this.ctx, this.session.app, { elements: this.stored(), content: this.content.known });
+    const gone = await withoutTheirs(this.ctx, this.session.app, names, this.content.known[0]?.one ?? "entry");
+    this.note("his own things", { kinds: this.content.known.map(k => k.one), of: names.length, gone: gone.length });
+  }
   /** The level it is at, on the page and in the bar. */
   private levelAt(n: number) { this.depth.at = Math.max(1, n); if (this.session.depth) this.session.depth.at = this.depth.at; }
   private get deepness() { return { level: this.depth.at, ...(this.depth.of ? { levels: this.depth.of } : {}) }; }
@@ -144,10 +167,12 @@ export class Explorer {
       if (this.stage.again) s.known = true;
       const sheet = await this.stage.paper(), paper = !!sheet.paper;
       s.things = this.stage.things.length;
+      this.gone = goneOf(had); this.content.know(had?.data.content); this.depth.again(); this.depth.look();
       this.note("looked", { looks: { ...this.stage.looks }, app: this.stage.app, paper, sheet: { at: sheet.paper, window: sheet.window, scale: sheet.scale, canvas: this.stage.canvases(sheet.paper) }, things: this.stage.things.map(({ at: _a, rect: _r, size: _s, ...t }) => t) });
       // Where everything is, is known now, whatever becomes of the trials.
       await learn(this.ctx, s.app, { name: s.title, match: [...new Set([s.app, this.stage.app])], ...v });
       await setData(this.ctx, s.app, { elements: this.stored(), looked: { at: Date.now(), ...v, lang: Intl.DateTimeFormat().resolvedOptions().locale } });
+      await this.theirs();
       if (s.mode === "with" && other) await other.begin(s, this.stage, this.frame()); else if (!s.look) { await this.own(paper); if (!this.task.final) await this.stage.normal().catch(() => undefined); if (!this.task.final) await this.leaves(); }
       await this.sum();
       const proven = s.items.filter(i => i.state === "proven").length;
@@ -256,7 +281,7 @@ export class Explorer {
     }
     this.changed();
   }
-  private stored() { return masked(this.stage.things).map(({ at: _a, rect: _r, size: _s, value: _v, ...t }) => t); }
+  private stored() { return masked(this.stage.things.filter(t => !(t.mine && t.as))).map(({ at: _a, rect: _r, size: _s, value: _v, ...t }) => t.mine ? { ...t, name: `‹${t.mine}›` } : t.as === "gone" ? { ...t, as: undefined } : t); }
   private async sum() {
     const s = this.session;
     this.note("looks", { ...this.stage.looks });
@@ -271,7 +296,7 @@ export class Explorer {
     s.example ??= m.data.example as Session["example"];
     s.next = untouched(m).slice(0, 5); s.given = queue(m, m.version).given.length;
   }
-  private covered(functions: Fn[]) { const all = this.stage.things.filter(t => this.depth.near(t)) as Control[], tried = functions.filter(f => f.state === "proven" || (knownOf(f).tries?.length ?? 0) > 0); this.session.cover = { ...cover(all, functions), tried: usedBy(usable(all), tried).size }; }
+  private covered(functions: Fn[]) { const all = this.stage.things.filter(t => this.depth.near(t) && !(t.mine && t.as) && t.as !== "gone") as Control[], tried = functions.filter(f => f.state === "proven" || (knownOf(f).tries?.length ?? 0) > 0); this.session.cover = { ...cover(all, functions), tried: usedBy(usable(all), tried).size }; }
   /** As its maker calls it: "Microsoft Paint", so that the pages found are about this one. */
   private called() { const { product, maker } = this.product, name = this.session.title, by = maker?.split(/[\s,]/)[0] ?? ""; return clean([by && !name.toLowerCase().includes(by.toLowerCase()) ? by : "", /windows|operating system|\.exe$/i.test(product ?? "") || !product ? name : product].filter(Boolean).join(" "), 80); }
   private async version(): Promise<{ version?: string }> { const r = await this.task.link.request<{ version?: string; product?: string; maker?: string }>("about", { window: this.stage.window }, 5000).catch(() => null); if (r) { this.product = { product: r.product, maker: r.maker }; this.version0 = r.version; } return r?.version ? { version: r.version } : {}; }
@@ -356,7 +381,7 @@ export class Explorer {
     const ask = (use: Thing[]) => { const parts: Thing[][] = [];
       // A group stays together: its controls are one function more often than not.
       for (const g of groupsOf(use)) if (parts.length && parts.at(-1)!.length + g.length <= 14) parts.at(-1)!.push(...g); else for (let i = 0; i < g.length; i += 16) parts.push(g.slice(i, i + 16));
-      for (const part of parts) { const f = first; first = false; asking.push(this.think(namesOf(s.title, part, kind, f, f ? { product: this.called(), others: stage.things.filter(t => !part.includes(t) && t.name && t.role !== "window").map(t => masked(t).name) } : {}), 6000, undefined, true).then(text => { const r = readNames(text); if (r.about) this.says = r.about; if (r.example) s.example ??= r.example; if (r.what) void this.meant({ what: r.what, goals: r.goals.map(g => ({ ...g, with: g.with.map(w => stage.things.find(t => t.k === w)?.name ?? w) })) }); for (const n of r.functions) { const had = names.find(x => x.name.toLowerCase() === n.name.toLowerCase()); if (had) Object.assign(had.of, n.of); else names.push(n); } for (const n of r.functions) for (const [k, c] of Object.entries(n.of)) { kindOf.set(k, c.trim().toLowerCase()); const t = stage.things.find(x => x.k === k); if (t && !by.has(c.trim().toLowerCase())) by.set(c.trim().toLowerCase(), t); } }).catch(e => { failed ??= e; })); } };
+      for (const part of parts) { const f = first; first = false; asking.push(this.think(namesOf(s.title, part, kind, f, f ? { product: this.called(), others: stage.things.filter(t => !part.includes(t) && t.name && t.role !== "window").map(t => masked(t).name) } : {}), 6000, undefined, true).then(async text => { const r = readNames(text); await this.theirs(r.content); r.functions = r.functions.filter(f => !isGone({ data: { gone: this.gone } } as never, f)); if (r.about) this.says = r.about; if (r.example) s.example ??= r.example; if (r.what) void this.meant({ what: r.what, goals: r.goals.map(g => ({ ...g, with: g.with.map(w => stage.things.find(t => t.k === w)?.name ?? w) })) }); for (const n of r.functions) { const had = names.find(x => x.name.toLowerCase() === n.name.toLowerCase()); if (had) Object.assign(had.of, n.of); else names.push(n); } for (const n of r.functions) for (const [k, c] of Object.entries(n.of)) { kindOf.set(k, c.trim().toLowerCase()); const t = stage.things.find(x => x.k === k); if (t && !by.has(c.trim().toLowerCase())) by.set(c.trim().toLowerCase(), t); } }).catch(e => { failed ??= e; })); } };
     this.is("tries");
     for (let level = 0; level < this.depth.levels; level++) {
       this.depth.look();
@@ -528,7 +553,8 @@ export class Explorer {
     let turn: Promise<void> = Promise.resolve();
     const put = async (e: Expected) => {
       if (e.odd.length) this.note("odd", { odd: e.odd });
-      const news = <T extends { name: string }>(l: T[]) => l.filter(p => !names.has(p.name.toLowerCase()) && !had.has(p.name.toLowerCase()));
+      const news = <T extends { name: string; area: string }>(l: T[]) => l.filter(p => !names.has(p.name.toLowerCase()) && !had.has(p.name.toLowerCase()) && !isGone({ data: { gone: this.gone } } as never, p));
+      for (const p of e.plans) { const k = named(p).find(k => this.stage.things.find(t => t.k === k)?.mine); if (k) p.check = named1(p.check, this.stage.things.find(t => t.k === k)); }
       const plans = news(e.plans).filter(p => (!about || named(p).some(k => about.has(k))) && (!!of(p) || !this.planned.has(p.name.toLowerCase()))).map(p => { const f = of(p); return f ? { ...p, area: f.area, expect: p.expect || f.sentence, ...(f.role && !p.role ? { role: f.role } : {}) } : p; }), bare = news(e.bare);
       if (!plans.length && !bare.length) return;
       for (const p of plans) this.planned.add(p.name.toLowerCase());
@@ -545,6 +571,7 @@ export class Explorer {
     if (said.about) this.says = said.about;
     if (said.example) s.example ??= said.example;
     await put(said);
+    await this.theirs(said.content);
     for (const f of some) if (!had.has(f.name.toLowerCase())) this.unsaid.add(f);
   }
   /** What did not come out in this run is looked up once, each by its name, and tried once more with what the page says. */
@@ -693,7 +720,7 @@ export class Explorer {
     // What was proven before is not forgotten because one more trial did not work; in another version it is.
     if (tried.verdict !== "proven" && known?.state === "proven") { if (known.proof?.version !== version) { await this.notNow(known, i.why ?? tried.saw); await change1(this.ctx, s.app, known.id, f => { f.machine = { ...knownOf(f), tries }; }); } this.changed(); return tried; }
     if (tried.verdict === "proven") { i.is = known?.state === "proven" ? "confirmed" : "new"; if (i.is === "new") s.fresh++; else s.confirmed++; }
-    await learn(this.ctx, s.app, { functions: [{ name: i.name, area: i.area, labels: i.zh ? [i.zh] : [], ...(plan.role ? { role: plan.role } : {}), sentence: i.expect, steps, check, cautions: cautions as never, unknown: tried.note ? [tried.note] : [], by: "pkm", state: tried.verdict === "not-tried" ? "new" : "partly", why: tried.verdict === "proven" ? undefined : `Tried, not seen: ${i.why}`, sources: known?.sources.length ? known.sources : [`${s.model}: expected`],
+    await learn(this.ctx, s.app, { functions: [{ name: i.name, area: i.area, labels: i.zh ? [i.zh] : [], ...(plan.role ? { role: plan.role } : {}), sentence: mask(i.expect), steps: steps.map(mask), check: mask(check), cautions: cautions as never, unknown: tried.note ? [tried.note] : [], by: "pkm", state: tried.verdict === "not-tried" ? "new" : "partly", why: tried.verdict === "proven" ? undefined : `Tried, not seen: ${i.why}`, sources: known?.sources.length ? known.sources : [`${s.model}: expected`],
       machine: { ...(known ? knownOf(known) : {}), plan, elements: this.signs(plan), measured: tried.measured, tries, refused: tried.verdict === "not-tried" ? true as const : undefined, back: / not$|^not$/.test(tried.back) ? undefined : tried.back || undefined, ...more } }] });
     if (tried.verdict === "proven") await prove(this.ctx, s.app, i.id, { saw: tried.saw, ms: tried.ms, version });
     this.changed();

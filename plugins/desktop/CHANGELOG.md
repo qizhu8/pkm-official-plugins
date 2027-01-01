@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0-beta.37
+
+- **PKM tidies up after itself.** Folder windows that a task opened are closed when it is over: done, failed, stopped by you, or when PKM itself ends. The result says how many. What you had open before, opened yourself meanwhile or
+  clicked into stays, and so does the folder you asked to see ("open my Downloads", "leave it open"). After an emergency stop (Esc Esc) nothing on the screen moves any more, so they stay then.
+- **Learn a program learns the program, not your things.** Your folders, files, mails and chats were taken for functions ("Go to my Taxes folder"). Now one of each kind stands for all of them ("Open a folder"), and their names go
+  into no manual and to no model. What an earlier run wrote about them goes the next time you learn that program.
+- **Delete what you do not want learned**: right click a function or a whole group, *Delete, and do not learn it again*. It stands under *Not to be learned* and can be put back with its proof.
+- Other programs are not closed by force, as they may hold something that is not saved; the model is told to close what it only looked something up in.
+
 ## 0.7.0-beta.36
 
 - **What a run finds out about a program is kept by itself**, in that program's user manual: which controls and fields were used and what came of them, where they stand, which commands of a

@@ -105,6 +105,7 @@ const EN = {
   waiting: "PKM waits",
   over: { done: "Finished", stopped: "Stopped", failed: "Not finished" }, close: "Close",
   wentBack: "Your windows are back where they were.",
+  closed: "Folder windows it had opened and closed again: {n}.",
   screenGone: "The screen PKM worked on is gone. PKM paused",
   /** A task for each item of a list (job.ts). */
   job: {
@@ -332,6 +333,7 @@ const ZH: typeof EN = {
   waiting: "PKM 在等",
   over: { done: "已完成", stopped: "已停止", failed: "没有做完" }, close: "关闭",
   wentBack: "你的窗口已回到原来的位置。",
+  closed: "它打开的 {n} 个文件夹窗口已关掉。",
   screenGone: "PKM 使用的屏幕不见了，PKM 已暂停",
   job: {
     of: "{done} / {all}", check: "{n} 项待检查", failed: "{n} 项没有完成", comma: "，", each: "［每一项］", items: "共 {n} 项，逐一进行：", more: "还有 {n} 项",

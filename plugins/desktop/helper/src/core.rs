@@ -38,6 +38,7 @@ pub mod fingers;
 pub mod engine;
 pub mod faults;
 pub mod figures;
+pub mod folders;
 pub mod frame;
 pub mod games;
 pub mod guard;
@@ -432,6 +433,10 @@ pub trait Desktop: Send + open::Shell {
     fn put_behind(&mut self, _window: isize) {}
     /// Bring a window of `find_windows` or `windows` to the front.
     fn raise(&mut self, window: isize) -> Result<(), String>;
+    /// Asks a folder window to close, as its own X does.
+    fn close_folder(&mut self, _window: isize) -> Result<(), String> {
+        Err("not possible here".into())
+    }
     /// Let Windows start a program or open a file or address (`open::decide` said yes).
     fn start(&mut self, file: &str, argument: Option<&str>) -> Result<(), String>;
     /// Brings the tab with this page to the front in one of these browser windows: the one that shows it, or the one with

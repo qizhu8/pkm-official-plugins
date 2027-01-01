@@ -35,6 +35,12 @@ export function hideOpen(names: string[], buttons: string[] = []): void {
     OPEN.add(key); hide(stem, "‹document›");
   }
 }
+/** One of his own things in the window of a program that is being learned. A name that is a word on one of its buttons stays, or that would lose its name. */
+export function hideTheirs(name: string, as: string, buttons: string[] = []): void {
+  const key = name.trim().toLowerCase();
+  if (key.length < 2 || OPEN.size > 600 || HIS.has(key) || buttons.some(b => ` ${b.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")} `.includes(` ${key} `))) return;
+  OPEN.add(key); hide(name, as);
+}
 /** What the helper has to cover in pictures, too, whatever the task says. */
 export const hiddenNames = (): string[] => [...HIS.keys()].filter(k => !OPEN.has(k));
 export function forgetOpen(): void { for (const k of OPEN) HIS.delete(k); OPEN.clear(); sums(); }

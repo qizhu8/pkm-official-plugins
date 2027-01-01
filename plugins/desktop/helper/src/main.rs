@@ -205,6 +205,7 @@ pub struct Shared {
     last_touch: AtomicU64,
     /// When we last sent input ourselves.
     pub(crate) last_sent: AtomicU64,
+    folders: Mutex<core::folders::Folders>,
     esc: Mutex<EscEsc>,
     /// The fake desktop: the pointer is on one of PKM's windows.
     over: AtomicBool,
@@ -350,6 +351,7 @@ impl Shared {
     fn user_acts(&self, reason: &str, window: Option<isize>, own: bool, from: InputFrom, did: impl FnOnce(&mut User) -> Option<Change>) {
         self.last_physical.store(now_ms(), Ordering::SeqCst);
         let (runs, continues, asked) = { let s = lock(&self.session); (s.active && !s.paused && !s.elsewhere, s.continues, s.asked) };
+        if let Some(w) = window { lock(&self.folders).touched(w); }
         let change = did(&mut lock(&self.user));
         if !runs {
             return;
@@ -636,6 +638,21 @@ impl Shared {
         if done {
             self.emit(json!({ "event": "moved", "screen": home.number }));
         }
+    }
+
+    /// Which folder windows are new, and whose.
+    fn folders(&self, desktop: &dyn Desktop) -> Vec<isize> {
+        let open: Vec<isize> = desktop.windows().into_iter().filter(|(_, w, _)| core::folders::is_folder(w)).map(|(id, ..)| id).collect();
+        lock(&self.folders).notice(&open, self.last_physical.load(Ordering::SeqCst), now_ms());
+        open
+    }
+
+    /// The task is over, done or not: the folders it opened are closed. How many.
+    fn close_folders(&self, close: bool, keep: bool) -> usize {
+        let mut desktop = lock(&self.desktop);
+        let open = self.folders(desktop.as_ref());
+        let ours = lock(&self.folders).end(&open, keep);
+        if close { ours.into_iter().filter(|id| desktop.close_folder(*id).is_ok()).count() } else { 0 }
     }
 
     /// The task is over: the user's own windows go back to where they were, unless somebody touched them since. How many.
@@ -1092,6 +1109,7 @@ fn act(shared: Arc<Shared>, id: Value, p: Value) {
             if lock(&shared.user).is_busy() {
                 return json!({ "status": "interrupted", "reason": "takeover", "results": [] });
             }
+            if let Ok(d) = shared.desktop.try_lock() { shared.folders(d.as_ref()); }
             // Many steps, each looked at by itself (core/batch.rs), or one.
             let steps = p["steps"].as_array();
             let actions: Vec<Value> = steps.map_or_else(|| p["actions"].as_array().cloned().unwrap_or_default(), |s| s.iter().flat_map(|s| s["do"].as_array().cloned().unwrap_or_default()).collect());
@@ -1483,6 +1501,11 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             *lock(&shared.tries) = None;
             *lock(&shared.marks) = tries::Marks::default();
             shared.last_physical.store(now_ms(), Ordering::SeqCst);
+            {
+                let desktop = lock(&shared.desktop);
+                let open: Vec<isize> = desktop.windows().into_iter().filter(|(_, w, _)| core::folders::is_folder(w)).map(|(id, ..)| id).collect();
+                lock(&shared.folders).begin(&open, now_ms());
+            }
             shared.status_text("working");
             shared.begins(true);
             // The plugin checks that the whole limit arrived: a helper that would not enforce it must not run the task.
@@ -1825,8 +1848,9 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             }
             shared.quit();
             lock(&shared.desktop).stops_reading();
+            let closed = shared.close_folders(p["tidy"] == true, p["keepFront"] == true);
             let back = if back { shared.put_back() } else { 0 };
-            Ok(json!({ "ended": true, "putBack": back }))
+            Ok(json!({ "ended": true, "putBack": back, "closed": closed }))
         }
         #[cfg(any(test, feature = "fake"))]
         op if op.starts_with("sim.") && shared.backend != "win" => fake::asked(shared, op, p),
@@ -2065,6 +2089,7 @@ fn main() {
     }
     // stdin closed (the plugin or PKM stopped): stop at once, leave nothing pressed and nothing on screen.
     shared.quit();
+    shared.close_folders(!lock(&shared.session).paused, false);
     std::thread::sleep(std::time::Duration::from_millis(50));
 }
 
@@ -2073,7 +2098,7 @@ fn build(backend: &'static str) -> Result<Shared, String> {
     let common = |desktop: Box<dyn Desktop>, overlay: Box<dyn Overlay>| Shared {
         ways: ways.clone(), out: Mutex::new(std::io::stdout()), interrupt: Arc::new(Interrupt::default()), session: Mutex::new(Session::default()), show: show::Stand::default(),
         desktop: Mutex::new(desktop), overlay, shown: AtomicBool::new(false), busy: AtomicBool::new(false), view: Mutex::default(), keep: Mutex::new(core::his::Keep::default()), hashes: Mutex::new(None), looked: Mutex::default(), read: Mutex::new(None), said: Mutex::default(), behind: Mutex::default(), tries: Mutex::new(None), marks: Mutex::default(), change: Mutex::new(None), works_in: Mutex::new(None), answered: AtomicBool::new(false), seq: AtomicU64::new(0),
-        snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false), unlisted: AtomicBool::new(false),
+        snapshot: AtomicU64::new(0), last_physical: AtomicU64::new(now_ms()), touched: AtomicU64::new(0), last_touch: AtomicU64::new(0), last_sent: AtomicU64::new(0), folders: Mutex::default(), over: AtomicBool::new(false), esc: Mutex::default(), user: Mutex::default(), told_busy: AtomicBool::new(false), unlisted: AtomicBool::new(false),
         mapping: Mutex::new(Mapping::default()), working: Mutex::new(None), workplace: Mutex::default(), backend, stretch: Mutex::new(None), hidden: AtomicU64::new(0), still: Mutex::default(), batch: Mutex::default(), pictures: Mutex::default(), stretch_stop: AtomicBool::new(false), pace: Mutex::default(), paper: Mutex::default(), unwatched: None,
     };
     #[cfg(windows)]

@@ -7,7 +7,7 @@ import { purposeOf, purposeSaid } from "./purpose.js";
 import type { Entry, Manual as Told } from "./manual.js";
 import type { Item, Session } from "./explore.js";
 import type { Done } from "./exam.js";
-import { again, type Caution, type Fn, groups, idOf, type Manual, type Way } from "./store.js";
+import { again, type Caution, type Fn, goneOf, groups, idOf, type Manual, type Way } from "./store.js";
 
 export type StageName = "where" | "use" | "result" | "effect" | "undo" | "settings" | "limits";
 export interface Stage { stage: StageName; state: "open" | "said" | "proven"; text?: string; at?: number; saw?: string; version?: string }
@@ -18,6 +18,7 @@ export interface Known {
   cautions: Caution[]; /** In it and under it. */ warns: number; does: Way[]; autos: number;
   /** Buttons that were seen and belong to no function yet. */ also?: string[]; /** How many buttons are known of the whole program. */ seen?: number;
   /** Not to be learned by exploring: he does it himself (a password), it reaches outside of the program, or two ways did not do it. */ apart?: Apart;
+  /** He took it out: it is not learned until he puts it back. */ gone?: true;
   absent?: true; again?: true; sentence?: string; /** Of a program: what people have it for, in one line. */ purpose?: string; steps?: string[]; /** Its text is asked for when he opens it (`manuals.page`). */ page?: string; by?: Fn["by"];
   /** Its small tasks (exams.ts): on the program for its main window, else on the area whose functions the task used. */ exams?: Array<Pick<Done, "page" | "task" | "state" | "want" | "got">>;
   run?: { state: Item["state"]; is: "added" | "changed" | "tried" | "next"; say?: Say; tech?: string; saw?: string };
@@ -109,6 +110,7 @@ export function knownTree(key: string, name: string, m: Manual | null, told: Tol
     }
     if (box.children.length) apart = box;
   }
+  const out = node(`${key}/#gone`, "area", "Not to be learned", { children: goneOf(m).map(g => node(`${key}/gone:${g.id}`, "fn", g.name, { ...(g.zh ? { zh: g.zh } : {}), gone: true })) });
   if (m) {
     const used = new Set(fns.flatMap(f => ((f.machine as Machine | undefined)?.elements ?? []).map(e => low(e.name ?? "")))), all = groups(m), loose = node(`${key}/#seen`, "area", "Buttons found");
     root.seen = all.reduce((sum, g) => sum + g.names.length, 0);
@@ -121,12 +123,13 @@ export function knownTree(key: string, name: string, m: Manual | null, told: Tol
     if (loose.children.length) root.children.push(loose);
   }
   if (apart) root.children.push(apart);
+  if (out.children.length) root.children.push(out);
   const sum = (n: Known): void => {
     n.children.forEach(sum);
     n.warns = n.cautions.length + n.children.reduce((a, c) => a + c.warns, 0);
     n.autos = n.does.length + n.children.reduce((a, c) => a + c.autos, 0);
     if (n.kind === "area" || n.kind === "app") {
-      const all = (n.kind === "area" ? n.children : n.children.flatMap(a => a.children)).filter(c => c.kind === "fn" && !c.apart), real = all.filter(f => !f.absent);
+      const all = (n.kind === "area" ? n.children : n.children.flatMap(a => a.children)).filter(c => c.kind === "fn" && !c.apart && !c.gone), real = all.filter(f => !f.absent);
       n.done = { proven: real.filter(f => !f.again && f.done!.of > 0 && f.done!.proven === f.done!.of).length, of: real.length };
     }
   };

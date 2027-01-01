@@ -70,13 +70,15 @@ export class Depth {
   private level: (t: Place) => number = () => 0;
   /** `level`: the one it is at, for the bar. */
   at = 1;
-  constructor(readonly of: Levels, private readonly all: () => Place[], private readonly view: () => boolean = () => false) {}
+  constructor(readonly of: Levels, private readonly all: () => Place[], private readonly view: () => boolean = () => false, /** Which are his own things, and which he does not want. */ private readonly sort: () => void = () => undefined) {}
+  /** Something else is known of them now. */
+  again() { this.seen = -1; }
   /** Only what is in this branch from now on. */
   only(roots: Set<string>) { this.inside = roots; }
   get levels() { return this.of || ALL; }
   private up(t: Place): Place[] { const out: Place[] = [], all = this.all(); for (let x: Place | undefined = t; x?.via && out.length < ALL; ) { x = all.find(y => y.k === x!.via); if (x) out.push(x); } return out; }
   /** After more came into sight: which stand for others. */
-  look() { const all = this.all(); if (all.length === this.seen) return; this.seen = all.length; const near = levels(all); this.level = t => near(t); const as = families(all); for (const t of all) if (as.has(t.k) && !t.opened) t.as = as.get(t.k); }
+  look() { const all = this.all(); if (all.length === this.seen) return; this.seen = all.length; const near = levels(all); this.level = t => near(t); const as = families(all); for (const t of all) if (as.has(t.k) && !t.opened) t.as = as.get(t.k); this.sort(); }
   private branch(t: Place) { return !this.inside || this.inside.has(t.k) || this.up(t).some(x => this.inside!.has(x.k)); }
   private shut(t: Place) { return this.closed.has(t.k) || this.closed.size > 0 && this.up(t).some(x => this.closed.has(x.k)); }
   /**
