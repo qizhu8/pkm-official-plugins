@@ -24,7 +24,14 @@ export const LOOKING = `If the task only asks something about what is there alre
 export const hisPicture = (v: { from?: unknown; subject?: unknown }) => v.from === "user" || v.from !== "screen" && /\b(?:i|we)(?:['’]?ll| will| am going to| want to| can)? (?:show|give|send|attach|paste|have|provide)\b|^(?:my|this|the|an?) (?:own )?(?:picture|image|photo)s?$|我(?:会|要|将|等下|一会儿?)?(?:给|发|贴|提供|展示)|^(?:我的|这张|一张)?(?:图|图片|照片)$/i.test(String(v.subject ?? "").trim());
 /** Where the picture comes from. */
 export const FROM = `"from": "screen" when it is a picture of the user's own screen, "user" when the user says that he gives, shows or has the picture himself without saying what is on it ("an image I will show you", "my picture"; subject is "" then), else "name"`;
-export const HOW = `"style": only when the task itself says how it is to be drawn: "sketch" (pencil, black and white), "outlines" (poster, outlines that are filled) or "dots" (in colour), else "any"`;
+/** Each way of drawing is an Action of its own, and the model takes one of them, as for any other step. */
+export const DRAWS_IT: Record<(typeof WAYS)[number], string> = { sketch: "draw_sketch", dots: "draw_in_colour", outlines: "draw_filled_outlines", close: "draw_true_to_picture" };
+export const HOW = `"actions": [the ONE of these that fits the task: "draw_sketch" (pencil, black and white; this one when the task does not say how), "draw_in_colour", "draw_filled_outlines" (a poster: outlines that are filled), "draw_true_to_picture" (as like the original as it gets); more than one only when the task itself asks for several ways]`;
+/** What it took; the sketch, which is there soonest, when that is none of them. */
+export const waysOf = (v: any): Array<(typeof WAYS)[number]> => {
+  const said = [v?.actions, v?.action, v?.style].flat().map(String), its = (Object.keys(DRAWS_IT) as Array<(typeof WAYS)[number]>).filter(w => said.includes(DRAWS_IT[w]) || said.includes(w));
+  return its.length ? its : ["sketch"];
+};
 export const planOf = (f: Fn): Plan | null => (f.machine as { plan?: Plan } | undefined)?.plan ?? null;
 /** What a step presses; places, texts and waiting are the task's own values. */
 export const signs = (steps: Step[]): string[] => steps.flatMap(s => "press" in s ? [`press ${s.press}`] : "key" in s ? [`key ${s.key.toUpperCase().replace(/\s/g, "")}`] : []);
@@ -113,13 +120,13 @@ export function forgotten(goal: string, parts: Part[]): string[] {
   ...quoted.flatMap(q => q.split(/…|\.{3}|_{2,}/).map(x => x.trim()).filter(Boolean)).filter(q => !texts.includes(q) && !all.includes(q)), ...[...new Set(rest.match(/\d+(?:\.\d+)?/g) ?? [])].filter(n => !has(n))];
 }
 
-export function readParts(text: string, m: Manual, his: His[] = [], others: Other[] = [], things: Thing[] = []): { parts: Part[]; cannot: string[]; look: string[]; odd: string[]; /** What it should show, when it cannot be done without a picture to go by. */ needs?: string; /** He gives it himself. */ his?: boolean; /** A picture of his own screen; a pencil drawing. */ screen?: true; style?: Way; /** A whole text: what stands in it, or of which program it tells what is known. */ document?: { of?: string; blocks?: Block[] }; /** Only to be looked at and told. */ looking?: true; /** So many parts come before the first that cannot be done. */ before?: number } {
+export function readParts(text: string, m: Manual, his: His[] = [], others: Other[] = [], things: Thing[] = []): { parts: Part[]; cannot: string[]; look: string[]; odd: string[]; /** What it should show, when it cannot be done without a picture to go by. */ needs?: string; /** He gives it himself. */ his?: boolean; /** A picture of his own screen; a pencil drawing. */ screen?: true; ways?: Array<(typeof WAYS)[number]>; /** A whole text: what stands in it, or of which program it tells what is known. */ document?: { of?: string; blocks?: Block[] }; /** Only to be looked at and told. */ looking?: true; /** So many parts come before the first that cannot be done. */ before?: number } {
   const out: ReturnType<typeof readParts> = { parts: [] as Part[], cannot: [] as string[], look: [] as string[], odd: [] as string[] };
   let v: any;
   try { v = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)); } catch (error) { out.odd.push(`no JSON: ${(error as Error).message}`); return out; }
   if (v.needs === "looking" || typeof v.answer === "string" && !(v.parts?.length)) { out.looking = true; return out; }
   if (v.needs === "document") { const blocks = readBlocks(v.blocks), of = clean(v.of, 80); if (blocks.length || of) out.document = of ? { of } : { blocks }; else out.odd.push("a document without blocks"); return out; }
-  if (v.needs === "picture") { out.needs = clean(v.subject, 48) || "picture"; if (v.from === "screen") out.screen = true; if (hisPicture(v)) out.his = true; if (WAYS.includes(v.style)) out.style = v.style; return out; }
+  if (v.needs === "picture") { out.needs = clean(v.subject, 48) || "picture"; if (v.from === "screen") out.screen = true; if (hisPicture(v)) out.his = true; out.ways = waysOf(v); return out; }
   let chosen: Step[] = [];
   const digits = digitsOf(m, things);
   const all = Array.isArray(v.parts) ? v.parts : Array.isArray(v.functions) ? v.functions : [];

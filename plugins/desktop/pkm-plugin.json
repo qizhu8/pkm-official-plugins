@@ -15,7 +15,7 @@
     "ru": "Управление рабочим столом"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.7.0-beta.32",
+  "version": "0.7.0-beta.33",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -2693,25 +2693,840 @@
       {
         "calls": {
           "capability": "pkm.desktop",
+          "method": "picture.draw.sketch"
+        },
+        "card": {
+          "name": "draw_sketch",
+          "title": {
+            "en": "Draw a pencil sketch",
+            "zh-hans": "画铅笔素描"
+          },
+          "about": {
+            "en": "Draws a picture as a pencil sketch: thin lines round things and light shading. The quickest way, and it needs no colours.",
+            "zh-hans": "把图片画成铅笔素描：细线勾轮廓，轻轻涂阴影。最快，也不用调颜色。"
+          },
+          "version": "1.0",
+          "when": "Use this when a picture file is to be drawn as a pencil sketch in a drawing program on the screen (Paint and others), and when he did not say how it is drawn.",
+          "notWhen": "The picture only has to be shown or put into the program: open or paste the file.",
+          "asks": [
+            "draw this as a sketch in Paint",
+            "在画图里画一张素描",
+            "画自由女神"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "picture"
+            ],
+            "properties": {
+              "picture": {
+                "type": "string",
+                "kind": "image",
+                "minLength": 1,
+                "maxLength": 1000,
+                "title": "Picture",
+                "titles": {
+                  "zh-hans": "图片"
+                }
+              },
+              "program": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "title": "Program",
+                "titles": {
+                  "zh-hans": "程序"
+                }
+              },
+              "seconds": {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 3600,
+                "title": "Seconds",
+                "titles": {
+                  "zh-hans": "秒数"
+                },
+                "description": "How long it may draw"
+              },
+              "goes_on": {
+                "type": "boolean",
+                "title": "Draw over what is there",
+                "titles": {
+                  "zh-hans": "在已有内容上继续画"
+                },
+                "description": "Only when he wants it on top of what is drawn there already"
+              },
+              "more": {
+                "type": "boolean",
+                "title": "Another step follows here",
+                "titles": {
+                  "zh-hans": "后面还有步骤"
+                },
+                "description": "Only inside of a longer desktop task"
+              },
+              "tools": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "pen": {
+                    "type": "string"
+                  },
+                  "sizes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 12
+                  },
+                  "fill": {
+                    "type": "string"
+                  }
+                },
+                "title": "Tools by name",
+                "titles": {
+                  "zh-hans": "工具名称"
+                }
+              },
+              "task": {
+                "type": "string",
+                "description": "Only the id of a desktop task that is open now, never words"
+              },
+              "file": {
+                "type": "string",
+                "kind": "file",
+                "maxLength": 1000,
+                "title": "Keep the drawing as",
+                "titles": {
+                  "zh-hans": "画好后存为"
+                },
+                "description": "The whole path of a new .png, if he says where the drawing goes. Without it PKM keeps the drawing for a while."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "like",
+              "most",
+              "good",
+              "strokes",
+              "seconds",
+              "program"
+            ],
+            "properties": {
+              "like": {
+                "type": "number"
+              },
+              "most": {
+                "type": "number"
+              },
+              "good": {
+                "type": "boolean"
+              },
+              "bare": {
+                "type": "number"
+              },
+              "strokes": {
+                "type": "integer"
+              },
+              "seconds": {
+                "type": "integer"
+              },
+              "way": {
+                "type": "string"
+              },
+              "program": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "drawing": {
+                "type": "string",
+                "kind": "image",
+                "description": "What stands on the paper, as a png"
+              }
+            }
+          },
+          "effects": [
+            "write-local"
+          ],
+          "again": "once",
+          "counts": {
+            "en": "seconds",
+            "zh-hans": "秒"
+          },
+          "resumes": true,
+          "proof": [
+            "$output.like > 0"
+          ],
+          "choices": {
+            "draw-over": {
+              "en": "Draw over it",
+              "zh-hans": "直接画在上面"
+            }
+          },
+          "reasons": {
+            "different": {
+              "en": "The window is not as it was expected",
+              "zh-hans": "窗口和预期的不一样"
+            },
+            "covered": {
+              "en": "Another window is in front",
+              "zh-hans": "被其他窗口挡住了"
+            },
+            "needs-ok": {
+              "en": "You did not allow it",
+              "zh-hans": "你没有允许"
+            },
+            "paper-used": {
+              "en": "Something is on the paper already",
+              "zh-hans": "纸上已经有内容"
+            }
+          },
+          "runs": {
+            "platforms": [
+              "windows"
+            ],
+            "longest": 14400
+          }
+        }
+      },
+      {
+        "calls": {
+          "capability": "pkm.desktop",
+          "method": "picture.draw.dots"
+        },
+        "card": {
+          "name": "draw_in_colour",
+          "title": {
+            "en": "Draw in colour",
+            "zh-hans": "画彩色画"
+          },
+          "about": {
+            "en": "Draws a picture in colour, with small dots that cover the paper.",
+            "zh-hans": "把图片画成彩色的，用小色点铺满整张纸。"
+          },
+          "version": "1.0",
+          "when": "Use this when a picture file is to be drawn in colour, with dots, in a drawing program on the screen (Paint and others).",
+          "notWhen": "The picture only has to be shown or put into the program: open or paste the file.",
+          "asks": [
+            "draw this picture in colour in Paint",
+            "在画图里画成彩色的",
+            "彩色画一张自由女神"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "picture"
+            ],
+            "properties": {
+              "picture": {
+                "type": "string",
+                "kind": "image",
+                "minLength": 1,
+                "maxLength": 1000,
+                "title": "Picture",
+                "titles": {
+                  "zh-hans": "图片"
+                }
+              },
+              "program": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "title": "Program",
+                "titles": {
+                  "zh-hans": "程序"
+                }
+              },
+              "seconds": {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 3600,
+                "title": "Seconds",
+                "titles": {
+                  "zh-hans": "秒数"
+                },
+                "description": "How long it may draw"
+              },
+              "goes_on": {
+                "type": "boolean",
+                "title": "Draw over what is there",
+                "titles": {
+                  "zh-hans": "在已有内容上继续画"
+                },
+                "description": "Only when he wants it on top of what is drawn there already"
+              },
+              "more": {
+                "type": "boolean",
+                "title": "Another step follows here",
+                "titles": {
+                  "zh-hans": "后面还有步骤"
+                },
+                "description": "Only inside of a longer desktop task"
+              },
+              "tools": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "pen": {
+                    "type": "string"
+                  },
+                  "sizes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 12
+                  },
+                  "fill": {
+                    "type": "string"
+                  }
+                },
+                "title": "Tools by name",
+                "titles": {
+                  "zh-hans": "工具名称"
+                }
+              },
+              "task": {
+                "type": "string",
+                "description": "Only the id of a desktop task that is open now, never words"
+              },
+              "file": {
+                "type": "string",
+                "kind": "file",
+                "maxLength": 1000,
+                "title": "Keep the drawing as",
+                "titles": {
+                  "zh-hans": "画好后存为"
+                },
+                "description": "The whole path of a new .png, if he says where the drawing goes. Without it PKM keeps the drawing for a while."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "like",
+              "most",
+              "good",
+              "strokes",
+              "seconds",
+              "program"
+            ],
+            "properties": {
+              "like": {
+                "type": "number"
+              },
+              "most": {
+                "type": "number"
+              },
+              "good": {
+                "type": "boolean"
+              },
+              "bare": {
+                "type": "number"
+              },
+              "strokes": {
+                "type": "integer"
+              },
+              "seconds": {
+                "type": "integer"
+              },
+              "way": {
+                "type": "string"
+              },
+              "program": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "drawing": {
+                "type": "string",
+                "kind": "image",
+                "description": "What stands on the paper, as a png"
+              }
+            }
+          },
+          "effects": [
+            "write-local"
+          ],
+          "again": "once",
+          "counts": {
+            "en": "seconds",
+            "zh-hans": "秒"
+          },
+          "resumes": true,
+          "proof": [
+            "$output.like > 0"
+          ],
+          "choices": {
+            "draw-over": {
+              "en": "Draw over it",
+              "zh-hans": "直接画在上面"
+            }
+          },
+          "reasons": {
+            "different": {
+              "en": "The window is not as it was expected",
+              "zh-hans": "窗口和预期的不一样"
+            },
+            "covered": {
+              "en": "Another window is in front",
+              "zh-hans": "被其他窗口挡住了"
+            },
+            "needs-ok": {
+              "en": "You did not allow it",
+              "zh-hans": "你没有允许"
+            },
+            "paper-used": {
+              "en": "Something is on the paper already",
+              "zh-hans": "纸上已经有内容"
+            }
+          },
+          "runs": {
+            "platforms": [
+              "windows"
+            ],
+            "longest": 14400
+          }
+        }
+      },
+      {
+        "calls": {
+          "capability": "pkm.desktop",
+          "method": "picture.draw.outlines"
+        },
+        "card": {
+          "name": "draw_filled_outlines",
+          "title": {
+            "en": "Draw outlines and fill them",
+            "zh-hans": "描边再填色"
+          },
+          "about": {
+            "en": "Draws the outlines first and then fills the areas with colour, like a poster.",
+            "zh-hans": "先画轮廓，再给每一块填上颜色，像海报一样。"
+          },
+          "version": "1.0",
+          "when": "Use this when a picture file is to be drawn as outlines with filled areas, like a poster, in a drawing program on the screen (Paint and others).",
+          "notWhen": "The picture only has to be shown or put into the program: open or paste the file.",
+          "asks": [
+            "draw the outlines and fill them",
+            "先描边再填色",
+            "画成海报那样"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "picture"
+            ],
+            "properties": {
+              "picture": {
+                "type": "string",
+                "kind": "image",
+                "minLength": 1,
+                "maxLength": 1000,
+                "title": "Picture",
+                "titles": {
+                  "zh-hans": "图片"
+                }
+              },
+              "program": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "title": "Program",
+                "titles": {
+                  "zh-hans": "程序"
+                }
+              },
+              "seconds": {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 3600,
+                "title": "Seconds",
+                "titles": {
+                  "zh-hans": "秒数"
+                },
+                "description": "How long it may draw"
+              },
+              "goes_on": {
+                "type": "boolean",
+                "title": "Draw over what is there",
+                "titles": {
+                  "zh-hans": "在已有内容上继续画"
+                },
+                "description": "Only when he wants it on top of what is drawn there already"
+              },
+              "more": {
+                "type": "boolean",
+                "title": "Another step follows here",
+                "titles": {
+                  "zh-hans": "后面还有步骤"
+                },
+                "description": "Only inside of a longer desktop task"
+              },
+              "tools": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "pen": {
+                    "type": "string"
+                  },
+                  "sizes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 12
+                  },
+                  "fill": {
+                    "type": "string"
+                  }
+                },
+                "title": "Tools by name",
+                "titles": {
+                  "zh-hans": "工具名称"
+                }
+              },
+              "task": {
+                "type": "string",
+                "description": "Only the id of a desktop task that is open now, never words"
+              },
+              "file": {
+                "type": "string",
+                "kind": "file",
+                "maxLength": 1000,
+                "title": "Keep the drawing as",
+                "titles": {
+                  "zh-hans": "画好后存为"
+                },
+                "description": "The whole path of a new .png, if he says where the drawing goes. Without it PKM keeps the drawing for a while."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "like",
+              "most",
+              "good",
+              "strokes",
+              "seconds",
+              "program"
+            ],
+            "properties": {
+              "like": {
+                "type": "number"
+              },
+              "most": {
+                "type": "number"
+              },
+              "good": {
+                "type": "boolean"
+              },
+              "bare": {
+                "type": "number"
+              },
+              "strokes": {
+                "type": "integer"
+              },
+              "seconds": {
+                "type": "integer"
+              },
+              "way": {
+                "type": "string"
+              },
+              "program": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "drawing": {
+                "type": "string",
+                "kind": "image",
+                "description": "What stands on the paper, as a png"
+              }
+            }
+          },
+          "effects": [
+            "write-local"
+          ],
+          "again": "once",
+          "counts": {
+            "en": "seconds",
+            "zh-hans": "秒"
+          },
+          "resumes": true,
+          "proof": [
+            "$output.like > 0"
+          ],
+          "choices": {
+            "draw-over": {
+              "en": "Draw over it",
+              "zh-hans": "直接画在上面"
+            }
+          },
+          "reasons": {
+            "different": {
+              "en": "The window is not as it was expected",
+              "zh-hans": "窗口和预期的不一样"
+            },
+            "covered": {
+              "en": "Another window is in front",
+              "zh-hans": "被其他窗口挡住了"
+            },
+            "needs-ok": {
+              "en": "You did not allow it",
+              "zh-hans": "你没有允许"
+            },
+            "paper-used": {
+              "en": "Something is on the paper already",
+              "zh-hans": "纸上已经有内容"
+            }
+          },
+          "runs": {
+            "platforms": [
+              "windows"
+            ],
+            "longest": 14400
+          }
+        }
+      },
+      {
+        "calls": {
+          "capability": "pkm.desktop",
+          "method": "picture.draw.close"
+        },
+        "card": {
+          "name": "draw_true_to_picture",
+          "title": {
+            "en": "Draw it true to the picture",
+            "zh-hans": "照着原图画"
+          },
+          "about": {
+            "en": "Draws a picture as near to the original as the program allows. It takes longest.",
+            "zh-hans": "尽量画得和原图一样，用时最长。"
+          },
+          "version": "1.0",
+          "when": "Use this when a picture file is to be drawn as like the original as possible in a drawing program on the screen (Paint and others).",
+          "notWhen": "The picture only has to be shown or put into the program: open or paste the file.",
+          "asks": [
+            "copy this painting as exactly as you can",
+            "尽量画得像原图",
+            "照着这张图画"
+          ],
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "picture"
+            ],
+            "properties": {
+              "picture": {
+                "type": "string",
+                "kind": "image",
+                "minLength": 1,
+                "maxLength": 1000,
+                "title": "Picture",
+                "titles": {
+                  "zh-hans": "图片"
+                }
+              },
+              "program": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "title": "Program",
+                "titles": {
+                  "zh-hans": "程序"
+                }
+              },
+              "seconds": {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 3600,
+                "title": "Seconds",
+                "titles": {
+                  "zh-hans": "秒数"
+                },
+                "description": "How long it may draw"
+              },
+              "goes_on": {
+                "type": "boolean",
+                "title": "Draw over what is there",
+                "titles": {
+                  "zh-hans": "在已有内容上继续画"
+                },
+                "description": "Only when he wants it on top of what is drawn there already"
+              },
+              "more": {
+                "type": "boolean",
+                "title": "Another step follows here",
+                "titles": {
+                  "zh-hans": "后面还有步骤"
+                },
+                "description": "Only inside of a longer desktop task"
+              },
+              "tools": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "pen": {
+                    "type": "string"
+                  },
+                  "sizes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 12
+                  },
+                  "fill": {
+                    "type": "string"
+                  }
+                },
+                "title": "Tools by name",
+                "titles": {
+                  "zh-hans": "工具名称"
+                }
+              },
+              "task": {
+                "type": "string",
+                "description": "Only the id of a desktop task that is open now, never words"
+              },
+              "file": {
+                "type": "string",
+                "kind": "file",
+                "maxLength": 1000,
+                "title": "Keep the drawing as",
+                "titles": {
+                  "zh-hans": "画好后存为"
+                },
+                "description": "The whole path of a new .png, if he says where the drawing goes. Without it PKM keeps the drawing for a while."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "like",
+              "most",
+              "good",
+              "strokes",
+              "seconds",
+              "program"
+            ],
+            "properties": {
+              "like": {
+                "type": "number"
+              },
+              "most": {
+                "type": "number"
+              },
+              "good": {
+                "type": "boolean"
+              },
+              "bare": {
+                "type": "number"
+              },
+              "strokes": {
+                "type": "integer"
+              },
+              "seconds": {
+                "type": "integer"
+              },
+              "way": {
+                "type": "string"
+              },
+              "program": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "drawing": {
+                "type": "string",
+                "kind": "image",
+                "description": "What stands on the paper, as a png"
+              }
+            }
+          },
+          "effects": [
+            "write-local"
+          ],
+          "again": "once",
+          "counts": {
+            "en": "seconds",
+            "zh-hans": "秒"
+          },
+          "resumes": true,
+          "proof": [
+            "$output.like > 0"
+          ],
+          "choices": {
+            "draw-over": {
+              "en": "Draw over it",
+              "zh-hans": "直接画在上面"
+            }
+          },
+          "reasons": {
+            "different": {
+              "en": "The window is not as it was expected",
+              "zh-hans": "窗口和预期的不一样"
+            },
+            "covered": {
+              "en": "Another window is in front",
+              "zh-hans": "被其他窗口挡住了"
+            },
+            "needs-ok": {
+              "en": "You did not allow it",
+              "zh-hans": "你没有允许"
+            },
+            "paper-used": {
+              "en": "Something is on the paper already",
+              "zh-hans": "纸上已经有内容"
+            }
+          },
+          "runs": {
+            "platforms": [
+              "windows"
+            ],
+            "longest": 14400
+          }
+        }
+      },
+      {
+        "calls": {
+          "capability": "pkm.desktop",
           "method": "picture.draw"
         },
         "card": {
           "name": "draw_picture",
           "title": {
-            "en": "Draw a picture",
-            "zh-hans": "画一张图片"
+            "en": "Draw a picture, way as an input",
+            "zh-hans": "画一张图片（画法可选）"
           },
           "about": {
             "en": "Draws a picture file stroke by stroke in a drawing program and says how like it became. A paper with something on it is not touched.",
             "zh-hans": "在画图程序里一笔一笔画出图片，并说明有多像。纸上已有内容时不会动它。"
           },
           "version": "1.0",
-          "when": "Use this when a picture that is there as a file is to be drawn in a drawing program on the screen (Paint, GIMP and others), stroke by stroke. It finds paper and colours by looking.",
+          "when": "Use this only where the way of drawing is an input, as in a Recipe. For one picture take the Action of that way: draw_sketch, draw_in_colour, draw_filled_outlines or draw_true_to_picture.",
           "notWhen": "The picture only has to be shown or put into the program: open or paste the file.",
           "asks": [
-            "draw this picture in Paint",
-            "在画图里把这张图画出来",
-            "copy this painting by hand"
+            "draw it in the way the Recipe says",
+            "按 Recipe 里选的画法画"
           ],
           "inputs": {
             "type": "object",
@@ -3605,7 +4420,7 @@
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
     "bin/win32-x64/pkm-desktop-helper.exe": "226df20f8472d740bb7cb49f9b82dd019844255933e660fbd0b212f1f07a9aba",
-    "dist/index.js": "9c37bda46df74bf5f186b62423277835c45903fd06f8e06ebc534915eb4305ed",
+    "dist/index.js": "73dd6e8b6ae9005575a29c2b4f2aeabe5015867ac4e15c6120d6ee085f7c7234",
     "ui/app.js": "e28189986218a866799532f8bbf9b4c443065baf02ddb836ca8e4d8a36bdcd73",
     "ui/dock.js": "b0fb806760484a8a7d48c8b8fd8129d2d20e19ad5ae8589ec2ee13452156c6cd",
     "ui/exams.js": "cb7a4c2522acdd7e3548ad9f067a434dbb5e76187982292de7a4889ba8ac3062",

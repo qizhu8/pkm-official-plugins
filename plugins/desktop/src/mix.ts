@@ -32,12 +32,13 @@ export function fieldsOf(all: El[], was?: Rgb): Pick<Mix, "hex" | "hash" | "rgb"
 }
 
 export class Mixer {
-  constructor(private readonly task: DesktopTask, private readonly canvas: number[], private readonly signal?: AbortSignal, /** Colours that are there may give their places away. */ private readonly takes = true) {}
+  constructor(private readonly task: DesktopTask, private readonly canvas: number[], private readonly signal?: AbortSignal, /** Colours that are there may give their places away. */ private readonly takes = true, private readonly tell: (n: number, of: number) => void = () => undefined) {}
   why = ""; broken = false;
   /** Where the button is now: the same place as when the spots were learnt, or they are not used. */
   private button?: number[];
-  private squares = () => this.task.link.request<{ colours: Swatch[] }>("paint.tools", { canvas: this.canvas }, 20_000).then(r => r.colours, () => [] as Swatch[]);
+  squares = () => this.task.link.request<{ colours: Swatch[] }>("paint.tools", { canvas: this.canvas }, 20_000).then(r => r.colours, () => [] as Swatch[]);
   private async act(...actions: Array<Record<string, unknown>>): Promise<void> {
+    if (this.signal?.aborted) throw new Error("no time is left for its colours");
     const r = await this.task.link.request<{ status: string; reason?: string }>("act", { actions, speed: "fast" }, 20_000);
     if (r.status !== "completed") throw new Error(r.reason ?? r.status);
   }
@@ -96,7 +97,8 @@ export class Mixer {
   async all(known: Mix | null, wishes: Array<{ rgb: Rgb; instead: number }>, colours: Swatch[], until: number): Promise<{ mix: Mix | null; colours: Swatch[]; mixed: number }> {
     if (known && !known.open && !this.takes) return { mix: null, colours, mixed: 0 };
     let mix = known, mixed = 0, failed = 0; const seen = await this.task.elements(), before = new Set(seen.map(key)), b = find(seen, known?.open)?.at; if (b) this.button = [b.x, b.y];
-    for (const w of wishes) {
+    for (const [n, w] of wishes.entries()) {
+      this.tell(n + 1, wishes.length);
       if (Date.now() > until || this.signal?.aborted || failed > 1) break;
       const square = colours[w.instead];
       // Broken off in the middle (he took the mouse, the window went away): what the palette shows then is what counts, not what was there before.

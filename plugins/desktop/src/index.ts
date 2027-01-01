@@ -71,7 +71,7 @@ import { isChat, isPortal, NextTasks, Refused, whoAsks, type Who } from "./who.j
 export { HandsTest };
 export * as manual from "./manual.js";
 export { fitDrag, offBy, placeDrag } from "./drag.js";
-export { drawPicture, toolsOf, goodEnough, nearEnough, pictureText, wrongText, said as drawnSaid } from "./picture.js";
+export { drawPicture, ownColours, toolsOf, goodEnough, nearEnough, pictureText, wrongText, said as drawnSaid } from "./picture.js";
 export { made, meant, PRESETS } from "./behavior.js";
 export { fieldsOf, Mixer, mixOf } from "./mix.js";
 export { drawTogether, room as roomBeside } from "./four.js";
@@ -478,6 +478,7 @@ export function createPlugin(options: Options = {}) {
           const mine = loop;
           task.chose = word => mine.chose(word);
           task.settles = word => mine.settles(word);
+          task.takes = way => mine.takes(way);
           task.thinks(true);
           try { task.ahead = await loop.ahead(); } catch (error) { ctx.log.warn(`the parts of the task: ${(error as Error).message}`); }
           task.thinks(false);
@@ -1354,7 +1355,7 @@ export function createPlugin(options: Options = {}) {
         "commands.type": (args: CommandArgs, _c, info) => typeCommands(handsHost, args ?? {}, info),
         "view.read": (args: ReadArgs, _c, info) => readInView(handsHost, args ?? {}, info),
         "field.fill": (args: FillArgs, _c, info) => fillField(handsHost, args ?? {}, info),
-        "picture.read": (args: any) => drawing.read(args ?? {}), "picture.draw": (args: any, _c, info) => drawing.draw(args ?? {}, args?.$run ? null : info), "picture.check": (args: any, _c, info) => drawing.check(args ?? {}, args?.$run ? null : info),
+        "picture.read": (args: any) => drawing.read(args ?? {}), "picture.draw": (args: any, _c, info) => drawing.draw(args ?? {}, args?.$run ? null : info), ...Object.fromEntries((["sketch", "dots", "outlines", "close"] as const).map(way => [`picture.draw.${way}`, (args: any, _c: any, info: any) => drawing.draw({ ...args, way }, args?.$run ? null : info)])), "picture.check": (args: any, _c, info) => drawing.check(args ?? {}, args?.$run ? null : info),
         kept: (args: any) => keptRun(args ?? {}),
         // Who looked at what it made says that it is not right: nobody goes that way again.
         "kept.wrong": async (args: any) => {

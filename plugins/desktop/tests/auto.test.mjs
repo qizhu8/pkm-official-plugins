@@ -127,7 +127,7 @@ describe("a program with proven functions", { concurrency: 14 }, () => {
     } });
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
     assert.match(e.r.result.summary, /^The picture is drawn: \d+ of \d+ % possible/);
-    assert.deepEqual(e.r.trail.steps.map(s => [s.how, s.name, s.state, s.run?.length]), [["action", "Draw a picture", "done", 36]]);
+    assert.deepEqual(e.r.trail.steps.map(s => [s.how, s.name, s.state, s.run?.length]), [["action", "Draw in colour", "done", 36]]);
   });
   test("only a simple sketch: its parts are named; looked at once after two of them, and what goes wrong is asked", { skip, timeout: 60_000 }, async t => {
     const part = (name, y, colour) => ({ name, do: "shapes/draw-a-rectangle-shape", at: [[[.3, y], [.7, y + .12]]], colour, shape: "rectangle" });

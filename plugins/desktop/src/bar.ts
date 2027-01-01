@@ -8,7 +8,7 @@ import { credits } from "./usage.js";
 export interface Badge { kind: How; text: string }
 export interface HowShown { how?: Badge; right?: string; under?: Array<{ is: "note" | "wrote" | "gone" | "came"; text: string }> }
 /** What it does when no step says it: he never looks at a bar that says nothing. `at`: since when. */
-export interface Doing { kind: "open" | "look" | "find" | "think" | "try" | "quick" | "learn" | "exam" | "draw"; /** The program, the function; for `think`: what about; for `look`: the menu it opens. */ what?: string; n?: number; of?: number; /** While a program is learned: the level it is at, and of how many (none: all). */ level?: number; levels?: number; /** How long the rest takes, in ms. */ left?: number; at: number }
+export interface Doing { kind: "open" | "look" | "find" | "colours" | "think" | "try" | "quick" | "learn" | "exam" | "draw"; /** The program, the function; for `think`: what about; for `look`: the menu it opens. */ what?: string; n?: number; of?: number; /** While a program is learned: the level it is at, and of how many (none: all). */ level?: number; levels?: number; /** How long the rest takes, in ms. */ left?: number; at: number }
 /** So long nothing is said of the time. */
 const SOON_S = 3;
 export const waited = (since: number, w: W) => { const s = Math.floor((Date.now() - since) / 1000); return s < SOON_S ? "" : ` · ${fill(w.secs, { n: s })}`; };
@@ -20,6 +20,7 @@ export function doingLine(d: Doing, w: W): string {
   // The level says that it is a round; then how far, how long still, and what the program is for.
   if (d.kind === "quick") return [deep.replace(/ · $/, "") || t.quick, d.of ? fill(t.sofar, { n: d.n ?? 1, of: d.of }).replace(/^ · /, "") : "", soon.replace(/^ · /, ""), d.what ? clean(d.what, 70) : ""].filter(Boolean).join(" · ");
   if (d.kind === "find") return `${fill(t.find, { what: clean(d.what, 60) })}${waited(d.at, w)}`;
+  if (d.kind === "colours") return `${t.colours}${d.of ? fill(t.of, { n: d.n ?? 1, of: d.of }) : ""}${waited(d.at, w)}`;
   if (d.kind === "draw") return `${fill(t.draws, { n: d.n ?? 1 })}${soon}`;
   if (d.kind === "exam") return `${fill(t.exam, { what: clean(d.what, 60) })}${d.of && d.of > 1 ? fill(t.of, { n: d.n ?? 1, of: d.of }) : ""}`;
   if (d.kind === "learn") return `${t.learn}${d.of && d.of > 1 ? fill(t.of, { n: d.n ?? 1, of: d.of }) : ""}`;
