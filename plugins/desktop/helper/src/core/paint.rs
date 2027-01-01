@@ -280,15 +280,7 @@ impl<'a> Painting<'a> {
             b.colour = s.colour;
         }
         if s.pen != b.pen {
-            out.extend(match s.pen {
-                Some(p) => {
-                    let all = &b.tools.pens[p].1;
-                    // The same tool in another width: only the width is chosen.
-                    let same = b.pen.filter(|q| *q < b.tools.pens.len()).is_some_and(|q| all.len() > 1 && b.tools.pens[q].1.first().is_some_and(|c| c.at == all[0].at));
-                    all[same as usize..].to_vec()
-                }
-                None => b.tools.fill.clone().unwrap_or_default(),
-            });
+            out.extend(match s.pen { Some(p) => b.tools.pens[p].1.clone(), None => b.tools.fill.clone().unwrap_or_default() });
             b.pen = s.pen;
         }
         out
@@ -626,7 +618,9 @@ impl<'a> Painting<'a> {
         if has.pens.iter().all(|p| p.0 > 0) {
             return Ok(());
         }
-        let (mut colour, mut row) = (usize::MAX, 0);
+        let (mut colour, mut row, mut lines) = (usize::MAX, 0, 0);
+        // The first line is taken back at once, and nobody waits for it: while the next pens are tried it is seen whether this program can do that.
+        let (mut first, mut undo): (Option<(Rect, Pic)>, bool) = (None, false);
         let pens = std::mem::take(&mut has.pens);
         for (width, clicks) in pens {
             if width > 0 {
@@ -641,6 +635,7 @@ impl<'a> Painting<'a> {
             let high = (self.at.height / 6).clamp(24, 120);
             let strip = Rect { x: self.at.x + self.at.width / 4, y: self.at.y + (row % 5) * high + high / 4, width: (self.at.width / 3).max(20), height: high };
             row += 1;
+            if let Some((at, empty)) = first.as_ref().filter(|_| !undo && row < 6) { undo = self.look(*at)?.px == empty.px; }
             let was = self.look(strip)?;
             let there = was.px[was.px.len() / 2];
             let far = (0..has.colours.len()).max_by_key(|i| has.colours[*i].0.iter().zip(there).map(|(a, b)| a.abs_diff(b) as u32).sum::<u32>()).unwrap_or(0);
@@ -663,14 +658,18 @@ impl<'a> Painting<'a> {
             if wide[1] > 0 && (!over && wide[1] < strip.height - 2 || has.pens.is_empty()) && !has.pens.iter().any(|p| p.0 == wide[1]) {
                 has.pens.push((wide[1], clicks));
             }
-            // Only what was seen is undone: else it would be something of his.
             if wide[1] > 0 {
-                self.acts(&[json!({ "type": "keypress", "keys": ["CTRL", "Z"] })], Pace::default())?;
-                for _ in 0..10 {
-                    (self.sleep)(60);
-                    if self.look(strip)?.px == was.px { break; }
+                lines += 1;
+                // Only on empty paper: where something was drawn before, that could go with it, and the line is covered anyway.
+                if first.is_none() && lines == 1 && was.px.iter().all(|c| *c == was.px[0]) {
+                    self.acts(&[json!({ "type": "keypress", "keys": ["CTRL", "Z"] })], Pace::default())?;
+                    first = Some((strip, was));
                 }
             }
+        }
+        if undo && lines > 1 {
+            self.acts(&vec![json!({ "type": "keypress", "keys": ["CTRL", "Z"] }); lines - 1], Pace::default())?;
+            for _ in 0..40 { (self.sleep)(50); if { let p = self.paper()?; p.px.iter().all(|c| *c == p.px[0]) } { break; } }
         }
         if has.pens.is_empty() { Err(End::Broken("tools: a line that was drawn is not seen on the paper: the tool that is chosen does not draw".into())) } else { Ok(()) }
     }
@@ -857,15 +856,14 @@ impl<'a> Painting<'a> {
                 let right = art::as_planned(&p, &lines[..n], &self.paper()?);
                 let mut sent = lines[..n].to_vec();
                 // Hatching is planned once for the time that is left: a second plan over the first would be too dark.
-                let mut layers = art::hatching(pic, &own, most(b.rate, end), self.seed, fit.thin(), None);
+                let mut layers = b.takes.fits(&fit.strokes(art::hatching(pic, &own, most(b.rate, end), self.seed, fit.thin(), None)));
                 while !layers.is_empty() && now() < end {
                     // Slower than when it was planned: the light layers alone would be a pale picture. What is still missing is planned again for the time there is.
-                    if (most(b.rate, end) as f64) < art::cost(&layers) as f64 * 0.8 { layers = art::hatching(pic, &own, most(b.rate, end), self.seed, fit.thin(), Some(&self.paper()?)); }
-                    let all = b.takes.fits(&fit.strokes(layers.clone()));
-                    let more = self.strokes(&mut b, &all, (now() + 2000).min(end))?;
+                    if (most(b.rate, end) as f64) < art::cost(&layers) as f64 * 0.8 { layers = b.takes.fits(&fit.strokes(art::hatching(pic, &own, most(b.rate, end), self.seed, fit.thin(), Some(&self.paper()?)))); }
+                    let more = self.strokes(&mut b, &layers, (now() + 2000).min(end))?;
                     if more == 0 { break; }
-                    sent.extend_from_slice(&all[..more]);
-                    layers.drain(..more.min(layers.len()));
+                    sent.extend_from_slice(&layers[..more]);
+                    layers.drain(..more);
                 }
                 if wipes { b.on = Some(styles::meant(&sent, &p.palette, &p.pens, (pic.w, pic.h))); unlike = self.mends(&mut b, end.saturating_sub(now()).max((seconds * 100).max(1500)))?; }
                 count = sent.len();

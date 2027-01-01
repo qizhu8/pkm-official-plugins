@@ -52,6 +52,7 @@ pub mod littles;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod mark;
 pub mod corners;
+pub mod pencil;
 pub mod motion;
 pub mod open;
 pub mod packet;
