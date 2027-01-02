@@ -49,9 +49,9 @@ import { Loop } from "./loop.js";
 import { attempts, oneRow, dropRuns, fromTask, keepRun as keepLearned, putBack as putAttemptBack, sessions as learnRuns, undoable } from "./attempts.js";
 import { purposeFrom, purposeOf, purposeSaid } from "./purpose.js";
 import { copyOf, copyOfHis, Explorer, modes, type Mode, type Session } from "./explore.js";
-import { knownTree, sayOf } from "./known.js";
-import { filled as filledIn, forgetOf as forgetWays, routeOf, type Values, wrongWay } from "./route.js";
-import { careIs, putBack as putLearnedBack, takeOut, type Danger, forget as forgetLearned, functionText, groups, idOf, manuals as learnedManuals, restart, setData, tidy as tidyLearned } from "./store.js";
+import { knownTree, routesNode, sayOf } from "./known.js";
+import { filled as filledIn, forgetOf as forgetWays, removeRoute, routeOf, routes as routesOf, type Values, wrongWay } from "./route.js";
+import { avoid, careIs, putBack as putLearnedBack, takeOut, type Danger, forget as forgetLearned, functionText, groups, idOf, manuals as learnedManuals, restart, setData, tidy as tidyLearned } from "./store.js";
 import { again, programName, proved, RECORD, Showing, showMethods } from "./show/index.js";
 import { handsOf } from "./show/hands.js";
 import { answered, byId, left, Lesson, MOST, toPractise } from "./show/guide.js";
@@ -613,7 +613,9 @@ export function createPlugin(options: Options = {}) {
     // One that was tried and of which nothing is known yet stands there too.
     for (const a of tried) if (a.app && a.kind !== "task" && !keys.has(a.app)) keys.set(a.app, a.program);
     if (run && !keys.has(idOf(run.app))) keys.set(idOf(run.app), run.title);
-    const trees = [...keys].map(([app, name]) => { const m = books.find(b => b.app === app) ?? null, t = told.find(x => idOf(x.app) === app) ?? null, its = tried.filter(a => a.app === app); return { ...knownTree(app, name, m, t, run && idOf(run.app) === app ? run : null, lang), tried: its.length, learned: its.filter(a => a.kind !== "task").length, at: Math.max(m?.at ?? 0, t?.at ?? 0, its[0]?.at ?? 0), app: t?.app ?? app, version: m?.version ?? t?.version, names: m ? names(m) : [], ...(m?.data.program ? { program: m.data.program } : {}), mine: !!m, told: !!t }; }).sort((a, b) => b.at - a.at);
+    const again = await routesOf(ctx).catch(() => []);
+    for (const r of again) if (!keys.has(r.app)) keys.set(r.app, called(r.app) ?? r.app.replace(/\.exe$/i, ""));
+    const trees = [...keys].map(([app, name]) => { const m = books.find(b => b.app === app) ?? null, t = told.find(x => idOf(x.app) === app) ?? null, its = tried.filter(a => a.app === app); const tree = knownTree(app, name, m, t, run && idOf(run.app) === app ? run : null, lang), same = routesNode(app, again.filter(r => r.app === app)); if (same) tree.children.push(same); return { ...tree, tried: its.length, learned: its.filter(a => a.kind !== "task").length, at: Math.max(m?.at ?? 0, t?.at ?? 0, its[0]?.at ?? 0), app: t?.app ?? app, version: m?.version ?? t?.version, names: m ? names(m) : [], ...(m?.data.program ? { program: m.data.program } : {}), mine: !!m, told: !!t }; }).sort((a, b) => b.at - a.at);
     const dock = (await ctx.store.get<{ order: string[]; gone: string[] }>("dock").catch(() => null))?.value ?? { order: [], gone: [] };
     // A new one comes at the end and stays where it is, whatever is learned in the others.
     const fresh = trees.filter(r => r.mine && !dock.order.includes(r.id)).sort((a, b) => a.at - b.at).map(r => r.id);
@@ -1479,7 +1481,10 @@ export function createPlugin(options: Options = {}) {
         "known.remove": async (args: any, _c, info) => {
           needUser(info, args);
           const app = String(args?.app ?? "");
-          if (typeof args?.back === "string") await putLearnedBack(ctx, app, args.back); else await takeOut(ctx, app, typeof args?.area === "string" ? { area: args.area } : { fn: String(args?.fn ?? "") });
+          if (typeof args?.avoid === "string") await avoid(ctx, app, args.avoid);
+          else if (typeof args?.route === "string") await removeRoute(ctx, args.route, args?.forGood === true);
+          else if (args?.back === "avoid") await avoid(ctx, app, "");
+          else if (typeof args?.back === "string") await putLearnedBack(ctx, app, args.back); else await takeOut(ctx, app, typeof args?.area === "string" ? { area: args.area } : { fn: String(args?.fn ?? "") });
           void ctx.publish("desktop.learn.changed", {}, { durable: false }).catch(() => undefined);
           return {};
         },

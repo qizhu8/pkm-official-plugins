@@ -82,6 +82,7 @@ export class Explorer {
     this.session = { id: randomUUID(), plugin: ctx.manifest.version, app: o.app, title: o.title, mode: o.mode ?? "own", state: "asks", startedAt: Date.now(), taskId: task.id, limit: o.limit, spent: 0, calls: 0, things: 0, before: 0, fresh: 0, confirmed: 0, depth: { of: this.depth.of, at: 1, ...(o.under ? { under: o.under } : {}) }, ...(o.look ? { look: true as const } : {}), items: [], log: [], model: model.label };
   }
   private readonly about: string;
+  private get told() { return [this.about, this.not && `plan nothing for this, the user does not want it learned: ${this.not}`].filter(Boolean).join(". "); }
   private readonly depth: Depth;
   private readonly content: Content;
   /** His own things among the controls, and what he took out of the manual: neither is tried. */
@@ -92,6 +93,8 @@ export class Explorer {
   }
   private readonly his = new Set<string>();
   private gone: Gone[] = [];
+  /** What he does not want learned here, in his words. */
+  private not = "";
   /** A model said which controls are his. */
   private async theirs(said?: Record<string, string>) {
     if (said && this.content.add(said, this.stage.things)) { this.depth.again(); this.depth.look(); }
@@ -167,7 +170,7 @@ export class Explorer {
       if (this.stage.again) s.known = true;
       const sheet = await this.stage.paper(), paper = !!sheet.paper;
       s.things = this.stage.things.length;
-      this.gone = goneOf(had); this.content.know(had?.data.content); this.depth.again(); this.depth.look();
+      this.gone = goneOf(had); this.not = String(had?.data.avoid ?? ""); this.content.know(had?.data.content); this.depth.again(); this.depth.look();
       this.note("looked", { looks: { ...this.stage.looks }, app: this.stage.app, paper, sheet: { at: sheet.paper, window: sheet.window, scale: sheet.scale, canvas: this.stage.canvases(sheet.paper) }, things: this.stage.things.map(({ at: _a, rect: _r, size: _s, ...t }) => t) });
       // Where everything is, is known now, whatever becomes of the trials.
       await learn(this.ctx, s.app, { name: s.title, match: [...new Set([s.app, this.stage.app])], ...v });
@@ -381,7 +384,7 @@ export class Explorer {
     const ask = (use: Thing[]) => { const parts: Thing[][] = [];
       // A group stays together: its controls are one function more often than not.
       for (const g of groupsOf(use)) if (parts.length && parts.at(-1)!.length + g.length <= 14) parts.at(-1)!.push(...g); else for (let i = 0; i < g.length; i += 16) parts.push(g.slice(i, i + 16));
-      for (const part of parts) { const f = first; first = false; asking.push(this.think(namesOf(s.title, part, kind, f, f ? { product: this.called(), others: stage.things.filter(t => !part.includes(t) && t.name && t.role !== "window").map(t => masked(t).name) } : {}), 6000, undefined, true).then(async text => { const r = readNames(text); await this.theirs(r.content); r.functions = r.functions.filter(f => !isGone({ data: { gone: this.gone } } as never, f)); if (r.about) this.says = r.about; if (r.example) s.example ??= r.example; if (r.what) void this.meant({ what: r.what, goals: r.goals.map(g => ({ ...g, with: g.with.map(w => stage.things.find(t => t.k === w)?.name ?? w) })) }); for (const n of r.functions) { const had = names.find(x => x.name.toLowerCase() === n.name.toLowerCase()); if (had) Object.assign(had.of, n.of); else names.push(n); } for (const n of r.functions) for (const [k, c] of Object.entries(n.of)) { kindOf.set(k, c.trim().toLowerCase()); const t = stage.things.find(x => x.k === k); if (t && !by.has(c.trim().toLowerCase())) by.set(c.trim().toLowerCase(), t); } }).catch(e => { failed ??= e; })); } };
+      for (const part of parts) { const f = first; first = false; asking.push(this.think(namesOf(s.title, part, kind, f, f ? { product: this.called(), others: stage.things.filter(t => !part.includes(t) && t.name && t.role !== "window").map(t => masked(t).name) } : {}), 6000, undefined, true).then(async text => { const r = readNames(text); await this.theirs(r.content); r.functions = r.functions.filter(f => !isGone({ data: { gone: this.gone, avoid: this.not } } as never, f)); if (r.about) this.says = r.about; if (r.example) s.example ??= r.example; if (r.what) void this.meant({ what: r.what, goals: r.goals.map(g => ({ ...g, with: g.with.map(w => stage.things.find(t => t.k === w)?.name ?? w) })) }); for (const n of r.functions) { const had = names.find(x => x.name.toLowerCase() === n.name.toLowerCase()); if (had) Object.assign(had.of, n.of); else names.push(n); } for (const n of r.functions) for (const [k, c] of Object.entries(n.of)) { kindOf.set(k, c.trim().toLowerCase()); const t = stage.things.find(x => x.k === k); if (t && !by.has(c.trim().toLowerCase())) by.set(c.trim().toLowerCase(), t); } }).catch(e => { failed ??= e; })); } };
     this.is("tries");
     for (let level = 0; level < this.depth.levels; level++) {
       this.depth.look();
@@ -507,8 +510,8 @@ export class Explorer {
   private async asks(paper: boolean, line: Line<Plan>, open: Fn[], only: boolean, first: boolean) {
     const s = this.session, all = () => this.stage.things, tools = (fs: Fn[]) => fs.filter(f => f.state === "proven").flatMap(f => { const p = this.planOf(f); return p ? [{ name: f.name, steps: p.steps }] : []; }).slice(0, 24);
     const known = async () => (await manual(this.ctx, s.app))?.functions ?? [], over = () => line.closed || this.task.final;
-    const again = async (some: Fn[]) => { const now = await known(); await this.batch(line, goOn(s.title, all(), paper, { tools: tools(now), open: some.map(f => ({ name: f.name, expect: f.sentence, tried: (knownOf(f).tries ?? []).map(t => ({ steps: t.steps, saw: t.why ?? t.saw })), ...(knownOf(f).claim ? { said: knownOf(f).claim!.said } : {}) })), have: [], fresh: 0, areas: [], about: this.about }), some); };
-    if (first) await this.batch(line, question(s.title, all(), paper, 8, this.about));
+    const again = async (some: Fn[]) => { const now = await known(); await this.batch(line, goOn(s.title, all(), paper, { tools: tools(now), open: some.map(f => ({ name: f.name, expect: f.sentence, tried: (knownOf(f).tries ?? []).map(t => ({ steps: t.steps, saw: t.why ?? t.saw })), ...(knownOf(f).claim ? { said: knownOf(f).claim!.said } : {}) })), have: [], fresh: 0, areas: [], about: this.told }), some); };
+    if (first) await this.batch(line, question(s.title, all(), paper, 8, this.told));
     const answered = new Set<string>();
     for (let round = 0; round < 2 && open.length; round++) {
       while (open.length && !over()) { await line.below(4); const some = open.splice(0, 10); await again(some); }
@@ -530,7 +533,7 @@ export class Explorer {
       this.note("group", { controls: use.map(c => c.name) });
       // In small companies side by side: the answer to a long question is waited for as long as it is.
       const parts = Array.from({ length: Math.ceil(use.length / 5) }, (_, i) => use.slice(i * 5, i * 5 + 5));
-      const came = await Promise.allSettled(parts.map(part => this.batch(line, forControls(s.title, all(), paper, part, { tools: tools(now), have: now.map(f => f.name), about: this.about }), [], s.round ? new Set(part.map(c => c.k)) : undefined, now)));
+      const came = await Promise.allSettled(parts.map(part => this.batch(line, forControls(s.title, all(), paper, part, { tools: tools(now), have: now.map(f => f.name), about: this.told }), [], s.round ? new Set(part.map(c => c.k)) : undefined, now)));
       // What the others brought is in the line before the limit ends the asking.
       for (const c of came) if (c.status === "rejected") throw c.reason;
     }
@@ -553,7 +556,7 @@ export class Explorer {
     let turn: Promise<void> = Promise.resolve();
     const put = async (e: Expected) => {
       if (e.odd.length) this.note("odd", { odd: e.odd });
-      const news = <T extends { name: string; area: string }>(l: T[]) => l.filter(p => !names.has(p.name.toLowerCase()) && !had.has(p.name.toLowerCase()) && !isGone({ data: { gone: this.gone } } as never, p));
+      const news = <T extends { name: string; area: string }>(l: T[]) => l.filter(p => !names.has(p.name.toLowerCase()) && !had.has(p.name.toLowerCase()) && !isGone({ data: { gone: this.gone, avoid: this.not } } as never, p));
       for (const p of e.plans) { const k = named(p).find(k => this.stage.things.find(t => t.k === k)?.mine); if (k) p.check = named1(p.check, this.stage.things.find(t => t.k === k)); }
       const plans = news(e.plans).filter(p => (!about || named(p).some(k => about.has(k))) && (!!of(p) || !this.planned.has(p.name.toLowerCase()))).map(p => { const f = of(p); return f ? { ...p, area: f.area, expect: p.expect || f.sentence, ...(f.role && !p.role ? { role: f.role } : {}) } : p; }), bare = news(e.bare);
       if (!plans.length && !bare.length) return;
@@ -590,7 +593,7 @@ export class Explorer {
     this.note("looked up", { of: some.map(f => f.name), found: found.map(f => f.name) });
     if (!found.length || !this.left()) return;
     const line = new Line<Plan>(), now = (await manual(this.ctx, s.app))?.functions ?? [];
-    const asking = this.batch(line, goOn(s.title, this.stage.things, paper, { tools: now.filter(f => f.state === "proven").flatMap(f => { const p = this.planOf(f); return p ? [{ name: f.name, steps: p.steps }] : []; }).slice(0, 24), open: found.map(f => ({ name: f.name, expect: f.sentence, tried: (knownOf(f).tries ?? []).map(t => ({ steps: t.steps, saw: t.why ?? t.saw })), said: knownOf(f).claim!.said })), have: [], fresh: 0, areas: [], about: this.about }), found).finally(() => line.close());
+    const asking = this.batch(line, goOn(s.title, this.stage.things, paper, { tools: now.filter(f => f.state === "proven").flatMap(f => { const p = this.planOf(f); return p ? [{ name: f.name, steps: p.steps }] : []; }).slice(0, 24), open: found.map(f => ({ name: f.name, expect: f.sentence, tried: (knownOf(f).tries ?? []).map(t => ({ steps: t.steps, saw: t.why ?? t.saw })), said: knownOf(f).claim!.said })), have: [], fresh: 0, areas: [], about: this.told }), found).finally(() => line.close());
     await Promise.all([this.work(line), asking]);
   }
   /** The expected list from the pages, with where each stands. It costs one question, once for a version. */

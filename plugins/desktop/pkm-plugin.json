@@ -15,7 +15,7 @@
     "ru": "Управление рабочим столом"
   },
   "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
-  "version": "0.7.0-beta.37",
+  "version": "0.7.0-beta.38",
   "apiVersion": 3,
   "runtime": "node",
   "entry": "dist/index.js",
@@ -4428,17 +4428,17 @@
   "files": {
     "bin/NOTICES.txt": "f8984f78c4a24ff5ee8e85c3879d6b1b8c13dba20be75ba41223137753548ded",
     "bin/win32-x64/pkm-desktop-helper.exe": "e65708166c0f6129cbdb1a7ae637045f3ac020790e962076fde20af502672e94",
-    "dist/index.js": "a9439516547b733f00bae4a38da8f29fc6b1489be0a7d19232e9eee370c7fccf",
+    "dist/index.js": "d683b53e73c61273d4733f6225650f4c86f6b3549cbddc1037add5024f340038",
     "ui/app.js": "e28189986218a866799532f8bbf9b4c443065baf02ddb836ca8e4d8a36bdcd73",
     "ui/dock.js": "b0fb806760484a8a7d48c8b8fd8129d2d20e19ad5ae8589ec2ee13452156c6cd",
     "ui/exams.js": "cb7a4c2522acdd7e3548ad9f067a434dbb5e76187982292de7a4889ba8ac3062",
     "ui/index.html": "c7e71935893470e5e7c7af542339d01970b2f8d4bdafda9519f11c1156ab36ac",
-    "ui/known.js": "f292076476a08eaa3a780f4fc7b0e56d9b56ecdb21818c410f79318a0087e266",
+    "ui/known.js": "5b76dbc9d2798a6e3d4e524787061cb32c82c23f75e038e704d87a14d07eef14",
     "ui/learn.js": "a153dd5c450697e40950fcb290a98465af2cfdc19e7ea0b78438edfd0d5c776b",
     "ui/links.js": "21dd304ce1137cc94bd05369f392fee7da1cb6650de896bffc53d08177227d5b",
     "ui/locales/ar.js": "61aa9e5d90f606616d6e7237f0088dde362ec510947bded7ca8f4e464998a478",
     "ui/locales/de.js": "90459ba9be70cc067d885ff4664ba504ae5ca537b0e8ac53ff8c71f46df373eb",
-    "ui/locales/en.js": "8b8ec9e6b5c1c28336651c5faee5ea41e36e3038e3aa0e6811b071ded7eaa3a9",
+    "ui/locales/en.js": "f235f710720a9e270aa8d6d776c44963fad39e84d27ddee09dae643c0b7a1c9a",
     "ui/locales/es.js": "ca00018f838c9f0944815b153e7d75a4c3ad61f1e4d770013e1c49035a31c5b2",
     "ui/locales/fr.js": "34a3d500c0f7e9e23e0987684ec6876b9d0aee83a9288937c7f6438d9963a1b9",
     "ui/locales/it.js": "0231aa066e36775fa1accf43c49de70c41ed8d508464dab0ef873bddff8922ea",
@@ -4446,7 +4446,7 @@
     "ui/locales/ko.js": "056c4730c08ce8b0e97874013c6b728cbe86aa75838a08a8633759c523edf663",
     "ui/locales/pt-br.js": "2ab9f52055b5d2af66bc5ddbfe3bedfe8f32be742ef01fb8b75a7e521170e72a",
     "ui/locales/ru.js": "5beea1b28e528bf7267a2012d3c26c23dccb4e275bebc5f005f4221747647d66",
-    "ui/locales/zh-hans.js": "d1d5e352538ce86199aed3eb5ecc8a4780262224ee11d72a5fa1a0f08aea3e73",
+    "ui/locales/zh-hans.js": "1621779266e41b21b8be29a4f3b07ac0d6402a5196ba179bcb6d7eec806ae44d",
     "ui/loop.js": "2536c21a9306b92b00437bbbf3e6bd53d955e8da08ec6cb6615028faadc5b32a",
     "ui/pkm-ui/codicon.css": "f87bf74cabda7929e782ce83a90efa66367fbbe4870798028bfd75591ed87f1f",
     "ui/pkm-ui/codicon.ttf": "360527575395ad70f940eff1e43eb7c2ec64f4e69f89dc5861b73420d2a578f0",
@@ -4458,6 +4458,6 @@
     "ui/seen.js": "8066821794cc29aa65418a32d04c771c7caad95169e4db00e605ebdcf8718aae",
     "ui/show.js": "56e004ccc2400e51b564a8340cadfcaeda591c0ea738f848fd1d93c945a0cf95",
     "ui/tip.js": "77acb9b0d2901829ee9073b905d088caaba3513ec5b6264896831a20894cd081",
-    "ui/tree.js": "e138c2068c689432f13e9346668d5d536da229d97f8740e415c58844e2388428"
+    "ui/tree.js": "9dae8cca17f3b2ed917d7398695d77f29ec29cbce3083e4a16b21ce657e65298"
   }
 }

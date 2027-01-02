@@ -27,7 +27,7 @@ import { type MoreSpec, ABOUT, canSay, clean, DO_KINDS, readHandoff, readQuestio
 import { kindOf } from "./safety.js";
 import { Talk } from "./talk.js";
 import { answerWithout } from "./seen.js";
-import { again as repeats, goesOnAt, change as changeRoute, keepRoute, forget as forgetRoute, type Route, type Went as Replayed } from "./route.js";
+import { again as repeats, goesOnAt, change as changeRoute, keepRoute, forget as forgetRoute, paced, takes as msOf, type Route, type Went as Replayed } from "./route.js";
 import { inWords as checksInWords, open as openChecks } from "./checks.js";
 import { canvases } from "./canvas.js";
 import { drawPicture, keepWidths, pictureText, toolsOf, WAYS } from "./picture.js";
@@ -198,6 +198,8 @@ const LESSON_ACT: ToolDefinition = (() => {
   return { ...act, parameters: { ...act.parameters, properties: { ...p, resume: { type: "integer", description: "the number of the recorded step where PKM goes on by itself" }, actions: { ...p.actions, items: { ...item, properties: { ...item.properties, type: { enum: [...item.properties.type.enum, "submit"], description: "submit: press what sends, saves for good or pays" },
     fixed: { type: "boolean", description: "this value is the same for every row, though it is in the table" }, shows: { type: "array", items: { type: "object", properties: { label: S, name: S, after: S, is: S } }, description: "submit: each line that must be right; name: a field, after: words before the value" } } } } } } };
 })();
+/** Offered once to a way that is gone often (route.ts). */
+const SHORTER = (t: ToolDefinition): ToolDefinition => ({ ...t, parameters: { ...t.parameters, properties: { ...props(t), shorter: { type: "string", description: "a clearly shorter way to this same goal, in one sentence; only when sure" } } } as ToolDefinition["parameters"] });
 const DONE_ROW: ToolDefinition = { name: "done", description: "This row is finished, or cannot be done.", parameters: { type: "object", properties: { status: props(TOOLS.find(t => t.name === "done")!).status, summary: S, proof: { type: "string", description: "after a submit: the words of the page that say it worked, as they stand there" } }, required: ["status", "summary"] } };
 
 /** Why the next look comes with a picture; null: the elements are enough. */
@@ -560,6 +562,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             return "next";
           }
           if (args.status === "done") await writeDown(found).catch(error => ctx.log.warn(`the manual: ${(error as Error).message}`));
+          if (route && !unfinished && whole && args.status === "done" && asksShorter(route)) { route.asked = true; const idea = clean(args.shorter, 300); if (idea.length > 8) route.idea = idea; await changeRoute(ctx, route).catch(() => undefined); }
           // All of it was done as before, and it is not what he wanted.
           if (route && !unfinished && args.status === "failed") await forgetRoute(ctx, route).catch(() => undefined);
           if (args.status === "check") { await task.end("failed", "not sure whether it worked; please check", String(args.summary ?? "")); return "ended"; }
@@ -604,7 +607,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       task.trace?.saw(nodes, f.foreground.title);
       return { nodes, title: f.foreground.title, window: (await task.link.request<{ window: number[] } | null>("front", {}, 5000).catch(() => null))?.window ?? [] };
     };
-    const act = (actions: Array<Record<string, unknown> & { type: string }>, intent: string) => task.act(actions as never, intent, undefined, undefined, true);
+    const act = (actions: Array<Record<string, unknown> & { type: string }>, intent: string) => task.act(actions as never, intent, undefined, undefined, true, { repeat: true });
     if (!from) {
       if (!r.steps[0]?.do.some(d => d.type === "open")) {
         await look(); await task.program?.(r.app);
@@ -613,19 +616,22 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       }
       if (task.final) return "";
     }
-    const went = await task.timed("act", repeats(r, { get final() { return task.final; }, look, act, note: (what, more) => ctx.log.info(`the known way: ${what} ${JSON.stringify(more ?? {})}`) }, from));
+    const began = Date.now(), went = await task.timed("act", repeats(r, { get final() { return task.final; }, look, act, note: (what, more) => ctx.log.info(`the known way: ${what} ${JSON.stringify(more ?? {})}`) }, from));
     unfinished = went.why ? went : null;
     whole = !went.why && !bridged;
+    if (!from) paced(r, !went.why, Date.now() - began);
     if (!from || !went.why) { if (!from) r.went.of++; if (!went.why) r.went.ok++; await changeRoute(ctx, r).catch(() => undefined); }
     const list = (a: number, b: number) => went.steps.slice(a, b).map((s, i) => `${a + i + 1}. ${s}`).join("\n") || "(none)";
-    return !went.why ? `PKM has just repeated by itself ${bridged ? "the rest of the" : `all ${went.of}`} steps that reached this very goal the last time:\n${list(0, went.of)}\nThey were the right ones then. Look at the picture and the elements: count what can be counted. When the goal is reached, call done and say what you see there. Only if something is plainly missing or wrong, put that right first.`
+    return !went.why ? `PKM has just repeated by itself ${bridged ? "the rest of the" : `all ${went.of}`} steps that reached this very goal the last time:\n${list(0, went.of)}\nThey were the right ones then. Look at the picture and the elements: count what can be counted. When the goal is reached, call done and say what you see there. Only if something is plainly missing or wrong, put that right first.${asksShorter(r) ? ` One more thing, as this is done often: if you are sure of a clearly shorter way to the same goal in this program (a shortcut, a path typed in, one command for several steps), say it in done.shorter; else leave that out.` : ""}`
       : `This very goal was reached once before in ${went.of} steps. PKM has just repeated the first ${went.done} of them by itself:\n${list(0, went.done)}\nThen it ended: ${went.why}. Still to do, as it went the last time:\n${list(went.done, went.of)}\nDo step ${went.done + 1} now from what you see, with the same values; do not begin again. PKM then does as many of the rest by itself as it can; what it leaves, you do. Call done only when the whole goal is reached.`;
   };
+  /** Only once, when it is used really often, and never where a step is one he reviews. */
+  const asksShorter = (r: Route) => !r.asked && !r.care && r.went.ok >= 3 && !r.values && (msOf(r) ?? 0) > 2000;
   /** It worked: the way is kept for the next time. One that was repeated as a whole is known already. */
   const routed = async () => {
     if (whole || task.record.job || task.web) return;
     const app = [...task.record.steps].reverse().find(s => s.app)?.app ?? program;
-    if (app && !BROWSERS.test(app)) await keepRoute(ctx, task.trace!, { goal: task.kept?.template ?? task.record.goal, ...(task.kept ? { values: task.kept.values } : {}), app: app.toLowerCase(), ms: Date.now() - task.record.createdAt, nano: task.record.usage.copilotNanoAiu ?? 0 });
+    if (app && !BROWSERS.test(app)) await keepRoute(ctx, task.trace!, { goal: task.kept?.template ?? task.record.goal, ...(task.kept ? { values: task.kept.values } : {}), app: app.toLowerCase(), ms: Date.now() - task.record.createdAt, nano: task.record.usage.copilotNanoAiu ?? 0, care: task.record.steps.some(s => !!s.review) });
   };
   try {
     await task.toItsApp().catch(error => ctx.log.warn(`bringing the task's program to the front: ${(error as Error).message}`));
@@ -634,9 +640,16 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
     if (!first) return;
     talk = first;
     if (route && !lesson && !task.web) {
-      const went = await goesAgain(route);
-      if (task.final) return;
-      told.push(went); want = { why: "review", glance: WINDOW };
+      if (route.idea) {
+        // Once, and measured: it is kept beside the known way, and the faster one is gone from then on.
+        const idea = route.idea, { steps } = route;
+        delete route.idea; await changeRoute(ctx, route).catch(() => undefined);
+        told.push(`This goal was reached before like this:\n${route.need.map((n, i) => `${i + 1}. ${steps[n - 1]?.intent ?? ""}`).join("\n")}\nThis time try a shorter way: ${idea}\nIf that does not work in a few steps, go the way above.`);
+      } else {
+        const went = await goesAgain(route);
+        if (task.final) return;
+        told.push(went); want = { why: "review", glance: WINDOW };
+      }
     }
     for (let turn = 0; !task.final; turn++) {
       // Wait while it is not ours to act. The user may have changed anything meanwhile.
@@ -764,7 +777,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       if (newly) { offers.add(w.app); told.push("This program tells no names and is new to PKM: call survey first, unless one click is all you need."); }
       const own = tree.readable && !strange && !guide?.buttons.some(b => b.look) ? tools : withSeen(tools);
       const open = openChecks(task.record.checks).length > 0, extras = [...(open ? [CHECK_TOOL] : []), ...(!w.refused && !frame.elsewhere && !frame.unread && await canvas(w.app, w.title) ? [DRAW_TOOL] : []), ...(/\.(png|jpe?g)\b/i.test(`${task.record.goal} ${task.record.context ?? ""}`) ? [PICTURE_TOOL] : []), ...(manual?.more ? [MANUAL_TOOL] : [])];
-      const raw = [...(strange ? [...own, SURVEY_TOOL] : ids && /name_buttons/.test(ids.text) ? [...own, NAME_TOOL] : own), ...extras], offered = toolsFor(lesson || task.record.job ? raw : withAfter(raw, open), task.record.ways?.only);
+      const raw = [...(strange ? [...own, SURVEY_TOOL] : ids && /name_buttons/.test(ids.text) ? [...own, NAME_TOOL] : own), ...extras], offered = toolsFor(lesson || task.record.job ? raw : withAfter(raw, open), task.record.ways?.only).map(t => t.name === "done" && route && whole && asksShorter(route) ? SHORTER(t) : t);
       const messages = talk.look({
         window: `${w.app || "unknown"}${w.refused ? "" : ` — “${clean(w.title, 160)}”`}${w.refused ? `. ${w.refused}: PKM does nothing in this window and does not read it. Open or focus the app you need` : frame.elsewhere ? `, on screen ${frame.elsewhere}, where you do not work: you do not see it; if you need it, focus_app brings it to your screen` : frame.unread ? ". PKM did not read what is in it: it is not yet a window of this task. If it is the one you need, focus_app it (or ask for a picture); else open or focus the right one" : ""}`,
         app: w.app, screens: screensText(frame), full: () => tree.full(), since: before => tree.since(before), lines: [...lines],

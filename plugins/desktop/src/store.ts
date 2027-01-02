@@ -218,7 +218,11 @@ export const setData = (ctx: PluginContext, app: string, data: Record<string, un
 /** What he took out by hand: it is not learned again until he puts it back. With `area`: all that stands there, also what would come. */
 export interface Gone { id: string; name: string; zh?: string; area?: string; at: number; functions: Fn[] }
 export const goneOf = (m: Manual | null): Gone[] => Array.isArray(m?.data.gone) ? m!.data.gone as Gone[] : [];
-export const isGone = (m: Manual | null, f: { name: string; area: string }): boolean => { const area = idOf(f.area) || "other", name = f.name.trim().toLowerCase(); return goneOf(m).some(g => g.area ? g.area === area : g.functions.some(x => x.name.trim().toLowerCase() === name)); };
+/** What he said beforehand is not to be learned here, in his words: "printing, my macros". */
+export const avoids = (m: Manual | null): string[] => String(m?.data.avoid ?? "").split(/[,，、;；\n]+/).map(t => t.trim().toLowerCase()).filter(t => t.length > 1 || /[^\x20-\x7e]/.test(t));
+/** Whether it speaks of one of them. A Latin word counts as a whole, with or without an s or ing at its end. */
+export const avoided = (terms: string[], ...texts: Array<string | undefined>): boolean => terms.some(t => texts.some(x => x && (/^[\x20-\x7e]+$/.test(t) ? new RegExp(`(?<![a-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/(?<=[a-z]{3})(?:ing|s)$/, "")}(?:s|es|ing)?(?![a-z0-9])`, "i").test(x) : x.toLowerCase().includes(t))));
+export const isGone = (m: Manual | null, f: { name: string; area: string; zh?: string; labels?: string[] }): boolean => { const area = idOf(f.area) || "other", name = f.name.trim().toLowerCase(); return avoided(avoids(m), f.name, f.area, f.zh, ...f.labels ?? []) || goneOf(m).some(g => g.area ? g.area === area : g.functions.some(x => x.name.trim().toLowerCase() === name)); };
 export async function takeOut(ctx: PluginContext, app: string, at: { fn?: string; area?: string }): Promise<void> {
   const files: string[] = [];
   const m = await change(ctx, app, m => {
@@ -230,6 +234,12 @@ export async function takeOut(ctx: PluginContext, app: string, at: { fn?: string
     m.data = { ...m.data, gone: [...goneOf(m).filter(g => !before.includes(g) && g.id !== (area ? `#${area}` : one?.id)), { id: area ? `#${area}` : one.id, name: area ? at.area! : one.name, ...(!area && one.labels[0] ? { zh: one.labels[0] } : {}), ...(area ? { area } : {}), at: Date.now(), functions: [...before.flatMap(g => g.functions), ...out] }] };
   });
   await Promise.all(files.map(id => rm(path.join(folder(ctx, m.app), `${id}.md`), { force: true })));
+}
+/** He says beforehand what is not to be learned in this program; what is known of it already goes the same way, and can be put back. */
+export async function avoid(ctx: PluginContext, app: string, text: string): Promise<number> {
+  const said = clean(text, 500), m = await change(ctx, app, m => { m.data = { ...m.data, avoid: said || undefined }; }), terms = avoids(m), out = m.functions.filter(f => avoided(terms, f.name, f.area, ...f.labels));
+  for (const f of out) await takeOut(ctx, app, { fn: f.id });
+  return out.length;
 }
 export const putBack = (ctx: PluginContext, app: string, id: string): Promise<Manual> => change(ctx, app, m => {
   const g = goneOf(m).find(x => x.id === id);

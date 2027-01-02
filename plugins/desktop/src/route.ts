@@ -11,6 +11,7 @@ import type { PluginContext } from "@pkm/sdk";
 import type { UiTree } from "@pkm/sdk/contracts/computer-v2";
 import { clean } from "./request.js";
 import { idOf } from "./store.js";
+import { take } from "./trying.js";
 
 
 type Node = UiTree["nodes"][number] & { automationId?: string };
@@ -18,7 +19,8 @@ type Raw = Record<string, unknown> & { type: string };
 export interface Sign { role: string; name: string; id?: string; /** Which one of several that are called so. */ nth?: number; /** How many there were, for one without a name. */ of?: number }
 export interface Did extends Raw { on?: Sign; /** Parts of the window from its upper left corner; for a drag all its points. */ at?: number[][]; /** Width and height of that window. */ of?: number[]; /** The typed text comes from a value of the task: so many times this one, or that text itself. */ by?: { of: string; times?: number } }
 export interface RouteStep { intent: string; do: Did[]; /** What was there afterwards and not before, and what went away. */ came: Sign[]; went: Sign[]; title?: string; ms: number; /** The screen before and after it, as one word each. */ was?: string; is?: string; /** The helper called it not right, and it was all the same. */ odd?: true }
-export interface Route { id: string; goal: string; key: string; at: number; app: string; steps: RouteStep[]; /** The steps that are repeated, by their number. */ need: number[]; ms: number; nano: number; went: { ok: number; of: number }; /** What it was done with, by name; `goal` then has {name} where a value stands. */ values?: Values }
+export interface Route { id: string; goal: string; key: string; at: number; app: string; steps: RouteStep[]; /** The steps that are repeated, by their number. */ need: number[]; ms: number; nano: number; went: { ok: number; of: number }; /** How long the last repeats took without the model, the first of all first. */ times?: number[]; /** Waited after a press, and what turned out to be too short. */ calm?: number; floor?: number;
+  /** A step of it was reviewed: nothing else is tried for it. */ care?: true; /** A model was asked once for a shorter way, and what it said; tried the next time. */ asked?: true; idea?: string; /** What it was done with, by name; `goal` then has {name} where a value stands. */ values?: Values }
 
 export type Values = Record<string, string | number>;
 export const keyOf = (goal: string) => goal.normalize("NFKC").toLowerCase().replace(/[\s\p{P}]+/gu, " ").trim().slice(0, 2000);
@@ -78,6 +80,9 @@ export class Trace {
 const MOST = 100, turns = new WeakMap<PluginContext["store"], Promise<unknown>>();
 const file = (ctx: PluginContext) => path.join(ctx.dataDir, "ways.json");
 const all = async (ctx: PluginContext): Promise<Route[]> => { try { const v = JSON.parse(await readFile(file(ctx), "utf8")); return Array.isArray(v) ? v : []; } catch { return []; } };
+/** What he does not want to be repeated by itself: by its words, in a file of its own. */
+const never = (ctx: PluginContext) => path.join(ctx.dataDir, "ways-never.json");
+const nevers = async (ctx: PluginContext): Promise<string[]> => { try { const v = JSON.parse(await readFile(never(ctx), "utf8")); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
 /** One writer after the other. */
 async function put(ctx: PluginContext, f: (was: Route[]) => Route[]): Promise<void> {
   const turn = (turns.get(ctx.store) ?? Promise.resolve()).then(async () => { await mkdir(ctx.dataDir, { recursive: true }); await writeFile(`${file(ctx)}.new`, JSON.stringify(f(await all(ctx)).slice(0, MOST)), { mode: 0o600 }); await rename(`${file(ctx)}.new`, file(ctx)); });
@@ -115,14 +120,53 @@ export function withValues(w: Route, values: Values = {}): Route | null {
   };
   return { ...w, values, steps: w.steps.map(s => ({ ...s, ...(s.title ? { title: named(s.title) } : {}), came: s.came.map(sign), went: s.went.map(sign), do: s.do.map(d => ({ ...d, ...(d.on ? { on: sign(d.on) } : {}), ...(d.by ? { text: typed(String(d.text), d.by) } : {}) })) })) };
 }
-export async function keepRoute(ctx: PluginContext, t: Trace, about: { goal: string; app: string; ms: number; nano: number; values?: Values }): Promise<Route | null> {
-  if (t.spoiled || t.steps.length < 3 || !idOf(about.app)) return null;
+export async function keepRoute(ctx: PluginContext, t: Trace, about: { goal: string; app: string; ms: number; nano: number; values?: Values; care?: boolean }): Promise<Route | null> {
+  // What is done in a step or two is no way worth keeping, unless it is another one for something that is known.
+  if (t.spoiled || !t.steps.length || !idOf(about.app) || t.steps.length < 3 && !(await all(ctx)).some(w => w.key === keyOf(about.goal))) return null;
   const { values } = about, steps = t.steps.slice(0, 200).map(s => !values ? s : { ...s, do: s.do.map(d => { const by = typeof d.text === "string" && comesFrom(d.text, values); return by ? { ...d, by } : d; }) });
   const way: Route = { id: randomUUID().slice(0, 8), goal: clean(about.goal, 2000), key: keyOf(about.goal), at: Date.now(), app: about.app, steps, ms: about.ms, nano: about.nano, went: { ok: 0, of: 0 }, need: straight(steps), ...(values ? { values } : {}) };
-  await put(ctx, was => [way, ...was.filter(w => w.key !== way.key)]);
+  if (about.care) way.care = true;
+  if ((await nevers(ctx)).includes(way.key)) return null;
+  // A few ways for the same are kept, as only going them tells which is faster. The same one again keeps what is known of it.
+  await put(ctx, was => { const same = was.find(w => w.key === way.key && signature(w) === signature(way)), others = was.filter(w => w.key === way.key && w !== same).sort((a, b) => rate(b) - rate(a)).slice(0, WAYS - 1);
+    if (same) { way.went = same.went; if (same.times) way.times = same.times; for (const k of ["calm", "floor", "asked"] as const) if (same[k] !== undefined) (way as unknown as Record<string, unknown>)[k] = same[k]; }
+    else if (others.length) way.asked = true;
+    return [way, ...others, ...was.filter(w => w.key !== way.key)]; });
   return way;
 }
-export const routeOf = async (ctx: PluginContext, goal: string, values?: Values): Promise<Route | null> => { const key = keyOf(goal), w = (await all(ctx)).find(w => w.key === key); return w ? withValues(w, values) : null; };
+const WAYS = 3;
+/** What is pressed and typed, not how long it took. */
+const signature = (w: Route) => JSON.stringify(needed(w).map(s => s.do.map(({ on, at, of: _of, by, ...d }) => [d, on ? [on.role, on.name || on.id] : at, by ?? null])));
+const rate = (w: Route) => (w.went.ok + 1) / (w.went.of + 2);
+const mean = (l: number[]) => l.reduce((a, b) => a + b, 0) / l.length;
+/** How long it takes now. */
+export const takes = (w: Route): number | undefined => w.times?.length ? mean(w.times.slice(-3)) : undefined;
+/** Of several ways the one that is likely best: right first, then fast. One that was never repeated gets its turn. */
+export async function routeOf(ctx: PluginContext, goal: string, values?: Values, random?: () => number): Promise<Route | null> {
+  const key = keyOf(goal), some = (await all(ctx)).filter(w => w.key === key).flatMap(w => withValues(w, values) ?? []);
+  if (some.length < 2) return some[0] ?? null;
+  const got = take(some.map(w => { const ms = takes(w); return { id: w.id, believed: { good: 2, bad: 0 }, tried: { good: w.went.ok, bad: w.went.of - w.went.ok, ...(ms ? { ms } : {}) } }; }), { perSecond: .05, ...(random ? { random } : {}) });
+  return some.find(w => w.id === got?.id) ?? some[0];
+}
+const CALM = 200, LEAST = 20;
+/** After a repeat: it went well, so a little less is waited the next time; it did not, so never again as little as now. */
+export function paced(w: Route, ok: boolean, ms: number): void {
+  const now = w.calm ?? CALM;
+  if (ok) { w.times = [...(w.times ?? []).slice(0, 1), ...(w.times ?? []).slice(1).slice(-8), Math.round(ms)]; w.calm = Math.max(w.floor ?? LEAST, Math.round(now * .6)); }
+  else if (now < CALM) { w.floor = Math.min(CALM, Math.round(now * 1.7)); w.calm = CALM; }
+}
+/** For his page: what is repeated by itself. */
+export const routes = async (ctx: PluginContext): Promise<Array<{ id: string; app: string; goal: string; steps: string[]; ok: number; of: number; first?: number; now?: number; ways: number }>> => {
+  const every = await all(ctx);
+  return every.filter((w, i) => every.findIndex(x => x.key === w.key) === i).map(w => { const same = every.filter(x => x.key === w.key), best = same.reduce((a, b) => (takes(b) ?? Infinity) < (takes(a) ?? Infinity) ? b : a), first = Math.max(...same.flatMap(x => x.times?.[0] ?? [])); return { id: w.id, app: idOf(w.app), goal: w.goal, steps: needed(best).map(s => s.intent), ok: same.reduce((n, x) => n + x.went.ok, 0), of: same.reduce((n, x) => n + x.went.of, 0), ways: same.length, ...(takes(best) ? { first, now: takes(best)! } : {}) }; });
+};
+/** He takes it away; `never`: and it is not learned again. */
+export async function removeRoute(ctx: PluginContext, id: string, forGood: boolean): Promise<void> {
+  const w = (await all(ctx)).find(x => x.id === id);
+  if (!w) return;
+  await put(ctx, was => was.filter(x => x.key !== w.key));
+  if (forGood) await writeFile(never(ctx), JSON.stringify([...new Set([...await nevers(ctx), w.key])].slice(-500)), { mode: 0o600 });
+}
 /** It went as before and was not right this time: nobody goes that way again. */
 export const forget = (ctx: PluginContext, w: Route) => put(ctx, was => was.filter(x => x.id !== w.id));
 /** What came of it was looked at and is not right: the way is forgotten by its words. */
@@ -176,17 +220,21 @@ export async function again(w: Route, h: Hands, from = 0): Promise<Went> {
   // Its traces are there already: a start page that does not come any more, a panel that is open.
   const isDone = (now: { nodes: readonly Node[] }, s: RouteStep) => { const n = s.came.filter(c => now.nodes.some(x => x.role === c.role && flat(x.name) === c.name)).length; return s.came.length ? n >= Math.ceil(s.came.length * .75) : s.went.length > 0 && !s.went.some(c => now.nodes.some(x => x.role === c.role && flat(x.name) === c.name)); };
   const stop = (why: string): Went => { h.note("way ended", { at: out.done + 1, of: out.of, why }); return { ...out, why, nodes: last }; };
-  let last: readonly Node[] = [];
+  let last: readonly Node[] = [], carry: Awaited<ReturnType<Hands["look"]>> | null = null;
+  /** At first often, later less: most things are there at once. */
+  const beat = (n: number) => pause([40, 60, 90, 130][n] ?? 200), calmly = w.calm ?? CALM;
   const seen = async () => { const v = await h.look(); last = v.nodes; return v; };
   for (let i = from; i < all.length; i++) {
     const s = all[i];
     const began = Date.now(), first = s.do.find(d => d.on && !d.at)?.on;
-    let now = await seen();
+    // What was seen at the end of the step before is how this one begins.
+    let now = carry ?? await seen(), beats = 0;
+    carry = null;
     if (h.final) return stop("the task is over");
     if (first) for (const end = Date.now() + 8000; !find(now.nodes, first) && Date.now() < end; now = await seen()) {
       // It is not asked this time, or it is done already: then the next one can begin.
       if (Date.now() > end - 6500 && isDone(now, s)) break;
-      await pause(200);
+      await beat(beats++);
     }
     if (first && !find(now.nodes, first)) {
       if (isDone(now, s)) { out.done++; h.note("way step", { n: i + 1, left: "not there this time" }); continue; }
@@ -210,7 +258,7 @@ export async function again(w: Route, h: Hands, from = 0): Promise<Went> {
         } else part.push({ ...d, type: d.type });
       }
       // A program is busy for a moment after a button; what comes at once is lost in it.
-      const calm = part.flatMap((a, i): Raw[] => i < part.length - 1 && a.type === "click" ? [a, { type: "wait", ms: 200 }] : [a]);
+      const calm = part.flatMap((a, i): Raw[] => i < part.length - 1 && a.type === "click" ? [a, { type: "wait", ms: calmly }] : [a]);
       let r: { status: string; reason?: string } = { status: "completed" };
       for (let at = 0; at < calm.length && r.status === "completed"; at += 18) r = await h.act(calm.slice(at, at + 18), s.intent);
       if (r.status !== "completed" && !(s.odd && r.status === "failed")) return stop(clean(r.reason ?? r.status, 200));
@@ -223,11 +271,12 @@ export async function again(w: Route, h: Hands, from = 0): Promise<Went> {
     // One of the next ones may be done with it: a list that closed at once instead of staying open.
     // Only by something that was not there before this step: a dialog opens more than once.
     const later = () => { for (let j = Math.min(all.length, i + 3) - 1; j > i; j--) if (all[j].came.some(c => !here(before, c)) && isDone(v, all[j])) return j; return 0; };
-    let jump = 0;
-    for (const end = Date.now() + Math.min(20_000, Math.max(3000, s.ms * 2)); !is(v) && !(jump = later()) && Date.now() < end; v = await seen()) await pause(200);
+    let jump = 0, looks = 0;
+    for (const end = Date.now() + Math.min(20_000, Math.max(3000, s.ms * 2)); !is(v) && !(jump = later()) && Date.now() < end; v = await seen()) await beat(looks++);
     if (!is(v) && jump) { h.note("way step", { n: i + 1, with: jump + 1 }); out.done = i = jump; out.done++; continue; }
     h.note("way step", { n: i + 1, ms: Date.now() - began, ...(is(v) ? {} : { missed: came.filter(c => !here(v, c)).map(c => c.name) }) });
     if (!is(v)) return { ...stop(`after “${s.intent}” this did not come: ${(came.length ? came.filter(c => !here(v, c)) : s.went).map(c => c.name).slice(0, 4).join(", ")}`), seen: things.every(c => here(v, c)) };
+    carry = v;
     out.done++;
   }
   return out;

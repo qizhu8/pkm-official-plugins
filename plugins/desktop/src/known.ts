@@ -18,7 +18,7 @@ export interface Known {
   cautions: Caution[]; /** In it and under it. */ warns: number; does: Way[]; autos: number;
   /** Buttons that were seen and belong to no function yet. */ also?: string[]; /** How many buttons are known of the whole program. */ seen?: number;
   /** Not to be learned by exploring: he does it himself (a password), it reaches outside of the program, or two ways did not do it. */ apart?: Apart;
-  /** He took it out: it is not learned until he puts it back. */ gone?: true;
+  /** He took it out: it is not learned until he puts it back. */ gone?: true; /** A task that is repeated by itself. */ route?: string; took?: { times: number; ways: number; first?: number; now?: number };
   absent?: true; again?: true; sentence?: string; /** Of a program: what people have it for, in one line. */ purpose?: string; steps?: string[]; /** Its text is asked for when he opens it (`manuals.page`). */ page?: string; by?: Fn["by"];
   /** Its small tasks (exams.ts): on the program for its main window, else on the area whose functions the task used. */ exams?: Array<Pick<Done, "page" | "task" | "state" | "want" | "got">>;
   run?: { state: Item["state"]; is: "added" | "changed" | "tried" | "next"; say?: Say; tech?: string; saw?: string };
@@ -71,6 +71,9 @@ export function apartOf(f: Fn): Apart | null {
   if (f.state === "proven" || f.state === "absent") return null;
   return x.apart ?? (x.kind === "yours" ? { is: "you" } : x.kind === "outside" || k?.refused ? { is: "outside" } : f.by === "pkm" && f.state === "partly" && new Set(k?.tries?.map(t => t.steps)).size >= 2 ? { is: "noway", ...(f.why ? { why: f.why } : {}) } : null);
 }
+/** What is repeated by itself in a program, with how long it took and takes. */
+export const routesNode = (key: string, all: Array<{ id: string; goal: string; steps: string[]; ok: number; first?: number; now?: number; ways: number }>): Known | null => all.length ? { id: `${key}/#routes`, kind: "area", name: "Repeated by itself", cautions: [], warns: 0, does: [], autos: 0,
+  children: all.map(r => ({ id: `${key}/route:${r.id}`, kind: "fn", name: r.goal.length > 90 ? `${r.goal.slice(0, 89)}…` : r.goal, route: r.id, cautions: [], warns: 0, does: [], autos: 0, children: [], steps: r.steps, sentence: r.goal, took: { times: r.ok, ways: r.ways, ...(r.first ? { first: r.first, now: r.now } : {}) } })) } : null;
 export function knownTree(key: string, name: string, m: Manual | null, told: Told | null, run?: Session | null, lang = "en"): Known {
   const node = (id: string, kind: Known["kind"], n: string, more: Partial<Known> = {}): Known => ({ id, kind, name: n, cautions: [], warns: 0, does: [], autos: 0, children: [], ...more });
   const root = node(key, "app", name, { cautions: [...(m?.cautions ?? []).filter(c => !c.area), ...(told?.cautions ?? []).filter(c => !m?.cautions.some(x => x.text === c.text))], ...(purposeOf(m?.data) ? { purpose: purposeSaid(purposeOf(m?.data)!, lang) } : {}), ...(m?.about || told?.about ? { sentence: m?.about || told?.about } : {}) });
@@ -110,7 +113,7 @@ export function knownTree(key: string, name: string, m: Manual | null, told: Tol
     }
     if (box.children.length) apart = box;
   }
-  const out = node(`${key}/#gone`, "area", "Not to be learned", { children: goneOf(m).map(g => node(`${key}/gone:${g.id}`, "fn", g.name, { ...(g.zh ? { zh: g.zh } : {}), gone: true })) });
+  const out = node(`${key}/#gone`, "area", "Not to be learned", { children: [...(m?.data.avoid ? [node(`${key}/gone:avoid`, "fn", String(m.data.avoid), { gone: true })] : []), ...goneOf(m).map(g => node(`${key}/gone:${g.id}`, "fn", g.name, { ...(g.zh ? { zh: g.zh } : {}), gone: true }))] });
   if (m) {
     const used = new Set(fns.flatMap(f => ((f.machine as Machine | undefined)?.elements ?? []).map(e => low(e.name ?? "")))), all = groups(m), loose = node(`${key}/#seen`, "area", "Buttons found");
     root.seen = all.reduce((sum, g) => sum + g.names.length, 0);
