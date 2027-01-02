@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 117,
+  "sequence": 118,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -960,6 +960,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.40",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "ff69e032cbd21ac53b3a2b6f963ff8ca48b2799090f86b6310dc5c9e16a911ff",
+            "size": 2858242,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.40.tgz"
+          },
+          "manifestSha256": "8a01cb3b1c98592edfa2737a9cef3db7630cfe70cecf87f616c5eefe4754b297",
+          "changelog": "- **A task nobody did before is no reason to give up.** Where PKM's own way ends (a picture that did not become like it, a text with a wrong format, a stroke a sketch lacks, an error on the way), a model now goes on, and is told what was tried and why it\n  was not enough; before, the task just failed. And when the model says that it cannot, or goes round in circles, it first has to step back: what was tried is put together, and another way has to be thought of and tried, twice at most.\n- **Exact places** are given in the program's own coordinates (pixels of a picture, mm of a drawing). PKM moves the pointer, reads what the program says for it, presses only when that is the wanted place, and reads it again afterwards.\n  Zoom, scrolling and another screen are noticed each time. Lines at exact places are straight. Axes of a graph and breadths of lines that were measured earlier are only a guess now, too.\n- **The end is checked where it counts**: a file your words name has to be there, as Windows says. Explorer hides endings, and \"found.txt\" had become \"found.txt.txt\" while the task said it was done.\n- A new page in Notepad, which takes its first words as its name, is no longer taken for a file of yours. An entry of a file list can be clicked on any of its columns.",
+          "publishedAt": "2027-01-02T08:22:46.012Z"
+        },
         {
           "version": "0.7.0-beta.39",
           "channel": "prerelease",
@@ -2860,6 +2878,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.39",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.40"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.40"
+        },
+        {
           "version": "1.1.0-beta.38",
           "channel": "prerelease",
           "plugins": {
@@ -3452,5 +3478,5 @@
       ]
     }
   ],
-  "generatedAt": "2027-01-02T06:41:16.678Z"
+  "generatedAt": "2027-01-02T08:22:46.012Z"
 }
