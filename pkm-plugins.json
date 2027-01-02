@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 116,
+  "sequence": 117,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -960,6 +960,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.39",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "8eea68a46507a71739f7eaa07835498b0b5a94a8e862ec1521cfc28d6204c27b",
+            "size": 2848550,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.39.tgz"
+          },
+          "manifestSha256": "fd1412df50a20af2d8daacdb173dd95d39b31e6599c3e778a73d083527a218d2",
+          "changelog": "- **Before it draws, PKM tries its pens.** How broad a pen draws was measured once and then believed for good. At another zoom, on another screen or in another window the same place of the slider draws broader or thinner: large round\n  blots, and no picture. Now three strokes are tried each time and taken back (the finest, a middle one, the broadest); where one is not as broad as written down, they are measured anew and the user manual is corrected.\n- **The colours it mixed are used.** When mixing took longer than its time, the palette was read while the dialog was closing, nothing was seen, and all mixed colours were dropped for the nearest plain ones. And with more time more colours\n  are mixed: up to a minute of three, before it was 20 seconds whatever you gave. That time is part of what you gave, and no longer comes on top.\n- **Much more is drawn in the same time.** Waiting for a look at the paper was taken for slow drawing, so that it drew less and less at a time, in the end five strokes a second. And as changing colour or breadth takes half a second in\n  Paint, it now changes only where that is worth it. The Statue of Liberty in real Paint in three minutes, with breadths that were written down wrong: 91 % like the picture, of 95 % that its colours allow.",
+          "publishedAt": "2027-01-02T06:41:16.678Z"
+        },
         {
           "version": "0.7.0-beta.38",
           "channel": "prerelease",
@@ -2842,6 +2860,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.38",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.39"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.39"
+        },
+        {
           "version": "1.1.0-beta.37",
           "channel": "prerelease",
           "plugins": {
@@ -3426,5 +3452,5 @@
       ]
     }
   ],
-  "generatedAt": "2027-01-02T03:54:03.352Z"
+  "generatedAt": "2027-01-02T06:41:16.678Z"
 }
