@@ -43,7 +43,8 @@ import { forRow, rowKey } from "./routine.js";
 import { runRows, stepWords } from "./rows.js";
 import type { Way } from "./lesson.js";
 import { HandsTest } from "./hands.js";
-import { DRAWS, draws, exe, meant as manualMeant, named, opened, ordinary } from "./auto.js";
+import { fitting } from "./his.js";
+import { DRAWS, draws, exe, meant as manualMeant, named, opened, ordinary, usable } from "./auto.js";
 import type { Other } from "./split.js";
 import { Loop } from "./loop.js";
 import { attempts, oneRow, dropRuns, fromTask, keepRun as keepLearned, putBack as putAttemptBack, sessions as learnRuns, undoable } from "./attempts.js";
@@ -84,7 +85,7 @@ export { fetchPicture, findPictures, given, waysToGive, wikis } from "./give.js"
 export * as known from "./known.js";
 export * as calibrate from "./calibrate.js";
 export * as curve from "./curve.js";
-export { filesMeant } from "./wanted.js";
+export { filesKept, filesMeant } from "./wanted.js";
 export { attempts, fromTask, oneRow } from "./attempts.js";
 export { copyOfTask, results, Starts } from "./results.js";
 export { linkOf, readLink } from "./links.js";
@@ -504,7 +505,16 @@ export function createPlugin(options: Options = {}) {
         if (!his && !route || knew && !route) loop = await meansIt();
         if (loop && await works(loop)) return;
         if (ordinary(task.record) && !loop?.didParts) task.trace = new Trace();
-        await runTask(ctx, task, choice, lang, await wayOf(goal.job), loop ? undefined : async name => await opened(ctx, task.record, name) && await works(byManual(name, true)), route);
+        await runTask(ctx, task, choice, lang, await wayOf(goal.job), loop ? undefined : async name => await opened(ctx, task.record, name) && await works(byManual(name, true)), route, !ordinary(task.record) ? null : async () => {
+          // What a stage can be done with beside the hand. Where the manual was used already for all of it, it is not taken twice.
+          const [found, books] = await Promise.all([fitting(ctx, goal.goal), loop ? [] : learnedManuals(ctx).catch(() => [])]);
+          return { his: found, manuals: books.filter(usable).slice(0, 8).map(m => ({ app: exe(m), name: m.name })), manual: async (app, what) => {
+            const by = new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal: what, limits: { nano: Math.min(s.maxCredits, goal.most?.credits ?? Infinity) * 1e9 - (task.record.usage.copilotNanoAiu ?? 0), minutes: s.workMinutes }, auto: { here: false, inner: true }, exam: true }, lang);
+            task.onSaid = said => { by.hears(said); return false; };
+            const r = await by.exam().finally(() => { task.onSaid = null; });
+            return { done: r.status === "done", saw: clean(r.status === "done" ? r.parts.map(p => `${p.name}: ${p.saw ?? p.state}`).join("; ") : r.why ?? r.status, 400) };
+          } };
+        });
       } catch (error) {
         await task.end("failed", (error as Error).message);
       }
@@ -1607,6 +1617,7 @@ export { bits as examBits, converted, endOf, endText, judge as judgeExam, made a
 export { examsOf, pagesOf as examPages } from "./exams.js";
 export { nameFor, numberRead, recipeOf } from "./keep.js";
 export { clauses, fitting, runHis } from "./his.js";
+export { byCode, JUDGE, opensOnly, planning, simple } from "./stages.js";
 export { counts, Trail } from "./trail.js";
 export { doingLine, stepsOf as trailSteps, summary, withHow } from "./bar.js";
 export { Doer, rowIn, stepsOf, treeOfSteps } from "./doer.js";
@@ -1620,7 +1631,7 @@ export { TreeView } from "./tree.js";
 export { Talk } from "./talk.js";
 export { firstOf, purposeFrom, purposeSaid } from "./purpose.js";
 export { doubtful, drifted, wroteIt } from "./evidence.js";
-export { answeredBy, bestModel, chooseModel, needsPicture, SYSTEM, TOOLS } from "./runner.js";
+export { answeredBy, bestModel, chooseModel, needsPicture, replacing, SYSTEM, TOOLS } from "./runner.js";
 export { add, callUsage, estimateInput, pictureTokens, head, used } from "./usage.js";
 export { grantCard } from "./desktop.js";
 export { overlayLabels, words as textOf } from "./text.js";

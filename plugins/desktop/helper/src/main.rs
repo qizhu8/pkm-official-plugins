@@ -16,6 +16,7 @@ mod core;
 #[cfg(any(test, feature = "fake"))]
 mod fake;
 mod own;
+mod kept;
 mod paint;
 mod change;
 mod cover;
@@ -1668,6 +1669,9 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
             std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
             Ok(json!({ "file": dir.join(name).to_string_lossy() }))
         })(),
+        // A copy of a file that has to stay as it is, for as long as this program runs; and the file made that again, byte for byte and with its time, when it is another one now.
+        "file.keep" => kept::keep(p),
+        "file.back" => kept::back(p),
         "file.look" => {
             let m = std::fs::metadata(p["path"].as_str().unwrap_or("")).ok().filter(|m| m.is_file());
             Ok(m.map_or(Value::Null, |m| json!({ "size": m.len(), "modified": m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64) })))
@@ -1922,6 +1926,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         op if op.starts_with("show.") => show::handle(shared, &op[5..], p),
         "exit" => {
             shared.quit();
+            kept::ends();
             shared.emit(json!({ "id": id, "ok": true, "result": { "exiting": true } }));
             std::process::exit(0);
         }

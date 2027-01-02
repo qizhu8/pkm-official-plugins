@@ -26,6 +26,7 @@ import { ran } from "./made.js";
 import { filled, needs, now as nowIs } from "./sums.js";
 import { change1, type Fn, learn, type Manual, manual, manuals, prove, setData } from "./store.js";
 import { fill, words, type Lang } from "./text.js";
+import { filesMeant } from "./wanted.js";
 import type { ManualChange } from "./trail.js";
 import { Halt, Interrupted, mayPress, type Plan, Stage, type Spot, type Step, type Thing, type Tried } from "./trial.js";
 import { callUsage, estimateInput } from "./usage.js";
@@ -149,7 +150,8 @@ export class Loop {
   }
   /** Its buttons are not known before it is open: only whether a picture is to be drawn, and which, is asked before. */
   private async aheadFresh(): Promise<Ahead> {
-    const file = /[A-Za-z]:\\[^"<>|*?\n]+?\.(?:png|jpe?g)\b/i.exec(this.o.goal)?.[0], note = fill(this.w.fresh, { app: this.title });
+    // A picture that is to be saved is none to draw from.
+    const makes = filesMeant(this.o.goal), file = [...this.o.goal.matchAll(/[A-Za-z]:\\[^"<>|*?\n]+?\.(?:png|jpe?g)\b/gi)].map(m => m[0]).find(f => !makes.includes(f)), note = fill(this.w.fresh, { app: this.title });
     if (file) { this.file = file; this.word = "picture"; return { parts: [], doubt: null, note }; }
     const v = { picture: this.sorted === undefined ? (await this.sorts(`Program: ${this.title}`)).picture : this.sorted };
     if (this.wants) { this.divided = { parts: [], cannot: [], look: [], odd: [], missed: [], document: this.wants }; return { parts: [this.aboutText(this.wants)], doubt: null, note }; }
@@ -427,7 +429,7 @@ export class Loop {
       if (!r.ok && /^no palette /.test(r.why ?? "")) r.why = fill(this.w.noColours, { app: this.title });
       if (this.task.final) return null;
       if (this.again) throw new Spoke();
-      const like = r.like ?? Math.round(((r.bright ?? 0) + (r.lines ?? 0)) / 2), most = r.like === undefined ? 100 : r.most ?? 100, off = wrongText(r, this.lang), full = r.like === undefined || most >= 100, of = r.ok ? `${fill(full ? this.w.like : this.w.likeOf, { like, most })}${off ? `. ${fill(words(this.lang).picture.wrong.is, { what: off })}` : ""}` : clean(r.why, 300);
+      const like = r.detail ?? r.like ?? Math.round(((r.bright ?? 0) + (r.lines ?? 0)) / 2), most = r.detail !== undefined || r.like === undefined ? 100 : r.most ?? 100, off = wrongText(r, this.lang), full = r.like === undefined || most >= 100, of = r.ok ? `${fill(full ? this.w.like : this.w.likeOf, { like, most })}${off ? `. ${fill(words(this.lang).picture.wrong.is, { what: off })}` : ""}` : clean(r.why, 300);
       // It is drawn, also with something in it that is not right: that is said, and it is no failure.
       const there = r.ok && nearEnough(r);
       if (there) good++;

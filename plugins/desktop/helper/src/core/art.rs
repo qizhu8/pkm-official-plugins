@@ -832,6 +832,21 @@ pub fn likeness(pic: &Pic, drawn: &Pic) -> f64 {
     let colours = (100.0 * (1.0 - off(&|i| b.px[i]) / off(&|_| [255; 3]).max(1.0))).max(0.0);
     (colours + same_contours(&a.greys(), &b.greys(), pic.w, pic.h)) / 2.0
 }
+/// How much of what one sees in it is there, of 100: in each small place how bright it is, how strong its differences are and how they run (the structural similarity that is
+/// used for pictures). `likeness` says how far it came with its tools; this is what one would call like it: blots in the right colours are not.
+pub fn detail(pic: &Pic, drawn: &Pic) -> f64 {
+    const R: usize = 1;
+    let (w, h, a, b) = (pic.w, pic.h, pic.greys(), drawn.greys());
+    let mean = |v: &[f32]| blur(v, w, h, R);
+    let of = |x: &[f32], y: &[f32]| mean(&x.iter().zip(y).map(|(p, q)| p * q).collect::<Vec<_>>());
+    let (ma, mb, aa, bb, ab) = (mean(&a), mean(&b), of(&a, &a), of(&b, &b), of(&a, &b));
+    let sum: f64 = (0..a.len()).map(|i| {
+        let (x, y) = (ma[i], mb[i]);
+        let (c1, c2) = (0.0001, 0.0009);
+        ((2.0 * x * y + c1) * (2.0 * (ab[i] - x * y) + c2) / ((x * x + y * y + c1) * ((aa[i] - x * x).max(0.0) + (bb[i] - y * y).max(0.0) + c2))) as f64
+    }).sum();
+    (100.0 * sum / a.len().max(1) as f64).clamp(0.0, 100.0)
+}
 /// For a sketch, whose colours are no fault: its brightness, and the contours.
 pub fn sketch_likeness(pic: &Pic, drawn: &Pic) -> (f64, f64) {
     let (w, h) = (pic.w, pic.h);
@@ -1101,6 +1116,10 @@ pub(super) mod tests {
         let d = differences(&pic, &other, false);
         let red = |x: usize, y: usize| { let c = d.px[y * 200 + x]; c[0] as i32 - c[1] as i32 > 80 };
         assert!(red(155, 60) && !red(30, 60) && !red(110, 20));
+        assert!(detail(&pic, &pic) > 99.9 && detail(&pic, &other) < 97.0);
+        // Noise in the same colours on the whole has nothing of what one sees in it.
+        let noise = |by: i32| Pic::new(200, 120, (0..24_000).map(|k| [(120 + by * (((k * 7919) % 13) as i32 - 6)) as u8; 3]).collect());
+        assert!(detail(&noise(8), &noise(0)) < 40.0);
         assert!(likeness(&pic, &pic) > 99.0 && likeness(&pic, &other) < likeness(&pic, &pic) - 1.0 && likeness(&pic, &Pic::new(200, 120, vec![[255; 3]; 24_000])) < 1.0, "{} {}", likeness(&pic, &other), likeness(&pic, &Pic::new(200, 120, vec![[255; 3]; 24_000])));
         let flat = Pic::new(200, 120, vec![[255; 3]; 24_000]);
         let (i, r) = telling(&[flat, pic], 5);

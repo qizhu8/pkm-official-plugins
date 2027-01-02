@@ -1152,6 +1152,7 @@ pub fn judged(way: &str, pic: &Pic, seen: &Pic, has: Option<&Tools>, meant: Opti
         (r["like"], r["most"]) = (json!(art::likeness(&meant.unwrap_or_else(|| styles::sheet(pic, &palette, &pens, styles::INNER)), seen).round()), json!(100));
     } else {
         r["most"] = json!(best(pic, &palette));
+        r["detail"] = json!(art::detail(pic, seen).round());
     }
     r
 }

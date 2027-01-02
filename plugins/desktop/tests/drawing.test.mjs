@@ -38,7 +38,7 @@ test("drawn, then compared and mended: one permission for both, and the numbers 
   assert.ok(checked.like >= drawn.like - 1 && checked.like <= checked.most && await e.off() <= before + 1, `${before} → ${await e.off()}`);
   const all = await e.tasks();
   assert.deepEqual(all.map(x => [x.state, x.goal]), [["done", "Draw “hills.png” in daub.exe"]], "one task, asked for once, over at the end");
-  assert.match(all[0].result.summary, /“hills\.png” in daub\.exe: \d+ % like the picture, of \d+ %/);
+  assert.match(all[0].result.summary, /“hills\.png” in daub\.exe: \d+ % like the picture, detail by detail/);
 });
 
 test("the drawing is handed on as a file: what stands on the paper, never over another file; without a path PKM keeps it", { skip, timeout: 90_000 }, async t => {

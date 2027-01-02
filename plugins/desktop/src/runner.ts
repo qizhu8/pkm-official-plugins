@@ -30,6 +30,7 @@ import { answerWithout } from "./seen.js";
 import { again as repeats, goesOnAt, change as changeRoute, keepRoute, forget as forgetRoute, paced, takes as msOf, type Route, type Went as Replayed } from "./route.js";
 import { inWords as checksInWords, open as openChecks } from "./checks.js";
 import { filesMeant } from "./wanted.js";
+import { DOES, type Evidence, keeps, LONG, planning, PLANS, simple, Stages, STAGES_TOOL, type Ways, withStage } from "./stages.js";
 import { type At, Calibrated, eyesOf, POINTED, viewIn } from "./calibrate.js";
 import { canvases } from "./canvas.js";
 import { drawPicture, keepWidths, pictureText, toolsOf, WAYS } from "./picture.js";
@@ -239,6 +240,11 @@ const SEEN = { type: "string", description: "what here answers the goal (point 2
 const GOES_ON = "The user said: keep going. You may use the same amount once more; finish the whole goal.";
 /** Only in a program whose manual is too long to be told whole. */
 const MANUAL_TOOL: ToolDefinition = { name: "manual", description: "Read a page of this program's manual.", parameters: { type: "object", properties: { page: { type: "string", description: "its id, or area:<name>" } }, required: ["page"] } };
+/** A whole path typed into a field of one line is all of it: behind what stood there ("Untitled" in a save dialog) it is no name, and the dialog says so. */
+export const replacing = (actions: Raw[], roleOf: (id: string) => string | undefined): Raw[] => actions.map((a, i) => {
+  const text = actions[i + 1]?.type === "type" ? String(actions[i + 1].text ?? "") : "", role = typeof a.element === "string" ? roleOf(a.element) : String(a.role ?? (/file ?name|dateiname|文件名/i.test(String(a.name ?? "")) ? "edit" : ""));
+  return a.type === "click" && /^[A-Za-z]:\\[^\r\n]*$/.test(text) && /^(edit|combo box|combo)$/.test(role ?? "") ? { ...a, type: "triple_click" } : a;
+});
 const withSeen = (tools: ToolDefinition[]) => tools.map(t => t.name === "act" || t.name === "look" ? { ...t, parameters: { ...t.parameters as object, properties: { seen: SEEN, ...(t.parameters as { properties: object }).properties } } } as ToolDefinition : t);
 const textOfMessage = (m: { content: string | ContentPart[] }) => typeof m.content === "string" ? m.content : m.content.map(p => p.type === "text" ? p.text : "").join("\n");
 const argsOf = (text: string | undefined): unknown => { try { return JSON.parse(text || "{}"); } catch { return {}; } };
@@ -282,7 +288,8 @@ async function seePage(task: DesktopTask): Promise<Page | null> {
 
 /** Run a granted task until it ends. Never throws: failures end the task. */
 export async function runTask(ctx: PluginContext, task: DesktopTask, choice: ModelChoice, lang: "en" | "zh-hans" = "en", kept: { way: Way | null; keep: (way: Way) => void } = { way: null, keep: () => undefined },
-  /** Once, when a program was opened and nothing is done in it yet: true, somebody else did the task. */ taken?: (app: string) => Promise<boolean>, /** The same task was done before: this led to it. */ route: Route | null = null): Promise<void> {
+  /** Once, when a program was opened and nothing is done in it yet: true, somebody else did the task. */ taken?: (app: string) => Promise<boolean>, /** The same task was done before: this led to it. */ route: Route | null = null,
+  /** What a stage of this task can be done with beside the hand. */ ways: (() => Promise<Ways>) | null = null): Promise<void> {
   /** A table: rows are repeated as the first one was done. */
   const lesson = task.record.job?.learn ? new Lesson(task, task.web ?? null, lang, kept.way, kept.keep) : null;
   const asker = task.record.asker;
@@ -315,7 +322,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
     [done, circles] = [[], 0];
     read = "";
     sent = { before: null, row: null, refused: 0 };
-    return new Talk(SYSTEM + (task.web ? WEB_HELP(task.web.plan.browser, task.web.plan.url) : "") + (task.record.ways ? help(task.record.ways.only) : ""), goalOf(item), () => soFar(task, said));
+    return new Talk(SYSTEM + (task.web ? WEB_HELP(task.web.plan.browser, task.web.plan.url) : "") + (task.record.ways ? help(task.record.ways.only) : ""), goalOf(item), () => [soFar(task, said), stages.told()].filter(Boolean).join("\n\n"));
   };
   /** The next item for the model; null: the job is over. What the model did before goes without it. */
   const nextFor = async (went: Went = "done"): Promise<Talk | null> => {
@@ -331,9 +338,70 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
     words = true;
     return begin({ goal: task.record.goal, note: went.note });
   };
+  /** Of several parts: in stages, each looked at by somebody else than who did it (stages.ts). What is simple, known, a table or a lesson goes without. */
+  const staged = !lesson && !task.record.job && !route;
+  let plans = staged && !simple(task.record.goal), alone = 0, began = false, nagged = false, asked = false, eyes: { jpeg?: Buffer; width: number; height: number; ref?: Frame["ref"] } | null = null;
+  /** What the model saw last. `old`: something was done since. */
+  let sight: { screen: string; jpeg?: Buffer; width: number; height: number; old?: true } | null = null;
+  /** What the program said after each step: proof of what is not on the screen any more. */
+  const went: string[] = [];
+  /** In words, with the whole of what the list cuts short. */
+  const onScreen = (f: Frame, view: TreeView) => [`Window: ${f.foreground.app} “${clean(f.foreground.title, 160)}”`, view.full(), ...(f.uiTree?.nodes ?? []).filter(n => !n.password && (n.value?.length ?? 0) > 100).slice(0, 4).map(n => `The whole of “${clean(n.name, 60)}”: ${n.value!.slice(0, 1500).replace(/\r?\n/g, " ⏎ ")}`)].join("\n");
+  const proofs = async (files: string[], all: boolean): Promise<Evidence> => {
+    const line = async (path: string) => {
+      const look = (p: string) => task.link.request<{ size: number; modified?: number } | null>("file.look", { path: p }, 10_000).catch(() => undefined), f = await look(path), end = /\.\w{1,8}$/.exec(path)?.[0] ?? "", twice = f === null && end ? await look(path + end) : null;
+      return { path, there: f === undefined ? undefined : !!f, written: !!f && (f.modified ?? 0) >= task.record.createdAt - 2000, line: f ? `${path}: ${f.size} bytes, ${f.modified === undefined ? "time unknown" : f.modified >= task.record.createdAt - 2000 ? "written during this task" : "older than this task, unchanged"}` : f === null ? `there is no file ${path}${twice ? `, but one called ${path}${end}` : ""}` : `${path}: not known` };
+    };
+    const more = { files: await Promise.all(files.map(line)), went: [...went], typed: task.stood.map(t => clean(t, 400)), doubts: all && !inPage ? await task.notSeen().then(d => [...d.wrong, ...d.open], () => []) : [] };
+    eyes = null;
+    // He may have the computer just now, or Windows shows its secure screen: then it is his turn first, and what cannot be seen is said so.
+    await task.myTurn();
+    if (inPage) { const page = await seePage(task), look = page && pageLook(page, task.web!.plan.browser, true, []); return { ...more, screen: look ? [look.window, ...look.notes, look.full()].join("\n") : "(not seen)" }; }
+    // Nothing was done since the last look: that one is the proof, and places in its picture stay what they are.
+    if (sight && !sight.old) {
+      // Without a picture there are no places in the next step: one is added, as what is drawn stands in no element.
+      const p = sight.jpeg || task.noPicture() ? null : await task.timed("look", task.observe({ uiTree: "same", image: { ...WINDOW, ...{ own: true } } })).catch(() => null);
+      eyes = p?.ref ? { ref: p.ref, width: p.width, height: p.height } : sight;
+      return { ...more, screen: sight.screen };
+    }
+    const f = await task.timed("look", task.observe({ uiTree: true, settleMs: 120, image: task.noPicture() ? { what: "none" } : { ...WINDOW, ...{ own: true } } })).catch(error => { ctx.log.warn(`looking at a stage: ${(error as Error).message}`); return null; }), view = new TreeView();
+    if (!f) return { ...more, screen: "(it cannot be seen now)" };
+    view.update(f.uiTree, f.foreground.app); eyes = { ref: f.ref, width: f.width, height: f.height };
+    return { ...more, screen: onScreen(f, view) };
+  };
+  /** A question of its own, without what the one who works was told or said. */
+  const aside = async (messages: ChatMessage[], picture: boolean): Promise<{ text: string; nano: number }> => {
+    const shot = (picture ? eyes : null) as typeof eyes, may = shot && (shot.ref || shot.jpeg) && await task.mayBeSeen().catch(() => false), own = may && shot.jpeg ? await ctx.blobs.create(shot.jpeg, { memory: true, ttlMs: 60_000 }) : null, ref = own ? { ...own, mime: "image/jpeg" } as never : may ? shot.ref : undefined, last = messages.at(-1)!;
+    try {
+      const all = ref ? [...messages.slice(0, -1), { ...last, content: [{ type: "text", text: String(last.content) }, { type: "image", image: ref, mime: "image/jpeg" }] as ContentPart[] }] : messages;
+      const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages: all, tools: [], maxOutputTokens: 900 }, { provider: choice.provider, deadlineMs: 90_000 });
+      const result = await task.timed("model", (async () => { for await (const _ of readChatChunks(stream)) { /* text is not shown */ } return stream.result; })()), u = callUsage(result, estimateInput(messages, [], ref ? shot! : undefined), !!ref);
+      task.spend(u, answeredBy(choice, result.model));
+      return { text: result.text ?? "", nano: u.copilotNanoAiu ?? 0 };
+    } catch (error) { ctx.log.warn(`looking at a stage: ${(error as Error).message}`); return { text: "", nano: 0 }; } finally { eyes = null; if (own) await ctx.blobs.release(own).catch(() => undefined); else await task.releaseFrame(); }
+  };
+  const stages = new Stages(ctx, task, { kept: task.files, evidence: proofs, ask: aside, goal: () => goalOf(null), get said() { return said; }, proven: () => !!task.record.checks?.length && task.record.checks.every(c => c.proof && c.by === "code") }, lang);
+  /** It plans now, and begins with the same answer. Whoever began is not asked again; what it then sees costs no later call anything. */
+  const mayPlan = () => stages.on ? stages.anew : plans && !began;
+  const withStages = (all: ToolDefinition[]) => mayPlan() ? planning(all) : stages.on ? [...withStage(all), STAGES_TOOL] : all;
+  /** Whether the step that came with the plan is done now: not when there is no plan, nor when a ready way did that stage already. */
+  const goesFirst = (said: string) => !/^not /.test(said) && !stages.ran;
+  /** After a step that went through: the end of a stage, or in the middle of a long one somebody looks. */
+  const ends = async (): Promise<string> => {
+    if (!staged || stages.plan && !stages.on) return "";
+    if (!stages.on) { if (++alone !== LONG) return ""; [plans, began] = [true, false]; return "This is no simple task any more: your next act has plan and stages for what is left"; }
+    return withSight(await stages.stepped());
+  };
+  /** What came of a look at a stage: the model sees the screen with it. */
+  const withSight = (came: string): string => {
+    if (came && !task.final) want = { why: "review", glance: WINDOW };
+    // Wrong again: now it thinks longer.
+    if (/^NOT RIGHT/.test(came) && (stages.now?.wrong.length ?? 0) > 1) deep = true;
+    return came;
+  };
   let talk!: Talk;
   let want: Want | null = { why: "first", glance: WINDOW };
-  let noTool = 0, looks = 0, wasThere = "";
+  let noTool = 0, silent = 0, looks = 0, wasThere = "";
   /** What is known of the program in front, and whether the model has read it. */
   let program = "", guide = null as Guide | null, manual = null as { text: string; more: boolean } | null, version = "", read = "", tries = null as Tries | null;
   /** The programs in which something was done. */
@@ -429,6 +497,15 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
     back++; deep = true; [done, circles, looks] = [[], 0, 0]; want = { why: "went-wrong", glance: LARGER };
     const tried = task.record.steps.slice(-12).map(s => `- ${clean(s.intent, 100)}: ${s.status}${s.error ? ` (${clean(s.error, 120)})` : ""}`).join("\n");
     return `NOT ENDED YET (${clean(why, 300)}). One step back before you give up.\n${tried ? `Tried so far:\n${tried}\n` : ""}First explain exactly what was seen, above all a result that is wrong: work out by yourself what the program must have done to come to just that (a wrong number has a reason: another order of working out, another mode or unit, something typed twice or left from before). Ask which of your assumptions may be wrong: the program or window, its mode or tool, a place, a name. Then take a way that is really DIFFERENT, not the same once more: another command, menu, search box or key of this program; its own help; smaller parts, each looked at; exact numbers instead of places; another program of this computer, or a web page, that does the same; a file or the clipboard between two programs. Say the new way in the intent and do it now. Only when the user refused it, it is blocked, it needs their password, or no way is left at all: done with status failed, with what you tried and why each did not work.`;
+  };
+  /** Every way it knows is gone: in a task of stages he says what now, once. Null: it ends. */
+  const another = async (why: string): Promise<string | null> => {
+    const back = stepBack(why);
+    if (back || !stages.on || asked) return back;
+    asked = true;
+    const word = await stages.stuck(undefined, why);
+    want = { why: "user", glance: WINDOW };
+    return word ?? "not ended yet: the user was asked, and wants you to try another way. Think of one that is really different from all before";
   };
   /** What was done from which looks, by its words and by its actions: the same from the same place a second time goes round in circles. */
   let done: Array<{ says: string; does: Raw[]; seq: number; tree: string }> = [], circles = 0;
@@ -526,9 +603,13 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   const common = async (name: string, args: any): Promise<string | "ended" | "next"> => {
     let outcome = "";
     switch (name) {
+        case "stages":
+          outcome = !staged ? "not in this task" : await stages.take(args) || (stages.on ? "the stages stay as they are" : "no stages: go on");
+          break;
         case "done": {
           // The model's own words, before what PKM proved is written below them.
-          const answered = String(args.summary ?? "");
+          const answered = String(args.summary ?? ""), SAID_NOW = "not ended yet: the user said something just now. It stands in the next message and counts more than what was planned";
+          if (!lesson && await task.hasSaid()) return SAID_NOW;
           await task.tellWays();
           if (args.cannot === true && task.record.ways) { task.record.ways.cannot = true; args.status = "failed"; }
           if (lesson) {
@@ -568,7 +649,14 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             else if (why) { words = true; return why; }
           }
           // The model's word alone ends nothing: what can be looked at is looked at. What it set and nobody has read since is no fact either.
-          if (args.status === "done" && !inPage && !lesson && !task.record.job) {
+          if (/^(done|check)$/.test(args.status) && stages.on) {
+            const left = await stages.look("whole");
+            if (task.final) return "ended";
+            if (left) { want = { why: "review", glance: WINDOW }; return left; }
+            args.status = "done";
+            if (stages.harmed.length) { task.partly = true; args.summary = `${String(args.summary ?? "").trim()}\n${fill(textOf(lang).stages.harmed, { what: stages.harmed.join(", ") })}`; }
+            if (stages.open) args.summary = `${String(args.summary ?? "").trim()}\n${fill(textOf(lang).unchecked, { what: stages.open })}`;
+          } else if (args.status === "done" && !inPage && !lesson && !task.record.job) {
             const { wrong, open: unseen } = await task.notSeen().catch(() => ({ wrong: [] as string[], open: [] as string[] })), saw = [...wrong, ...unseen];
             if (task.final) return "ended";
             const c = claims(answered, { intents: aims, typed: task.entered, stood: task.stood, now: tree.full() }), all = [...c.said, ...c.typed];
@@ -591,7 +679,9 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           if (route && !unfinished && whole && args.status === "done" && asksShorter(route)) { route.asked = true; const idea = clean(args.shorter, 300); if (idea.length > 8) route.idea = idea; await changeRoute(ctx, route).catch(() => undefined); }
           // All of it was done as before, and it is not what he wanted.
           if (route && !unfinished && args.status === "failed") await forgetRoute(ctx, route).catch(() => undefined);
-          if (args.status === "failed") { const again = stepBack(String(args.summary || "no reason was given")); if (again) return again; }
+          if (args.status === "failed") { const again = await another(String(args.summary || "no reason was given")); if (task.final) return "ended"; if (again) return again; }
+          // Looking at it took a moment: once more.
+          if (!lesson && await task.hasSaid()) return SAID_NOW;
           if (args.status === "check") { await task.end("failed", "not sure whether it worked; please check", String(args.summary ?? "")); return "ended"; }
           if (args.status === "done" && task.trace && !inPage) await routed().catch(error => ctx.log.warn(`the way it went: ${(error as Error).message}`));
           await task.end(args.status === "failed" ? "failed" : "done", args.status === "failed" ? "the agent could not reach the goal" : "done", String(args.summary ?? ""));
@@ -656,7 +746,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
   const asksShorter = (r: Route) => !r.asked && !r.care && r.went.ok >= 3 && !r.values && (msOf(r) ?? 0) > 2000;
   /** It worked: the way is kept for the next time. One that was repeated as a whole is known already. */
   const routed = async () => {
-    if (whole || task.record.job || task.web) return;
+    if (whole || task.record.job || task.web || stages.byWay) return;
     const app = [...task.record.steps].reverse().find(s => s.app)?.app ?? program;
     if (app && !BROWSERS.test(app)) await keepRoute(ctx, task.trace!, { goal: task.kept?.template ?? task.record.goal, ...(task.kept ? { values: task.kept.values } : {}), app: app.toLowerCase(), ms: Date.now() - task.record.createdAt, nano: task.record.usage.copilotNanoAiu ?? 0, care: task.record.steps.some(s => !!s.review) });
   };
@@ -666,6 +756,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
     const first = await nextFor();
     if (!first) return;
     talk = first;
+    if (plans) told.push([PLANS, keeps(task.record.goal)].filter(Boolean).join("\n"));
+    const ready = plans && ways ? ways().then(w => { stages.ways = w; }, error => ctx.log.warn(`the ready ways: ${(error as Error).message}`)) : null;
     if (route && !lesson && !task.web) {
       if (route.idea) {
         // Once, and measured: it is kept beside the known way, and the faster one is gone from then on.
@@ -687,6 +779,9 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       if (more) { if (!more.hard) { if (await task.askMore(more)) { told.push(GOES_ON); continue; } return; } await lastWord(more); return; }
       const steering = task.takeSteering();
       for (const s of steering) said.push(`“${clean(s, 2000)}”`);
+      if (steering.length && stages.on) { nagged = false; told.push(stages.changes()); }
+      // What was simple, or over, is more than that with what he says now.
+      else if (steering.length && staged && !simple(steering.join(". "))) { [plans, began] = [true, false]; told.push(PLANS); }
       let frame: Frame, lines: Line[];
       if (inPage) {
         const page = await seePage(task);
@@ -697,7 +792,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           [told, words] = [[], false];
           const messages = talk.look(look);
           task.setPanelPhase("choosing");
-          const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools, maxOutputTokens: 1500 }, { provider: choice.provider, deadlineMs: 120_000 });
+          const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools: withStages(tools), maxOutputTokens: mayPlan() ? 2500 : 1500 }, { provider: choice.provider, deadlineMs: 120_000 });
           const result = await task.timed("model", (async () => { for await (const _ of readChatChunks(stream)) { /* text is not shown */ } return stream.result; })());
           task.spend(callUsage(result, estimateInput(messages, tools), false), answeredBy(choice, result.model));
           if (task.final) return;
@@ -706,9 +801,21 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           noTool = 0;
           let args: any = {};
           try { args = JSON.parse(call.arguments || "{}"); } catch { args = {}; }
-          let outcome: string | null = null;
-          if (call.name === "web") {
+          let outcome: string | null = null, lead = "";
+          if (mayPlan() && args.stages && call.name === "web") {
+            lead = await common("stages", args);
+            if (task.final) return;
+            if (!goesFirst(lead)) outcome = lead;
+          } else if (stages.on && call.name === "web") {
+            const on = await stages.goesTo(args.stage);
+            if (task.final) return;
+            lead = withSight(on.said);
+            if (!on.go) outcome = `not done yet: a step for the next stage waits until the present one is right; what puts that right has the number of the present one. ${lead}`;
+          }
+          if (outcome !== null) lead = ""; else if (call.name === "web") {
+            if (args.steps?.length) began = true;
             outcome = await inThePage(args);
+            if (args.steps?.length && !turned && !/^not done/.test(outcome)) { went.push(`${clean(args.intent, 100)} → ${clean(outcome, 300)}`); outcome = [outcome, await ends()].filter(Boolean).join(". "); if (task.final) return; }
             if (turned) { const went = turned; turned = null; const t = await nextFor(went); if (!t) return; talk = t; continue; }
           } else if (call.name === "look") {
             inPage = false;
@@ -725,6 +832,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             outcome = over;
           }
           if (task.final) return;
+          if (lead) outcome = `${lead}\nThis step: ${outcome}`;
           talk.did(call, result.text || "", outcome, `${call.name} ${args.intent ? `“${String(args.intent).slice(0, 120)}” ` : ""}→ ${outcome}`);
           continue;
         }
@@ -776,13 +884,17 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         const at = goesOnAt(route, unfinished, frame.uiTree?.nodes ?? []);
         if (at !== null) { bridged++; await task.releaseFrame(); told.push(await goesAgain(route, at)); if (task.final) return; acted = false; want = { why: "review", glance: WINDOW }; continue; }
       }
+      if (staged && acted && !frame.unread && !frame.foreground.refused) {
+        const now = (tree.since(before) ?? tree.full()).split("\n").filter(l => !/^([+~] )?-|^(?:[+~] )?\S+ (btn|menu|tab|link|bar)\b/.test(l)).map(l => l.replace(/^([+~] )?e\d+ /, "")).join("; ");
+        went.push(`${clean(task.record.steps.at(-1)?.intent, 100)} → “${clean(frame.foreground.title, 80)}”: ${clean(now, 420) || "nothing new"}`); if (went.length > 40) went.shift();
+      }
       const cut = !!frame.ref && !!want?.glance.at;
       [quiet, part] = [false, null];
       told.push(...task.prove(), ...task.corrected());
       if (want?.why === "asked" && !frame.ref) told.push("No picture: no window of the task is in front. Open or focus one.");
       if (!task.present()) { await task.idlePause(); continue; }
       wasThere = shown = frame.foreground.app;
-      if (taken && shown && !takes.has(shown) && !frame.foreground.refused && task.record.steps.some(s => s.status === "completed") && task.record.steps.every(s => s.actions.every(a => /^(open|focus)\b/.test(a)))) {
+      if (taken && !stages.plan && shown && !takes.has(shown) && !frame.foreground.refused && task.record.steps.some(s => s.status === "completed") && task.record.steps.every(s => s.actions.every(a => /^(open|focus)\b/.test(a)))) {
         takes.add(shown);
         const context = task.record.context ?? "";
         if (await taken(shown)) return;
@@ -793,18 +905,25 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       const tab = opened && tree.lines.find(l => l.node.role === "tab item" && l.node.state === "selected")?.node.name;
       if (tab) { PAGES.delete(opened); PAGES.set(opened, tab); if (PAGES.size > 50) PAGES.delete(PAGES.keys().next().value!); }
       opened = "";
+      if (turn === 0 && ready) {
+        // Asked meanwhile; who waits longer for them than for a look would pay more than they save.
+        await Promise.race([ready, new Promise(r => setTimeout(r, 1500))]);
+        if (stages.offers()) told.push(stages.offers());
+      }
       const w = frame.foreground, ids = sheet, led = task.record.steps.at(-1)?.intent, whole = !!task.record.sees?.whole;
       sheet = null;
       const extra = ids ? await ctx.blobs.create(ids.jpeg, { memory: true, ttlMs: 60_000 }) : null;
       const picture: ContentPart | undefined = extra ? { type: "image", image: { ...extra, mime: "image/jpeg" } as never, mime: "image/jpeg" } : frame.ref ? { type: "image", image: frame.ref, mime: "image/jpeg" } : undefined;
       if (extra) task.noPlaces();
       if (manual && read !== program) { read = program; told.push(`What is known of ${programName(w.app)}, from earlier tasks and its help (it may have changed since):\n${manual.text}`); }
-      const strange = !guide?.buttons.length && !tree.readable && !!w.app && !w.refused && !frame.unread && !frame.elsewhere && !tries && !lesson;
+      const strange = !guide?.buttons.length && !tree.readable && !!w.app && !w.refused && !frame.unread && !frame.elsewhere && !tries && !lesson
+        // A question with its buttons tells all there is.
+        && !(tree.lines.length < 12 && tree.lines.some(l => l.node.role === "button" && /^(ok|yes|no|cancel|retry|是|否|确定|取消|重试)$/i.test(l.node.name?.trim() ?? "")));
       const newly = strange && !offers.has(w.app);
       if (newly) { offers.add(w.app); told.push("This program tells no names and is new to PKM: call survey first, unless one click is all you need."); }
       const own = tree.readable && !strange && !guide?.buttons.some(b => b.look) ? tools : withSeen(tools);
       const open = openChecks(task.record.checks).length > 0, extras = [...(open ? [CHECK_TOOL] : []), ...(!w.refused && !frame.elsewhere && !frame.unread && await canvas(w.app, w.title) ? [DRAW_TOOL, EXACT_TOOL] : !w.refused && !frame.elsewhere && !frame.unread && POINTED.test(tree.full()) ? [EXACT_TOOL] : []), ...(/\.(png|jpe?g)\b/i.test(`${task.record.goal} ${task.record.context ?? ""}`) ? [PICTURE_TOOL] : []), ...(manual?.more ? [MANUAL_TOOL] : [])];
-      const raw = [...(strange ? [...own, SURVEY_TOOL] : ids && /name_buttons/.test(ids.text) ? [...own, NAME_TOOL] : own), ...extras], offered = toolsFor(lesson || task.record.job ? raw : withAfter(raw, open), task.record.ways?.only).map(t => t.name === "done" && route && whole && asksShorter(route) ? SHORTER(t) : t);
+      const raw = [...(strange ? [...own, SURVEY_TOOL] : ids && /name_buttons/.test(ids.text) ? [...own, NAME_TOOL] : own), ...extras], offered = withStages(toolsFor(lesson || task.record.job ? raw : withAfter(raw, open), task.record.ways?.only)).map(t => t.name === "done" && route && whole && asksShorter(route) ? SHORTER(t) : t);
       const messages = talk.look({
         window: `${w.app || "unknown"}${w.refused ? "" : ` — “${clean(w.title, 160)}”`}${w.refused ? `. ${w.refused}: PKM does nothing in this window and does not read it. Open or focus the app you need` : frame.elsewhere ? `, on screen ${frame.elsewhere}, where you do not work: you do not see it; if you need it, focus_app brings it to your screen` : frame.unread ? ". PKM did not read what is in it: it is not yet a window of this task. If it is the one you need, focus_app it (or ask for a picture); else open or focus the right one" : ""}`,
         app: w.app, screens: screensText(frame), full: () => tree.full(), since: before => tree.since(before), lines: [...lines],
@@ -817,14 +936,23 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       task.setPanelPhase("choosing");
       let result: ChatResult;
       const jpeg = ids ? ids.jpeg : picture ? task.jpeg : undefined;
+      if (stages.on) sight = { screen: w.refused || frame.unread ? `Window: ${w.app}, which PKM does not read` : onScreen(frame, tree), ...(picture && !ids && jpeg ? { jpeg } : {}), width: frame.width, height: frame.height }; else sight = null;
       // Between the look and now the user may have hidden what is in the picture.
       if (picture && !(await task.mayBeSeen())) { talk.unsaid(); want = { why: "user", glance: WINDOW }; continue; }
       try {
         // Not `toolChoice: "required"`: VS Code refuses it with more than one tool. A turn without a tool is asked again below.
-        const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools: offered, maxOutputTokens: deep ? 8000 : extra ? 2500 : 1200, ...(deep ? { reasoning: { effort: "high" as const } } : {}) },
+        const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools: offered, maxOutputTokens: deep ? 8000 : extra || mayPlan() ? 2500 : 1200, ...(deep ? { reasoning: { effort: "high" as const } } : {}) },
           { provider: choice.provider, deadlineMs: deep ? 240_000 : 120_000 });
         deep = false;
         result = await task.timed("model", (async () => { for await (const _ of readChatChunks(stream)) { /* text is not shown */ } return stream.result; })());
+        silent = 0;
+      } catch (error) {
+        // Nothing came back, or the service had a moment of its own: that is no end of a task. Asked again, twice; nothing was done by it.
+        if (task.final || ++silent > 2 || !/empty response|overloaded|temporar|try again|ECONNRESET|socket hang up|\b50[0234]\b/i.test((error as Error).message)) throw error;
+        ctx.log.warn(`the model did not answer: ${(error as Error).message}`);
+        if (picture) want = { why: "asked", glance: WINDOW };
+        await new Promise(r => setTimeout(r, 1000));
+        continue;
       } finally {
         await task.releaseFrame();
         if (extra) await ctx.blobs.release(extra).catch(() => undefined);
@@ -842,12 +970,24 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       noTool = 0;
       let args: any = {};
       try { args = JSON.parse(call.arguments || "{}"); } catch { args = {}; }
-      let outcome = "";
+      let outcome = "", lead = "";
       looks = call.name === "look" ? looks + 1 : 0;
-      switch (call.name) {
-        case "done": case "handoff": case "ask_user": case "manual": {
+      if (mayPlan() && args.stages && DOES.test(call.name)) {
+        lead = await common("stages", args);
+        if (task.final) return;
+        if (!goesFirst(lead)) [outcome, lead] = [lead, ""];
+      } else if (stages.on && DOES.test(call.name)) {
+        const on = await stages.goesTo(args.stage);
+        if (task.final) return;
+        lead = withSight(on.said);
+        if (!on.go) [outcome, lead] = [`not done yet: a step for the next stage waits until the present one is right; what puts that right has the number of the present one. ${lead}`, ""];
+      }
+      if (!/^(look|ask_user|manual|survey|name_buttons)$/.test(call.name)) began = true;
+      if (sight && !/^(look|ask_user|manual|done|stages|check)$/.test(call.name)) sight.old = true;
+      if (!outcome) switch (call.name) {
+        case "done": case "handoff": case "ask_user": case "manual": case "stages": {
           // "Please look yourself", without having looked: it looks first.
-          if (call.name === "done" && args.status === "check" && !picture && !sawEnd && !lesson && !task.record.job && !w.refused && task.record.steps.length) {
+          if (call.name === "done" && args.status === "check" && !stages.on && !picture && !sawEnd && !lesson && !task.record.job && !w.refused && task.record.steps.length) {
             sawEnd = true; want = { why: "asked", glance: WINDOW };
             outcome = "not ended yet: look at it yourself first; the next message has the picture. Then call done: status done when the goal is reached there, check only for what no picture can show";
             break;
@@ -932,7 +1072,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         case "look": {
           note(args.seen);
           const n = (v: unknown) => Number.isFinite(Number(v)) ? Number(v) : undefined;
-          if (looks >= 8) { const again = stepBack("it only looked, and did nothing"); if (again) { outcome = again; break; } await task.end("failed", "it only looked", textOf(lang).onlyLooks); return; }
+          if (looks >= 8) { const again = await another("it only looked, and did nothing"); if (task.final) return; if (again) { outcome = again; break; } await task.end("failed", "it only looked", textOf(lang).onlyLooks); return; }
           // Another screen is all of that screen.
           const whole = args.what === "screen" || n(args.screen) !== undefined, all = !whole || await wholeScreen(args.why);
           if (task.final) return;
@@ -950,7 +1090,9 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           const no = misplaced(args.actions);
           if (no) { outcome = `failed: ${no}`; break; }
           seenSince = false;
-          const actions = (tidyActions(args.actions) as unknown as Raw[]).map(a => a.type === "open" && PAGES.has(String(a.target)) ? { ...a, title: PAGES.get(String(a.target)) } : a), intent = String(args.intent || `Do: ${actions.map(a => a?.type).join(", ")}`).slice(0, 300);
+          // His word counts more than the plan: once it is asked for the new one before anything is done.
+          if (stages.on && stages.anew && !nagged) { nagged = true; outcome = "not done: the user said something new. Plan first what is left from here: plan and stages, then the actions"; break; }
+          const actions = replacing(tidyActions(args.actions) as unknown as Raw[], id => tree.find(id.split("@")[0])?.role).map(a => a.type === "open" && PAGES.has(String(a.target)) ? { ...a, title: PAGES.get(String(a.target)) } : a), intent = String(args.intent || `Do: ${actions.map(a => a?.type).join(", ")}`).slice(0, 300);
           if (lesson && actions.length) {
             if (typeof args.next === "string") task.record.next = clean(args.next, 200);
             if (args.resume !== undefined) actions.at(-1)!.resume = args.resume;
@@ -962,7 +1104,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           if (actions.some(a => a.type !== "open" && a.type !== "focus_app")) used(program);
           if (again(what, frame, from)) {
             if (guide?.buttons.length || tries) void addTo(ctx, program, { lines: [{ text: `“${clean(intent, 120)}” led back to the same screen`, from: "failed" }] }).catch(() => undefined);
-            if (++circles >= 3) { const again = stepBack(`“${clean(intent, 120)}” was done again and again and led to nothing new`); if (again) { outcome = again; break; } await task.end("failed", "went round in circles", [fill(textOf(lang).circles, { what: intent }), ...(task.found.length ? [fill(textOf(lang).more.found, { found: task.found.map(f => f.text).join("; ") })] : [])].join(lang === "en" ? " " : "")); return; }
+            if (++circles >= 3) { const again = await another(`“${clean(intent, 120)}” was done again and again and led to nothing new`); if (task.final) return; if (again) { outcome = again; break; } await task.end("failed", "went round in circles", [fill(textOf(lang).circles, { what: intent }), ...(task.found.length ? [fill(textOf(lang).more.found, { found: task.found.map(f => f.text).join("; ") })] : [])].join(lang === "en" ? " " : "")); return; }
             // Part of the round all the same: the step after it is known, too.
             done = [...done, { ...what, seq: frame.seq, tree: from }].slice(-40);
             outcome = `not done: you did this before, and it led to nothing new. What you saw then: ${task.found.slice(-6).map(f => f.text).join("; ") || "nothing you wrote down"}. Another way: a keyboard shortcut, or open, read and click in ONE act with names (what is open may close before the next look). If there is none, call done with status failed and say why`;
@@ -999,6 +1141,9 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             if (more === "ended") return;
             if (more === "next") continue;
             if (more) outcome += `. ${more}`;
+            const came = args.done ? "" : await ends();
+            if (task.final) return;
+            if (came) outcome += `. ${came}`;
           }
           // The next step is one the user reviews: whoever does it has to see the screen first.
           if (acted && kindOf(String(args.next ?? ""))) want = { why: "review", glance: WINDOW };
@@ -1016,6 +1161,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         default:
           outcome = `unknown tool ${call.name}`;
       }
+      if (acted && /^(draw|exact|draw_picture)$/.test(call.name)) { const came = await ends(); if (task.final) return; if (came) outcome += `. ${came}`; }
+      if (lead) outcome = `${lead}\nThis step: ${outcome}`;
       await kept(outcome);
       if (task.final) return;
       talk.did(call, result.text || "", outcome, `${call.name} ${args.intent ? `“${String(args.intent).slice(0, 120)}” ` : ""}→ ${outcome}`);

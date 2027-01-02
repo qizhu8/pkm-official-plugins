@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0-beta.43
+
+- **A task of several parts goes in stages.** Before anything is done, the model says what is wanted, which ways there are, and 2 to 6 stages, each with what shows that it is done. At the end of each one somebody else than who did it looks:
+  the program where it can, else a question of its own that gets only what PKM saw. Only then the next one begins. Not right: another way; after three times you are asked. You look yourself at what is a matter of taste, and before what cannot be
+  taken back. A simple task has no stages and costs nothing more; one with stages costs about 15 % more.
+- The task list shows the stages. Only the present one shows its steps; one that is over takes one line with what was seen.
+- **What has to stay as it is stays.** "Leave a.jpg as it is": PKM keeps a copy before it begins, compares the bytes, and puts the file back when a program wrote into it (Photos does as soon as a picture is turned). The end says so.
+- What you say while it works leads to a new plan. And nothing ends while you are writing or before your words are read: a task that was just about to be done had lost them.
+- The percentage of a drawing now says how much of what one sees in the picture is there. It had said 98 % where it was 89.
+- A moment without an answer of the model, or an empty one, no longer ends a task.
+
 ## 0.7.0-beta.42
 
 - **A photo is drawn with its details.** From 30 seconds on, in *In colour* and *True to the picture*: first all of it with a broad pen, then the finest pen wherever it brings the most for its time, with faces and other telling places first, and
