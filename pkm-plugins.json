@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 115,
+  "sequence": 116,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -960,6 +960,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.38",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "99df55c63aa3b379a8e075d1cafc713f8440f100d3d9aff14d7e70a4c0f61d20",
+            "size": 2838122,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.38.tgz"
+          },
+          "manifestSha256": "3721cd15febec4e65e152628abd2ba229994e3935e73f264dcda3fb0a7656fd3",
+          "changelog": "- **The more often, the faster.** A task that is repeated by itself no longer looks twice, leaves out checks it does not need, and moves the mouse on the short way. After each time it went well it waits a little less after a press;\n  when that was too little, it goes back and never waits so little there again. Measured in real Windows: moving a file between two folders took 4.6 s each time, now about 3 s.\n- **Other ways are tried.** After a task went well three times, the model that checks its end is asked once whether it knows a clearly shorter way. That one is tried once the next time and then measured beside the known one (up to three\n  ways); which is taken goes by how often each worked and how long it took, not by how few steps it has. Never where a step is one that you review.\n- **You see it and you decide.** *Repeated by itself* stands at each program, with how often and how long it took and takes. Right click: *Delete*, or *Delete, and do not learn it again*.\n- **Do not learn …**: say beforehand, in your words, what PKM is not to learn in a program (\"printing, macros\"). What it knows of that already goes too, and can be put back.",
+          "publishedAt": "2027-01-02T03:54:03.352Z"
+        },
         {
           "version": "0.7.0-beta.37",
           "channel": "prerelease",
@@ -2824,6 +2842,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.37",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.38"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.38"
+        },
+        {
           "version": "1.1.0-beta.36",
           "channel": "prerelease",
           "plugins": {
@@ -3400,5 +3426,5 @@
       ]
     }
   ],
-  "generatedAt": "2027-01-01T22:04:27.617Z"
+  "generatedAt": "2027-01-02T03:54:03.352Z"
 }
