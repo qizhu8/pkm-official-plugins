@@ -29,6 +29,7 @@ import { Talk } from "./talk.js";
 import { answerWithout } from "./seen.js";
 import { again as repeats, goesOnAt, change as changeRoute, keepRoute, forget as forgetRoute, paced, takes as msOf, type Route, type Went as Replayed } from "./route.js";
 import { inWords as checksInWords, open as openChecks } from "./checks.js";
+import { filesMeant } from "./wanted.js";
 import { type At, Calibrated, eyesOf, POINTED, viewIn } from "./calibrate.js";
 import { canvases } from "./canvas.js";
 import { drawPicture, keepWidths, pictureText, toolsOf, WAYS } from "./picture.js";
@@ -220,6 +221,8 @@ const DRAWN = { type: "array", items: { type: "object", properties: { shape: { e
 const AFTER = { prove: { type: "array", items: { type: "object", properties: { n: { type: "integer" }, shows: S }, required: ["n", "shows"] }, description: "checks this proves: the words or number that will stand there then" },
   then: { type: "array", items: ACTION_SCHEMA, maxItems: 15, description: "only after all of prove is proven, e.g. close it" }, done: { type: "string", description: "summary, when this reaches the goal" } };
 const withAfter = (tools: ToolDefinition[], proves: boolean) => tools.map(t => t.name !== "act" && t.name !== "draw" ? t : { ...t, parameters: { ...t.parameters as object, properties: { ...(t.parameters as { properties: object }).properties, ...(proves ? AFTER : { done: AFTER.done }), learned: S } } } as ToolDefinition);
+/** So often it has to think of another way before it may say that there is none. */
+const BACK = 2;
 /** Only in a task that has something to prove. */
 const CHECK_TOOL: ToolDefinition = { name: "check", description: "Proves check n: shows are the words or the number that stand on the screen now and answer it, exactly. PKM looks for them itself. drawn: for what is drawn on a paper, judged from its pixels.", parameters: { type: "object", properties: { n: { type: "integer" }, shows: S, drawn: DRAWN }, required: ["n"] } };
 /** Only where there is a paper to draw on (canvas.ts). */
@@ -416,6 +419,17 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
     }
     return out.join(". ");
   };
+  /**
+   * "It cannot be done", or round and round: before that is an end, one step back. What was tried is put together, and another way has to be thought of and tried. A new
+   * task is solved by that, or it is never solved. Null: that was done already, or it is a lesson or a table, where each row has its own way.
+   */
+  let back = 0, deep = false;
+  const stepBack = (why: string): string | null => {
+    if (back >= (task.timing?.back ?? BACK) || lesson || task.record.job || task.final) return null;
+    back++; deep = true; [done, circles, looks] = [[], 0, 0]; want = { why: "went-wrong", glance: LARGER };
+    const tried = task.record.steps.slice(-12).map(s => `- ${clean(s.intent, 100)}: ${s.status}${s.error ? ` (${clean(s.error, 120)})` : ""}`).join("\n");
+    return `NOT ENDED YET (${clean(why, 300)}). One step back before you give up.\n${tried ? `Tried so far:\n${tried}\n` : ""}First explain exactly what was seen, above all a result that is wrong: work out by yourself what the program must have done to come to just that (a wrong number has a reason: another order of working out, another mode or unit, something typed twice or left from before). Ask which of your assumptions may be wrong: the program or window, its mode or tool, a place, a name. Then take a way that is really DIFFERENT, not the same once more: another command, menu, search box or key of this program; its own help; smaller parts, each looked at; exact numbers instead of places; another program of this computer, or a web page, that does the same; a file or the clipboard between two programs. Say the new way in the intent and do it now. Only when the user refused it, it is blocked, it needs their password, or no way is left at all: done with status failed, with what you tried and why each did not work.`;
+  };
   /** What was done from which looks, by its words and by its actions: the same from the same place a second time goes round in circles. */
   let done: Array<{ says: string; does: Raw[]; seq: number; tree: string }> = [], circles = 0;
   const place = (f: Frame) => JSON.stringify([f.foreground.app, f.foreground.title, tree.lines.map(l => [l.node.role, l.node.name, l.node.value, l.node.state])]);
@@ -532,6 +546,13 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             if (there !== undefined && !(there?.size && (there.modified ?? Infinity) >= task.record.createdAt - 2000) && ++unsaved <= 2) return `not ended yet: PKM looked: ${there?.size ? "the file is older than this task" : there ? "the file is empty" : "there is no file"} ${wanted}. Save it there under exactly this name, then call done`;
             if (there?.size && args.status === "check") args.status = "done";
           }
+          // The task names a file that has to be there in the end: Windows is asked, as its list hides endings ("found.txt" is "found.txt.txt" then).
+          if (args.status === "done" && !wanted && !task.record.job && unsaved < 2) for (const f of filesMeant(task.record.goal)) {
+            const look = (path: string) => task.link.request<{ size: number } | null>("file.look", { path }, 10_000).catch(() => undefined), there = await look(f);
+            if (there !== null) continue;
+            unsaved++; const end = /\.\w{1,8}$/.exec(f)![0], twice = await look(f + end);
+            return `not ended yet: PKM asked Windows: there is no file ${f}.${twice ? ` There is ${f}${end}: Windows hides the ending of names, so you wrote it twice. Rename it without the ending.` : " Look what it is called and where it is, put that right, then call done"}`;
+          }
           if (args.status === "done" && args.learned && !inPage && !task.record.job) found = readLearned(args.learned);
           if (args.status === "done" && task.record.checks) {
             task.prove();
@@ -570,6 +591,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           if (route && !unfinished && whole && args.status === "done" && asksShorter(route)) { route.asked = true; const idea = clean(args.shorter, 300); if (idea.length > 8) route.idea = idea; await changeRoute(ctx, route).catch(() => undefined); }
           // All of it was done as before, and it is not what he wanted.
           if (route && !unfinished && args.status === "failed") await forgetRoute(ctx, route).catch(() => undefined);
+          if (args.status === "failed") { const again = stepBack(String(args.summary || "no reason was given")); if (again) return again; }
           if (args.status === "check") { await task.end("failed", "not sure whether it worked; please check", String(args.summary ?? "")); return "ended"; }
           if (args.status === "done" && task.trace && !inPage) await routed().catch(error => ctx.log.warn(`the way it went: ${(error as Error).message}`));
           await task.end(args.status === "failed" ? "failed" : "done", args.status === "failed" ? "the agent could not reach the goal" : "done", String(args.summary ?? ""));
@@ -799,8 +821,9 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       if (picture && !(await task.mayBeSeen())) { talk.unsaid(); want = { why: "user", glance: WINDOW }; continue; }
       try {
         // Not `toolChoice: "required"`: VS Code refuses it with more than one tool. A turn without a tool is asked again below.
-        const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools: offered, maxOutputTokens: extra ? 2500 : 1200 },
-          { provider: choice.provider, deadlineMs: 120_000 });
+        const stream = ctx.callStream<ChatResult>(MODEL_CAPABILITY, "chat", { model: choice.model, messages, tools: offered, maxOutputTokens: deep ? 8000 : extra ? 2500 : 1200, ...(deep ? { reasoning: { effort: "high" as const } } : {}) },
+          { provider: choice.provider, deadlineMs: deep ? 240_000 : 120_000 });
+        deep = false;
         result = await task.timed("model", (async () => { for await (const _ of readChatChunks(stream)) { /* text is not shown */ } return stream.result; })());
       } finally {
         await task.releaseFrame();
@@ -909,7 +932,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         case "look": {
           note(args.seen);
           const n = (v: unknown) => Number.isFinite(Number(v)) ? Number(v) : undefined;
-          if (looks >= 8) { await task.end("failed", "it only looked", textOf(lang).onlyLooks); return; }
+          if (looks >= 8) { const again = stepBack("it only looked, and did nothing"); if (again) { outcome = again; break; } await task.end("failed", "it only looked", textOf(lang).onlyLooks); return; }
           // Another screen is all of that screen.
           const whole = args.what === "screen" || n(args.screen) !== undefined, all = !whole || await wholeScreen(args.why);
           if (task.final) return;
@@ -939,7 +962,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
           if (actions.some(a => a.type !== "open" && a.type !== "focus_app")) used(program);
           if (again(what, frame, from)) {
             if (guide?.buttons.length || tries) void addTo(ctx, program, { lines: [{ text: `“${clean(intent, 120)}” led back to the same screen`, from: "failed" }] }).catch(() => undefined);
-            if (++circles >= 3) { await task.end("failed", "went round in circles", [fill(textOf(lang).circles, { what: intent }), ...(task.found.length ? [fill(textOf(lang).more.found, { found: task.found.map(f => f.text).join("; ") })] : [])].join(lang === "en" ? " " : "")); return; }
+            if (++circles >= 3) { const again = stepBack(`“${clean(intent, 120)}” was done again and again and led to nothing new`); if (again) { outcome = again; break; } await task.end("failed", "went round in circles", [fill(textOf(lang).circles, { what: intent }), ...(task.found.length ? [fill(textOf(lang).more.found, { found: task.found.map(f => f.text).join("; ") })] : [])].join(lang === "en" ? " " : "")); return; }
             // Part of the round all the same: the step after it is known, too.
             done = [...done, { ...what, seq: frame.seq, tree: from }].slice(-40);
             outcome = `not done: you did this before, and it led to nothing new. What you saw then: ${task.found.slice(-6).map(f => f.text).join("; ") || "nothing you wrote down"}. Another way: a keyboard shortcut, or open, read and click in ONE act with names (what is open may close before the next look). If there is none, call done with status failed and say why`;

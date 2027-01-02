@@ -253,6 +253,10 @@ impl Run<'_, '_> {
             if !on.as_ref().is_some_and(is) {
                 let above = self.desktop.above(p);
                 let first = above.iter().position(|e| is(e) || !e.name.trim().is_empty() && !super::is_decor(&e.role));
+                // A row of a list is pressed wherever one presses it: its cells ("Date modified") have names of their own, and take nothing away from it.
+                let row = above.iter().position(|e| is(e) && matches!(e.role.as_str(), "list item" | "tree item" | "data item" | "row"));
+                let cells = row.is_some_and(|i| above[..i].iter().all(|e| e.name.trim().is_empty() || super::is_decor(&e.role) || matches!(e.role.as_str(), "edit" | "text" | "data item" | "header item")));
+                let first = if cells { row } else { first };
                 if !first.is_some_and(|i| is(&above[i])) {
                     let there: Vec<String> = above.iter().take(8).map(|e| format!("{} “{}”{}", e.role, e.name.chars().take(40).collect::<String>(), e.automation_id.as_ref().map_or(String::new(), |i| format!(" #{i}")))).collect();
                     return Err(Halt::Failed(format!("stale-target: {} is no longer there (there: {})", expected["name"].as_str().unwrap_or("the element"), if there.is_empty() { on.map_or("nothing that says what it is".into(), |e| format!("{} “{}”", e.role, e.name)) } else { there.join(" < ") })));
@@ -723,7 +727,7 @@ impl Run<'_, '_> {
                 self.front_ok()?;
                 let mut seen = self.keyboard_ok(true)?;
                 self.console_ok()?;
-                { let field = self.desktop.focused().is_some_and(|e| super::his::field(&e)); self.keep_ok(field)?; }
+                { let field = self.desktop.focused().is_some_and(|e| super::his::field(&e)); self.keep_ok(field)?; if !field { self.ctx.keep.lock().unwrap_or_else(|e| e.into_inner()).types(a["text"].as_str().unwrap_or("")); } }
                 let text = a["text"].as_str().unwrap_or("");
                 let was = self.desktop.field_text();
                 let exact = a["exact"] == true;
@@ -1192,6 +1196,17 @@ mod tests {
         assert_eq!(r.0, "completed", "its picture is there: {}", r.1);
         assert_eq!(press("Eraser", 37, 77).0, "failed", "Pencil is there");
         assert_eq!(press("Save", 300, 300).0, "failed", "the canvas is there");
+    }
+
+    #[test]
+    fn a_row_of_a_list_is_pressed_on_any_of_its_cells_but_not_on_a_button_in_it() {
+        let mut d = scene();
+        let w = d.windows[0].rect;
+        let el = |role: &str, name: &str, x: i32, wide: i32| super::super::Element { role: role.into(), name: name.into(), rect: Rect { x: w.x + x, y: w.y + 100, width: wide, height: 24 }, enabled: true, ..Default::default() };
+        d.windows[0].elements = vec![el("list item", "a1", 20, 300), el("edit", "Date modified", 120, 80), el("button", "Share", 220, 60)];
+        let i = Interrupt::default();
+        let mut press = |name: &str, x: i32| run(&mut d, &[json!({ "type": "click", "x": w.x + x, "y": w.y + 110, "space": "screen", "verify": { "name": name } })], &ctx(&i, &[])).status;
+        assert_eq!((press("a1", 150), press("a1", 240), press("a2", 150)), ("completed", "failed", "failed"));
     }
 
     #[test]

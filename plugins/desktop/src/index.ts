@@ -82,6 +82,7 @@ export { fetchPicture, findPictures, given, waysToGive, wikis } from "./give.js"
 export * as known from "./known.js";
 export * as calibrate from "./calibrate.js";
 export * as curve from "./curve.js";
+export { filesMeant } from "./wanted.js";
 export { attempts, fromTask, oneRow } from "./attempts.js";
 export { copyOfTask, results, Starts } from "./results.js";
 export { linkOf, readLink } from "./links.js";

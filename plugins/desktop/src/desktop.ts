@@ -234,7 +234,7 @@ export type Acted = ActV2Result & { change?: Change; /** What was typed and read
 export interface Glance { what: "none" | "window" | "screen" | "area"; /** `area`: a part of the screen instead of the last picture. */ at?: number[]; x?: number; y?: number; width?: number; height?: number; maxEdge?: number }
 
 /** Timing knobs (tests shorten them). */
-export interface Timing {
+export interface Timing { /** So often a model has to think of another way before it may say that there is none. */ back?: number;
   /** How long a picture he gave is drawn. */ drawS?: number; /** So long its own colours may take. */ coloursMs?: number; /** So long a dialog takes until all of it is there. */ dialogMs?: number; /** So long he is asked to show a part. */ showMs?: number; /** Before the next one that waits begins. */ lineMs?: number;
   /** So long it gathers what was found out before it is written. */ keepMs?: number;
   grantTimeoutMs: number; approveTimeoutMs?: number; /** They answered so short a time ago: no sound for the next question. */ thereMs?: number;

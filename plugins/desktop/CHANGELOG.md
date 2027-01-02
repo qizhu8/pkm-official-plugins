@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0-beta.40
+
+- **A task nobody did before is no reason to give up.** Where PKM's own way ends (a picture that did not become like it, a text with a wrong format, a stroke a sketch lacks, an error on the way), a model now goes on, and is told what was tried and why it
+  was not enough; before, the task just failed. And when the model says that it cannot, or goes round in circles, it first has to step back: what was tried is put together, and another way has to be thought of and tried, twice at most.
+- **Exact places** are given in the program's own coordinates (pixels of a picture, mm of a drawing). PKM moves the pointer, reads what the program says for it, presses only when that is the wanted place, and reads it again afterwards.
+  Zoom, scrolling and another screen are noticed each time. Lines at exact places are straight. Axes of a graph and breadths of lines that were measured earlier are only a guess now, too.
+- **The end is checked where it counts**: a file your words name has to be there, as Windows says. Explorer hides endings, and "found.txt" had become "found.txt.txt" while the task said it was done.
+- A new page in Notepad, which takes its first words as its name, is no longer taken for a file of yours. An entry of a file list can be clicked on any of its columns.
+
 ## 0.7.0-beta.39
 
 - **Before it draws, PKM tries its pens.** How broad a pen draws was measured once and then believed for good. At another zoom, on another screen or in another window the same place of the slider draws broader or thinner: large round
