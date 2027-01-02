@@ -319,9 +319,14 @@ impl Run<'_, '_> {
 
     /// Drag with the button down. A limited task never passes over another app: hovering there already acts (it can open
     /// or accept things).
-    fn drag_along(&mut self, path: &[Point]) -> Result<(), Halt> {
+    fn drag_along(&mut self, path: &[Point], straight: bool) -> Result<(), Halt> {
         for to in path {
-            for (p, delay) in motion::path(self.desktop.cursor(), *to, self.ctx.speed) {
+            let (from, way) = (self.desktop.cursor(), motion::path(self.desktop.cursor(), *to, self.ctx.speed));
+            // As fast as a hand, but on the line itself where the place counts: a hand goes in a bow.
+            let n = way.len().max(1) as f64;
+            for (i, (p, delay)) in way.into_iter().enumerate() {
+                let t = (i + 1) as f64 / n;
+                let p = if straight { Point { x: (from.x as f64 + (to.x - from.x) as f64 * t).round() as i32, y: (from.y as f64 + (to.y - from.y) as f64 * t).round() as i32 } } else { p };
                 self.wait(delay)?;
                 if self.limited() {
                     self.window_ok(&self.desktop.window_at(p))?;
@@ -704,7 +709,7 @@ impl Run<'_, '_> {
                 self.sent = true;
                 self.desktop.button(b, true);
                 self.held_buttons.push(b);
-                if let Err(halt) = self.drag_along(&screen[1..]) {
+                if let Err(halt) = self.drag_along(&screen[1..], a["straight"] == true) {
                     if !matches!(halt, Halt::Interrupted(_)) {
                         self.cancel_drag(screen[0]);
                     }

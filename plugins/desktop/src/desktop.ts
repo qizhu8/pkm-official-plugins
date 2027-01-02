@@ -1581,7 +1581,7 @@ export class DesktopTask {
     if (!frame) return { status: "failed", results: [], reason: "observe the screen first" };
     if (NO_OTHER.test(this.record.goal) && (actions as Array<{ type: string }>).some(a => a.type === "open")) { const why = "the user said that nothing else is to be opened: work in the window that is there (focus_app)"; this.stepEnds(this.begins(intent, "open", false), why); return { status: "failed", results: [], reason: why }; }
     // Said in a field the action does not take, it would be dropped without a word: also from an agent that steers by itself.
-    const lost = misplaced((actions as Array<{ title?: string }>).map(({ title: _t, ...a }) => a));
+    const lost = misplaced((actions as Array<{ title?: string; space?: string }>).map(({ title: _t, space, straight: _s, ...a }: { title?: string; space?: string; straight?: boolean }) => ({ ...a, ...(space && !(ownAgent && space === "screen") ? { space } : {}) })));
     if (lost) { this.refuses(actions, lost); return { status: "failed", results: [], reason: lost }; }
     for (const a of actions as Array<{ type: string; app?: string }>) if (a.type === "open" && a.app && !/[\\/]/.test(a.app) && this.program) {
       // Also one named by its file: Windows starts by that only what it has in its own list of paths, and many programs are not in it.

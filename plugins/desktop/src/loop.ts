@@ -756,11 +756,20 @@ export class Loop {
    * So many px broad: which place of which slider, or which button, that is for the tool of this part. It was measured once for each tool and stands in the
    * manual; what is not there yet is measured now, with a short stroke each, taken back again.
    */
+  /** Tools whose breadths were looked at in this task. */
+  private readonly tried = new Set<string>();
   private async thick(part: Part, px: number): Promise<void> {
     const { plan } = part, { things } = this.stage, first = plan.steps.findIndex(s => "drag" in s), named = (k: string) => things.find(t => t.k === k), before = plan.steps.slice(0, first).flatMap(s => "press" in s ? [s.press] : []), tool = before.filter(k => !hueOf(named(k)?.name ?? "")).at(-1), key = widthsOf(named(tool ?? "")?.name);
     if (first < 0) return;
     const all = () => (this.m.data.widths ?? {}) as Record<string, Width[]>;
     let known = all()[key] ?? [];
+    // From another time, zoom or screen it is only a guess: one stroke tells, once in a task.
+    if (known.length > 1 && !this.tried.has(key)) {
+      const w = [...known].sort((a, b) => Math.abs(a.px - px) - Math.abs(b.px - px))[0], t = w.to === undefined ? undefined : things.find(x => x.role === "slider" && x.name === w.name);
+      if (t) try { const [is] = await this.stage.scale(t.k, tool, "ink" in plan.check && /^(rectangle|ellipse)$/.test(plan.check.ink), [w.to!]); if (is && Math.abs(is.px - w.px) > Math.max(1, w.px * .15)) { this.note("widths", { tool: key, was: w.px, is: is.px }); known = []; } }
+      catch (error) { if (error instanceof Halt || this.task.final) throw error; this.note("widths", { tool: key, why: (error as Error).message }); }
+    }
+    this.tried.add(key);
     if (known.length < 2) try {
       const has = toolsOf(this.m).sizes ?? [], slider = things.find(t => t.role === "slider" && has.includes(t.name)) ?? await this.enough.slider(tool);
       if (!slider) return;

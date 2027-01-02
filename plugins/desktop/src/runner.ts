@@ -29,6 +29,7 @@ import { Talk } from "./talk.js";
 import { answerWithout } from "./seen.js";
 import { again as repeats, goesOnAt, change as changeRoute, keepRoute, forget as forgetRoute, paced, takes as msOf, type Route, type Went as Replayed } from "./route.js";
 import { inWords as checksInWords, open as openChecks } from "./checks.js";
+import { type At, Calibrated, eyesOf, POINTED, viewIn } from "./calibrate.js";
 import { canvases } from "./canvas.js";
 import { drawPicture, keepWidths, pictureText, toolsOf, WAYS } from "./picture.js";
 import { idOf, manual as bookOf } from "./store.js";
@@ -225,6 +226,8 @@ const CHECK_TOOL: ToolDefinition = { name: "check", description: "Proves check n
 const DRAW_TOOL: ToolDefinition = { name: "draw", description: "Draws on the paper of the window in front, all pieces in one call: PKM finds the paper, chooses tools and colours, and measures each piece. Places in percent of the paper, 0,0 is its left top. Never draw with act, never choose tools or colours yourself.", parameters: { type: "object", properties: { intent: S,
   shapes: { type: "array", minItems: 1, maxItems: 20, items: { type: "object", properties: { circle: { type: "array", items: N, description: "x, y, radius (percent of the height)" }, square: { type: "array", items: N, description: "x, y of its middle, size (percent of the height)" }, rectangle: { type: "array", items: N, description: "x, y, width, height" }, line: { type: "array", items: { type: "array", items: N } }, fill: { type: "array", items: N, description: "x, y inside of something closed" }, colour: { type: "string", description: "of the line; black if not given" }, filled: { type: "string", description: "colour inside" } } } },
   tools: { type: "object", properties: { pen: S, fill: S }, description: "what the controls are called here that draw a free line, and that fill a closed shape; leave out what you do not see" } }, required: ["intent", "shapes"] } };
+/** Where a place has to be exact: in the program's own numbers (calibrate.ts). */
+const EXACT_TOOL: ToolDefinition = { name: "exact", description: "Clicks or drags at exact places given in the program's OWN coordinates, as it shows them for the pointer (px of a picture, mm of a drawing, a place on a map). PKM finds out how they lie on the screen, goes there, and presses only when the program itself says the wanted place. Choose the tool first with act. Use it instead of act whenever a place or size is given in numbers.", parameters: { type: "object", properties: { intent: S, do: { enum: ["click", "double_click", "drag"], description: "drag: pressed at the first place, through all others, let go at the last" }, places: { type: "array", minItems: 1, maxItems: 24, items: { type: "array", items: N }, description: "[[x, y], …]; click: one after the other" } }, required: ["intent", "do", "places"] } };
 /** In every program that has a paper to draw on. */
 const PICTURE_TOOL: ToolDefinition = { name: "draw_picture", description: "Draws a picture file onto the paper of the window in front, stroke by stroke with the mouse, and compares it with the file afterwards. PKM finds paper and colours itself. Open a new, empty paper first. For shapes you think up yourself use draw or act.", parameters: { type: "object", properties: { intent: S, picture: { type: "string", description: "path of a png or jpeg file" }, way: { type: "string", enum: [...WAYS], description: "dots: like a printer, most alike; outlines: lines, then filled; sketch: pencil" }, seconds: { type: "integer", description: "how long it may take, 30 if not said" },
   tools: { type: "object", description: "names of controls in this window, when you see them: the pen or brush, its sizes (buttons or one slider), the bucket", properties: { pen: S, sizes: { type: "array", items: S }, fill: S } }, goes_on: { type: "boolean", description: "true: keep what is there and draw only what is missing" } }, required: ["intent", "picture"] } };
@@ -362,6 +365,8 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
     } catch (error) { task.stepEnds(step, (error as Error).message); return `not done: ${(error as Error).message}`; }
   };
   /** Whether one draws in this window, whatever program it is. */
+  /** How the view of a window lies on the screen, for this task only; it checks itself each time. */
+  let calibrated: { key: string; by: Calibrated } | null = null;
   const canvas = canvases(ctx, task), canvasInFront = async () => { const f = await task.inFront(); if (!task.read) await task.elements().catch(() => []); return !!f && !f.refused && canvas(f.window.app, f.window.title); };
   /** Looks for what is wanted: words on the screen, for a moment, as a program may be slow; what is drawn, on its paper. What came of it, and whether all is there. */
   const proves = async (wanted: Array<{ n: number; shows?: string; drawn?: unknown }>): Promise<{ said: string[]; all: boolean }> => {
@@ -776,7 +781,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
       const newly = strange && !offers.has(w.app);
       if (newly) { offers.add(w.app); told.push("This program tells no names and is new to PKM: call survey first, unless one click is all you need."); }
       const own = tree.readable && !strange && !guide?.buttons.some(b => b.look) ? tools : withSeen(tools);
-      const open = openChecks(task.record.checks).length > 0, extras = [...(open ? [CHECK_TOOL] : []), ...(!w.refused && !frame.elsewhere && !frame.unread && await canvas(w.app, w.title) ? [DRAW_TOOL] : []), ...(/\.(png|jpe?g)\b/i.test(`${task.record.goal} ${task.record.context ?? ""}`) ? [PICTURE_TOOL] : []), ...(manual?.more ? [MANUAL_TOOL] : [])];
+      const open = openChecks(task.record.checks).length > 0, extras = [...(open ? [CHECK_TOOL] : []), ...(!w.refused && !frame.elsewhere && !frame.unread && await canvas(w.app, w.title) ? [DRAW_TOOL, EXACT_TOOL] : !w.refused && !frame.elsewhere && !frame.unread && POINTED.test(tree.full()) ? [EXACT_TOOL] : []), ...(/\.(png|jpe?g)\b/i.test(`${task.record.goal} ${task.record.context ?? ""}`) ? [PICTURE_TOOL] : []), ...(manual?.more ? [MANUAL_TOOL] : [])];
       const raw = [...(strange ? [...own, SURVEY_TOOL] : ids && /name_buttons/.test(ids.text) ? [...own, NAME_TOOL] : own), ...extras], offered = toolsFor(lesson || task.record.job ? raw : withAfter(raw, open), task.record.ways?.only).map(t => t.name === "done" && route && whole && asksShorter(route) ? SHORTER(t) : t);
       const messages = talk.look({
         window: `${w.app || "unknown"}${w.refused ? "" : ` — “${clean(w.title, 160)}”`}${w.refused ? `. ${w.refused}: PKM does nothing in this window and does not read it. Open or focus the app you need` : frame.elsewhere ? `, on screen ${frame.elsewhere}, where you do not work: you do not see it; if you need it, focus_app brings it to your screen` : frame.unread ? ". PKM did not read what is in it: it is not yet a window of this task. If it is the one you need, focus_app it (or ask for a picture); else open or focus the right one" : ""}`,
@@ -856,6 +861,23 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
             if (more === "ended") return;
             if (more) outcome += `\n${more}`;
           }
+          break;
+        }
+        case "exact": {
+          const places = (Array.isArray(args.places) ? args.places : []).map((p: unknown) => Array.isArray(p) ? p.slice(0, 2).map(Number) : []) as At[], how = String(args.do), intent = clean(args.intent, 200) || "At an exact place";
+          if (!places.length || places.some(p => p.length !== 2 || !p.every(Number.isFinite)) || !["click", "double_click", "drag"].includes(how) || how === "drag" && places.length < 2) { outcome = "exact: do is click, double_click or drag; places are [[x, y], …], two or more for a drag"; break; }
+          const front = (await task.inFront())?.window, key = `${front?.app}|${front?.title}`, area = await viewIn(task);
+          if (!area) { outcome = "not done: no view is seen in this window"; break; }
+          if (calibrated?.key !== `${key}|${area}`) calibrated = { key: `${key}|${area}`, by: new Calibrated(eyesOf(task), area) };
+          const at: At[] = [], says: At[] = [];
+          try { for (const p of places) { const r = await task.timed("act", calibrated.by.aim(p)); at.push(r.at); says.push(r.says); } } catch (error) { if (task.final) return; outcome = `not done, nothing was pressed: ${(error as Error).message}`; break; }
+          const actions = how === "drag" ? [{ type: "drag", space: "screen", straight: true, path: at.map(([x, y]) => ({ x, y, space: "screen" })) }] : at.map(([x, y]) => ({ type: how, x, y, space: "screen" })), r = await task.timed("act", task.plan(actions as never, intent, tree));
+          acted = r.status === "completed"; if (acted && front?.app) used(front.app);
+          // Aimed right and pressed elsewhere is wrong all the same: what the program says now has to be the last place.
+          const ended = acted ? await calibrated.by.says() : null, last = places.at(-1)!;
+          if (ended && !calibrated.by.is(ended, last)) { calibrated = null; task.stepEnds(task.record.steps.at(-1)!, `it ended at ${ended.join(", ")} instead of ${last.join(", ")}`); outcome = `NOT RIGHT: it ended at ${ended.join(", ")} instead of ${last.join(", ")}, as the program itself says. Take it back (undo) and look at the window`; break; }
+          outcome = `${r.status}${r.reason ? `: ${r.reason}` : ""}. Before it pressed, the program said for the pointer: ${says.map(s => s.join(", ")).join("; ")}`;
+          if (acted) task.stood.push(`${how} at ${says.map(s => s.join(", ")).join("; ")}`);
           break;
         }
         case "draw_picture": {
