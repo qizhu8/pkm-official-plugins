@@ -1566,7 +1566,7 @@ export class DesktopTask {
   }
 
   /** `ownAgent`: PKM's own loop, which may use `open` and works without pictures; then a review waits for one. */
-  async act(actions: Action[], intent: string, expect?: Expectation[], next?: string, ownAgent = false, of: { step?: StepRecord; more?: boolean; said?: string[]; /** The user said yes to exactly this, with its values. */ reviewed?: boolean; /** An Action of PKM opens the program it works in. */ opens?: true; /** What it changes is looked at. */ judge?: true } = {}): Promise<Acted> {
+  async act(actions: Action[], intent: string, expect?: Expectation[], next?: string, ownAgent = false, of: { step?: StepRecord; more?: boolean; /** A step of a known way: what came of it is compared with the last time (route.ts). */ repeat?: boolean; said?: string[]; /** The user said yes to exactly this, with its values. */ reviewed?: boolean; /** An Action of PKM opens the program it works in. */ opens?: true; /** What it changes is looked at. */ judge?: true } = {}): Promise<Acted> {
     this.record.next = next?.trim() ? withoutTyped(next, Array.isArray(actions) ? actions : []) : undefined;
     const frame = this.frame;
     const bounds = frame ? { width: frame.width, height: frame.height } : undefined;
@@ -1680,14 +1680,15 @@ export class DesktopTask {
 
     const approved = verdict.level !== "ok" || !!of.reviewed;
     // What it changes is judged here, from two pictures that go nowhere.
-    const judged = (ownAgent || of.judge) && !of.more && resolved.actions.some(a => /click|drag|path|type|key|scroll/.test(String(a.type)));
+    const judged = (ownAgent || of.judge) && !of.more && !of.repeat && resolved.actions.some(a => /click|drag|path|type|key|scroll/.test(String(a.type)));
     let r: any;
     for (;;) {
       // Before every try, also after the user's click on the card: is it still what was planned, and allowed?
       if (!(await this.myTurn())) return this.final ? { status: "paused", results: [], reason: "the task ended" } : finish({ status: "paused", results: [], reason: `the task is ${this.record.state}. NOTHING WAS SENT` });
       if (!(await asItWas())) return finish(changedMeanwhile(approved));
       if (judged) await this.link.request("change.mark", {}, 10_000).catch(() => undefined);
-      r = await this.acts<any>({ actions: resolved.actions, speed: this.record.speed }, 120_000)
+      // What he has seen before goes as quickly as the program takes it, unless he chose slow.
+      r = await this.acts<any>({ actions: resolved.actions, speed: of.repeat && /^(normal|fast)$/.test(this.record.speed) ? "brisk" : this.record.speed }, 120_000)
         .catch((e: Error) => ({ status: "failed", results: null, reason: e.message }));
       if (r.status !== "interrupted" && !(r.status === "paused" && r.reason === "paused")) break;
       const at = (r.results ?? []).findIndex((x: { status: string }) => x.status !== "done");

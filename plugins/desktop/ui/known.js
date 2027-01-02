@@ -101,10 +101,10 @@ const Known = (() => {
     if (r.mine) await call("learn.forget", { app: r.id }); if (r.told) await call("manuals.forget", { app: r.app });
     if (its.length) await drop(its); else await refresh();
   }
-  const care = r => ["-", { label: t("dc.dock.rename"), icon: "edit", run: does(() => rename(r)) }, ...(r.mine ? [{ label: t("dc.tree.over"), icon: "debug-restart", run: does(() => startOver(r)) }] : []), { label: t("dc.jobs.delete"), icon: "trash", danger: true, run: does(() => forget(r)) }];
+  const care = r => ["-", { label: t("dc.dock.rename"), icon: "edit", run: does(() => rename(r)) }, ...(r.mine ? [{ label: t("dc.tree.avoid"), icon: "circle-slash", run: does(() => avoids(r)) }, { label: t("dc.tree.over"), icon: "debug-restart", run: does(() => startOver(r)) }] : []), { label: t("dc.jobs.delete"), icon: "trash", danger: true, run: does(() => forget(r)) }];
   function program(r) {
     const o = options({ label: r.name, bare: true });
-    const top = head(r.name, "", more([Links.item(r.id), ...(r.tried ? [{ label: t("dc.tree.its"), icon: "history", run: () => { of = r.id; show("attempts"); } }] : []), ...(r.mine ? [{ label: t("dc.tree.care.add"), icon: "warning", run: () => o.edit(r) }] : []), ...folds([r], o), ...(r.mine ? ["-", Exams.item(does(() => learn(r.name, { exam: true }))), { label: t("dc.tree.look"), icon: "eye", run: does(() => learn(r.name, { look: true })) }, { label: t("dc.tree.over"), icon: "debug-restart", run: does(() => startOver(r)) }] : []), "-", { label: t("dc.dock.rename"), icon: "edit", run: does(() => rename(r)) }, ...(dock.gone.includes(r.id) ? [{ label: t("dc.dock.back"), icon: "pin", run: () => keepDock({ gone: dock.gone.filter(x => x !== r.id) }) }] : []), { label: t("dc.jobs.delete"), icon: "trash", danger: true, run: does(() => forget(r)) }]));
+    const top = head(r.name, "", more([Links.item(r.id), ...(r.tried ? [{ label: t("dc.tree.its"), icon: "history", run: () => { of = r.id; show("attempts"); } }] : []), ...(r.mine ? [{ label: t("dc.tree.care.add"), icon: "warning", run: () => o.edit(r) }] : []), ...folds([r], o), ...(r.mine ? ["-", Exams.item(does(() => learn(r.name, { exam: true }))), { label: t("dc.tree.look"), icon: "eye", run: does(() => learn(r.name, { look: true })) }, { label: t("dc.tree.avoid"), icon: "circle-slash", run: does(() => avoids(r)) }, { label: t("dc.tree.over"), icon: "debug-restart", run: does(() => startOver(r)) }] : []), "-", { label: t("dc.dock.rename"), icon: "edit", run: does(() => rename(r)) }, ...(dock.gone.includes(r.id) ? [{ label: t("dc.dock.back"), icon: "pin", run: () => keepDock({ gone: dock.gone.filter(x => x !== r.id) }) }] : []), { label: t("dc.jobs.delete"), icon: "trash", danger: true, run: does(() => forget(r)) }]));
     Tip.set(top.querySelector("h3"), r.sentence, r.seen ? t("dc.tree.found", { n: r.seen }) : "", r.version ? t("dc.manual.version", { v: r.version }) : "", t("dc.manual.text"));
     top.querySelector("h3").after(el("span", { className: "pkm-muted", textContent: r.done.of ? t("dc.tree.of", { n: r.done.proven, of: r.done.of }) : r.learned ? t(r.learned === 1 ? "dc.tree.triedOnce" : "dc.tree.triedTimes", { n: r.learned }) : "" })); top.classList.add("dc-one");
     return [top, ...(r.mine ? [Purpose.line(r.id, r.name, r.purpose)] : []), Tree.view([r], o)];
@@ -209,6 +209,15 @@ const Known = (() => {
   async function follow(id) { adding = false; at = here = id ?? null; one = null; await refresh(); if (isRun(here)) { at = here; show("attempts"); } }
   /** As deep as it was, and the same branch. */
   const deepOf = s => s.look || !s.depth ? {} : { depth: s.depth.of, ...(s.depth.under ? { under: s.depth.under } : {}) };
+  /** A task that is repeated by itself: forgotten, or never again by itself. */
+  async function drops(root, n, forGood) { await call("known.remove", { app: root.id, route: n.route, forGood }); await refresh(); PKM.toast(t(forGood ? "dc.tree.nevered" : "dc.tree.forgot"), { icon: "trash" }); }
+  /** He says beforehand what is not to be learned in a program. */
+  async function avoids(r) {
+    const was = r.children.find(c => c.id === `${r.id}/#gone`)?.children.find(c => c.id === `${r.id}/gone:avoid`)?.name ?? "";
+    const said = await PKM.prompt({ title: t("dc.tree.avoid.title", { name: r.name }), value: was, placeholder: t("dc.tree.avoid.such"), ok: t("dc.tree.care.keep") });
+    if (said === null || said === undefined) return;
+    await call("known.remove", { app: r.id, avoid: said.trim() }); await refresh();
+  }
   /** One function, or all of an area: out of the manual, and not learned again until he puts it back. */
   async function remove(root, n) {
     const id = n.id.slice(root.id.length + 1);
@@ -221,7 +230,7 @@ const Known = (() => {
     const id = row.dataset.key, a = tries.find(x => x.id === id), w = !a && !id.startsWith("job:") && where(id), link_ = id.startsWith("job:") ? [] : [Links.item(id)], open = { label: t("dc.tree.openIt"), icon: "go-to-file", run: () => pick(id) };
     const node = n?.kind ? n : w ? w.node : null, whole = node && Tree.whole(node) && !tries.some(x => !OVER.includes(x.state) && x.kind === "own") ? [{ label: t("dc.depth.all"), icon: "type-hierarchy-sub", run: () => all(node) }, "-"] : [];
     const root1 = typeof node?.id === "string" && trees.find(r => node.id.startsWith(`${r.id}/`)), live = tries.some(x => !OVER.includes(x.state) && x.kind === "own");
-    const out = root1 && !live && Tree.removable(node) ? [node.gone ? { label: t("dc.tree.back"), icon: "discard", run: does(() => remove(root1, node)) } : { label: t("dc.tree.remove"), icon: "trash", danger: true, run: does(() => remove(root1, node)) }] : [];
+    const out = root1 && !live && Tree.removable(node) ? [node.route ? { label: t("dc.tree.forget"), icon: "trash", run: does(() => drops(root1, node, false)) } : null, node.route ? { label: t("dc.tree.never"), icon: "trash", danger: true, run: does(() => drops(root1, node, true)) } : node.gone ? { label: t("dc.tree.back"), icon: "discard", run: does(() => remove(root1, node)) } : { label: t("dc.tree.remove"), icon: "trash", danger: true, run: does(() => remove(root1, node)) }].filter(Boolean) : [];
     if (!w && (whole.length || out.length)) return [...whole.slice(0, 1), ...out];
     if (w) { const root = w.above[0] ?? w.node; return [...whole, open, ...link_, ...(w.above.length ? out.length ? ["-", ...out] : [] : care(root))]; }
     if (!a) return id.startsWith("job:") ? [open] : null;

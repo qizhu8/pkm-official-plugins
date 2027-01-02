@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0-beta.38
+
+- **The more often, the faster.** A task that is repeated by itself no longer looks twice, leaves out checks it does not need, and moves the mouse on the short way. After each time it went well it waits a little less after a press;
+  when that was too little, it goes back and never waits so little there again. Measured in real Windows: moving a file between two folders took 4.6 s each time, now about 3 s.
+- **Other ways are tried.** After a task went well three times, the model that checks its end is asked once whether it knows a clearly shorter way. That one is tried once the next time and then measured beside the known one (up to three
+  ways); which is taken goes by how often each worked and how long it took, not by how few steps it has. Never where a step is one that you review.
+- **You see it and you decide.** *Repeated by itself* stands at each program, with how often and how long it took and takes. Right click: *Delete*, or *Delete, and do not learn it again*.
+- **Do not learn …**: say beforehand, in your words, what PKM is not to learn in a program ("printing, macros"). What it knows of that already goes too, and can be put back.
+
 ## 0.7.0-beta.37
 
 - **PKM tidies up after itself.** Folder windows that a task opened are closed when it is over: done, failed, stopped by you, or when PKM itself ends. The result says how many. What you had open before, opened yourself meanwhile or

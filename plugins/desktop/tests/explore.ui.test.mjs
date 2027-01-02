@@ -211,3 +211,27 @@ test("a run that is over after a moment stays on the page and says why", { timeo
   await view.locator("#app .dc-state").waitFor();
   assert.match(await view.locator("#app").innerText(), /Notepad[\s\S]*它已经开着。请先关掉/);
 });
+
+for (const lang of ["en", "zh-hans"]) test(`what is repeated by itself stands at its program with its time, goes by a right click, and he says what is not to be learned (${lang})`, { timeout: 60_000 }, async t => {
+  const en = lang === "en", root = tree({ ...PAINT, data: { ...PAINT.data, avoid: "printing" } });
+  root.children.push(known.routesNode("mspaint", [{ id: "r1", goal: "Move report.txt to the archive", steps: ["Cut it", "Paste it"], ok: 7, first: 4600, now: 2900, ways: 2 }]));
+  const e = await shown(t, { lang, width: 760, before: `window.trees = ${JSON.stringify([root])}; localStorage.setItem("pkm.desktop.known", "programs");` }), { view } = e;
+  await e.tab("apps");
+  if (!await view.locator("#known-pages").isVisible()) await view.locator(".pkm-divider > button").click();
+  await view.locator('#known-list [data-key="mspaint"]').click();
+  const app = view.locator("#app"), box = app.locator('.dc-node[data-key="mspaint/#routes"]'), row = app.locator('.dc-node[data-key="mspaint/route:r1"]');
+  await box.click();
+  assert.match(await row.innerText(), en ? /Move report\.txt to the archive[\s\S]*7 times · 4\.6 s → 2\.9 s · 2 ways/ : /7 次 · 4\.6 秒 → 2\.9 秒 · 2 种做法/);
+  await e.picture(`learn-routes-${lang}`);
+  await row.click({ button: "right" });
+  await view.locator(".pkm-context").getByText(en ? "Delete, and do not learn it again" : "删除，以后不再学", { exact: true }).click();
+  assert.match((await e.calls("known\\.remove", 1))[0], /"app":"mspaint","route":"r1","forGood":true/);
+  await view.locator('#known-list [data-key="mspaint"]').click({ button: "right" });
+  await view.locator(".pkm-context").getByText(en ? "Do not learn …" : "不要学…", { exact: true }).click();
+  const field = view.locator(".pkm-dialog input");
+  assert.equal(await field.inputValue(), "printing", "what he said before");
+  await field.fill("printing, macros"); await field.press("Enter");
+  assert.match((await e.calls("known\\.remove", 2))[1], /"app":"mspaint","avoid":"printing, macros"/);
+  await e.fits();
+  assert.deepEqual(e.errors, []);
+});
