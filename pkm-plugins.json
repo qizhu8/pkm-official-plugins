@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 119,
+  "sequence": 120,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -960,6 +960,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.42",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "f421aaf5a1c36657575dbdbd4f1e1ef9806309a17de030d04eddfbed9496559e",
+            "size": 2925809,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.42.tgz"
+          },
+          "manifestSha256": "1a876b03f3b59e6d964f78b792465cc7c20103d73750d6337d80538a20e4828d",
+          "changelog": "- **A photo is drawn with its details.** From 30 seconds on, in *In colour* and *True to the picture*: first all of it with a broad pen, then the finest pen wherever it brings the most for its time, with faces and other telling places first, and\n  with up to 30 colours mixed from the picture itself. A portrait in real Paint in three minutes: eyes, mouth, strands of hair and the embroidery are there, where it was blots before (likeness of structure 0.89, was 0.56; the face alone 0.85,\n  was 0.49). Soft shading still shows steps.\n- **The paper fits the picture.** A new, empty paper first gets the proportions of the picture and as much of the screen as there is, by the program's own dialog. That takes 7 to 10 seconds on top of the time you gave, and Paint keeps the size for\n  your next new picture. A paper on which anything was done stays as it is.\n- A stroke that began on the edge of the paper could take hold of it and make the paper narrow: strokes begin inside now. And PKM's own list makes room when it lies over a large paper.\n- A window of yours that lies over the program is noticed before anything is drawn, by its name. A large one had hidden the colours, and PKM said that there were none.",
+          "publishedAt": "2027-01-02T14:26:30.217Z"
+        },
         {
           "version": "0.7.0-beta.41",
           "channel": "prerelease",
@@ -2896,6 +2914,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.41",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.42"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.42"
+        },
+        {
           "version": "1.1.0-beta.40",
           "channel": "prerelease",
           "plugins": {
@@ -3504,5 +3530,5 @@
       ]
     }
   ],
-  "generatedAt": "2027-01-02T13:10:20.416Z"
+  "generatedAt": "2027-01-02T14:26:30.217Z"
 }
