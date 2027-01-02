@@ -301,7 +301,7 @@ export class Loop {
       left.push(...cannot);
       const open = left.filter(n => !this.leftOut(n));
       // What is left, or has to be proven in another way, is done as in any other task.
-      if (this.o.auto && !this.sketch && !this.task.final && (open.length || this.missed.length || this.task.record.checks?.some(c => !c.proof))) return this.rest(parts.filter(p => this.did.includes(p) && !left.includes(p.plan.name)).map(p => p.plan.name), open);
+      if (this.goesOn && (open.length || !this.sketch && (this.missed.length || this.task.record.checks?.some(c => !c.proof)))) return this.rest(parts.filter(p => this.did.includes(p) && !left.includes(p.plan.name)).map(p => p.plan.name), open);
       // With one of his own in it the same words may mean something new the next time.
       if (!left.length && !this.missed.length && !this.sketch && !this.byHim && !parts.some(p => p.his || this.by.get(p)?.byHim)) { await this.keepParts(); if (!this.o.auto?.inner) this.task.record.keeps = true; }
       // What a sum came to is what was wanted: it is said, and stands in the result as a value for whoever goes on with it.
@@ -312,14 +312,14 @@ export class Loop {
     } catch (error) {
       this.note("ended", { why: (error as Error).message });
       if (this.task.final) return null;
-      if (this.o.auto && !this.sketch && !this.file && !(error instanceof Limit) && !(error instanceof Halt)) return this.rest(this.did.map(p => p.plan.name), this.queue.filter(p => !this.did.includes(p)).map(p => p.plan.name));
+      if (this.goesOn && !(error instanceof Limit) && !(error instanceof Halt)) return this.rest(this.did.map(p => p.plan.name), this.queue.filter(p => !this.did.includes(p)).map(p => p.plan.name), (error as Error).message);
       const why = clean((error as Error).message, 300), text = all ? fill(this.w.ended, { done, all, why }) : why;
       await this.task.end("failed", text, text);
       return null;
     }
   }
   /** The picture he gave, stroke by stroke; how good it became is read from the paper. `over`: something is on it already. */
-  private async byPicture(over = false): Promise<null> {
+  private async byPicture(over = false): Promise<string | null> {
     if (over) await this.stage.open(this.o.app, 4000).catch(() => undefined);
     const { enough } = this;
     const { trail } = this.task, w = words(this.lang), { ways, original } = this.w, all = this.ways, one = all.length === 1, bucket = all.includes("outlines"), by = (way: Way) => ({ how: "action" as const, name: w.picture.actions[way], ref: { automation: DRAWS_IT[way], app: this.m.app } });
@@ -328,7 +328,7 @@ export class Loop {
     if (got.missing) {
       // Only this one: he shows it, and it goes on.
       const shown = await this.askShown(this.w.mark);
-      if (!shown) { const why = fill(this.w.noMark, { app: this.title }); await this.task.end("failed", why, why); return null; }
+      if (!shown) { const why = fill(this.w.noMark, { app: this.title }); if (this.goesOn) return this.rest([], [], why + this.pictureAt()); await this.task.end("failed", why, why); return null; }
       const press = (shown.machine as { plan?: Plan } | undefined)?.plan?.steps.find(s => "press" in s) as { press: string } | undefined;
       pen = press && this.stage.things.find(t => t.k === press.press)?.name;
     }
@@ -375,6 +375,7 @@ export class Loop {
       if (r.ok && sizes && r.widths?.length) { sizes = false; this.m = this.take(await enough.measured(this.m, got.tools, r.widths)); }
     }
     const says = `${!one && wrong.length && good === all.length ? `${fill(this.w.drawnAll, { n: all.length })} ${fill(words(this.lang).picture.wrong.is, { what: wrong.join(", ") })} ` : ""}${came.join(" · ")}`;
+    if (one && !good && this.goesOn) return this.rest([], [], says + this.pictureAt());
     this.task.partly = good === all.length && wrong.length > 0;
     await this.task.end(good === all.length ? "done" : "failed", says, says);
     return null;
@@ -396,9 +397,10 @@ export class Loop {
     tell();
     return this.task.timed("act", drawTogether(this.task, { windows, ways, picture: this.file!, seconds, tools, mix: mixOf(this.m) })).then(async r => { const d = r?.find(d => d.mix); if (d) { await keepMix(this.ctx, this.o.app, this.m, d); this.m = this.take(await manual(this.ctx, this.o.app) ?? this.m); } return r; }).catch(error => { if (this.task.final) throw error; return ways.map(way => ({ ok: false, way, why: (error as Error).message })); }).finally(() => { clearInterval(timer); this.task.doing(null); });
   }
+  private pictureAt() { return typeof this.file === "string" ? ` The picture is the file ${this.file}.` : ""; }
   private aboutText(d: NonNullable<Divided["document"]>): string { const say = (b: Block) => clean(wordsOf(b).replace(/\{([a-z][a-z0-9_]*)\}/gi, (all, k: string) => this.given[k.toLowerCase()] ?? all), 60); return d.of ? fill(this.w.textOf, { app: d.of }) : fill(this.w.text, { what: say(d.blocks!.find(b => b.is === "title") ?? d.blocks!.find(b => b.is === "heading") ?? d.blocks!.reduce((a, b) => wordsOf(b).length > wordsOf(a).length ? b : a)), n: d.blocks!.length }); }
   /** A whole text on an empty page: how this program formats is learned first, on the same page; then it is written and read back. */
-  private async byText(d: NonNullable<Divided["document"]>): Promise<null> {
+  private async byText(d: NonNullable<Divided["document"]>): Promise<string | null> {
     const { trail } = this.task, writer = new Writer({ ctx: this.ctx, app: this.o.app, title: this.title, version: this.m.version, stage: this.stage, think: (m, most) => this.think(m, most), note: (what, more) => this.note(what, more) }), zh = /[\u3400-\u9fff]/.test(this.o.goal), w = words(zh ? "zh-hans" : "en").document, id = trail.begin({ words: this.aboutText(d), how: "hand" });
     this.task.doing({ kind: "learn", n: 1, of: 1 });
     // A letter without any of it needs no formats.
@@ -407,7 +409,7 @@ export class Loop {
     let blocks = (d.blocks ?? []).map(b => ({ ...b, bits: b.bits.map(x => ({ ...x, text: x.text.replace(/\{([a-z][a-z0-9_]*)\}/gi, (all, k: string) => this.given[k.toLowerCase()] ?? all) })) }));
     if (d.of) {
       const named = d.of.toLowerCase(), about = [this.m.name, this.title, ...this.m.match].some(n => n.toLowerCase().replace(/\.exe$/, "") === named) ? this.m : (await manuals(this.ctx)).find(m => [m.name, m.app, ...m.match].some(n => n.toLowerCase().replace(/\.exe$/, "") === named));
-      if (!about?.functions.some(f => f.state === "proven")) { const why = fill(this.w.nothingOf, { app: d.of }); trail.end(id, { state: "failed", why }); await this.task.end("failed", why, why); return null; }
+      if (!about?.functions.some(f => f.state === "proven")) { const why = fill(this.w.nothingOf, { app: d.of }); trail.end(id, { state: "failed", why }); if (this.goesOn) return this.rest([], [], why); await this.task.end("failed", why, why); return null; }
       blocks = ofManual(about, w, zh ? "zh" : "en");
       if (zh) blocks = await this.inChinese(blocks);
     }
@@ -415,6 +417,7 @@ export class Loop {
     const good = !!seen && seen.right === seen.of, off = seen ? [...seen.missing.map(t => fill(this.w.lost, { what: t })), ...seen.twice, ...seen.wrong.map(x => `“${x.text}”: ${this.w.looks[x.look]}`)] : [];
     const says = good ? `${fill(this.w.wrote, { n: blocks.length })} ${looks.length ? fill(this.w.styled, { looks: looks.map(l => this.w.looks[l]).join(", ") }) : blocks.some(b => b.is !== "text" || b.bits.some(x => x.bold || x.italic)) ? this.w.unstyled : ""}`.trim() : !seen ? this.w.unread : fill(this.w.wroteOff, { n: off.length, what: off.slice(0, 3).join("; ") });
     trail.end(id, good ? { state: "done", saw: says } : { state: "failed", why: says });
+    if (!good && this.goesOn) return this.rest([], [], says);
     await this.task.end(good ? "done" : "failed", says, says);
     return null;
   }
@@ -512,11 +515,15 @@ export class Loop {
     }
     return { ...d, parts, cannot, ...(before === undefined ? {} : { before }) };
   }
-  private rest(done: string[], left: string[]): string {
+  /** `why`: what PKM's own way came to. It is no end: whoever goes on hears it, and thinks of another way. */
+  private rest(done: string[], left: string[], why = ""): string {
     this.task.trail.drop();
-    this.note("handed over", { done, left });
-    return done.length ? `Already done in ${this.title} with its manual and checked by PKM, do not do it again: ${done.join("; ")}.${this.facts.length ? ` Read there: ${this.facts.join("; ")}.` : ""}${left.length ? ` Still to do: ${left.join("; ")}.` : " Only prove what is asked for."} Go on in the window that is open.` : "";
+    this.note("handed over", { done, left, ...(why ? { why } : {}) });
+    const tried = why ? `PKM tried its own way in ${this.title} first, and that was not enough: ${clean(why, 500)}${/[.!?。]$/.test(why) ? "" : "."} Look at what stands there now; keep what is good, and reach the goal in another way. ` : "";
+    return tried + (done.length ? `Already done in ${this.title} with its manual and checked by PKM, do not do it again: ${done.join("; ")}.${this.facts.length ? ` Read there: ${this.facts.join("; ")}.` : ""}${left.length ? ` Still to do: ${left.join("; ")}.` : " Only prove what is asked for."} Go on in the window that is open.` : "");
   }
+  /** Whether a model goes on where this way ends. Not in an exam, nor where he started only this. */
+  private get goesOn() { return !!this.o.auto && !this.o.exam && !this.task.final; }
 
   /**
    * The numbers of controls are new whenever the program is looked at as a whole; a plan has those of its own time, and beside it what they were (role, name,
@@ -756,11 +763,20 @@ export class Loop {
    * So many px broad: which place of which slider, or which button, that is for the tool of this part. It was measured once for each tool and stands in the
    * manual; what is not there yet is measured now, with a short stroke each, taken back again.
    */
+  /** Tools whose breadths were looked at in this task. */
+  private readonly tried = new Set<string>();
   private async thick(part: Part, px: number): Promise<void> {
     const { plan } = part, { things } = this.stage, first = plan.steps.findIndex(s => "drag" in s), named = (k: string) => things.find(t => t.k === k), before = plan.steps.slice(0, first).flatMap(s => "press" in s ? [s.press] : []), tool = before.filter(k => !hueOf(named(k)?.name ?? "")).at(-1), key = widthsOf(named(tool ?? "")?.name);
     if (first < 0) return;
     const all = () => (this.m.data.widths ?? {}) as Record<string, Width[]>;
     let known = all()[key] ?? [];
+    // From another time, zoom or screen it is only a guess: one stroke tells, once in a task.
+    if (known.length > 1 && !this.tried.has(key)) {
+      const w = [...known].sort((a, b) => Math.abs(a.px - px) - Math.abs(b.px - px))[0], t = w.to === undefined ? undefined : things.find(x => x.role === "slider" && x.name === w.name);
+      if (t) try { const [is] = await this.stage.scale(t.k, tool, "ink" in plan.check && /^(rectangle|ellipse)$/.test(plan.check.ink), [w.to!]); if (is && Math.abs(is.px - w.px) > Math.max(1, w.px * .15)) { this.note("widths", { tool: key, was: w.px, is: is.px }); known = []; } }
+      catch (error) { if (error instanceof Halt || this.task.final) throw error; this.note("widths", { tool: key, why: (error as Error).message }); }
+    }
+    this.tried.add(key);
     if (known.length < 2) try {
       const has = toolsOf(this.m).sizes ?? [], slider = things.find(t => t.role === "slider" && has.includes(t.name)) ?? await this.enough.slider(tool);
       if (!slider) return;

@@ -7,7 +7,7 @@
  * no picture is taken, no model is asked. What reaches out of the program is not tried.
  */
 import type { ChatMessage } from "@pkm/sdk/contracts/model";
-import { columns, offBy, type Scale, scaleOf } from "./curve.js";
+import { axesFor, columns, offBy, type Scale } from "./curve.js";
 import type { DesktopTask } from "./desktop.js";
 import { clean } from "./request.js";
 import { filled, needs, shownAs, worked } from "./sums.js";
@@ -219,7 +219,7 @@ export class Longer {
     for (const end = Date.now() + WAIT_MS; Date.now() < end; await pause(250)) {
       const now = await this.stage.colours(was.points), ink = was.points.flatMap((p, i): Array<[number, number]> => { const a = was.colours[i], b = now[i]; return a && b && a.reduce((n, v, k) => n + Math.abs(v - b[k]), 0) > 90 && Math.min(...b) < 200 ? [[p[0] - was.at[0], p[1] - was.at[1]]] : []; }), line = columns(ink);
       if (line.length < 12) continue;
-      const s = scale ?? scaleOf(line, formula, was.at[2], was.at[3]);
+      const s = axesFor(scale, line, formula, was.at[2], was.at[3]);
       if (!s) { why = "what was drawn is not its graph"; continue; }
       const o = offBy(line, formula, s);
       if (o.px <= 4 && o.share >= .6) return { ok: true, saw: `the graph of ${formula}, within ${Math.max(1, Math.round(o.px))} px`, scale: s };

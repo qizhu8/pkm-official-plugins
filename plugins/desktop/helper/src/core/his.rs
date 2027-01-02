@@ -20,6 +20,8 @@ pub struct Keep {
     pub before: Vec<Page>,
     /// PKM may change them: they were empty when it came, or it was allowed. With their text after its last input.
     pub mine: Vec<(Page, Option<u64>)>,
+    /// What PKM itself typed into pages in this task, the newest last.
+    pub typed: Vec<String>,
     /// Of these the ones that were not empty when PKM came: his own unsaved text can be in them.
     pub shared: Vec<Page>,
     /// Windows whose unsaved text may be thrown away.
@@ -129,7 +131,7 @@ fn blank(b: &super::frame::Bgra, r: super::Rect, c: [u8; 3]) -> bool {
 }
 
 /// For what has rules of its own: a drawing in PKM's window, a try of the mouse.
-pub static OFF: std::sync::Mutex<Keep> = std::sync::Mutex::new(Keep { on: false, asks: false, before: Vec::new(), mine: Vec::new(), shared: Vec::new(), drops: Vec::new(), turns: Vec::new(), still: Vec::new(), paints: Vec::new(), files: Vec::new(), last: Vec::new(), front: None });
+pub static OFF: std::sync::Mutex<Keep> = std::sync::Mutex::new(Keep { on: false, asks: false, before: Vec::new(), mine: Vec::new(), typed: Vec::new(), shared: Vec::new(), drops: Vec::new(), turns: Vec::new(), still: Vec::new(), paints: Vec::new(), files: Vec::new(), last: Vec::new(), front: None });
 
 impl Keep {
     pub fn begin(&mut self, on: bool, asks: bool, d: &dyn Desktop) {
@@ -159,7 +161,17 @@ impl Keep {
         if is == Content::Empty { self.mine.push((page, text)); return None }
         // Saved under a name, it is still the same: its text is as PKM left it.
         if let Some(at) = self.mine.iter().position(|(p, t)| p.window == page.window && t.is_some() && *t == text) { self.mine[at].0 = page; return None }
+        // Some call a new page by its first words, and show those late: all that stands in it is what PKM typed there itself.
+        if is == Content::Full && self.mine.iter().any(|(p, _)| p.window == page.window && !self.shared.contains(p)) && self.all_typed(d) { self.mine.push((page, text)); return None }
         say("full")
+    }
+    pub fn types(&mut self, text: &str) { if self.on { self.typed.push(text.into()); if self.typed.len() > 60 { self.typed.remove(0); } } }
+    fn all_typed(&self, d: &dyn Desktop) -> bool {
+        let plain = |t: &str| t.split_whitespace().collect::<String>();
+        let Some(all) = d.texts() else { return false };
+        let page: String = all.iter().filter(|t| t.fixed != Some(true) && (t.role == "document" || t.role == "edit" && t.rect.height > 60)).filter_map(|t| t.text.as_deref()).map(plain).collect();
+        let typed: String = self.typed.iter().map(|t| plain(t)).collect();
+        !page.is_empty() && typed.ends_with(&page)
     }
     /// Whether one paints in this program: colours stand in a row beside the page, or it has a pen and an eraser. A view of parts or maps has neither.
     fn paints(&mut self, d: &mut dyn Desktop, window: isize, title: &str) -> bool {
@@ -323,7 +335,21 @@ mod tests {
         assert_eq!(k.refuses(&mut d, false), None);
         asks(&mut d, "Do you want to save changes?", &["Don't save", "Cancel"]);
         assert!(k.loses(&d, Some("Don't save")).is_some(), "his own unsaved words may be in it");
-    }    #[test]
+    }
+    #[test]
+    fn a_new_page_that_is_called_by_its_first_words_stays_pkms_and_his_with_other_words_is_his() {
+        let mut d = notepad("Untitled - Notepad", "");
+        let mut k = Keep::default();
+        k.begin(true, false, &d);
+        assert_eq!(k.refuses(&mut d, false), None);
+        k.types("Thursday");
+        let at = d.windows[0].id;
+        let mut named = |title: &str, text: &str| { let mut n = notepad(title, text); n.windows[0].id = at; n };
+        // Its words are there only after PKM looked: what it saw then was less.
+        assert_eq!(k.refuses(&mut named("*Thursday - Notepad", "Thursday"), false), None);
+        assert!(k.refuses(&mut named("*Thursday plans - Notepad", "Thursday plans of his"), false).is_some());
+    }
+    #[test]
     fn the_mouse_marks_no_picture_of_his() {
         let mut d = notepad("his.png - Paint", "");
         d.windows[0].app = "mspaint.exe".into();

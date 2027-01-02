@@ -234,7 +234,7 @@ export type Acted = ActV2Result & { change?: Change; /** What was typed and read
 export interface Glance { what: "none" | "window" | "screen" | "area"; /** `area`: a part of the screen instead of the last picture. */ at?: number[]; x?: number; y?: number; width?: number; height?: number; maxEdge?: number }
 
 /** Timing knobs (tests shorten them). */
-export interface Timing {
+export interface Timing { /** So often a model has to think of another way before it may say that there is none. */ back?: number;
   /** How long a picture he gave is drawn. */ drawS?: number; /** So long its own colours may take. */ coloursMs?: number; /** So long a dialog takes until all of it is there. */ dialogMs?: number; /** So long he is asked to show a part. */ showMs?: number; /** Before the next one that waits begins. */ lineMs?: number;
   /** So long it gathers what was found out before it is written. */ keepMs?: number;
   grantTimeoutMs: number; approveTimeoutMs?: number; /** They answered so short a time ago: no sound for the next question. */ thereMs?: number;
@@ -1581,7 +1581,7 @@ export class DesktopTask {
     if (!frame) return { status: "failed", results: [], reason: "observe the screen first" };
     if (NO_OTHER.test(this.record.goal) && (actions as Array<{ type: string }>).some(a => a.type === "open")) { const why = "the user said that nothing else is to be opened: work in the window that is there (focus_app)"; this.stepEnds(this.begins(intent, "open", false), why); return { status: "failed", results: [], reason: why }; }
     // Said in a field the action does not take, it would be dropped without a word: also from an agent that steers by itself.
-    const lost = misplaced((actions as Array<{ title?: string }>).map(({ title: _t, ...a }) => a));
+    const lost = misplaced((actions as Array<{ title?: string; space?: string }>).map(({ title: _t, space, straight: _s, ...a }: { title?: string; space?: string; straight?: boolean }) => ({ ...a, ...(space && !(ownAgent && space === "screen") ? { space } : {}) })));
     if (lost) { this.refuses(actions, lost); return { status: "failed", results: [], reason: lost }; }
     for (const a of actions as Array<{ type: string; app?: string }>) if (a.type === "open" && a.app && !/[\\/]/.test(a.app) && this.program) {
       // Also one named by its file: Windows starts by that only what it has in its own list of paths, and many programs are not in it.
