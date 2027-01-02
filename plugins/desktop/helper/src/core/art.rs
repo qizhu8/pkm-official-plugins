@@ -44,7 +44,7 @@ fn apart(a: Rgb, b: Rgb) -> i32 {
     light.pow(2) * 8 + (d(0) - d(1)).pow(2) * 7 + (d(2) - d(1)).pow(2) * 4
 }
 /// So light that the paper does.
-fn is_paper(c: Rgb) -> bool {
+pub(super) fn is_paper(c: Rgb) -> bool {
     c.iter().all(|v| *v >= 246)
 }
 
@@ -363,7 +363,7 @@ fn grid(pic: &Pic, cell: f64) -> (usize, usize) {
     ((pic.w as f64 / cell).ceil() as usize, (pic.h as f64 / cell).ceil() as usize)
 }
 /// Bare paper: a pen with soft edges leaves nearly white there.
-fn white(c: &Rgb) -> bool {
+pub(super) fn white(c: &Rgb) -> bool {
     c.iter().all(|v| *v >= 253)
 }
 /// Those with the same pen and colour that begin where another one ends are drawn in one go: that saves letting go, going there and pressing.

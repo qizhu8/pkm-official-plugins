@@ -6,6 +6,7 @@
 import type { PluginContext } from "@pkm/sdk";
 import type { DesktopTask } from "./desktop.js";
 import type { Swatch } from "./canvas.js";
+import { taps } from "./sheet.js";
 import { learn, type Manual, prove } from "./store.js";
 
 type Rgb = number[];
@@ -19,6 +20,8 @@ const OK = /^(ok|okay|确定|完成|done|select|choose|add|apply|应用|überneh
 const plain = (name: string) => name.replace(/[&_:：]/g, "").trim(), hexOf = (c: Rgb) => c.map(v => Math.round(v).toString(16).padStart(2, "0")).join(""), close = (a: Rgb, b: Rgb, by = 6) => a.every((v, i) => Math.abs(v - b[i]) <= by);
 const valueOf = (e: El) => String((e as { value?: unknown }).value ?? "").trim(), key = (e: El) => `${e.role}|${plain(e.name)}`;
 const signOf = (all: El[], e: El): Sign => ({ role: e.role, name: plain(e.name), n: all.filter(x => key(x) === key(e)).indexOf(e) }), find = (all: El[], s?: Sign) => s && all.filter(x => x.role === s.role && plain(x.name) === s.name)[s.n];
+/** So long its dialog takes to come, and somewhat more. */
+const QUICK_MS = 300;
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /** Which fields take the colour: `was` is the colour the dialog shows now, where that is known. By what stands in them first, by their names else. */
@@ -37,6 +40,8 @@ export class Mixer {
   private get comes() { return this.task.timing?.dialogMs ?? 1200; }
   /** Where the button is now: the same place as when the spots were learnt, or they are not used. */
   private button?: number[];
+  /** Until it went wrong once. */
+  private quick = true;
   squares = () => this.task.link.request<{ colours: Swatch[] }>("paint.tools", { canvas: this.canvas }, 20_000).then(r => r.colours, () => [] as Swatch[]);
   private async act(...actions: Array<Record<string, unknown>>): Promise<void> {
     if (this.signal?.aborted) throw new Error("no time is left for its colours");
@@ -64,6 +69,14 @@ export class Mixer {
   private async blind(m: Mix, c: Rgb): Promise<boolean> {
     const s = m.spots, b = this.button, at = ([x, y]: number[]) => ({ x, y, space: "screen" }); if (!s || !b || Math.hypot(s.open[0] - b[0], s.open[1] - b[1]) > 3) return false;
     const texts = m.hex ? [`${m.hash ? "#" : ""}${hexOf(c)}`] : c.map(v => String(Math.round(v * (m.most ?? 255) / 255)));
+    // A colour in a second: nothing is read, and the palette says whether it is there. In real Paint the dialog takes its clicks after 120 ms.
+    if (this.quick) {
+      await this.act(taps(s.open)); await sleep(QUICK_MS);
+      for (const [i, f] of s.fields.entries()) await this.act(taps(f, f, f), { type: "type", text: texts[i], exact: true, gapUs: 1000 }, ...(s.fields.length > 1 ? [{ type: "keypress", keys: ["TAB"] }] : []));
+      await this.act(s.ok ? taps(s.ok) : { type: "keypress", keys: ["ENTER"] });
+      for (let i = 0; i < 12; i++) { await sleep(50); if ((await this.squares()).some(q => close(q.rgb, c))) return true; }
+      this.quick = false; await this.act({ type: "keypress", keys: ["ESC"] }); await sleep(400);
+    }
     await this.act({ type: "click", ...at(s.open) }); await sleep(600);
     await this.act(...s.fields.flatMap((f, i) => [{ type: "triple_click", ...at(f) }, { type: "keypress", keys: ["CTRL", "A"] }, { type: "type", text: texts[i] }, { type: "keypress", keys: ["TAB"] }]), s.ok ? { type: "click", ...at(s.ok) } : { type: "keypress", keys: ["ENTER"] });
     for (let i = 0; i < 8; i++) { await sleep(150); if ((await this.squares()).some(q => close(q.rgb, c))) return true; }

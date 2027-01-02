@@ -407,13 +407,14 @@ export class Loop {
         }
         const tools = { ...got.tools, ...(pen && !got.tools.pen ? { pen } : {}) }, draws = (seconds: number, goesOn: boolean) => this.task.timed("act", drawPicture(this.task, { picture: this.file!, way, tools, manual: true, own: true, seconds, goesOn, ...(goesOn && r.paper ? { paper: r.paper } : {}), signal: this.stops.signal, ...(i && !goesOn ? { fresh: true } : {}) }, this.m));
         r = await draws(this.task.timing.drawS ?? DRAW_S, false);
+        const liesOver = () => this.task.link.request<{ over?: string }>("paint.canvas", { over: true }, 20_000).then(p => p.over, () => undefined);
         // A window of his lies over it, often the picture itself that he put there to look at: only he knows whether it may go.
-        for (let n = 0, over; n < 3 && !r.ok && !this.again && (over = /^(.{1,120}?) is blocked \(/.exec(r.why ?? "")?.[1]); n++) {
+        for (let n = 0, over; n < 3 && !r.ok && !this.again && (over = r.over ?? /^(.{1,120}?) is blocked \(/.exec(r.why ?? "")?.[1] ?? (/^another window came before/.test(r.why ?? "") ? await liesOver() : undefined)); n++) {
           const t = words(this.lang).say, a = await asksHim(this.task, fill(t.inWay, { app: clean(over, 60) }), [{ id: "go", label: t.moved, main: true }, { id: "stop", label: this.w.stop }]);
           if (a && !("button" in a)) { this.hears(a); break; }
           if (a?.button !== "go") break;
           await this.stage.ahead();
-          r = await draws(this.task.timing.drawS ?? DRAW_S, true);
+          r = await draws(this.task.timing.drawS ?? DRAW_S, !r.over);
         }
         if (r.ok && r.widths?.length) { await keepWidths(this.ctx, this.o.app, this.m, tools, r).catch(() => undefined); this.m = this.take(await manual(this.ctx, this.o.app) ?? this.m); }
         if (r.ok && !nearEnough(r) && !this.task.final) r = await draws(this.task.timing.drawS ?? MORE_S, true);

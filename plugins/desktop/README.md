@@ -520,6 +520,9 @@ to the board. `core/art.rs` makes strokes of it by arithmetic alone:
 
 - **Dots**: 30 colours of the picture's own. First the whole picture in very large dots, then twice in smaller ones, as small as the time allows, those that change most
   first. What is missing afterwards is drawn again.
+- **Region by region** (`core/regions.rs`): how *dots* and *close* are drawn in a program with colours and pens of its own, such as Paint, from 30 seconds on. The whole picture with a broad pen,
+  then the finest one wherever it brings the most for each millisecond; skin and what stands out count for more. Up to 30 mixed colours, in rounds of ten. To look at without a program:
+  `PICS=a.ppm OUT=folder cargo test --release drawn_in_paint -- --ignored --nocapture`.
 - **Outlines, then fill**: areas of one colour, the small ones joined until there is time for all edges; each outline closed and in its own colour; then PKM
   looks at the paper and clicks the bucket into every white field; the rest of the time goes to the places that are farthest from the picture.
 - **Pencil sketch**: first the contours, those of the main things before all others, found where brightness or colour changes (CIE Lab: as far apart as eyes

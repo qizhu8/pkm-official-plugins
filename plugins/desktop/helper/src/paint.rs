@@ -9,7 +9,7 @@ use crate::core::hands::{sends, End, May};
 use crate::core::ink::Picture;
 use crate::core::paint::{self, of_screen, Click, Painting, Studio, Tools};
 use crate::core::report::{self, lock};
-use crate::core::{easel::Ink, faults, now_ms, paper, parts, Desktop, Point, Rect};
+use crate::core::{easel::Ink, faults, now_ms, paper, parts, regions, Desktop, Point, Rect};
 use crate::Shared;
 use base64::Engine;
 use serde_json::{json, Value};
@@ -154,6 +154,8 @@ fn writes_new(to: &str, bytes: &[u8]) -> Result<String, String> {
 /// The paper in the window in front: where it is, its colour, and the window. `on`: something was drawn on it, and an even part of a drawing looks like
 /// paper itself: it is where that drawing is, else where it was in this window (`known`: x, y, width, height in the window, and the window's size).
 pub fn canvas(shared: &Shared, p: &Value) -> Result<Value, String> {
+    // First what lies over the window: else the part of it that is seen would be taken for the paper, and hidden colours for none.
+    if let Some(over) = (p["over"] == true).then(|| over(shared)).flatten() { return Ok(json!({ "over": over })); }
     if p["on"] == true {
         let here = moved(shared).ok();
         let desktop = lock(&shared.desktop);
@@ -215,6 +217,20 @@ fn moved(shared: &Shared) -> Result<(Rect, [i32; 2]), String> {
 
 /// One he gave, for whoever goes on with it.
 pub fn keep(shared: &Shared, pic: Pic) -> Value { lock(&shared.pictures).keep(pic)["picture"].clone() }
+/// The program whose window lies over a good part of the one in front, as one that always stays on top does; PKM's own windows make way by themselves.
+fn over(shared: &Shared) -> Option<String> {
+    let desktop = lock(&shared.desktop);
+    let (front, me) = (desktop.front()?, std::process::id());
+    let (wide, high) = (24, 14);
+    let mut by: std::collections::HashMap<isize, usize> = Default::default();
+    for k in 0..wide * high {
+        let p = Point { x: front.rect.x + front.rect.width * (2 * (k % wide) + 1) / (2 * wide), y: front.rect.y + front.rect.height * (2 * (k / wide) + 1) / (2 * high) };
+        let w = desktop.root_at(p);
+        if w != 0 && w != front.id && !shared.overlay.hit(p) { *by.entry(w).or_default() += 1; }
+    }
+    let app = desktop.foreground().app;
+    by.into_iter().filter(|(_, n)| n * 33 > (wide * high) as usize).filter_map(|(w, n)| Some((n, desktop.info_of(w)?))).filter(|(_, i)| i.pid != me && i.app != app).max_by_key(|x| x.0).map(|(_, i)| if i.title.is_empty() { i.app } else { i.title })
+}
 /// The picture that is in the clipboard, when there is one.
 #[cfg(windows)]
 pub fn copied(shared: &Shared) -> Option<Pic> { dib(&lock(&shared.desktop).clipboard_picture()?).ok() }
@@ -237,10 +253,18 @@ pub fn tools(shared: &Shared, p: &Value) -> Result<Value, String> {
     Ok(json!({ "colours": all.iter().map(|(rgb, r)| { let m = r.center(); json!({ "rgb": rgb, "clicks": [[w.x + m.x, w.y + m.y]] }) }).collect::<Vec<_>>() }))
 }
 
+fn colours_of(v: &Value) -> Vec<[u8; 3]> { v.as_array().into_iter().flatten().map(|c| [0, 1, 2].map(|k| c[k].as_u64().unwrap_or(0).min(255) as u8)).collect() }
 /// `{picture, canvas, colours, most}`: the colours this picture needs beside those that are there, the most needed first, and in the place of which one.
+/// `regions`: for a drawing region by region (core/regions.rs), in the order in which they are painted.
 pub fn own(shared: &Shared, p: &Value) -> Result<Value, String> {
     let pic = lock(&shared.pictures).of(&p["picture"])?;
-    let have: Vec<[u8; 3]> = p["colours"].as_array().into_iter().flatten().map(|c| [0, 1, 2].map(|k| c[k].as_u64().unwrap_or(0).min(255) as u8)).collect();
+    let have = colours_of(&p["colours"]);
+    if p["regions"] == true {
+        let at = fitted(&pic, rect(&p["canvas"]).ok_or("where is the paper?")?);
+        let want = regions::Want::new(&pic.scaled(at.width as usize, at.height as usize));
+        let (all, spare) = regions::in_order(&want, &have, regions::colours(&want, &have, p["most"].as_u64().unwrap_or(10).min(60) as usize));
+        return Ok(json!({ "own": all.iter().enumerate().map(|(i, c)| json!({ "rgb": c, "instead": spare.get(i % have.len().max(1)) })).collect::<Vec<_>>() }));
+    }
     let all = art::own(&pic, &have, p["most"].as_u64().unwrap_or(12) as usize);
     Ok(json!({ "own": all.iter().map(|(at, c)| json!({ "rgb": c, "instead": at })).collect::<Vec<_>>() }))
 }
@@ -253,7 +277,7 @@ fn fitted(pic: &Pic, c: Rect) -> Rect {
 }
 
 /// The tools of a program, as the caller knows them: from its user manual.
-struct Known(Tools, Option<paint::Takes>);
+struct Known(Tools, Option<paint::Takes>, Vec<[u8; 3]>, bool);
 impl Known {
     fn read(v: &Value) -> Result<Known, String> {
         let clicks = |v: &Value| v.as_array().into_iter().flatten().filter_map(|c| Some(Click { at: Point { x: c[0].as_i64()? as i32, y: c[1].as_i64()? as i32 }, wait: c[2].as_u64().unwrap_or(0).min(3000) })).collect::<Vec<_>>();
@@ -265,7 +289,7 @@ impl Known {
         }
         // Without a pen: the one it holds now, measured on the paper.
         let pens = if pens.is_empty() { vec![(0, Vec::new())] } else { pens };
-        Ok(Known(Tools { colours, pens, fill: v["fill"].is_array().then(|| clicks(&v["fill"])), ink: Ink::Flat }, None))
+        Ok(Known(Tools { colours, pens, fill: v["fill"].is_array().then(|| clicks(&v["fill"])), ink: Ink::Flat }, None, Vec::new(), false))
     }
 }
 impl Studio for Known {
@@ -277,6 +301,12 @@ impl Studio for Known {
     }
     fn took(&mut self, t: paint::Takes) {
         self.1 = Some(t);
+    }
+    fn later(&self) -> Vec<[u8; 3]> {
+        self.2.clone()
+    }
+    fn rims(&self) -> bool {
+        self.3
     }
     fn has(&self) -> Option<Tools> {
         Some(self.0.clone())
@@ -312,11 +342,16 @@ fn draws(shared: &Shared, p: &Value) -> Result<Value, String> {
     let at = fitted(&pic, canvas);
     let pic = pic.scaled(at.width as usize, at.height as usize);
     let mut studio = Known::read(&p["tools"])?;
+    studio.2 = colours_of(&p["later"]);
+    studio.3 = at.x - canvas.x < 6 || at.y - canvas.y < 6;
     let may = { let s = lock(&shared.session); May { blocked: s.blocked.clone(), allowed: s.allowed.clone(), only: s.only.clone() } };
     let act = |d: &mut dyn Desktop, a: &[Value], pace: Pace| sends(d, a, pace, &may, &shared.interrupt, &|ms| std::thread::sleep(std::time::Duration::from_millis(ms)), &Shared::exactly);
     // On the paper on which it was tried it need not be tried again: what stands there stays.
     if p["goesOn"] == true { studio.1 = lock(&shared.pictures).takes.filter(|t| t.0 == canvas).map(|t| t.1); }
     { let mut p = lock(&shared.pictures); (p.stop, p.drawing) = (false, true); }
+    // PKM's own list stands at the edge of the screen, and a large paper reaches under it: it goes to a place where nothing is drawn, before the first stroke.
+    let edge = |k: i32, of: i32, from: i32, long: i32| from + (long - 1) * k / of;
+    shared.overlay.make_way(&(0..=6).flat_map(|i| { let y = edge(i, 6, at.y, at.height); let (a, b) = (Point { x: at.x, y }, Point { x: edge(1, 1, at.x, at.width), y }); if i % 2 == 0 { [a, b] } else { [b, a] } }).collect::<Vec<_>>());
     let mut desktop = lock(&shared.desktop);
     let way = p["way"].as_str().unwrap_or("dots");
     let parts: Vec<_> = p["parts"].as_array().into_iter().flatten().filter_map(|v| {

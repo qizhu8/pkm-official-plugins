@@ -42,6 +42,16 @@ describe("steering", { skip }, () => {
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
     assert.ok(blue(e.paper), e.paper.join());
   });
+  test("the picture he pinned lies over Paint: it says which window, and draws when that is away", { timeout: 60_000 }, async t => {
+    const e = await draws(t, [() => ({ text: '{"best": [1]}' })], async e => {
+      await e.asks(); await e.helper().request("sim.scene", { show: "pinned", at: [0, 0, 700, 700] });
+      await e.says("begins"); await e.says("said", { text: "draw this one", size: [300, 200] });
+      const r = await e.until(e.taskId, x => /lies over/.test(x.trail?.asks?.text ?? "") || x.endedAt, 20_000);
+      assert.equal(r.trail?.asks?.text, "“A pinned picture” lies over the place where I draw. Please move it away, then I go on.", r.result?.summary);
+      await e.helper().request("sim.scene", { show: "pinned" }); await e.call("trail.answer", { taskId: e.taskId, ask: r.trail.asks.id, button: "go" });
+    });
+    assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason); assert.ok(blue(e.paper), e.paper.join());
+  });
   test("in the middle of a drawing he gives another picture: it stops at once and draws his", { timeout: 60_000 }, async t => {
     const e = await draws(t, [() => ({ text: '{"best": [1]}' }), m => { assert.match(all(m), /He says: not this, mine\nWith it he gives a picture/); return { text: '{"picture": "another", "style": null}' }; }], async e => {
       const r = await e.asks(); await e.call("trail.answer", { taskId: e.taskId, ask: r.trail.asks.id, button: "yes" });

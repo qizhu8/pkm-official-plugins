@@ -1066,6 +1066,7 @@ impl Desktop for WinDesktop {
         self.windows().into_iter().find(|(_, w, _)| w.app.eq_ignore_ascii_case(app)).and_then(|(_, w, _)| version_of(w.pid)).unwrap_or_default()
     }
 
+    fn info_of(&self, window: isize) -> Option<WindowInfo> { Some(window_info(HWND(window as _))).filter(|w| !w.app.is_empty()) }
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> {
         visible(|h| unsafe { GetWindowTextLengthW(h) > 0 && GetAncestor(h, GA_ROOTOWNER) == h }).into_iter().map(|h| (h.0 as isize, window_info(h), bounds_of(h))).collect()
     }

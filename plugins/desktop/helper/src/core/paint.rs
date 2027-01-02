@@ -2,7 +2,7 @@
 //! nothing: what arrived, what is missing and how like the picture it became is only looked at on the screen (art.rs says which strokes). The Showroom, a
 //! task and the Actions all use this one.
 
-use super::styles;
+use super::{regions, styles};
 use super::art::{self, Pic, Plan, Stroke};
 use super::easel::{Ink, Rgb};
 use super::engine::Pace;
@@ -100,6 +100,14 @@ pub trait Studio {
     fn takes(&self) -> Option<Takes> {
         None
     }
+    /// Colours that are mixed later, in another round: what is to have them is left to that one.
+    fn later(&self) -> Vec<Rgb> {
+        Vec::new()
+    }
+    /// The picture goes to the edges of the paper, where a program may have handles that change its size.
+    fn rims(&self) -> bool {
+        false
+    }
     /// How it takes them was tried now.
     fn took(&mut self, _: Takes) {}
     /// The tools for this palette and these pens.
@@ -174,6 +182,11 @@ struct Held {
     log: Vec<Value>,
     /// How long it takes until the first stroke with another colour or pen is there (ms), as it was lately.
     swap: f64,
+    /// So many points take as long as letting go and pressing again; and how long it draws at most before it looks (s).
+    lift: f64,
+    longest: f64,
+    /// At the edges of this paper are handles (`inwards`).
+    rims: bool,
 }
 fn another(b: &Held, s: &Stroke) -> bool { s.colour != b.colour || s.pen != b.pen }
 /// Whether this stroke may touch that place.
@@ -188,13 +201,33 @@ fn near(s: &Stroke, x: i32, y: i32, wide: i32) -> bool {
         (px - k * dx).hypot(py - k * dy) <= r
     })
 }
+/// Real Paint takes a press on the outermost pixels of its paper, and on some more at the lower right corner, for one on the handles there: the paper became two pixels
+/// wide, and the drawing was gone. So a stroke begins inside: from its other end, or on its own way, back to where it began and on from there. `None`: a speck in the
+/// corner, not worth it. `wide`: its pen; `path`: this program takes more than two points in one go.
+fn inwards(s: &Stroke, wide: i32, path: bool, w: i32, h: i32) -> Option<Stroke> {
+    const EDGE: i32 = 3;
+    const CORNER: i32 = 12;
+    let inside = |p: (i32, i32)| (p.0.clamp(EDGE, w - 1 - EDGE), p.1.clamp(EDGE, h - 1 - EDGE));
+    let free = |p: (i32, i32)| p == inside(p) && (p.0 < w - CORNER || p.1 < h - CORNER);
+    if s.pen.is_none() || free(s.points[0]) || w < CORNER * 3 || h < CORNER * 3 { return Some(s.clone()); }
+    // A broad one reaches the edge from there as well.
+    let mut s = s.clone();
+    if wide > EDGE * 2 { for p in &mut s.points { *p = inside(*p); } }
+    if !free(s.points[0]) { s.points.reverse(); }
+    if free(s.points[0]) { return Some(s); }
+    s.points.reverse();
+    if !path && s.points.len() > 1 { return Some(s); }
+    for (i, q) in s.points.windows(2).enumerate() {
+        let n = (q[1].0 - q[0].0).abs().max((q[1].1 - q[0].1).abs()).max(1);
+        let Some(p) = (0..=n).map(|k| (q[0].0 + (q[1].0 - q[0].0) * k / n, q[0].1 + (q[1].1 - q[0].1) * k / n)).find(|p| free(*p)) else { continue };
+        return Some(Stroke { points: [p].into_iter().chain(s.points[..=i].iter().rev().copied()).chain(s.points[1..].iter().copied()).collect(), ..s });
+    }
+    let p = inside(s.points[0]);
+    free(p).then(|| Stroke { points: [p].into_iter().chain(s.points.iter().copied()).collect(), ..s })
+}
 /// Whether the hand goes farther than to a neighbour from the one to the other.
 fn far(a: &Stroke, b: &Stroke) -> bool {
     a.points.last().zip(b.points.first()).is_some_and(|(a, b)| (a.0 - b.0).abs().max((a.1 - b.1).abs()) > JUMP)
-}
-/// What the pointer has to do for it, without choosing a colour.
-fn size(s: &Stroke) -> f64 {
-    s.points.len() as f64 + 2.0
 }
 pub fn of_screen(b: &Bgra) -> Pic {
     Pic::new(b.width, b.height, b.data.chunks(4).map(|c| [c[2], c[1], c[0]]).collect())
@@ -282,7 +315,7 @@ impl<'a> Painting<'a> {
         let waits = |all: &mut dyn Iterator<Item = &Vec<Click>>| all.map(|c| c.iter().map(|c| c.wait + 20).sum::<u64>()).max().unwrap_or(0) as f64;
         // On PKM's own board they are beside each other and nothing opens.
         let swap = waits(&mut tools.pens.iter().map(|p| &p.1)) + waits(&mut tools.colours.iter().map(|c| &c.1));
-        Held { swap, log: Vec::new(), fix: 30.0, quick: u64::MAX, tools, colour: usize::MAX, pen: Some(usize::MAX), rate, takes, known: takes, clicked: Vec::new(), on: None, turn: 0.5, calm: false }
+        Held { swap, log: Vec::new(), fix: 30.0, quick: u64::MAX, tools, colour: usize::MAX, pen: Some(usize::MAX), rate, takes, known: takes, clicked: Vec::new(), on: None, turn: 0.5, calm: false, lift: 2.0, longest: 0.5, rims: false }
     }
     /// Which clicks take this colour and this pen.
     fn choose(&self, b: &mut Held, s: &Stroke) -> Vec<Click> {
@@ -449,7 +482,7 @@ impl<'a> Painting<'a> {
         let line = first(self, b, &lines, &[0, 500, 1500, 4000, 10_000, 20_000])?.ok_or(End::Broken("tools: what was drawn is not seen on the paper: the pen, the colour or the paper is not where it was said to be".into()))?;
         let dot = first(self, b, &dots, &[line, line.max(500) * 2, line.max(500) * 4])?;
         // Worth it only when a point more costs less than letting go and pressing again.
-        let path = first(self, b, &zigzag, &[line, line.max(300) * 2])?;
+        let path = first(self, b, &zigzag, &[line, line.max(300), line.max(300) * 2])?;
         Ok(Takes { dot, line, path })
     }
 
@@ -457,7 +490,8 @@ impl<'a> Painting<'a> {
     /// how fast it goes is measured all the time: the last ones, which are the least important, are left out then. How many were sent.
     fn strokes(&mut self, b: &mut Held, all: &[Stroke], until: u64) -> Is<usize> {
         let mut at = 0;
-        let (mut all, mut gaps) = (b.takes.fits(all), b.takes.gaps());
+        let whole = b.rims.then(|| all.iter().filter_map(|s| inwards(s, s.pen.map_or(0, |p| b.tools.pens[p].0), b.takes.path.is_some(), self.at.width, self.at.height)).collect::<Vec<_>>());
+        let (mut all, mut gaps) = (b.takes.fits(whole.as_deref().unwrap_or(all)), b.takes.gaps());
         // Beside other drawings on the same paper no pen reaches over its border.
         if self.inside { for s in &mut all { b.tools.keeps_inside(s, self.at.width, self.at.height) } }
         let (home, mut missed) = ({ let c = self.at.center(); self.desktop.with(|d| d.root_at(c)) }, 0u32);
@@ -491,7 +525,7 @@ impl<'a> Painting<'a> {
                 let s = &all[at];
                 if at > first && (s.colour != b.colour || s.pen != b.pen || b.calm && far(&all[at - 1], s)) { break; }
                 at += 1;
-                sent += size(s);
+                sent += s.points.len() as f64 + b.lift;
                 for c in self.choose(b, s) {
                     sent += 3.0;
                     let now = (self.now)();
@@ -570,7 +604,7 @@ impl<'a> Painting<'a> {
                 b.takes.slower(gaps);
                 b.turn = (b.turn / 2.0).max((b.fix / 1000.0).clamp(0.1, 0.5));
             } else if came {
-                b.turn = (b.turn * 1.2).min(0.5);
+                b.turn = (b.turn * 1.2).min(b.longest);
             }
             // Nothing of it can be seen for sure: a moment, as if it were behind a little.
             if sign.is_none() && at < all.len() { (self.sleep)(10); }
@@ -611,6 +645,46 @@ impl<'a> Painting<'a> {
             self.strokes(b, &missing, u64::MAX)?;
         }
         Ok(())
+    }
+    /// The whole picture with a broad pen, then what is still off the most with the finest one, again and again by what is really on the paper. `colours`: those of the
+    /// program first, then those that come in a later round.
+    fn regions(&mut self, b: &mut Held, pic: &Pic, colours: &[Rgb], goes_on: bool, end: u64) -> Is<usize> {
+        let want = regions::Want::new(pic);
+        let pens: Vec<i32> = b.tools.pens.iter().map(|p| p.0).collect();
+        let (thin, broad) = regions::pens(&pens, pic.w, pic.h);
+        let point = 1000.0 / b.rate.max(1.0) * 1.7 + b.takes.path.unwrap_or(b.takes.line) as f64 / 1000.0;
+        let (mut count, mut price, mut slow, mut thinking) = (0, regions::START, 1.0f64, 0);
+        b.rate = 1000.0 / point;
+        (b.lift, b.longest) = (regions::PRESS as f64 / point, 4.0);
+        b.on = Some(self.paper()?);
+        for n in 0..12 {
+            self.aside()?;
+            let from = (self.now)();
+            let left = end.saturating_sub(from + thinking) as f64;
+            if left < 1000.0 { break; }
+            let mut seen = self.paper()?;
+            // Where the pointer waits there may be a brush.
+            if let Some(on) = &b.on { for y in seen.h.saturating_sub(24)..seen.h { for x in seen.w.saturating_sub(24)..seen.w { seen.px[y * seen.w + x] = on.px[y * seen.w + x]; } } }
+            b.on = Some(seen.clone());
+            let first = n == 0 && !goes_on && broad != thin;
+            let pen = if first { broad } else { thin };
+            let costs = regions::Costs { press: (regions::PRESS as f64 * slow) as f32, point: (point * slow) as f32, swap: (b.swap.min(350.0) + b.fix) as f32 };
+            // First all of it with what there is: whenever it ends after that, it is a whole picture.
+            let mut all = regions::pass(&want, &seen, if first { &colours[..b.tools.colours.len()] } else { colours }, b.tools.colours.len(), pen, regions::cell(pens[pen]), costs, (left * if first { 0.25 } else if colours.len() > b.tools.colours.len() { 0.88 } else { 0.8 }) as f32, &mut price);
+            if pens[pen] > 1 { for s in &mut all { b.tools.keeps_inside(s, self.at.width, self.at.height); } }
+            thinking = (self.now)() - from;
+            if all.is_empty() { if first { continue; } break; }
+            let drawn = (self.now)();
+            let sent = self.strokes(b, &all, end)?;
+            count += sent;
+            // How long it took without the changes against what was thought: by that the next one is planned.
+            let done = &all[..sent.min(all.len())];
+            let changes = regions::Costs { press: 0.0, point: 0.0, swap: 1.0 }.of(done) as f64;
+            let (thought, took) = (costs.of(done) as f64 - changes * costs.swap as f64, ((self.now)() - drawn) as f64 - changes * (b.swap + b.fix));
+            if thought > 1500.0 { slow = (slow * took / thought).clamp(0.5, 8.0); }
+            b.log.push(json!(["pass", pens[pen], all.len(), sent, thought as u64, took as u64, thinking, price]));
+        }
+        Ok(count)
     }
     /// Until `end` the strokes that bring it nearest to the picture, each time by what is there now; then a look whether any paper is left.
     fn paints(&mut self, b: &mut Held, p: &art::Painter, pic: &Pic, end: u64) -> Is<usize> {
@@ -792,6 +866,7 @@ impl<'a> Painting<'a> {
                 let plain = art::Painter::new(pic, palette.clone(), Vec::new(), Some(p.pens.clone()));
                 let tools = self.desktop.with(|d| studio.tools(d, &p.palette, &p.pens, Ink::Smooth)).map_err(End::Broken)?;
                 let mut b = self.hold(tools, rate, studio.takes().unwrap_or(Takes::CAREFUL));
+                b.rims = studio.rims();
                 if !goes_on { self.covers(&mut b, &p, &under)?; }
                 // Never on a picture that stays: what it tries there would lie over it. It goes on at the careful pace then.
                 if studio.takes().is_none() && !goes_on {
@@ -849,6 +924,25 @@ impl<'a> Painting<'a> {
                 unlike = self.mends(&mut b, end.saturating_sub(now()).max((seconds * 100).max(1500)))?;
                 takes = b.takes; log = std::mem::take(&mut b.log);
             }
+            // Region by region, as somebody who can draw (regions.rs): with a pen that draws thin lines, and time for some thousand of them.
+            "regions" if has.is_some() => {
+                let h = has.as_ref().expect("just looked");
+                let palette: Vec<Rgb> = h.colours.iter().map(|c| c.0).collect();
+                let ground = art::Painter::new(pic, palette.clone(), Vec::new(), Some(h.pens.iter().map(|p| p.0).collect()));
+                let tools = self.desktop.with(|d| studio.tools(d, &ground.palette, &ground.pens, Ink::Smooth)).map_err(End::Broken)?;
+                let mut b = self.hold(tools, rate, studio.takes().unwrap_or(Takes::CAREFUL));
+                b.rims = studio.rims();
+                if studio.takes().is_none() && !goes_on {
+                    b.takes = self.learns(&mut b, &ground, pic)?;
+                    b.known = b.takes;
+                    studio.took(b.takes);
+                }
+                if !goes_on { self.covers(&mut b, &ground, pic)?; }
+                let end = enough(end);
+                count += self.regions(&mut b, pic, &[palette, studio.later()].concat(), goes_on, end.saturating_sub((seconds * 30).max(1000)))?;
+                unlike = self.mends(&mut b, end.saturating_sub(now()).max((seconds * 30).max(1000)))?;
+                takes = b.takes; log = std::mem::take(&mut b.log);
+            }
             "outlines" | "dots" | "close" => {
                 let lines = way == "outlines" && !goes_on && has.as_ref().is_none_or(|h| h.fill.is_some());
                 let palette = has.as_ref().map_or_else(|| art::palette(pic, if lines { 22 } else { 32 }), |h| h.colours.iter().map(|c| c.0).collect());
@@ -856,6 +950,7 @@ impl<'a> Painting<'a> {
                 let p = art::Painter::new(pic, palette, if lines && has.is_none() { vec![3] } else { Vec::new() }, pens);
                 let tools = self.desktop.with(|d| studio.tools(d, &p.palette, &p.pens, if lines { Ink::Flat } else { Ink::Smooth })).map_err(End::Broken)?;
                 let mut b = self.hold(tools, rate, studio.takes().unwrap_or(Takes::CAREFUL));
+                b.rims = studio.rims();
                 // At once, so that none of it stays white when he stops it early.
                 if !goes_on {
                     self.covers(&mut b, &p, pic)?;
@@ -886,6 +981,7 @@ impl<'a> Painting<'a> {
                 let p = fit.plan(&own);
                 let tools = self.desktop.with(|d| studio.tools(d, &p.palette, &p.pens, p.ink)).map_err(End::Broken)?;
                 let mut b = self.hold(tools, rate, studio.takes().unwrap_or(Takes::CAREFUL));
+                b.rims = studio.rims();
                 let mut white = art::Painter::new(pic, p.palette.clone(), Vec::new(), Some(p.pens.clone()));
                 white.ground = art::nearest(&p.palette, [255; 3]);
                 // It tries first, too, where the paper can be made white again. A pencil that nobody can take back begins slowly instead.
@@ -951,6 +1047,7 @@ impl<'a> Painting<'a> {
                 let p = art::Painter::new(&want, palette.clone(), Vec::new(), Some(Vec::clone(&pens)));
                 let tools = self.desktop.with(|d| studio.tools(d, &p.palette, &p.pens, Ink::Smooth)).map_err(End::Broken)?;
                 let mut b = self.hold(tools, rate, takes);
+                b.rims = studio.rims();
                 // Everything else counts as right.
                 let mut only = want.clone();
                 for y in at.y..at.y + at.height { for x in at.x..at.x + at.width { let k = y as usize * want.w + x as usize; only.px[k] = seen.px[k]; } }
@@ -1087,5 +1184,27 @@ impl Fit {
             Some((.., h)) => Plan { palette: h.colours.iter().map(|c| c.0).collect(), pens: h.pens.iter().map(|q| q.0).collect(), ink: h.ink, strokes },
             None => Plan { strokes, ..p.clone() },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_stroke_begins_on_the_handles_of_a_paper_and_none_is_missing() {
+        let (w, h) = (452, 607);
+        let s = |points: &[(i32, i32)]| Stroke { colour: 0, pen: Some(0), points: points.to_vec() };
+        let draws = |all: &[Stroke]| styles::meant(all, &[[0; 3]], &[1], (w as usize, h as usize));
+        // From edge to edge at half its height, along the edge, into the corner and back.
+        for line in [vec![(0, 303), (451, 303)], vec![(0, 290), (0, 320), (40, 320)], vec![(451, 606), (300, 606), (300, 500)], vec![(20, 0), (100, 0)], vec![(0, 300), (200, 310)]] {
+            let (was, is) = (s(&line), inwards(&s(&line), 1, true, w, h).unwrap());
+            let (x, y) = is.points[0];
+            assert!(x >= 3 && y >= 3 && x < w - 3 && y < h - 3 && (x < w - 12 || y < h - 12), "{line:?} begins at {x},{y}");
+            let (a, b) = (draws(&[was]), draws(&[is]));
+            assert!(a.px.iter().zip(&b.px).all(|(a, b)| a[0] == 255 || b[0] == 0) && a.px.iter().zip(&b.px).filter(|(a, b)| a != b).count() <= 4, "{line:?}");
+        }
+        assert_eq!(inwards(&s(&[(200, 200), (0, 200)]), 1, true, w, h), Some(s(&[(200, 200), (0, 200)])));
+        assert_eq!(inwards(&s(&[(448, 604)]), 1, true, w, h), None);
     }
 }

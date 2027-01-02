@@ -80,6 +80,7 @@ pub mod show;
 pub mod sim;
 pub mod still;
 pub mod stretch;
+pub mod regions;
 pub mod styles;
 pub mod inks;
 pub mod marks;
@@ -280,6 +281,8 @@ pub trait Desktop: Send + open::Shell {
     fn real_browsers(&self) -> Vec<u32>;
     /// The open windows, front to back.
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)>;
+    /// Also of one without a title, which is in no list.
+    fn info_of(&self, window: isize) -> Option<WindowInfo> { self.windows().into_iter().find(|w| w.0 == window).map(|w| w.1) }
     /// Which version of this program is open: four numbers, or nothing when it says none.
     fn version(&self, _app: &str) -> String {
         String::new()
