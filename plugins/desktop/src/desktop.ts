@@ -32,6 +32,7 @@ import type { Ahead } from "./loop.js";
 import type { Doing } from "./bar.js";
 import { Trail, type TrailData } from "./trail.js";
 import { panel, result, PanelSender, type PanelPhase } from "./panel.js";
+import { inWords, type Said, saidNow } from "./says.js";
 import { canSay, chatAsks, clean, clearNeed, lineOf, moreWords, type MoreSpec, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
 import { review, type Opening, type Probe, type Review } from "./safety.js";
 import { misplaced } from "./tidy.js";
@@ -184,6 +185,8 @@ export interface TaskRecord {
   confirm: ConfirmView | null;
   banner: Banner | null;
   steering: string[];
+  /** What he said while it ran, for the page. */
+  words?: Array<{ at: number; text: string; picture?: true }>;
   model?: string;
   speed: string;
   result?: { status: "done" | "partly" | "failed" | "stopped"; summary: string };
@@ -818,11 +821,16 @@ export class DesktopTask {
         if (this.record.state === "running" || this.record.state === "confirm" || this.waitsForUser) {
           this.confirmDecision?.({ decision: "stop", by: "user:takeover" });
           void this.hideYours();
-          const own = e.reason === "overlay" || e.reason === "shortcut";
+          const own = e.reason === "overlay" || e.reason === "shortcut" || e.reason === "words";
           this.setState("paused", { banner: own ? { kind: "user" } : { kind: "takeover", text: e.reason === "screen-gone" ? w.screenGone : w.takeover }, reason: String(e.reason ?? "mouse") });
         } else if (this.handing && !this.open) {
           this.tookOver = true;
         }
+        break;
+      // He writes at the foot of the list. From then on everything waits (the helper stopped it already), until he sent it or left it empty.
+      case "words":
+        if (e.is === "said") void saidNow(this, e.text, e.picture).then(async s => { if (this.final) return; if (s) this.tells(s); await this.resume("user:says"); });
+        else if (e.is === "ends" && this.record.reason === "words") void this.resume("user:says");
         break;
       // The user uses the computer, or left it alone again.
       case "user":
@@ -950,6 +958,24 @@ export class DesktopTask {
   steer(message: string) {
     this.record.steering.push(message.slice(0, 2000));
     this.changed();
+  }
+  get dataDir(): string { return this.ctx.dataDir; }
+  /** Who works on it now, when it is not a model that reads what he says with its next look: it stops what it does. True: it takes care of it. */
+  onSaid: ((s: Said) => boolean) | null = null;
+  /** What is going on and may take long (a picture that is drawn): ended by a word of his. */
+  saidNow = new AbortController();
+  /** His words and his picture, from wherever they come. */
+  tells(s: Said) {
+    (this.record.words ??= []).push({ at: Date.now(), text: clean(s.text, 400), ...(s.file ? { picture: true as const } : {}) });
+    if (s.file) this.record.context = [this.record.context, `A picture he gave: ${s.file}`].filter(Boolean).join("\n");
+    // It answers what PKM asks just now; else whoever works on it hears it.
+    if (this.open?.request.type === "answer") { this.open.settle({ action: "text", text: clean(inWords(s), 2000), by: "user:screen", from: { place: "computer" } }); this.changed(true); return; }
+    const mine = this.onSaid?.(s);
+    if (!mine) this.steer(inWords(s));
+    // A question whose answer this is not is none any more.
+    this.trail.unask();
+    this.saidNow.abort(); this.saidNow = new AbortController();
+    this.changed(true);
   }
 
   takeSteering(): string[] {

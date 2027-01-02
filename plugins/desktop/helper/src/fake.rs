@@ -81,6 +81,12 @@ pub fn asked(shared: &Arc<Shared>, op: &str, p: &Value) -> Result<Value, String>
             Ok(json!({ "ok": true }))
         }
         // The user's own hand: it does something on the fake desktop, and the helper hears of it as from Windows.
+        // He writes at the foot of the list: begins, ends, or says it, with a picture when he has one.
+        "sim.says" => {
+            let picture = p["size"].as_array().map(|s| paint::keep(shared, crate::core::art::Pic::new(s[0].as_u64().unwrap_or(64) as usize, s[1].as_u64().unwrap_or(48) as usize, vec![[10, 120, 200]; (s[0].as_u64().unwrap_or(64) * s[1].as_u64().unwrap_or(48)) as usize])));
+            shared.writes(p["is"].as_str().unwrap_or("said"), p["text"].as_str().unwrap_or(""), picture);
+            Ok(Value::Null)
+        }
         "sim.hand" => hand(shared, p),
         "sim.littles" => Ok(lock(&shared.desktop).as_sim().map(|s| s.littles_state()).unwrap_or_default()),
         "sim.stage" => Ok(json!(lock(&crate::show::SHOWN).clone())),

@@ -905,7 +905,7 @@ export async function runTask(ctx: PluginContext, task: DesktopTask, choice: Mod
         }
         case "draw_picture": {
           const step = task.begins(clean(args.intent, 200) || "Draw the picture", "draw_picture", false), front = (await task.inFront())?.window.app ?? "";
-          const r = await task.timed("act", drawPicture(task, { picture: String(args.picture ?? ""), way: args.way, seconds: Number(args.seconds) || undefined, tools: args.tools && typeof args.tools === "object" ? args.tools : undefined, goesOn: args.goes_on === true }, await bookOf(ctx, front)));
+          const r = await task.timed("act", drawPicture(task, { picture: String(args.picture ?? ""), way: args.way, seconds: Number(args.seconds) || undefined, tools: args.tools && typeof args.tools === "object" ? args.tools : undefined, goesOn: args.goes_on === true, signal: task.saidNow.signal }, await bookOf(ctx, front)));
           { const book = await bookOf(ctx, front).catch(() => null); await keepWidths(ctx, idOf(front), book, { ...toolsOf(book), ...(args.tools && typeof args.tools === "object" ? args.tools : {}) }, r).catch(() => undefined); }
           task.stepEnds(step, r.ok ? undefined : r.why);
           outcome = pictureText(r);

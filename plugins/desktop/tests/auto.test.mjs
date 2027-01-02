@@ -117,13 +117,14 @@ describe("a program with proven functions", { concurrency: 14 }, () => {
     assert.match(e.r.result.summary, /^The picture is drawn: \d+ of \d+ % possible with the colours of Paint\.$/);
     assert.equal(e.calls(), 1);
   });
-  test("his sentence, and Find: looked up after his click only, shown with its maker, drawn after his Yes; the list names the Action with its run", { skip, timeout: 60_000 }, async t => {
+  test("his sentence, and Find: looked up after his click only, the picture is shown with its maker, drawn after his Yes; the list names the Action with its run", { skip, timeout: 60_000 }, async t => {
     const w = wiki(), was = globalThis.fetch; globalThis.fetch = w.get; t.after(() => { globalThis.fetch = was; });
-    const e = await go(t, [() => { assert.equal(w.asked.length, 0); return { text: '{"needs": "picture", "subject": "Liberty Leading the People", "style": "dots"}' }; }, () => assert.fail("a second question")], LIBERTY, { answer: "allow:give:find", during: async e => {
-      const card = await nextCard(e, "allow:found");
-      assert.match(JSON.stringify(card.rows), /“Liberty Leading the People”, Eugène Delacroix\. Wikimedia Commons, free to use\. This one\?/);
-      assert.equal((await e.task(e.taskId)).startedAt, undefined, "the mouse is still his: nothing has begun while it looked and asked");
-      await e.click("grant", "allow:found");
+    const e = await go(t, [() => { assert.equal(w.asked.length, 0); return { text: '{"needs": "picture", "subject": "Liberty Leading the People", "style": "dots"}' }; }, () => ({ text: '{"best": [1]}' }), () => assert.fail("a third question")], LIBERTY, { answer: "allow:give:find", during: async e => {
+      const r = await e.until(e.taskId, x => x.trail?.asks || x.endedAt, 20_000);
+      assert.equal(r.trail?.asks?.text, "“Liberty Leading the People”, Eugène Delacroix. Draw this one?", r.result?.summary);
+      assert.deepEqual([r.trail.asks.buttons.map(b => b.id), r.steps.length], [["yes", "next", "sketch"], 0]);
+      assert.ok((await e.helper().request("sim.state")).overlay.picture, "the picture itself is shown");
+      await e.call("trail.answer", { taskId: e.taskId, ask: r.trail.asks.id, button: "yes" });
     } });
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
     assert.match(e.r.result.summary, /^The picture is drawn: \d+ of \d+ % possible/);

@@ -98,6 +98,8 @@ fn rect(v: &Value) -> Option<Rect> {
 pub fn read(shared: &Shared, p: &Value) -> Result<Value, String> {
     let pic = if let Some(r) = rect(&p["region"]) {
         of_screen(&lock(&shared.desktop).capture(r)?)
+    } else if !p["kept"].is_null() {
+        lock(&shared.pictures).of(&p["kept"])?
     } else if p["clipboard"] == true {
         dib(&lock(&shared.desktop).clipboard_picture().ok_or("no picture is in the clipboard")?)?
     } else {
@@ -211,6 +213,11 @@ fn moved(shared: &Shared) -> Result<(Rect, [i32; 2]), String> {
     Ok((Rect { x: c.x + dx, y: c.y + dy, ..c }, [dx, dy]))
 }
 
+/// One he gave, for whoever goes on with it.
+pub fn keep(shared: &Shared, pic: Pic) -> Value { lock(&shared.pictures).keep(pic)["picture"].clone() }
+/// The picture that is in the clipboard, when there is one.
+#[cfg(windows)]
+pub fn copied(shared: &Shared) -> Option<Pic> { dib(&lock(&shared.desktop).clipboard_picture()?).ok() }
 /// `{picture?, edge?}`: one that was taken in, or what was on the paper at the last look, to be kept for the user.
 pub fn jpeg(shared: &Shared, p: &Value) -> Result<Value, String> {
     let pic = { let all = lock(&shared.pictures); if p["picture"].is_null() { all.paper.as_ref().map(|k| k.0.clone()).ok_or("nothing was drawn yet")? } else { all.of(&p["picture"])? } };
