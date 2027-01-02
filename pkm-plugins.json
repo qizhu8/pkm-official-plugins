@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 118,
+  "sequence": 119,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -960,6 +960,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.41",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "3e85884576c940bdfbd473d3c10cff6e39a904eeca0f6ebcdb336a2c92adac57",
+            "size": 2877924,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.41.tgz"
+          },
+          "manifestSha256": "8bf1803fe4cd5cff6e2dd1f887e1856e81e3dbb88fe9acfb7b4138e9f656374d",
+          "changelog": "- **Say what should be different, while PKM works.** At the foot of the task list is a field for your words: type, press the microphone (Windows' own voice typing), paste a picture with Ctrl+V, or frame one that is on your screen. From your\n  first click PKM stands still, also when you go and fetch a picture in between; Enter sends it, Esc goes on as before. Whatever it does then hears it at once: a drawing stops and begins anew with your picture, a model reads your words next.\n- **What it found is shown.** A picture that was looked up for a drawing stood there only by its title. Now you see it in the list, with *Yes*, *Another* and *Only a simple sketch*; or you say what you meant, or give your own. Of all that were\n  found the model first takes the one that fits your sentence.\n- The buttons of the floating list and its field stay where they are: in the lower half of the screen the text stands above them. They had moved by a line just when you went for them. A notification of Windows no longer covers the list, and\n  PKM's own goes away when it is answered.\n- When a window of yours lies over the place where PKM draws, it says which, and goes on when you have moved it; before, the task failed. What is already on the paper stays, and the rest is no longer taken for a smaller paper.",
+          "publishedAt": "2027-01-02T13:10:20.416Z"
+        },
         {
           "version": "0.7.0-beta.40",
           "channel": "prerelease",
@@ -2878,6 +2896,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.40",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.41"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.41"
+        },
+        {
           "version": "1.1.0-beta.39",
           "channel": "prerelease",
           "plugins": {
@@ -3478,5 +3504,5 @@
       ]
     }
   ],
-  "generatedAt": "2027-01-02T08:22:46.012Z"
+  "generatedAt": "2027-01-02T13:10:20.416Z"
 }
