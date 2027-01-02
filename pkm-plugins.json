@@ -5,7 +5,7 @@
     "name": "PKM Official Plugins",
     "url": "https://github.com/qizhu8/pkm-official-plugins"
   },
-  "sequence": 120,
+  "sequence": 121,
   "plugins": [
     {
       "id": "pkm.realbrowser",
@@ -960,6 +960,24 @@
       "description": "Optional (Preview, Windows): PKM Chat uses your screens, mouse and keyboard to do a task while you watch, after you allow this task on the screen. Moving the mouse takes control back at once; Esc twice or Ctrl+Alt+Space stops. A table of rows (files, forms) is done after one shown row, in pages of Real Browser and in programs, without a model for the rest: 43 real uploads without an error, about 3 seconds each. Sending, posting and deleting wait for your click; password fields, admin prompts and blocked apps are yours. Pictures of the screen go only to the model you chose, only when they are needed, and are never stored. Provides pkm.computer v2 for environment local-desktop.",
       "optional": true,
       "versions": [
+        {
+          "version": "0.7.0-beta.43",
+          "channel": "prerelease",
+          "minKernel": "0.1.0",
+          "pluginApi": 3,
+          "sdk": "^1.91.0",
+          "platforms": [
+            "win32-x64"
+          ],
+          "artifact": {
+            "sha256": "7da196210359538bdafd56b18a639e46d3c74c31eacf57e512767aafba74e118",
+            "size": 2947624,
+            "path": "artifacts/pkm.desktop-0.7.0-beta.43.tgz"
+          },
+          "manifestSha256": "343f1f968baab1fda6b890c9760eb3259942233978e55767da4dbfef302f861f",
+          "changelog": "- **A task of several parts goes in stages.** Before anything is done, the model says what is wanted, which ways there are, and 2 to 6 stages, each with what shows that it is done. At the end of each one somebody else than who did it looks:\n  the program where it can, else a question of its own that gets only what PKM saw. Only then the next one begins. Not right: another way; after three times you are asked. You look yourself at what is a matter of taste, and before what cannot be\n  taken back. A simple task has no stages and costs nothing more; one with stages costs about 15 % more.\n- The task list shows the stages. Only the present one shows its steps; one that is over takes one line with what was seen.\n- **What has to stay as it is stays.** \"Leave a.jpg as it is\": PKM keeps a copy before it begins, compares the bytes, and puts the file back when a program wrote into it (Photos does as soon as a picture is turned). The end says so.\n- What you say while it works leads to a new plan. And nothing ends while you are writing or before your words are read: a task that was just about to be done had lost them.\n- The percentage of a drawing now says how much of what one sees in the picture is there. It had said 98 % where it was 89.\n- A moment without an answer of the model, or an empty one, no longer ends a task.",
+          "publishedAt": "2027-01-02T16:37:33.561Z"
+        },
         {
           "version": "0.7.0-beta.42",
           "channel": "prerelease",
@@ -2914,6 +2932,14 @@
       "description": "PKM Chat uses your Windows screen, mouse and keyboard to do a task while you watch, only during a session you allow on the screen. Moving the mouse takes control back at once; sending and deleting wait for your review; passwords, admin prompts and blocked apps stay yours; screen images go only to your model and are never stored. Windows 10/11.",
       "versions": [
         {
+          "version": "1.1.0-beta.42",
+          "channel": "prerelease",
+          "plugins": {
+            "pkm.desktop": "0.7.0-beta.43"
+          },
+          "changelog": "pkm.desktop 0.7.0-beta.43"
+        },
+        {
           "version": "1.1.0-beta.41",
           "channel": "prerelease",
           "plugins": {
@@ -3530,5 +3556,5 @@
       ]
     }
   ],
-  "generatedAt": "2027-01-02T14:26:30.217Z"
+  "generatedAt": "2027-01-02T16:37:33.561Z"
 }
