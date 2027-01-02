@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0-beta.42
+
+- **A photo is drawn with its details.** From 30 seconds on, in *In colour* and *True to the picture*: first all of it with a broad pen, then the finest pen wherever it brings the most for its time, with faces and other telling places first, and
+  with up to 30 colours mixed from the picture itself. A portrait in real Paint in three minutes: eyes, mouth, strands of hair and the embroidery are there, where it was blots before (likeness of structure 0.89, was 0.56; the face alone 0.85,
+  was 0.49). Soft shading still shows steps.
+- **The paper fits the picture.** A new, empty paper first gets the proportions of the picture and as much of the screen as there is, by the program's own dialog. That takes 7 to 10 seconds on top of the time you gave, and Paint keeps the size for
+  your next new picture. A paper on which anything was done stays as it is.
+- A stroke that began on the edge of the paper could take hold of it and make the paper narrow: strokes begin inside now. And PKM's own list makes room when it lies over a large paper.
+- A window of yours that lies over the program is noticed before anything is drawn, by its name. A large one had hidden the colours, and PKM said that there were none.
+
 ## 0.7.0-beta.41
 
 - **Say what should be different, while PKM works.** At the foot of the task list is a field for your words: type, press the microphone (Windows' own voice typing), paste a picture with Ctrl+V, or frame one that is on your screen. From your

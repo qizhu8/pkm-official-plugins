@@ -77,6 +77,7 @@ export { drawPicture, namedTools, ownColours, toolsOf, goodEnough, nearEnough, p
 export { made, meant, PRESETS } from "./behavior.js";
 export { commandsIn, itsOwn, packedCommands, pages as gainedPages, together, usedOf } from "./gained.js";
 export { fieldsOf, Mixer, mixOf } from "./mix.js";
+export { fitPaper } from "./sheet.js";
 export { drawTogether, room as roomBeside } from "./four.js";
 export * as route from "./route.js";
 export { fetchPicture, findPictures, given, waysToGive, wikis } from "./give.js";

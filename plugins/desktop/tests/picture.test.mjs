@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
-import { toolsOf } from "../dist/index.js";
+import { drawPicture, fitPaper, toolsOf } from "../dist/index.js";
 import { apart, landscape } from "./support/hills.mjs";
 import { setup, skip } from "./support/session.mjs";
 
@@ -97,4 +97,55 @@ test("which control draws, chooses a size and fills comes from the roles in its 
   assert.deepEqual(toolsOf(m), { pen: "羽毛", sizes: ["Breite"] }, "only what is proven");
   assert.deepEqual(toolsOf(null), {});
 });
+});
+
+/** A program whose paper has a size of its own, asked for by Ctrl+E as in Paint. `deaf`: so many times the dialog changes nothing. */
+function sheet({ size = [960, 540], undo = false, resizes = true, deaf = 0 } = {}) {
+  const ROOM = [1534, 588], did = []; let open = null, focus = null, paper = size;
+  const canvas = () => [20, 200, Math.min(paper[0], ROOM[0]), Math.min(paper[1], ROOM[1])], at = (x, y) => ({ x, y }), OVER = { x: 9, y: 9 };
+  const elements = async () => [{ role: "button", name: "Undo", enabled: undo, at: OVER }, ...(resizes ? [{ role: "button", name: "Resize and skew", at: OVER }] : []), ...(open ? [{ role: "edit", name: "Width: Minimum1", value: open[0], at: at(600, 600) }, { role: "edit", name: "Height: Minimum1", value: open[1], at: at(800, 600) }, { role: "button", name: "OK", at: at(700, 700) }] : [])];
+  const does = a => {
+    did.push(a.type);
+    if (a.type === "keypress" && a.keys.join() === "CTRL,E") open = paper.map(String); else if (a.type === "keypress" && a.keys[0] === "ESC") open = null;
+    else if (a.type === "strokes" && open) { const [x, y] = a.strokes.at(-1)[0]; if (y === 700) { if (deaf-- <= 0) paper = open.map(Number); open = null; } else focus = x === 600 ? 0 : 1; }
+    else if (a.type === "type" && open) open[focus] = a.text;
+  };
+  const link = { request: async (op, p) => op === "act" ? (p.actions.forEach(does), { status: "completed" }) : op === "paint.canvas" ? { canvas: canvas(), window: 1, used: 0, colour: [255, 255, 255], at: [0, 0, 1600, 852] } : {} };
+  return { task: { link, elements, myTurn: async () => true }, did, was: { canvas: canvas(), window: 1, used: 0, colour: [255, 255, 255] }, paper: () => paper };
+}
+test("an empty new paper gets the proportions of the picture and the room there is; any other paper is not touched", async () => {
+  const tall = { width: 768, height: 1032 }, p = sheet(), now = await fitPaper(p.task, tall, p.was);
+  assert.deepEqual([now.canvas.slice(2), p.paper()], [[435, 584], [435, 584]]);
+  for (const other of [sheet({ undo: true }), sheet({ resizes: false })]) { assert.equal(await fitPaper(other.task, tall, other.was), null); assert.deepEqual([other.did, other.paper()], [[], [960, 540]]); }
+  const used = sheet(); assert.equal(await fitPaper(used.task, tall, { ...used.was, used: 9 }), null); assert.deepEqual(used.did, []);
+  // The rim of a large paper under the bars of its window is no drawing: real Paint, 2027-01-02.
+  const rim = sheet({ size: [920, 614] }); await fitPaper(rim.task, tall, { ...rim.was, used: 1 }); assert.deepEqual(rim.paper(), [435, 584]);
+});
+test("a dialog that does nothing once is asked again, and the paper is never left larger than the window", async () => {
+  const tall = { width: 768, height: 1032 }, late = sheet({ deaf: 1 }); await fitPaper(late.task, tall, late.was); assert.deepEqual(late.paper(), [435, 584]);
+  // It grew, and then the program takes no other size: back to what it was, as soon as it takes one again.
+  const p = sheet(), request = p.task.link.request; let n = 0;
+  p.task.link.request = async (op, q) => { if (op === "act" && q.actions[0].type === "strokes" && q.actions[0].strokes[0][0][1] === 700 && [2, 3].includes(++n)) q = { actions: [{ type: "keypress", keys: ["ESC"] }] }; return request(op, q); };
+  await fitPaper(p.task, tall, p.was); assert.deepEqual(p.paper(), [960, 540]);
+});
+test("a picture with time is drawn region by region: its colours in rounds of ten, each told what comes later, and what stands there stays", async () => {
+  const palette = [[0, 0, 0], [255, 255, 255], [200, 30, 40], [30, 90, 200]].map((rgb, i) => ({ rgb, clicks: [[100 + i * 20, 50]] })), own = Array.from({ length: 30 }, (_, i) => ({ rgb: [40 + i * 5, 90, 60], instead: 0 })), drawn = []; let mine = [], open = false, text = "";
+  const spots = { open: [30, 5], fields: [[300, 100]], ok: [300, 400] }, mix = { open: { role: "button", name: "Edit colors", n: 0 }, hex: { role: "edit", name: "hex", n: 0 }, hash: true, ok: { role: "button", name: "OK", n: 0 }, spots };
+  const link = { request: async (op, p) => {
+    if (op === "paint.read") return { picture: 1, width: 300, height: 200 };
+    if (op === "paint.canvas") return { canvas: [0, 100, 300, 200], at: [0, 0, 800, 600], app: "paint.exe", used: 0, colour: [255, 255, 255], window: 1 };
+    if (op === "paint.tools") return { colours: [...palette, ...mine.map((rgb, i) => ({ rgb, clicks: [[300 + i * 20, 50]] }))] };
+    if (op === "paint.own") return { own: p.regions ? own.slice(0, p.most) : [] };
+    if (op === "paint.draw") { drawn.push(p); return { status: "done", strokes: 100, like: 95, most: 97, bare: 0, seconds: 1, at: [0, 100, 300, 200], widths: p.tools.pens.map((x, i) => [...x.clicks.at(-1).slice(0, 2), [1, 7, 26][i]]) }; }
+    // Its own colours have ten places, and the eleventh takes the first one's.
+    for (const a of p.actions ?? []) { if (a.type === "type") text = a.text; const at = a.strokes?.at(-1)[0]; if (at?.[1] === 5) open = true; else if (at?.[1] === 400 && open) { open = false; mine = [...mine, [1, 3, 5].map(i => parseInt(text.slice(i, i + 2), 16))].slice(-10); } }
+    return { status: "completed" };
+  } };
+  const task = { link, timing: { dialogMs: 0 }, record: {}, myTurn: async () => true, elements: async () => [{ role: "button", name: "Edit colors", at: { x: 30, y: 5 } }, { role: "slider", name: "Size", at: { x: 10, y: 300 }, size: [20, 200] }] };
+  const r = await drawPicture(task, { picture: "x.png", seconds: 180, mix, own: true, tools: { sizes: ["Size"] } });
+  assert.deepEqual([r.ok, r.strokes, r.mixed], [true, 300, 30], JSON.stringify(r));
+  assert.deepEqual(drawn.map(d => [d.way, d.goesOn, d.tools.colours.length, (d.later ?? []).length]), [["regions", false, 14, 20], ["regions", true, 14, 10], ["regions", true, 14, 0]]);
+  assert.deepEqual(drawn[1].tools.pens.map(p => p.width), [1, 7, 26], "how broad its pens are is not tried again on the drawing");
+  // In a few seconds it is drawn as before.
+  drawn.length = 0; await drawPicture(task, { picture: "x.png", seconds: 15, mix, own: true, tools: { sizes: ["Size"] } }); assert.equal(drawn[0].way, "dots");
 });

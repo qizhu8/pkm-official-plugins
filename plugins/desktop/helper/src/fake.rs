@@ -281,6 +281,7 @@ impl Desktop for SimBox {
     fn capture_until(&mut self, area: Rect, pause: u64, enough: &mut dyn FnMut(&frame::Bgra) -> bool) -> Result<frame::Bgra, String> { self.0.capture_until(area, pause, enough) }
     fn front(&self) -> Option<crate::core::Front> { self.0.front() }
     fn windows(&self) -> Vec<(isize, WindowInfo, Rect)> { self.0.windows() }
+    fn info_of(&self, window: isize) -> Option<WindowInfo> { self.0.info_of(window) }
     fn pieces(&self) -> Vec<core::pieces::Piece> { self.0.pieces() }
     fn text_of(&self, window: isize) -> String { self.0.text_of(window) }
     fn copy_picture(&mut self, dib: &[u8]) -> Result<(), String> { self.0.copy_picture(dib) }
@@ -458,6 +459,8 @@ fn sim_scene(desktop: &mut dyn Desktop, p: &Value) -> Result<Value, String> {
         // He closed a program.
         "he-closes" => { let app = p["app"].as_str().unwrap_or("").to_string(); sim.windows.retain(|w| w.app != app); }
         "paint-changes" => sim.paint_changes(p["was"].as_str().zip(p["is"].as_str()), p["tip"].as_u64().map(|n| n as usize)),
+        // He pinned a picture on his screen, or took it away.
+        "pinned" => sim.lid = p["at"].as_array().map(|a| { let n = |i: usize| a[i].as_i64().unwrap_or(0) as i32; Rect { x: n(0), y: n(1), width: n(2), height: n(3) } }),
         "cover-corner" => sim.cover_corner_after(p["after"].as_u64().unwrap_or(0) as usize),
         "steal-focus" => sim.steal_focus_after(p["after"].as_u64().unwrap_or(0) as usize),
         "file-dialogs" => sim.show_file_dialogs(),

@@ -3,6 +3,7 @@
  * bucket come from the program's User manual or from whoever asks, and how broad a pen draws is measured on the paper. The same for a task, an Action and
  * the Showroom. How good it became is read from the screen; what the program or a model says about it does not count.
  */
+import { fitPaper, undone } from "./sheet.js";
 import type { DesktopTask } from "./desktop.js";
 import { knownOf } from "./goon.js";
 import { keepMix, type Mix, Mixer, mixOf } from "./mix.js";
@@ -12,10 +13,10 @@ import type { PluginContext } from "@pkm/sdk";
 
 export const WAYS = ["dots", "outlines", "sketch", "close"] as const;
 /** Names of the program's own controls. `sizes`: buttons, or one slider. */
-export interface Tools { /** Its thinnest line only: nothing is tried, and the pen is chosen once. */ fine?: boolean; pen?: string; sizes?: string[]; fill?: string; /** How broad this pen draws with the slider at `to` (0 to 1), as it was measured on the paper. */ widths?: Width[] }
+export interface Tools { /** Its thinnest line only: nothing is tried, and the pen is chosen once. */ fine?: boolean; /** One for lines, one for areas and one for the whole paper: trying the others costs more than they bring. */ few?: boolean; pen?: string; sizes?: string[]; fill?: string; /** How broad this pen draws with the slider at `to` (0 to 1), as it was measured on the paper. */ widths?: Width[] }
 export interface Width { name: string; to?: number; px: number }
 export interface Wish { /** How its own colours are mixed, when it was found out before. */ mix?: Mix; /** Where the finished drawing is kept as a png, never over another file. */ save?: string; /** Its tools are what the manual says, not what somebody sees now. */ manual?: true; /** A file on this computer (png, jpeg), or one that the helper of this task has already. */ picture: string | { kept: number }; way?: typeof WAYS[number]; seconds?: number; tools?: Tools; /** With the colours that are there. */ plain?: true; /** PKM opened this window for the drawing: colours of its palette may give their places to others. In his own window none of his is taken. */ own?: true; /** What is on the paper stays; only what is missing is drawn. */ goesOn?: boolean; /** A paper with something on it is not touched. */ fresh?: boolean; /** Where the paper was in the window the last time, for `goesOn` in another task. */ paper?: number[]; /** Nothing is drawn. */ only?: "compare"; /** It ends at the next stroke. */ signal?: AbortSignal; seed?: number }
-export interface Drawn { ok: boolean; /** The drawing as a file. */ file?: string; why?: string; /** Somebody asked for the end. */ stopped?: true; /** There was something on the paper. */ used?: true; /** Where the paper is in the window, and the window's size. */ paper?: number[]; /** Of 100; a sketch has its brightness and its contours instead. */ like?: number; /** Colours of its own that stand in the palette now, how that is done there, and one of them. */ mixed?: number; mix?: Mix; proof?: string; /** The most that this program's colours allow. */ most?: number; bright?: number; lines?: number; /** Places that stayed bare. */ bare?: number; /** Something nobody drew lies on the paper and could not be drawn over. */ strange?: true; /** What a person would point at (core/faults.rs): small closed outlines that are missing, lines nobody meant, hardly any of the clear edges. */ wrong?: true; missing?: number; extra?: number; faint?: true; strokes?: number; seconds?: number; way?: string; colours?: number; pens?: number; /** How broad what is chosen for it draws, in px of the screen; one that draws nothing is not in it. */ widths?: Array<{ name: string; px: number }>; app?: string; /** The user took the mouse so often. */ taken?: number }
+export interface Drawn { ok: boolean; /** The window that lies over the paper. */ over?: string; /** The drawing as a file. */ file?: string; why?: string; /** Somebody asked for the end. */ stopped?: true; /** There was something on the paper. */ used?: true; /** Where the paper is in the window, and the window's size. */ paper?: number[]; /** Of 100; a sketch has its brightness and its contours instead. */ like?: number; /** Colours of its own that stand in the palette now, how that is done there, and one of them. */ mixed?: number; mix?: Mix; proof?: string; /** The most that this program's colours allow. */ most?: number; bright?: number; lines?: number; /** Places that stayed bare. */ bare?: number; /** Something nobody drew lies on the paper and could not be drawn over. */ strange?: true; /** What a person would point at (core/faults.rs): small closed outlines that are missing, lines nobody meant, hardly any of the clear edges. */ wrong?: true; missing?: number; extra?: number; faint?: true; strokes?: number; seconds?: number; way?: string; colours?: number; pens?: number; /** How broad what is chosen for it draws, in px of the screen; one that draws nothing is not in it. */ widths?: Array<{ name: string; px: number }>; app?: string; /** The user took the mouse so often. */ taken?: number }
 
 /** A slider for how much shows through, in the languages of Windows programs. */
 export const isClear = (name: string) => /opacit|opazit|transparen|deckkraft|\balpha\b|непрозрачн|прозрачн|不透明|透明|투명|شفافية|عتامة/i.test(name);
@@ -33,6 +34,11 @@ export async function keepWidths(ctx: PluginContext, app: string, m: Manual | nu
 const OWN_MS = [15_000, 60_000] as const, LAST_MS = 6000;
 const COLOURS_PART = .3, COLOUR_S = 1.1;
 export const PLACES = [.02, .035, .05, .065, .08, .1, .16, .22, .3, .4, .5];
+const FEW = [.02, .1, .3], FEW_PX = [1, 7, 26];
+/** From so many seconds on a picture is drawn region by region (core/regions.rs), with so many colours of its own in each round: a program keeps the last ten. */
+const REGIONS_S = 30, ROUND = 10, MIX_MS = 1000;
+/** How many rounds there are: each costs its colours and going over the picture once more. */
+export const roundsIn = (seconds: number) => seconds >= 150 ? 3 : seconds >= 90 ? 2 : 1;
 /** What its manual says: the proven functions that draw, choose a size and fill, by their role, never by their names. */
 export function toolsOf(m: Manual | null): Tools {
   // By what it does (its check says "broader") as well as by its role: one that was learned before there were roles is found, too.
@@ -88,14 +94,14 @@ export async function findTools(task: DesktopTask, tools: Tools, manual: boolean
   // A pen is often half a button and half a list, the list below or at the right: its middle would open that, and the next click would only close it again.
   const half = (name: string): Clicks => { const [w, h] = (find(name) as { size?: [number, number] }).size ?? [0, 0]; return spot(name, w >= h ? .25 : .75); };
   const pen = tools.pen ? half(tools.pen) : [], sizes = (tools.sizes ?? []).flatMap(s => {
-    const known = tools.fine ? [] : tools.widths?.filter(w => w.name.trim().toLowerCase() === s.trim().toLowerCase()) ?? [];
-    return find(s).role === "slider" ? known.length > 1 && known.every(w => w.to !== undefined) ? known.map(w => ({ clicks: slide(s, w.to!), width: w.px, name: s, to: w.to })) : (tools.fine ? PLACES.slice(0, 1) : PLACES).map(to => ({ clicks: slide(s, to), name: s, to })) : [{ clicks: spot(s), name: s, ...(known[0] ? { width: known[0].px } : {}) }];
+    const all = tools.fine ? [] : tools.widths?.filter(w => w.name.trim().toLowerCase() === s.trim().toLowerCase()) ?? [], known = tools.few ? FEW_PX.flatMap(px => [...all].sort((a, b) => Math.abs(a.px - px) - Math.abs(b.px - px)).slice(0, 1)).filter((w, i, l) => l.indexOf(w) === i) : all;
+    return find(s).role === "slider" ? known.length > 1 && known.every(w => w.to !== undefined) ? known.map(w => ({ clicks: slide(s, w.to!), width: w.px, name: s, to: w.to })) : (tools.fine ? PLACES.slice(0, 1) : tools.few ? FEW : PLACES).map(to => ({ clicks: slide(s, to), name: s, to })) : [{ clicks: spot(s), name: s, ...(known[0] ? { width: known[0].px } : {}) }];
   });
   return { placed: sizes, ...(sizes.length || pen.length ? { pens: sizes.length ? sizes.map(({ clicks, width }: { clicks: Clicks; width?: number }) => ({ ...(width ? { width } : {}), clicks: [...pen, ...clicks] })) : [{ clicks: pen }] } : {}), ...(tools.fill ? { fill: spot(tools.fill) } : {}) };
 }
 /** The colours this picture needs most, in the place of those it needs least, before the first stroke. */
-export async function ownColours(task: DesktopTask, o: { picture: number; canvas: number[]; colours: Has["colours"]; most: number; ms?: number; known: Mix | null; own: boolean; signal?: AbortSignal }): Promise<{ colours: Has["colours"]; own: Pick<Drawn, "mixed" | "mix" | "proof"> }> {
-  const { own: wishes } = o.most ? await task.link.request<{ own: Array<{ rgb: number[]; instead: number }> }>("paint.own", { picture: o.picture, colours: o.colours.map(c => c.rgb), most: o.most }, 20_000).catch(() => ({ own: [] })) : { own: [] };
+export async function ownColours(task: DesktopTask, o: { picture: number; canvas: number[]; colours: Has["colours"]; most: number; ms?: number; known: Mix | null; own: boolean; signal?: AbortSignal; /** Which ones, where that is known already. */ wishes?: Array<{ rgb: number[]; instead: number }> }): Promise<{ colours: Has["colours"]; own: Pick<Drawn, "mixed" | "mix" | "proof"> }> {
+  const { own: wishes } = o.wishes ? { own: o.wishes } : o.most ? await task.link.request<{ own: Array<{ rgb: number[]; instead: number }> }>("paint.own", { picture: o.picture, colours: o.colours.map(c => c.rgb), most: o.most }, 20_000).catch(() => ({ own: [] })) : { own: [] };
   if (!wishes.length) return { colours: o.colours, own: {} };
   const set = task.timing?.coloursMs, ms = set ?? Math.min(OWN_MS[1], Math.max(OWN_MS[0], o.ms ?? 0)), late = new AbortController(), mixer = new Mixer(task, o.canvas, o.signal ? AbortSignal.any([o.signal, late.signal]) : late.signal, o.own, (n, of) => { if (!late.signal.aborted) task.doing?.({ kind: "colours", n, of }); });
   let timer: NodeJS.Timeout | undefined;
@@ -120,14 +126,22 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
     if (!(WAYS as readonly string[]).includes(way)) throw new Error(`way: ${WAYS.join(", ")}`);
     const its = await link.request<{ picture: number; width: number; height: number }>("paint.read", typeof wish.picture === "string" ? { path: wish.picture } : { kept: wish.picture.kept }, 30_000), picture = its.picture;
     if (!(await task.myTurn())) throw new Error("the task is over");
-    const place = await link.request<{ canvas: number[]; app: string; used?: number; colour?: number[]; at?: number[] }>("paint.canvas", wish.goesOn || wish.only ? { on: true, known: wish.paper } : {}, 20_000), has = await link.request<Has>("paint.tools", { canvas: place.canvas }, 20_000);
+    const place = await link.request<{ over?: string; canvas: number[]; app: string; used?: number; colour?: number[]; at?: number[] }>("paint.canvas", { over: true, ...(wish.goesOn || wish.only ? { on: true, known: wish.paper } : {}) }, 20_000);
+    if (place.over) return { ok: false, way, over: place.over, why: `the window “${place.over}” lies over the one with the paper: it has to be moved away first` };
+    const has = await link.request<Has>("paint.tools", { canvas: place.canvas }, 20_000);
     app = place.app;
     paper = place.at && [place.canvas[0] - place.at[0], place.canvas[1] - place.at[1], place.canvas[2], place.canvas[3], place.at[2], place.at[3]];
     // An even part of something that is there looks like a small paper, or like a coloured one.
     const k = wish.paper, small = !!paper && k?.length === 6 && k[4] === paper[4] && k[5] === paper[5] && paper[2] * paper[3] < k[2] * k[3] * .9;
     // What is still bare of a paper that was begun is not the paper.
     if (wish.goesOn && small && place.at) { place.canvas = [place.at[0] + k![0], place.at[1] + k![1], k![2], k![3]]; paper = k; }
-    if (wish.fresh && ((place.used ?? 0) > 3 || small || place.colour?.some(c => c < 235))) return { ok: false, used: true, way, app, why: "something is on this paper already: open a new one, or draw over it (goes_on)" };
+    // One that was made smaller for another picture is a small paper: there is nothing to be taken back.
+    if (wish.fresh && ((place.used ?? 0) > 3 || small && !(await task.elements()).some(undone) || place.colour?.some(c => c < 235))) return { ok: false, used: true, way, app, why: "something is on this paper already: open a new one, or draw over it (goes_on)" };
+    // In a few seconds the dialog would take what the drawing needs.
+    if (!wish.goesOn && !wish.only && seconds >= 20 && (place.used ?? 0) <= 3 && Math.abs(place.canvas[2] / place.canvas[3] / (its.width / its.height) - 1) > .03) {
+      const fit = await fitPaper(task, its, place as never, !task.record.ways || task.record.ways.only.includes("keys")).catch(error => { if (task.final) throw error; return null; });
+      if (fit) { Object.assign(place, { canvas: fit.canvas, at: fit.at }); paper = place.at && [place.canvas[0] - place.at[0], place.canvas[1] - place.at[1], place.canvas[2], place.canvas[3], place.at[2], place.at[3]]; Object.assign(has, await link.request<Has>("paint.tools", { canvas: place.canvas }, 20_000)); }
+    }
     if (wish.only === "compare") { const r = await link.request<Record<string, any>>("paint.compare", { picture, canvas: place.canvas, way, tools: has }, 60_000); return { ok: true, way, app, paper, ...said(r) }; }
     if (!has.colours.length) {
       // The bars of a window that just opened come after its paper; and where it is narrow the colours are folded into one button: it is made larger then.
@@ -143,22 +157,32 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
     if (!has.colours.length) throw new Error("no palette is seen in this window, also not after it was made larger: small fields in different colours beside the paper");
     const begun = Date.now();
     // While something stands on the paper its colours stay as they are.
-    const mixes = way !== "sketch" && !wish.goesOn && !wish.plain ? await ownColours(task, { picture, canvas: place.canvas, colours: has.colours, most: Math.min(24, Math.floor(seconds * COLOURS_PART / COLOUR_S)), ms: seconds * COLOURS_PART * 1000, known: wish.mix ?? mixOf(manual), own: wish.own === true, signal: wish.signal }) : null, own = mixes?.own ?? {};
+    const regions = (way === "dots" || way === "close") && seconds >= REGIONS_S, most = regions ? Math.min(roundsIn(seconds) * ROUND, Math.floor(seconds / 6)) : 0, mixing = way !== "sketch" && !wish.goesOn && !wish.plain;
+    // Region by region: what the picture needs most, in rounds, as its own colours have only ten places. The details come last, with the last ones.
+    const wishes = regions && mixing ? (await link.request<{ own: Array<{ rgb: number[]; instead: number }> }>("paint.own", { picture, canvas: place.canvas, colours: has.colours.map(c => c.rgb), most, regions: true }, 30_000).catch(() => ({ own: [] }))).own : [];
+    let rounds = Array.from({ length: Math.ceil(wishes.length / ROUND) }, (_, i) => wishes.slice(i * ROUND, i * ROUND + ROUND)), round = 0;
+    const mixes = mixing && (!regions || rounds.length) ? await ownColours(task, { ...(regions ? { wishes: rounds[0] } : {}), picture, canvas: place.canvas, colours: has.colours, most: Math.min(24, Math.floor(seconds * COLOURS_PART / COLOUR_S)), ms: seconds * COLOURS_PART * 1000, known: wish.mix ?? mixOf(manual), own: wish.own === true, signal: wish.signal }) : null, own = { ...mixes?.own };
+    // Where no colour came, or each takes the place of another one for good, there is no second round.
+    if (!mixes?.own.mixed || !mixes.own.mix?.open) rounds = rounds.slice(0, 1);
     if (mixes) has.colours = mixes.colours;
     // Nobody said with what, and no manual knows: whatever is chosen now may be a tool that draws nothing.
     if (!wish.manual && !tools.pen) Object.assign(tools, { ...namedTools(await task.elements()), ...tools });
     // A sketch is fine lines. In his Paint, trying eleven breadths and going back and forth between them took most of a minute, and the picture was not there.
     if (way === "sketch") tools.fine = true;
+    if (regions) tools.few = true;
     let placed: Placed[] = [];
     const others = async () => { const { placed: all, ...has } = await findTools(task, tools, wish.manual === true); placed = all; return has; };
     Object.assign(has, await others());
     const widths = (l: unknown) => (Array.isArray(l) ? l as number[][] : []).flatMap(([x, y, px]): Width[] => { const p = placed.find(p => p.clicks.at(-1)?.[0] === x && p.clicks.at(-1)?.[1] === y); return p && px > 0 ? [{ name: p.name, ...(p.to === undefined ? {} : { to: p.to }), px }] : []; }).sort((a, b) => a.px - b.px);
+    // Of a few that are as broad as they were known to be, all are kept.
+    const measured = (now: Width[]) => tools.few && (tools.widths?.length ?? 0) > now.length && now.every(w => tools.widths!.some(k => k.name === w.name && k.to === w.to && Math.abs(k.px - w.px) <= 1)) ? tools.widths! : now;
     // Mixing colours is part of the time he gave; most of it is for drawing all the same.
     const end = Math.max(begun + seconds * 1000, Date.now() + seconds * 700), off = () => void link.request("paint.stop", {}, 5000).catch(() => undefined);
     // Asked before it began to draw, it is asked once more.
     const ending = async <T>(work: Promise<T>): Promise<T> => { if (!wish.signal) return work; const again = setInterval(() => { if (wish.signal!.aborted) off(); }, 300); wish.signal.addEventListener("abort", off, { once: true }); try { return await work; } finally { clearInterval(again); wish.signal.removeEventListener("abort", off); } };
+    let strokes = 0;
     for (let goesOn = wish.goesOn === true; ;) {
-      const left = Math.max(5, Math.round((end - Date.now()) / 1000)), r = await ending(link.request<Record<string, any>>("paint.draw", { picture, canvas: place.canvas, way, seconds: left, tools: has, seed: wish.seed ?? 1, goesOn }, (left + 90) * 1000));
+      const later = rounds.slice(round + 1).flat(), left = Math.max(5, Math.round((end - Date.now() - later.length * MIX_MS) / Math.max(1, rounds.length - round) / 1000)), r = await ending(link.request<Record<string, any>>("paint.draw", { picture, canvas: place.canvas, way: regions ? "regions" : way, seconds: left, tools: has, seed: wish.seed ?? 1, goesOn, ...(later.length ? { later: later.map(c => c.rgb) } : {}) }, (left + 90) * 1000));
       if (r.status === "paused" && wish.signal?.aborted) return { ok: false, stopped: true, way, app, paper, why: "stopped" };
       if (r.status === "paused") {
         taken++;
@@ -169,8 +193,8 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
         goesOn = true;
         continue;
       }
-      // Its bars went to another place, or the paper did: a look where all of it is now, and on with what is missing.
-      if (r.status === "failed" && /no longer seen/.test(String(r.why)) && again < 3 && Date.now() < end - 3000) {
+      // Its bars went to another place, or the paper did, or PKM's own list came over it: a look where all of it is now, and on with what is missing.
+      if (r.status === "failed" && /no longer seen|PKM's own controls/.test(String(r.why)) && again < 3 && Date.now() < end - 3000) {
         again++;
         const now = await link.request<{ canvas: number[] }>("paint.again", {}, 20_000).catch(() => null), there = now && await link.request<Has>("paint.tools", { canvas: now.canvas }, 20_000).catch(() => null);
         if (now && there?.colours.length) {
@@ -181,9 +205,19 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
         }
       }
       if (r.status !== "done") throw new Error(r.why ?? r.status);
+      strokes += r.strokes ?? 0;
+      if (later.length && end - Date.now() > later.length * MIX_MS + 5000) {
+        round++;
+        // How broad its pens are is known now, and what stands on the paper stays.
+        has.pens = has.pens?.flatMap(p => { const [x, y] = p.clicks.at(-1) ?? [], w = (r.widths as number[][] | undefined)?.find(w => w[0] === x && w[1] === y)?.[2]; return w ? [{ ...p, width: w }] : []; });
+        if (!has.pens?.length) Object.assign(has, await others());
+        const more = await ownColours(task, { picture, canvas: place.canvas, colours: has.colours, most, wishes: rounds[round], known: own.mix ?? null, own: wish.own === true, signal: wish.signal });
+        has.colours = more.colours; own.mixed = (own.mixed ?? 0) + (more.own.mixed ?? 0); goesOn = true;
+        continue;
+      }
       // What stands on the paper now, as a file of its own: whoever goes on with it needs no window.
       const file = wish.save && r.at ? (await link.request<{ file: string }>("paint.read", { region: r.at, save: wish.save, new: true }, 30_000)).file : undefined;
-      return { ok: true, way, app, paper, ...(file ? { file } : {}), ...own, colours: has.colours.length, pens: has.pens?.length ?? 1, widths: widths(r.widths), ...(placed.filter(p => p.to !== undefined).length > 1 && new Set(widths(r.widths).map(w => w.px)).size < 2 && !placed.some(p => p.width) ? { dead: [...new Set(placed.map(p => p.name))] } : {}), strokes: r.strokes, seconds: r.seconds, ...said(r), ...(taken ? { taken } : {}) };
+      return { ok: true, way, app, paper, ...(file ? { file } : {}), ...own, colours: has.colours.length, pens: has.pens?.length ?? 1, widths: measured(widths(r.widths)), ...(placed.filter(p => p.to !== undefined).length > 1 && new Set(widths(r.widths).map(w => w.px)).size < 2 && !placed.some(p => p.width) ? { dead: [...new Set(placed.map(p => p.name))] } : {}), strokes, seconds: regions ? Math.round((Date.now() - begun) / 100) / 10 : r.seconds, ...said(r), ...(taken ? { taken } : {}) };
     }
   } catch (error) { return { ok: false, why: (error as Error).message, way, ...(app ? { app } : {}), ...(paper ? { paper } : {}), ...(taken ? { taken } : {}) }; }
 }

@@ -30,7 +30,11 @@ pub struct SimWindow {
     pub least: (i32, i32),
 }
 
+/// The window of something that the user pinned on his screen.
+const LID: isize = 990_001;
 pub struct SimDesktop {
+    /// It always stays on top, and is never in front.
+    pub lid: Option<Rect>,
     /// What Windows' list of programs says.
     pub programs: Vec<super::programs::Program>,
     pub folders: Vec<(String, Vec<super::portable::Exe>)>,
@@ -93,6 +97,8 @@ pub struct SimDesktop {
     pub loses: u64,
     /// As a real computer: how long each event takes on its way (µs), and one movement of how many Windows puts together with the next.
     pub way: (u64, u64),
+    /// How much longer a press takes than a movement, and how long a look at the screen (µs), where a test has its own clock.
+    pub slow: (u64, u64),
     moves: u64,
     /// What he takes a picture of, instead of the disc.
     pub taken: Option<super::art::Pic>,
@@ -179,8 +185,8 @@ impl SimDesktop {
         explorer.class = "CabinetWClass".into();
         let bounds = Rect { x: 0, y: 0, width: 1280, height: 800 };
         let one = Monitor { name: "sim1".into(), number: 1, bounds, work: bounds, scale: 1.0, primary: true };
-        SimDesktop { folders: Vec::new(), packs: None, clipboard: None, programs: installed(), picture: None, monitors: vec![one], fixed: Vec::new(), opens_at: None, splash: false, cad: None, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
-            hands: 10, held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, solid: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, stubborn: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, dumb: false, deep: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, hears_late: None, let_go: None, lets_go: (0, false), photo: None }
+        SimDesktop { lid: None, folders: Vec::new(), packs: None, clipboard: None, programs: installed(), picture: None, monitors: vec![one], fixed: Vec::new(), opens_at: None, splash: false, cad: None, own_size: false, pages: Vec::new(), marked: Vec::new(), version: String::new(), captured: Vec::new(), windows: vec![mail, notepad, explorer], cursor: Point { x: 640, y: 400 }, log: Vec::new(), focus: None,
+            hands: 10, held_keys: Vec::new(), held_buttons: Vec::new(), chord_logged: false, popup: None, viewer: None, solid: None, littles: None, over: None, delays: (0, 0, 0), moving: None, secure: false, answers: None, selected: false, stubborn: false, looks: Default::default(), reads: Default::default(), asked: Default::default(), reached: Vec::new(), loses: 0, way: (0, 0), slow: (0, 0), moves: 0, taken: None, busy: 0, clock: Default::default(), last_move: 0, clicked: None, ime: false, ime_off: false, caps: false, owned: Vec::new(), small: Vec::new(), stuck: false, canvas: None, hand: None, basics: None, dumb: false, deep: None, queue: None, free_at: 0, game: None, boards: Vec::new(), easel: None, hears_late: None, let_go: None, lets_go: (0, false), photo: None }
     }
 
     /// Another program whose window title names an app of the scene.
@@ -648,6 +654,7 @@ impl Desktop for SimDesktop {
 
     fn capture(&mut self, area: Rect) -> Result<Bgra, String> {
         self.looks.set(self.looks.get() + 1);
+        self.clock.fetch_add(self.slow.1, std::sync::atomic::Ordering::SeqCst);
         self.canvas_rows();
         self.captured.push(area);
         // The first window of a store app was only there to begin with.
@@ -848,7 +855,12 @@ impl Desktop for SimDesktop {
         Some(json!({ "exe": w.app, "product": w.app.trim_end_matches(".exe"), "version": if self.version.is_empty() { "4.2.0.1" } else { self.version.as_str() }, "maker": "Nobody" }))
     }
 
+    fn info_of(&self, window: isize) -> Option<WindowInfo> {
+        if window == LID { return self.lid.map(|_| WindowInfo { app: "Pins.exe".into(), title: "A pinned picture".into(), ..WindowInfo::default() }); }
+        self.windows().into_iter().find(|w| w.0 == window).map(|w| w.1)
+    }
     fn root_at(&self, p: Point) -> isize {
+        if self.lid.is_some_and(|r| r.contains(p)) { return LID; }
         self.top_at(p).map_or(0, |i| self.windows[i].id)
     }
 
@@ -905,7 +917,7 @@ impl Desktop for SimDesktop {
     fn button(&mut self, b: Button, down: bool) {
         let name = match b { Button::Left => "left", Button::Right => "right", Button::Middle => "middle" };
         if down {
-            self.clock.fetch_add(self.way.0, std::sync::atomic::Ordering::SeqCst);
+            self.clock.fetch_add(self.way.0 + self.slow.0, std::sync::atomic::Ordering::SeqCst);
             self.log.push(format!("press in {}", self.window_at(self.cursor).app));
             if self.lets_go.0 > 0 && !self.held_keys.is_empty() {
                 self.lets_go.0 -= 1;
