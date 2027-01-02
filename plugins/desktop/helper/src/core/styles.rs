@@ -303,7 +303,8 @@ pub fn mixing(pic: &Pic, lit: &Pic, plain: &Painter, seen: &Pic, most: usize) ->
     for _ in 0..5 { let s = plain.next(pic, &b, left * 4 / 10); if s.is_empty() { break; } draw(&mut b, &s, &mut left); }
     let (mixed, plain) = ((art::likeness(pic, &a), off(pic, &a)), (art::likeness(pic, &b), off(pic, &b)));
     // Nearer in its colours from some distance; the forms it lacks yet come with what `better` does afterwards.
-    mixed.0 > plain.0 || mixed.0 > plain.0 * 0.85 && mixed.1 < plain.1
+    // Where the program has colours that were mixed for this picture, even areas are as near already, and dots would only make them rough.
+    mixed.0 > plain.0 || plain.0 < 80.0 && mixed.0 > plain.0 * 0.85 && mixed.1 < plain.1
 }
 
 /// The map of what is still wrong, turned into strokes: seen from some distance (`seen` against `want`, both a little blurred), a dot goes where it makes

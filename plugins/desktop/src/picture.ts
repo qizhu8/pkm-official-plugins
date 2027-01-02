@@ -29,8 +29,8 @@ export async function keepWidths(ctx: PluginContext, app: string, m: Manual | nu
 }
 /** Slider positions that are tried when nothing is known: close together where it is thin. */
 /** What part of the time colours of its own may take, and how long one takes. */
-/** So long at most its own colours may take, whatever its dialog does: then it draws with those that are there. */
-const OWN_MS = 20_000;
+/** So long its own colours may take at least and at most, by the time there is; and so long one that was begun may still take then. After that it draws with those that are there. */
+const OWN_MS = [15_000, 60_000] as const, LAST_MS = 6000;
 const COLOURS_PART = .3, COLOUR_S = 1.1;
 export const PLACES = [.02, .035, .05, .065, .08, .1, .16, .22, .3, .4, .5];
 /** What its manual says: the proven functions that draw, choose a size and fill, by their role, never by their names. */
@@ -94,18 +94,20 @@ export async function findTools(task: DesktopTask, tools: Tools, manual: boolean
   return { placed: sizes, ...(sizes.length || pen.length ? { pens: sizes.length ? sizes.map(({ clicks, width }: { clicks: Clicks; width?: number }) => ({ ...(width ? { width } : {}), clicks: [...pen, ...clicks] })) : [{ clicks: pen }] } : {}), ...(tools.fill ? { fill: spot(tools.fill) } : {}) };
 }
 /** The colours this picture needs most, in the place of those it needs least, before the first stroke. */
-export async function ownColours(task: DesktopTask, o: { picture: number; canvas: number[]; colours: Has["colours"]; most: number; known: Mix | null; own: boolean; signal?: AbortSignal }): Promise<{ colours: Has["colours"]; own: Pick<Drawn, "mixed" | "mix" | "proof"> }> {
+export async function ownColours(task: DesktopTask, o: { picture: number; canvas: number[]; colours: Has["colours"]; most: number; ms?: number; known: Mix | null; own: boolean; signal?: AbortSignal }): Promise<{ colours: Has["colours"]; own: Pick<Drawn, "mixed" | "mix" | "proof"> }> {
   const { own: wishes } = o.most ? await task.link.request<{ own: Array<{ rgb: number[]; instead: number }> }>("paint.own", { picture: o.picture, colours: o.colours.map(c => c.rgb), most: o.most }, 20_000).catch(() => ({ own: [] })) : { own: [] };
   if (!wishes.length) return { colours: o.colours, own: {} };
-  const ms = task.timing?.coloursMs ?? OWN_MS, late = new AbortController(), mixer = new Mixer(task, o.canvas, o.signal ? AbortSignal.any([o.signal, late.signal]) : late.signal, o.own, (n, of) => { if (!late.signal.aborted) task.doing?.({ kind: "colours", n, of }); });
+  const set = task.timing?.coloursMs, ms = set ?? Math.min(OWN_MS[1], Math.max(OWN_MS[0], o.ms ?? 0)), late = new AbortController(), mixer = new Mixer(task, o.canvas, o.signal ? AbortSignal.any([o.signal, late.signal]) : late.signal, o.own, (n, of) => { if (!late.signal.aborted) task.doing?.({ kind: "colours", n, of }); });
   let timer: NodeJS.Timeout | undefined;
-  const r = await Promise.race([mixer.all(o.known, wishes, o.colours, Date.now() + Math.min(ms, o.most * COLOUR_S * 1000 + 5000)).catch(() => null), new Promise<"late">(ok => { timer = setTimeout(() => ok("late"), ms); })]);
+  const r = await Promise.race([mixer.all(o.known, wishes, o.colours, Date.now() + ms).catch(() => null), new Promise<"late">(ok => { timer = setTimeout(() => ok("late"), set ?? ms + LAST_MS); })]);
   clearTimeout(timer); task.doing?.(null);
   if (r === "late") {
     // A dialog that does not answer (Paint's own on some computers): it is closed, and what the palette shows now is what there is.
     late.abort();
-    await task.link.request("act", { actions: [{ type: "keypress", keys: ["ESC"] }], speed: "fast" }, 25_000).catch(() => undefined);
-    const now = await mixer.squares();
+    for (let n = 0; n < 12; n++) { try { await task.link.request("act", { actions: [{ type: "keypress", keys: ["ESC"] }], speed: "fast" }, 25_000); break; } catch (error) { if (!/busy/.test((error as Error).message)) break; await new Promise(done => setTimeout(done, 300)); } }
+    // While the dialog goes away no palette is seen at all: what was mixed until then would be lost.
+    let now = await mixer.squares().catch(() => []);
+    for (let n = 0; n < 12 && now.length < o.colours.length; n++) { await new Promise(done => setTimeout(done, 250)); now = await mixer.squares().catch(() => []); }
     return { colours: now.length >= o.colours.length / 2 ? now : o.colours, own: { mixed: 0 } };
   }
   if (mixer.broken && !(await task.myTurn())) throw new Error("the task is over");
@@ -137,8 +139,9 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
       if (place.at) paper = [place.canvas[0] - place.at[0], place.canvas[1] - place.at[1], place.canvas[2], place.canvas[3], place.at[2], place.at[3]];
     }
     if (!has.colours.length) throw new Error("no palette is seen in this window, also not after it was made larger: small fields in different colours beside the paper");
+    const begun = Date.now();
     // While something stands on the paper its colours stay as they are.
-    const mixes = way !== "sketch" && !wish.goesOn && !wish.plain ? await ownColours(task, { picture, canvas: place.canvas, colours: has.colours, most: Math.min(24, Math.floor(seconds * COLOURS_PART / COLOUR_S)), known: wish.mix ?? mixOf(manual), own: wish.own === true, signal: wish.signal }) : null, own = mixes?.own ?? {};
+    const mixes = way !== "sketch" && !wish.goesOn && !wish.plain ? await ownColours(task, { picture, canvas: place.canvas, colours: has.colours, most: Math.min(24, Math.floor(seconds * COLOURS_PART / COLOUR_S)), ms: seconds * COLOURS_PART * 1000, known: wish.mix ?? mixOf(manual), own: wish.own === true, signal: wish.signal }) : null, own = mixes?.own ?? {};
     if (mixes) has.colours = mixes.colours;
     // Nobody said with what, and no manual knows: whatever is chosen now may be a tool that draws nothing.
     if (!wish.manual && !tools.pen) Object.assign(tools, { ...namedTools(await task.elements()), ...tools });
@@ -148,7 +151,8 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
     const others = async () => { const { placed: all, ...has } = await findTools(task, tools, wish.manual === true); placed = all; return has; };
     Object.assign(has, await others());
     const widths = (l: unknown) => (Array.isArray(l) ? l as number[][] : []).flatMap(([x, y, px]): Width[] => { const p = placed.find(p => p.clicks.at(-1)?.[0] === x && p.clicks.at(-1)?.[1] === y); return p && px > 0 ? [{ name: p.name, ...(p.to === undefined ? {} : { to: p.to }), px }] : []; }).sort((a, b) => a.px - b.px);
-    const end = Date.now() + seconds * 1000, off = () => void link.request("paint.stop", {}, 5000).catch(() => undefined);
+    // Mixing colours is part of the time he gave; most of it is for drawing all the same.
+    const end = Math.max(begun + seconds * 1000, Date.now() + seconds * 700), off = () => void link.request("paint.stop", {}, 5000).catch(() => undefined);
     // Asked before it began to draw, it is asked once more.
     const ending = async <T>(work: Promise<T>): Promise<T> => { if (!wish.signal) return work; const again = setInterval(() => { if (wish.signal!.aborted) off(); }, 300); wish.signal.addEventListener("abort", off, { once: true }); try { return await work; } finally { clearInterval(again); wish.signal.removeEventListener("abort", off); } };
     for (let goesOn = wish.goesOn === true; ;) {

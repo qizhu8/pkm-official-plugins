@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0-beta.39
+
+- **Before it draws, PKM tries its pens.** How broad a pen draws was measured once and then believed for good. At another zoom, on another screen or in another window the same place of the slider draws broader or thinner: large round
+  blots, and no picture. Now three strokes are tried each time and taken back (the finest, a middle one, the broadest); where one is not as broad as written down, they are measured anew and the user manual is corrected.
+- **The colours it mixed are used.** When mixing took longer than its time, the palette was read while the dialog was closing, nothing was seen, and all mixed colours were dropped for the nearest plain ones. And with more time more colours
+  are mixed: up to a minute of three, before it was 20 seconds whatever you gave. That time is part of what you gave, and no longer comes on top.
+- **Much more is drawn in the same time.** Waiting for a look at the paper was taken for slow drawing, so that it drew less and less at a time, in the end five strokes a second. And as changing colour or breadth takes half a second in
+  Paint, it now changes only where that is worth it. The Statue of Liberty in real Paint in three minutes, with breadths that were written down wrong: 91 % like the picture, of 95 % that its colours allow.
+
 ## 0.7.0-beta.38
 
 - **The more often, the faster.** A task that is repeated by itself no longer looks twice, leaves out checks it does not need, and moves the mouse on the short way. After each time it went well it waits a little less after a press;

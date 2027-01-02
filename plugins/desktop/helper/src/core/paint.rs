@@ -166,7 +166,16 @@ struct Held {
     turn: f64,
     /// Before each far jump the last stroke has to be seen: a program that is behind draws a line to wherever the pointer is by then, whatever the pause.
     calm: bool,
+    /// What each look costs beside the strokes, however few they are (ms); and how soon a stroke is seen when nothing is in the way. Taken for slow drawing it made every
+    /// turn shorter, until in real Paint five strokes a second were left.
+    fix: f64,
+    quick: u64,
+    /// What it did, in order: how many strokes and changes, and how long.
+    log: Vec<Value>,
+    /// How long it takes until the first stroke with another colour or pen is there (ms), as it was lately.
+    swap: f64,
 }
+fn another(b: &Held, s: &Stroke) -> bool { s.colour != b.colour || s.pen != b.pen }
 /// Whether this stroke may touch that place.
 fn near(s: &Stroke, x: i32, y: i32, wide: i32) -> bool {
     if wide == i32::MAX {
@@ -270,7 +279,10 @@ impl<'a> Painting<'a> {
         Ok((N as f64 * 1000.0 / ((self.now)() - from).max(1) as f64).clamp(100.0, 20_000.0))
     }
     fn hold(&self, tools: Tools, rate: f64, takes: Takes) -> Held {
-        Held { tools, colour: usize::MAX, pen: Some(usize::MAX), rate, takes, known: takes, clicked: Vec::new(), on: None, turn: 0.5, calm: false }
+        let waits = |all: &mut dyn Iterator<Item = &Vec<Click>>| all.map(|c| c.iter().map(|c| c.wait + 20).sum::<u64>()).max().unwrap_or(0) as f64;
+        // On PKM's own board they are beside each other and nothing opens.
+        let swap = waits(&mut tools.pens.iter().map(|p| &p.1)) + waits(&mut tools.colours.iter().map(|c| &c.1));
+        Held { swap, log: Vec::new(), fix: 30.0, quick: u64::MAX, tools, colour: usize::MAX, pen: Some(usize::MAX), rate, takes, known: takes, clicked: Vec::new(), on: None, turn: 0.5, calm: false }
     }
     /// Which clicks take this colour and this pen.
     fn choose(&self, b: &mut Held, s: &Stroke) -> Vec<Click> {
@@ -280,7 +292,10 @@ impl<'a> Painting<'a> {
             b.colour = s.colour;
         }
         if s.pen != b.pen {
-            out.extend(match s.pen { Some(p) => b.tools.pens[p].1.clone(), None => b.tools.fill.clone().unwrap_or_default() });
+            let all = match s.pen { Some(p) => b.tools.pens[p].1.clone(), None => b.tools.fill.clone().unwrap_or_default() };
+            // The same pen with another breadth: it is in the hand already, and only its breadth is set.
+            let held = b.pen.and_then(|p| b.tools.pens.get(p)).is_some_and(|q| all.len() > 1 && q.1.len() > 1 && q.1[0] == all[0]);
+            out.extend(all.into_iter().skip(held as usize));
             b.pen = s.pen;
         }
         out
@@ -447,7 +462,10 @@ impl<'a> Painting<'a> {
         if self.inside { for s in &mut all { b.tools.keeps_inside(s, self.at.width, self.at.height) } }
         let (home, mut missed) = ({ let c = self.at.center(); self.desktop.with(|d| d.root_at(c)) }, 0u32);
         let (mut row, mut fine, known) = (0, 0, b.known.gaps());
+        let (begun, mut changes, mut turns) = ((self.now)(), 0, 0);
         while at < all.len() {
+            turns += 1;
+            if another(b, &all[at]) { changes += 1; }
             let turn = self.waits(b, &all[at])?;
             // A window of its own keeps its tool.
             if self.among.is_empty() && turn.as_ref().is_some_and(|t| t.changed) {
@@ -466,7 +484,7 @@ impl<'a> Painting<'a> {
                 break;
             }
             let (mut lines, mut sent, first): (Vec<Vec<[i32; 2]>>, f64, usize) = (Vec::new(), 0.0, at);
-            let mut opening = 0;
+            let other = another(b, &all[at]);
             // Half a second, or its turn, then it looks at the time again. And never on to another tool before the last stroke is seen: some programs ask where the
             // pointer is now, not where it was when it was pressed. One that is behind draws a line to the palette then.
             while at < all.len() && at - first < 400 && sent < b.rate * time.min(most) {
@@ -481,14 +499,12 @@ impl<'a> Painting<'a> {
                     if b.clicked.last().is_some_and(|k| k.0 == c.at) {
                         self.send(std::mem::take(&mut lines), gaps)?;
                         (self.sleep)(700);
-                        opening += 700;
                     }
                     b.clicked.push((c.at, now));
                     lines.push(vec![[c.at.x, c.at.y]]);
                     if c.wait > 0 {
                         self.send(std::mem::take(&mut lines), gaps)?;
                         (self.sleep)(c.wait);
-                        opening += c.wait;
                     }
                 }
                 lines.push(s.points.iter().map(|p| [self.at.x + p.0, self.at.y + p.1]).collect());
@@ -514,7 +530,9 @@ impl<'a> Painting<'a> {
                     break;
                 }
             }
+            let sends = (self.now)();
             self.send(lines, gaps)?;
+            let sending = ((self.now)().saturating_sub(sends) as f64).max(1.0);
             if let Some(t) = &turn { t.holds(b.tools.tool(&all[at - 1])); }
             if let Some(on) = b.on.take().filter(|_| all[first..at].iter().all(|s| s.pen.is_some())) {
                 let mut on = on;
@@ -540,12 +558,17 @@ impl<'a> Painting<'a> {
                 (self.sleep)(5);
             }
             drop(turn);
+            // Only the sending itself is drawing; the rest was choosing a tool, looking and waiting.
+            let rest = (self.now)().saturating_sub(from) as f64 - sending;
+            if other { b.swap = b.swap * 0.7 + 0.3 * (rest - b.fix).clamp(0.0, 3000.0); } else { b.fix = b.fix * 0.7 + 0.3 * rest.clamp(0.0, 1000.0); }
             // How far it is behind with what it was sent: then strokes are lost or run together. Slower at once, before that shows.
-            let behind = sign.is_some() && came && (self.now)() - gone > BEHIND_MS;
+            let lag = (self.now)() - gone;
+            if sign.is_some() && came { b.quick = b.quick.min(lag); }
+            let behind = sign.is_some() && came && lag > BEHIND_MS + b.quick;
             if behind {
                 gaps = gaps.map(|g| (g * 3 / 2).clamp(500, 4000));
                 b.takes.slower(gaps);
-                b.turn = (b.turn / 2.0).max(0.1);
+                b.turn = (b.turn / 2.0).max((b.fix / 1000.0).clamp(0.1, 0.5));
             } else if came {
                 b.turn = (b.turn * 1.2).min(0.5);
             }
@@ -571,8 +594,9 @@ impl<'a> Painting<'a> {
             }
             self.alone(home)?;
             // How long a menu takes to open says nothing of how fast it draws: counted in, less and less would be planned.
-            b.rate = (b.rate * 0.5 + sent / ((self.now)().saturating_sub(from + opening).max(1) as f64 / 1000.0) * 0.5).max(50.0);
+            b.rate = (b.rate * 0.5 + sent / (sending / 1000.0) * 0.5).max(50.0);
         }
+        b.log.push(json!([at, all.len(), changes, turns, (self.now)() - begun, b.rate as u64, b.swap as u64, b.fix as u64, b.quick.min(9999), (b.turn * 1000.0) as u64, gaps]));
         Ok(at)
     }
 
@@ -591,6 +615,7 @@ impl<'a> Painting<'a> {
     /// Until `end` the strokes that bring it nearest to the picture, each time by what is there now; then a look whether any paper is left.
     fn paints(&mut self, b: &mut Held, p: &art::Painter, pic: &Pic, end: u64) -> Is<usize> {
         let (mut count, last) = (0, end.saturating_sub(900));
+        let mut by = p.clone();
         loop {
             let left = last.saturating_sub((self.now)()) as f64 / 1000.0;
             if left < 0.15 {
@@ -598,7 +623,8 @@ impl<'a> Painting<'a> {
             }
             let seen = self.paper()?;
             // About a third of what is left, as the next look knows more.
-            let next = p.next(pic, &seen, (b.rate * if left < 1.5 { left } else { left * 0.3 }) as usize);
+            by.swap = b.swap * b.rate / 1000.0;
+            let next = by.next(pic, &seen, (b.rate * 500.0 / (500.0 + b.fix) * if left < 1.5 { left } else { left * 0.3 }) as usize);
             if next.is_empty() {
                 break;
             }
@@ -614,7 +640,39 @@ impl<'a> Painting<'a> {
     }
 
     /// How broad each pen is that nobody knows yet: a line with it, a look at the line, and it is undone, so that the paper is as it was. One that draws nothing is left out.
-    fn measures(&mut self, has: &mut Tools) -> Is<()> {
+    /// Breadths from before are only a guess: another zoom, screen or window, or a slider that does not follow, and every dot is too large. So three of them are
+    /// tried first; where one is not as broad as it is said, all are measured anew. `goes_on`: what is on the paper is kept, and may not be covered again.
+    fn measures(&mut self, has: &mut Tools, goes_on: bool) -> Is<()> {
+        let known = !has.pens.is_empty() && has.pens.iter().all(|p| p.0 > 0);
+        if known && goes_on {
+            return Ok(());
+        }
+        if known {
+            let mut order: Vec<usize> = (0..has.pens.len()).filter(|i| has.pens[*i].0 + 8 < self.strip_high()).collect();
+            order.sort_by_key(|i| has.pens[*i].0);
+            let mut three = match order.len() { 0 => return Ok(()), n => vec![order[n - 1], order[0], order[n / 2]] };
+            three.dedup();
+            let mut some = Tools { pens: three.iter().map(|i| (0, has.pens[*i].1.clone())).collect(), ..has.clone() };
+            let as_said = match self.breadths(&mut some) {
+                // By its clicks: one that draws nothing, or as broad as another one, is not in the list.
+                Ok(()) => three.iter().all(|i| { let (said, clicks) = &has.pens[*i]; some.pens.iter().any(|(w, c)| c == clicks && (w - said).abs() <= (said * 3 / 20).max(1)) }),
+                Err(End::Broken(_)) => false,
+                Err(e) => return Err(e),
+            };
+            if as_said { return Ok(()); }
+            // What the three turned out to be is known now; of the others every second one is enough, and the time is for drawing.
+            let all = std::mem::take(&mut has.pens);
+            for (n, i) in order.iter().enumerate() {
+                let (_, clicks) = &all[*i];
+                if let Some((w, _)) = some.pens.iter().find(|p| &p.1 == clicks) { has.pens.push((*w, clicks.clone())) } else if n % 2 == 1 && !three.contains(i) { has.pens.push((0, clicks.clone())) }
+            }
+            if has.pens.is_empty() { has.pens = all.into_iter().map(|p| (0, p.1)).collect(); }
+        }
+        self.breadths(has)
+    }
+    /// So much room a line has that is measured.
+    fn strip_high(&self) -> i32 { (self.at.height / 6).clamp(24, 120) }
+    fn breadths(&mut self, has: &mut Tools) -> Is<()> {
         if has.pens.iter().all(|p| p.0 > 0) {
             return Ok(());
         }
@@ -622,17 +680,20 @@ impl<'a> Painting<'a> {
         // The first line is taken back at once, and nobody waits for it: while the next pens are tried it is seen whether this program can do that.
         let (mut first, mut undo): (Option<(Rect, Pic)>, bool) = (None, false);
         let pens = std::mem::take(&mut has.pens);
+        let mut hand: Option<Click> = None;
         for (width, clicks) in pens {
             if width > 0 {
                 has.pens.push((width, clicks));
                 continue;
             }
-            for c in &clicks {
+            let held = clicks.len() > 1 && hand.as_ref() == clicks.first();
+            hand = clicks.first().cloned();
+            for c in clicks.iter().skip(held as usize) {
                 self.send(vec![vec![[c.at.x, c.at.y]]], [0; 3])?;
                 (self.sleep)(c.wait.max(150));
             }
             // Room for a broad one, each on its own strip, and what is far from the colour there.
-            let high = (self.at.height / 6).clamp(24, 120);
+            let high = self.strip_high();
             let strip = Rect { x: self.at.x + self.at.width / 4, y: self.at.y + (row % 5) * high + high / 4, width: (self.at.width / 3).max(20), height: high };
             row += 1;
             if let Some((at, empty)) = first.as_ref().filter(|_| !undo && row < 6) { undo = self.look(*at)?.px == empty.px; }
@@ -676,7 +737,7 @@ impl<'a> Painting<'a> {
 
     /// Once for all parts of a paper: how broad its pens are, how it takes strokes, and white paper again after that.
     pub fn prepares(&mut self, mut has: Tools, pic: &Pic, goes_on: bool) -> Is<(Tools, Takes)> {
-        self.measures(&mut has)?;
+        self.measures(&mut has, goes_on)?;
         let rate = self.pace()?;
         let mut white = art::Painter::new(pic, has.colours.iter().map(|c| c.0).collect(), Vec::new(), Some(has.pens.iter().map(|p| p.0).collect()));
         white.ground = art::nearest(&white.palette, [255; 3]);
@@ -702,10 +763,13 @@ impl<'a> Painting<'a> {
         let short = way == "outlines" && seconds < 15;
         let mut has = studio.has();
         if let Some(h) = &mut has {
-            self.measures(h)?;
+            // Of several drawings at a time all pens were tried before the first one began (`prepares`).
+            let just_now = self.inside || matches!(self.desktop, Lent::Shared(..));
+            self.measures(h, goes_on || just_now)?;
             studio.knows(h);
         }
         let rate = self.pace()?;
+        let ready = now();
         // Until then it draws; the last of the time is for looking at it. Finding out how broad its pens are and how fast it takes strokes counts as well, but on a
         // busy computer a short time would be over before the first stroke: from where it begins to draw, more than half of it is always left.
         let end = began + seconds * 1000 - 500;
@@ -714,6 +778,7 @@ impl<'a> Painting<'a> {
         let mut count = 0;
         let mut planned = None;
         let takes;
+        let log;
         match way {
             // With the colours and pens of a program: colours mixed by dots, or a poster with a line around its forms (styles.rs).
             "outlines" | "dots" if has.is_some() && !short => {
@@ -782,7 +847,7 @@ impl<'a> Painting<'a> {
                 // A poster is known to the pixel: by that, not by what was on the paper after the bucket, where a wrong line may be already.
                 if sheet.is_some() { b.on = meant.clone(); }
                 unlike = self.mends(&mut b, end.saturating_sub(now()).max((seconds * 100).max(1500)))?;
-                takes = b.takes;
+                takes = b.takes; log = std::mem::take(&mut b.log);
             }
             "outlines" | "dots" | "close" => {
                 let lines = way == "outlines" && !goes_on && has.as_ref().is_none_or(|h| h.fill.is_some());
@@ -813,7 +878,7 @@ impl<'a> Painting<'a> {
                     }
                 }
                 count += self.paints(&mut b, &p, pic, end)?;
-                takes = b.takes;
+                takes = b.takes; log = std::mem::take(&mut b.log);
             }
             "sketch" => {
                 let own = art::sketch(pic, most(rate, end));
@@ -867,7 +932,7 @@ impl<'a> Painting<'a> {
                 }
                 if wipes { b.on = Some(styles::meant(&sent, &p.palette, &p.pens, (pic.w, pic.h))); unlike = self.mends(&mut b, end.saturating_sub(now()).max((seconds * 100).max(1500)))?; }
                 count = sent.len();
-                takes = b.takes;
+                takes = b.takes; log = std::mem::take(&mut b.log);
                 planned = Some((p, sent, right));
             }
             _ => return Err(End::Broken(format!("no way of drawing is called {way}"))),
@@ -895,10 +960,13 @@ impl<'a> Painting<'a> {
             }
         }
         let took = (now() - began) as f64 / 1000.0;
+        let ready = ready.saturating_sub(began) as f64 / 1000.0;
         let seen = self.paper()?;
         let mut r = judged(if short { "dots" } else { way }, pic, &seen, has.as_ref(), meant);
         if r["way"].is_string() { r["way"] = json!(way); }
         if let Some(at) = strange { r["strange"] = json!([at.x, at.y, at.width, at.height]); }
+        r["ready"] = json!((ready * 10.0).round() / 10.0);
+        r["log"] = json!(log);
         // Which of its pens drew, by where they are chosen, and how broad.
         if let Some(h) = &has {
             r["widths"] = h.pens.iter().filter_map(|(w, c)| c.last().map(|c| json!([c.at.x, c.at.y, w]))).collect();
