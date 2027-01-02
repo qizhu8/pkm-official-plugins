@@ -33,6 +33,13 @@ for (const seed of [11, 12, 13, 14]) test(`asked for in words, in a drawing prog
   assert.deepEqual(r.task.steps.map(s => [s.intent, s.status]), [["Draw the hills", "completed"]]);
 });
 
+test("breadths from another zoom or screen are not believed: three strokes are tried first, and the picture is as good as ever", { skip, timeout: 60_000 }, async t => {
+  // Written down where everything was a third as large: with them every dot would be three times too broad.
+  const r = await asked(t, 13, [(at, names) => draws(at, { tools: { sizes: names.slice(0, -1), widths: names.slice(0, -1).map((name, i) => ({ name, px: i + 1 })) } }), done]);
+  assert.equal(r.task.state, "done", r.task.reason);
+  assert.ok(r.off < 34, `${r.off} of 255 from the picture`);
+});
+
 test("a program in which a colour can be dragged away: none is, however fast it draws", { skip, timeout: 60_000 }, async t => {
   const r = await asked(t, 11, [(at, names) => draws(at, { tools: { sizes: names.slice(0, -1), fill: names.at(-1) } }), done], undefined, { touchy: true });
   assert.equal(r.task.state, "done", r.task.reason);

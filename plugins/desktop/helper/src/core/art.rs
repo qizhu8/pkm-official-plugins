@@ -177,6 +177,7 @@ pub fn nearest(palette: &[Rgb], c: Rgb) -> usize {
 /// As dots: the whole paper in one colour first, so that none of it is left white however early it ends. Then again and again the strokes that bring what is
 /// there nearest to the picture for each movement of the pointer, in large dots where it is calm and in small ones where it has details, by what is really on
 /// the paper: so it is as good as it can be whenever the time is up, and what did not arrive is drawn again.
+#[derive(Clone)]
 pub struct Painter {
     pub palette: Vec<Rgb>,
     /// Those of whoever paints before it, one for each size of dots, and the one for the whole paper; or those the program has.
@@ -189,6 +190,8 @@ pub struct Painter {
     pub ground: usize,
     /// The picture as the strokes are chosen by, smaller when it is large.
     small: Pic,
+    /// So many movements one change of colour or pen costs: in real Paint four tenths of a second, in which a thousand dots could be drawn.
+    pub swap: f64,
 }
 /// How wide a round dot must be so that no corner of its square is left out, also when places are rounded. The finest lie on what is painted already: there
 /// a pixel more would only blur what they show.
@@ -232,7 +235,7 @@ impl Painter {
             pens.len() - 1
         };
         let by = (pic.w.max(pic.h) as f64 / 640.0).max(1.0);
-        Painter { palette, pens, sizes, broad, ground, small: pic.scaled((pic.w as f64 / by) as usize, (pic.h as f64 / by) as usize) }
+        Painter { palette, pens, sizes, broad, ground, small: pic.scaled((pic.w as f64 / by) as usize, (pic.h as f64 / by) as usize), swap: 0.0 }
     }
     /// The whole paper, in bands that lie over each other; `seen`: only where some of it is still white.
     pub fn whole(&self, pic: &Pic, seen: Option<&Pic>) -> Vec<Stroke> {
@@ -292,12 +295,17 @@ impl Painter {
             }
         }
         all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // However dear it is: some tools have to fit into the time there is.
+        let swap = self.swap.min(most as f64 / 5.0);
+        if swap > 0.0 { all = worth(all, most, swap); }
         // Each place once: what a smaller dot brings there is known when the larger one is there.
         const FIELD: i32 = 6;
         let (fw, fh) = (pic.w as i32 / FIELD + 1, pic.h as i32 / FIELD + 1);
         let mut taken = vec![false; (fw * fh) as usize];
         let (mut out, mut spent): (Vec<Stroke>, usize) = (Vec::new(), 0);
+        let mut tools = std::collections::HashSet::new();
         for (_, n, s) in all.into_iter().take_while(|x| x.0 > 400.0) {
+            if swap > 0.0 && tools.insert((s.pen, s.colour)) { spent += swap as usize; }
             if spent + s.points.len() + 2 > most { break }
             let half = (self.sizes[n].0 / 2.0) as i32;
             let (l, r, y) = (s.points[0].0 - half, s.points.last().map_or(0, |p| p.0) + half, s.points[0].1);
@@ -331,6 +339,25 @@ impl Painter {
         out.sort_by_key(|s| s.colour);
         out
     }
+}
+/// Those for which it is worth taking their colour and pen: what a tool brings together has to pay for the change as well. `floor`: what a movement must bring
+/// at least, as high as the time asks for.
+fn worth(all: Vec<(f32, usize, Stroke)>, most: usize, swap: f64) -> Vec<(f32, usize, Stroke)> {
+    let mut by: std::collections::HashMap<(Option<usize>, usize), Vec<(f64, f64)>> = Default::default();
+    for (v, _, s) in all.iter().filter(|x| x.0 > 400.0) { by.entry((s.pen, s.colour)).or_default().push((*v as f64, s.points.len() as f64 + 2.0)); }
+    let pays = |its: &[(f64, f64)], floor: f64| {
+        let (net, cost) = its.iter().take_while(|x| x.0 > floor).fold((0.0, 0.0), |a, x| (a.0 + (x.0 - floor) * x.1, a.1 + x.1));
+        (net > floor * swap && cost > 0.0).then_some(cost + swap)
+    };
+    let (mut low, mut high) = (400.0, all.first().map_or(400.0, |x| x.0 as f64));
+    for _ in 0..24 {
+        let floor = (low + high) / 2.0;
+        // Places lie over each other, and each is drawn once: about twice as much is looked at as will be drawn.
+        if by.values().filter_map(|i| pays(i, floor)).sum::<f64>() > most as f64 * 1.6 { low = floor } else { high = floor }
+    }
+    let takes: std::collections::HashSet<_> = by.iter().filter(|(_, i)| pays(i, high).is_some()).map(|(k, _)| *k).collect();
+    if takes.is_empty() { return all; }
+    all.into_iter().filter(|(v, _, s)| *v as f64 > high && takes.contains(&(s.pen, s.colour))).collect()
 }
 fn grid(pic: &Pic, cell: f64) -> (usize, usize) {
     ((pic.w as f64 / cell).ceil() as usize, (pic.h as f64 / cell).ceil() as usize)
@@ -1144,5 +1171,34 @@ pub(super) mod tests {
             e.set_color(png::ColorType::Rgb);
             e.write_header().unwrap().write_image_data(&sheet).unwrap();
         }
+    }
+}
+
+#[cfg(test)]
+mod swaps {
+    use super::*;
+    #[test]
+    fn where_changing_tools_is_dear_few_of_them_bring_more() {
+        let (w, h) = (360, 300);
+        let pic = Pic::new(w, h, (0..w * h).map(|k| { let (x, y) = ((k % w) as i32, (k / w) as i32); let near = |cx: i32, cy: i32, r: i32| (x - cx).pow(2) + (y - cy).pow(2) < r * r; if near(120, 130, 60) { [200, 60, 50] } else if near(250, 190, 45) { [60, 90, 190] } else if (x / 9 + y / 7) % 5 == 0 { [90, 110, 80] } else { [(120 + x / 4) as u8, (150 + y / 4) as u8, 170] } }).collect());
+        let (palette, pens): (Vec<Rgb>, Vec<i32>) = ([[0, 0, 0], [255, 255, 255], [127, 127, 127], [195, 195, 195], [200, 60, 50], [60, 90, 190], [90, 110, 80], [150, 180, 170], [190, 200, 170], [130, 160, 170]].to_vec(), vec![1, 2, 3, 5, 8, 12, 18, 28]);
+        let drawn = |swap: f64| {
+            let mut p = Painter::new(&pic, palette.clone(), Vec::new(), Some(pens.clone()));
+            p.swap = swap;
+            let (mut on, mut left) = (Pic::new(w, h, vec![[255; 3]; w * h]), 40_000.0);
+            for _ in 0..30 {
+                let (mut done, mut was) = (Vec::new(), None);
+                for s in p.next(&pic, &on, (left * 0.3) as usize) {
+                    left -= s.points.len() as f64 + 2.0 + if was == Some((s.pen, s.colour)) { 0.0 } else { 1200.0 };
+                    if left < 0.0 { break; }
+                    was = Some((s.pen, s.colour));
+                    done.push(s);
+                }
+                super::super::styles::draws(&mut on, &palette, &pens, &done);
+            }
+            likeness(&pic, &on)
+        };
+        let (blind, knows) = (drawn(0.0), drawn(1200.0));
+        assert!(knows > blind + 5.0, "{blind} {knows}");
     }
 }
