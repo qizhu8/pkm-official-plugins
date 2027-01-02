@@ -32,7 +32,9 @@ import type { Ahead } from "./loop.js";
 import type { Doing } from "./bar.js";
 import { Trail, type TrailData } from "./trail.js";
 import { panel, result, PanelSender, type PanelPhase } from "./panel.js";
+import { Untouched } from "./kept.js";
 import { inWords, type Said, saidNow } from "./says.js";
+import type { Measured } from "./stages.js";
 import { canSay, chatAsks, clean, clearNeed, lineOf, moreWords, type MoreSpec, needsItem, raiseNeed, readHandoff, requestCard, shortOf, type AnswerSpec, type DoKind, type DoSpec, type Left, type Place, type UserRequest, withoutTyped } from "./request.js";
 import { review, type Opening, type Probe, type Review } from "./safety.js";
 import { misplaced } from "./tidy.js";
@@ -176,6 +178,8 @@ export interface TaskRecord {
   thinks?: true;
   /** What was done and how: the bar and the page show it (trail.ts). */
   trail?: TrailData;
+  /** What planning in stages and looking at each of them cost (stages.ts). */
+  stages?: Measured;
   /** In one line, when it is over: how many steps, how they were done, what it cost, what was written into manuals. */
   how?: string;
   /** For the page: each step with how it was done. */
@@ -689,6 +693,8 @@ export class DesktopTask {
       const minutes = d.minutes ?? this.settings.grantMinutes;
       grant = { minutes, expiresAt: Date.now() + minutes * this.minute, by: d.by };
     }
+    // Before anything is done: a copy of what has to stay as it is.
+    if (this.record.kind === "task") await this.files.begin();
     this.goOn("", { allowed, ...(grant ? { grant } : {}), startedAt: Date.now() }, true);
     if (grant) this.scheduleEnd();
     const looks = setInterval(() => void this.listed(), this.timing.listMs ?? 4000);
@@ -960,6 +966,8 @@ export class DesktopTask {
     this.changed();
   }
   get dataDir(): string { return this.ctx.dataDir; }
+  /** What has to stay as it is, by his words. */
+  readonly files = new Untouched(this);
   /** Who works on it now, when it is not a model that reads what he says with its next look: it stops what it does. True: it takes care of it. */
   onSaid: ((s: Said) => boolean) | null = null;
   /** What is going on and may take long (a picture that is drawn): ended by a word of his. */
@@ -978,6 +986,11 @@ export class DesktopTask {
     this.changed(true);
   }
 
+  /** He is writing, or said something that nobody has read yet: nothing ends before that. */
+  async hasSaid(): Promise<boolean> {
+    while (!this.final && this.record.state === "paused" && this.record.reason === "words") await this.waitChange(1000);
+    return !this.final && this.record.steering.length > 0;
+  }
   takeSteering(): string[] {
     const out = this.record.steering;
     this.record.steering = [];
@@ -1032,6 +1045,13 @@ export class DesktopTask {
     // The folders it opened are closed, also when it failed or he stopped it; only after the emergency stop nothing moves any more.
     const ended = await this.link.request<{ putBack?: number; closed?: number }>("session.end", { ...(back ? { putBack: true } : {}), ...(this.emergency ? {} : { tidy: true }), ...(state === "done" && staysOpen(this.record.goal) ? { keepFront: true } : {}) }, 8000).catch(() => null);
     this.wentBack = (ended?.putBack ?? 0) > 0;
+    // However it ended, also when he stopped it, and after its windows closed: some write only then.
+    const { lost } = await this.files.look(), name = (p: string) => p.split("\\").at(-1)!, w = words(this.lang).stages;
+    if (this.record.result && (this.files.back.size || lost.length)) {
+      this.record.result.summary = [this.record.result.summary, this.files.back.size ? fill(w.back, { what: [...this.files.back].map(name).join(", ") }) : "", lost.length ? fill(w.harmed, { what: lost.join(", ") }) : ""].filter((x, i, a) => x && a.indexOf(x) === i).join("\n");
+      if (lost.length && this.record.result.status === "done") this.record.result.status = "partly";
+      this.changed(true);
+    }
     this.closed = ended?.closed ?? 0;
     if (half) await this.web?.leaves().catch(error => this.ctx.log.warn(`closing the dialog of the stopped row: ${(error as Error).message}`));
     await this.web?.end();

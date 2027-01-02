@@ -114,7 +114,7 @@ describe("a program with proven functions", { concurrency: 14 }, () => {
   test("he gives a picture: it is drawn from it, and what came of it is read from the paper", { skip, timeout: 60_000 }, async t => {
     const e = await go(t, [() => ({ text: '{"needs": "picture", "subject": "Liberty", "style": "dots"}' }), () => assert.fail("a second question")], LIBERTY, { answer: "allow:own", pick: process.env.PICK ?? photo(t, 7), during: async e => { await nextCard(e, "allow:give:file"); await e.click("grant", "allow:give:file"); } });
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
-    assert.match(e.r.result.summary, /^The picture is drawn: \d+ of \d+ % possible with the colours of Paint\.$/);
+    assert.match(e.r.result.summary, /^The picture is drawn: \d+ % like it\.$/);
     assert.equal(e.calls(), 1);
   });
   test("his sentence, and Find: looked up after his click only, the picture is shown with its maker, drawn after his Yes; the list names the Action with its run", { skip, timeout: 60_000 }, async t => {
@@ -127,7 +127,7 @@ describe("a program with proven functions", { concurrency: 14 }, () => {
       await e.call("trail.answer", { taskId: e.taskId, ask: r.trail.asks.id, button: "yes" });
     } });
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
-    assert.match(e.r.result.summary, /^The picture is drawn: \d+ of \d+ % possible/);
+    assert.match(e.r.result.summary, /^The picture is drawn: \d+ % like it/);
     assert.deepEqual(e.r.trail.steps.map(s => [s.how, s.name, s.state, s.run?.length]), [["action", "Draw in colour", "done", 36]]);
   });
   test("only a simple sketch: its parts are named; looked at once after two of them, and what goes wrong is asked", { skip, timeout: 60_000 }, async t => {

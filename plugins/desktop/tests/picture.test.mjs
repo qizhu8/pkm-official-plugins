@@ -28,7 +28,7 @@ for (const seed of [11, 12, 13, 14]) test(`asked for in words, in a drawing prog
   const r = await asked(t, seed, [(at, names) => draws(at, { tools: { sizes: names.slice(0, -1), fill: names.at(-1) }, way: seed % 2 ? "dots" : "outlines" }), done]);
   assert.equal(r.task.state, "done", r.task.reason);
   assert.ok(r.env.model.state.sent[0].tools.some(x => x.name === "draw_picture"), "it is offered as the goal names a picture");
-  assert.match(r.heard[1], /done, the whole picture is there: \d+ % like the picture, of \d+ % that are possible with the \d+ colours/);
+  assert.match(r.heard[1], /done, the whole picture is there: \d+ % of what one sees in the picture is there/);
   assert.ok(r.off < 34, `${r.off} of 255 from the picture`);
   assert.deepEqual(r.task.steps.map(s => [s.intent, s.status]), [["Draw the hills", "completed"]]);
 });

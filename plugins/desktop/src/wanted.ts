@@ -11,3 +11,11 @@ export function filesMeant(goal: string): string[] {
   if (to && folder && !/\.\w{1,8}$/.test(folder)) out.push(`${folder.replace(/[\\.,]+$/, "")}\\${to}`);
   return [...new Set(out)].slice(0, 5);
 }
+/** Files that have to stay as they are, by his own words: "Leave a.jpg as it is", "a.jpg 不要改". With their whole path, when it stands somewhere in them. */
+const STAY = /\b(leave|keep|without (?:changing|touching)|(?:do not|don['’]?t|never) (?:change|touch|edit|alter|modify|overwrite))\b|(不要|别|不能|勿)(改|动|修改|覆盖|碰)|保持|保留/i, STAYS = /\b(as (?:it|they) (?:is|are|was|were)|unchanged|untouched|stays?|must not (?:be )?change[d]?)\b|(不要|别|不能|勿)(改|动|修改|覆盖|碰)|不变|原样/i;
+export function filesKept(goal: string): string[] {
+  const paths = [...goal.matchAll(PATH)].map(m => m[1] + m[2].trim()), base = (p: string) => p.split("\\").at(-1)!.toLowerCase();
+  // A sentence ends with a full stop and a space: the one in a name has none behind it.
+  const said = goal.split(/(?<=[.!?;])\s+|[。！？；\n]/).filter(x => STAY.test(x) && STAYS.test(x) || /^\s*(do not|don['’]?t|never)\b/i.test(x) && STAY.test(x) || /(不要|别|勿)(改|动|修改|覆盖|碰)/.test(x));
+  return [...new Set(paths.filter(p => said.some(x => x.toLowerCase().includes(base(p)))))];
+}

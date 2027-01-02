@@ -62,6 +62,12 @@ describe("steering", { skip }, () => {
     assert.equal(e.r.state, "done", e.r.result?.summary ?? e.r.reason);
     assert.ok(blue(e.paper), e.paper.join()); assert.deepEqual(e.r.words.map(w => [w.text, w.picture]), [["not this, mine", true]]);
   });
+  test("he begins to write while the model already says that it is done: it does not end, and does what he said", { timeout: 60_000 }, async t => {
+    const heard = []; let env;
+    env = await setup(t, [() => act("Write it", [{ type: "open", app: "notepad" }]), async m => { const say = (is, more) => env.helper().request("sim.says", { is, ...more }); await say("begins"); setTimeout(() => void say("said", { text: "in French" }), 700); return done; }, m => { heard.push(all(m)); return done; }, () => done]);
+    const { taskId } = await env.start("Write a greeting"); await env.click("grant", "allow");
+    const r = await env.until(taskId, x => x.endedAt, 20_000); assert.equal(r.state, "done", r.reason); assert.match(heard[0] ?? "", /in French/);
+  });
   test("a task nobody knew: what he says is the next thing the model reads, with his picture as a file; left empty it goes on as it was", { timeout: 60_000 }, async t => {
     const heard = [], says = s => m => { heard.push(all(m)); return s; };
     const env = await setup(t, [says(act("Write it", [{ type: "open", app: "notepad" }, { type: "wait", ms: 1500 }])), says(act("Again", [{ type: "wait", ms: 300 }])), says(done), says(done)]), { taskId } = await env.start("Write a greeting");

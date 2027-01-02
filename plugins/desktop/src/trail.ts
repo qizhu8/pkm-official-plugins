@@ -16,6 +16,7 @@ export interface Begin {
   /** action, recipe: the id of the run (needed). */ run?: string;
   /** What a click opens: the Action's technical name, or the manual and its function (needed for manual, shown). */ ref?: { automation?: string; app?: string; function?: string };
   /** A step of a Recipe, or a part of a step. */ under?: string;
+  /** A stage of the task (stages.ts): what is done for it stands under it while it goes on. */ stage?: true;
   /** Why this way, only when it is not obvious: "no Action for it yet". */ why?: string;
   /** What went in, as he may see it: names and values, no passwords. */ input?: Record<string, unknown>;
 }
@@ -40,6 +41,8 @@ export class Trail {
   readonly steps: TrailStep[] = [];
   readonly manual: ManualChange[] = [];
   asks: Asks | null = null;
+  /** Everything that begins now is a part of this step. */
+  within: string | undefined;
   private answer: ((id: string) => void) | null = null;
   constructor(private readonly said: (e: TrailEvent) => void = () => undefined) {}
 
@@ -49,10 +52,10 @@ export class Trail {
     if ((b.how === "manual" || b.how === "shown") && !(b.ref?.app && b.ref.function)) return { ...b, how: "hand" };
     return b;
   }
-  private made(b: Begin, state: StepState): TrailStep { const h = this.honest(b); return { ...h, id: randomUUID(), words: short(h.words), ...(h.name ? { name: short(h.name, 80) } : {}), ...(h.why ? { why: short(h.why) } : {}), state, turns: [] }; }
+  private made(b: Begin, state: StepState): TrailStep { const h = this.honest(b); return { ...(this.within ? { under: this.within } : {}), ...h, id: randomUUID(), words: short(h.words), ...(h.name ? { name: short(h.name, 80) } : {}), ...(h.why ? { why: short(h.why) } : {}), state, turns: [] }; }
 
   /** The parts that are to come, when they are known: he sees all of them from the start. Their way may still change. */
-  plan(parts: Array<Pick<Begin, "words" | "how" | "name" | "ref" | "why">>): string[] {
+  plan(parts: Array<Pick<Begin, "words" | "how" | "name" | "ref" | "why" | "stage">>): string[] {
     const steps = parts.map(p => ({ ...this.made({ ...p, how: "hand" }, "next"), how: p.how, ...(p.name ? { name: short(p.name, 80) } : {}) }));
     this.steps.push(...steps);
     this.said({ type: "plan", steps });
