@@ -498,6 +498,12 @@ export class Stage {
   }
 
   /** A new window of the program, else an empty tab of its own, or why there is none: a document of his that is open is never touched. */
+  /** In front again: he was elsewhere meanwhile, to say something or to fetch a picture. */
+  async ahead(): Promise<void> {
+    if (!this.window || (await this.windows()).some(w => w.front && w.window === this.window)) return;
+    await this.send({ type: "focus_app", app: this.app });
+    await this.settled();
+  }
   async open(name: string, ms = 15_000): Promise<void> {
     const app = this.task.opens?.[name.toLowerCase()] ?? name;
     this.tab = null; this.docs = undefined; this.asked = app; this.his = null; this.proven = false;

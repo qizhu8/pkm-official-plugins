@@ -100,13 +100,15 @@ pub enum Win {
     Label,
     /// The line on a screen without the task list.
     Away(u8),
+    /// The field for his words, at the foot of the task list: a window of its own, as it takes the keys (win/say.rs).
+    Say,
 }
 
 /// More screens than that get no line of their own.
 const AWAY: usize = 5;
 
 impl Win {
-    pub const COUNT: usize = 18 + AWAY;
+    pub const COUNT: usize = 19 + AWAY;
 
     pub fn index(self) -> usize {
         match self {
@@ -120,6 +122,7 @@ impl Win {
             Win::Label => 16,
             Win::Mark => 17,
             Win::Away(i) => 18 + i as usize,
+            Win::Say => 18 + AWAY,
         }
     }
 
@@ -134,6 +137,7 @@ impl Win {
             15 => Win::Card,
             16 => Win::Label,
             17 => Win::Mark,
+            _ if index == 18 + AWAY => Win::Say,
             18.. if index < Win::COUNT => Win::Away(index as u8 - 18),
             _ => return None,
         })
@@ -149,6 +153,10 @@ pub enum Cmd {
     Picture(Option<std::sync::Arc<ink::Picture>>),
     /// Where the user had the task list with other screen layouts: `{<layout>: {at, size, screen, expanded}}`.
     Places(Value),
+    /// A notification of Windows is here and takes the clicks.
+    Under(Option<Rect>),
+    /// He writes in the field at its foot, or no more.
+    Writes(bool),
     /// The user shows all of the task list, or one line.
     Fold,
     /// The user wants to read all of the task, or no more.
@@ -279,6 +287,9 @@ pub struct View {
     /// The time of the last command or timer: pictures are made right after it.
     clock: u64,
     card_at: Option<Rect>,
+    under: Option<Rect>,
+    writes: bool,
+    say_at: Option<Rect>,
 }
 
 /// What the user drags now, and where in it they hold it.
@@ -551,6 +562,26 @@ impl View {
     }
 
     pub fn apply(&mut self, cmd: Cmd, scene: impl Into<Scene>, now: u64) -> Vec<Op> {
+        let ops = self.applied(cmd, scene, now);
+        self.with_say(ops)
+    }
+    /// The field goes wherever the list goes.
+    fn with_say(&mut self, mut ops: Vec<Op>) -> Vec<Op> {
+        let at = self.say_rect();
+        if at != self.say_at {
+            self.say_at = at;
+            ops.push(place(Win::Say, at));
+        }
+        ops
+    }
+    fn say_rect(&self) -> Option<Rect> {
+        let r = self.panel_at.filter(|_| self.on() && self.place.say > 0 && self.list_look() != Look::Strip)?;
+        let s = self.list_on().screen;
+        Some(Rect { x: r.x + s.px(10), y: r.y + r.height - s.px(self.place.say), width: r.width - s.px(20), height: s.px(self.place.say - 8) })
+    }
+    /// What stands in the field and on its buttons, whether he writes there, and how large it is drawn.
+    pub fn say(&self) -> (Value, bool, f64) { (self.panel.as_ref().map_or(Value::Null, |p| p.say.clone()), self.writes, self.list_on().screen.scale) }
+    fn applied(&mut self, cmd: Cmd, scene: impl Into<Scene>, now: u64) -> Vec<Op> {
         self.look(scene.into());
         self.clock = now;
         let screen = self.screen;
@@ -575,7 +606,7 @@ impl View {
                     ops.extend(self.arrange());
                 } else {
                     // The next task finds the list where the user had it.
-                    (self.panel, self.panel_at, self.row, self.held, self.place.squeezed, self.place.aside, self.whole) = (None, None, None, None, false, None, false);
+                    (self.panel, self.panel_at, self.row, self.held, self.place.squeezed, self.place.aside, self.whole, self.writes) = (None, None, None, None, false, None, false, false);
                     ops.extend(frame(Win::Edge, None, 4));
                     ops.extend([Op::StopTimer(Win::Strip), Op::Hide(Win::Strip), Op::Hide(Win::Panel)]);
                     ops.extend(self.no_pointer());
@@ -610,6 +641,14 @@ impl View {
             }
             Cmd::Fold => {
                 (self.place.expanded, self.row, self.unfolded) = (Some(!self.open()), None, false);
+                ops.extend(self.arrange());
+            }
+            Cmd::Under(at) => {
+                self.under = at;
+                ops.extend(self.arrange());
+            }
+            Cmd::Writes(on) => {
+                self.writes = on;
                 ops.extend(self.arrange());
             }
             Cmd::Veil => {
@@ -682,10 +721,8 @@ impl View {
                         // It goes along with the mouse, its two parts together.
                         (Win::Panel, by, _) if floats => {
                             let (x, y) = (at.x - by.x, at.y - by.y);
-                            if let Some(r) = &mut self.panel_at {
-                                (r.x, r.y) = (x, y);
-                                ops.extend([Op::Move(Win::Panel, Point { x, y }), Op::Move(Win::Strip, Point { x, y: y + r.height })]);
-                            }
+                            if let Some(r) = &mut self.panel_at { (r.x, r.y) = (x, y); }
+                            if let Some(says) = self.float_says() { ops.extend([Op::Move(Win::Panel, Point { x, y }), Op::Move(Win::Strip, Point { x, y: says.y })]); }
                         }
                         (Win::Panel, by, _) => {
                             if let Some(r) = &mut self.panel_at {
@@ -716,8 +753,8 @@ impl View {
                     } else if held.size.is_some() {
                         // As large as it was made.
                     } else if self.floats() {
-                        let (screen, rows) = (self.list_on().screen, self.float_rows());
-                        self.place.put_float(&screen, rows, Point { x: at.x - held.by.x, y: at.y - held.by.y });
+                        let screen = self.list_on().screen;
+                        if let Some(r) = self.panel_at { self.place.put_float(&screen, Rect { x: at.x - held.by.x, y: at.y - held.by.y, ..r }); }
                     } else {
                         let (look, rows) = if self.open() { (Look::List, self.all_rows() as usize) } else { (Look::Line, self.now_lines(Look::Line).len()) };
                         self.place.screen = Some(spot.name.clone());
@@ -1360,7 +1397,7 @@ impl View {
         let mut under = Vec::new();
         let row = |pic| Row { icon: None, x: 16, text: String::new(), bold: false, color: DIM, now: true, pic, bar: None, ..Row::default() };
         // Not in the floating list: that one is over the program itself.
-        if let Some(p) = self.picture.as_ref().filter(|_| !self.floats()) {
+        if let Some(p) = self.picture.as_ref().filter(|_| !self.floats() || self.asks()) {
             // On a low screen the steps come first.
             let most = (screen.units(screen.work.height) / 5).min(240);
             under.extend((0..(p.high(width - 50).min(most) + ROW - 1) / ROW).map(|i| row(Some(i * ROW))));
@@ -1377,7 +1414,7 @@ impl View {
             // With how each step is done half of it, once he opened it, and a question is never cut.
             let trail = self.trail();
             let least = if trail.is_some_and(|t| !t.asks.is_empty()) { self.head().len() as i32 + 2 } else { 3 };
-            return self.all_rows().min((screen.units(screen.work.height) / if trail.is_some() { 2 } else { 3 } - HANDLE - self.place.extra) / ROW).max(least);
+            return self.all_rows().min((screen.units(screen.work.height) / if trail.is_some() { 2 } else { 3 } - HANDLE - self.place.extra - self.place.say) / ROW).max(least);
         }
         self.place.rows(&self.list_on().screen, self.all_rows())
     }
@@ -1422,8 +1459,12 @@ impl View {
         if self.open() { Look::List } else { Look::Line }
     }
 
-    /// Put the task list where it belongs now.
+    /// Put the task list where it belongs now, and the field for his words with it.
     fn arrange(&mut self) -> Vec<Op> {
+        let ops = self.arranged();
+        self.with_say(ops)
+    }
+    fn arranged(&mut self) -> Vec<Op> {
         if !self.on() {
             self.picture = None;
             return Vec::new();
@@ -1432,7 +1473,7 @@ impl View {
             self.place.dock = self.dodge.filter(|_| self.quiet).unwrap_or(self.by_itself().1);
             // An open card is there already: the other corner, if that is free.
             let look = if self.open() { Look::List } else { Look::Line };
-            let under = |v: &View| v.card_at.is_some_and(|c| overlap(c, v.list_rect(look), 0));
+            let under = |v: &View| v.card_at.or(v.under).is_some_and(|c| overlap(c, v.list_rect(look), 0));
             if self.place.at.is_none() && !self.floats() && under(self) {
                 self.place.dock = self.place.dock.other();
                 if under(self) {
@@ -1441,6 +1482,7 @@ impl View {
             }
         }
         self.place.extra = 0;
+        self.place.say = if self.state == "ended" || self.panel.as_ref().is_none_or(|p| p.say.is_null()) { 0 } else if self.writes { panel::SAY.1 } else { panel::SAY.0 };
         // Buttons without their question mean nothing.
         self.place.least = if self.asks() { self.head().len() as i32 + 2 } else { 0 };
         if self.floats() && self.state != "ended" {
@@ -1453,16 +1495,17 @@ impl View {
         if self.floats() && self.held.is_some_and(|h| h.win == Win::Panel) {
             return vec![Op::Layer(Win::Strip), Op::Layer(Win::Panel)];
         }
-        if self.floats() && self.card_at.is_some() {
-            let (screen, rows, card) = (self.list_on().screen, self.float_rows(), self.card_at);
+        if self.floats() && !self.writes && (self.card_at.is_some() || self.under.is_some()) {
+            let (screen, rows, card) = (self.list_on().screen, self.float_rows(), self.card_at.or(self.under));
             self.place.float_away(&screen, rows, &[], card);
         }
         let look = self.list_look();
         self.panel_at = Some(self.list_rect(look));
         if look == Look::Float {
             // The handle; what it says is under it.
-            let handle = self.list_on().screen.px(HANDLE + self.place.extra);
-            self.panel_at = self.panel_at.map(|r| Rect { height: handle, ..r });
+            let handle = self.list_on().screen.px(HANDLE + self.place.extra + self.place.say);
+            let above = self.says_above();
+            self.panel_at = self.panel_at.map(|r| Rect { height: handle, y: if above { r.y + r.height - handle } else { r.y }, ..r });
             return vec![Op::Layer(Win::Strip), Op::Layer(Win::Panel)];
         }
         if look == Look::Strip { vec![Op::Hide(Win::Panel), Op::Layer(Win::Strip)] } else { vec![Op::Hide(Win::Strip), Op::Layer(Win::Panel)] }
@@ -1474,7 +1517,9 @@ impl View {
         let mut out = Vec::new();
         if self.floats() && self.on() && self.held.is_none() {
             let (says, home) = (self.float_says(), self.home());
-            let on = |r: Option<Rect>, p: Point| r.is_some_and(|r| r.contains(p));
+            // On its way to the field it stays: he wants to write there.
+            let (field, wide) = (self.say_at.and(self.panel_at), self.list_on().screen.px(NEAR));
+            let on = |r: Option<Rect>, p: Point| r.is_some_and(|r| r.contains(p)) && !self.writes && field.is_none_or(|f| !near(f, p, wide));
             if on(says, p) != before.is_some_and(|b| on(says, b)) && self.place.aside.is_none() {
                 out.push(if on(says, p) { Op::Timer(Win::Strip, ASIDE_MS) } else { Op::StopTimer(Win::Strip) });
             }
@@ -1494,8 +1539,13 @@ impl View {
     fn float_says(&self) -> Option<Rect> {
         let r = Some(self.list_look()).filter(|l| *l == Look::Float).and(self.panel_at)?;
         let all = self.list_rect(Look::Float);
-        Some(Rect { y: r.y + r.height, height: all.height - r.height, ..r })
+        let height = (all.height - r.height).max(0);
+        Some(Rect { y: if self.says_above() { r.y - height } else { r.y + r.height }, height, ..r })
     }
+
+    /// In the lower half of the screen what the floating list says stands above its buttons: they and the field stay where they are while the text grows and shrinks, and do not
+    /// move away from a mouse that is on its way to them.
+    fn says_above(&self) -> bool { self.place.low() }
 
     /// Where the floating list belongs.
     fn home(&self) -> Rect {
@@ -1532,6 +1582,8 @@ impl View {
     }
 
     /// Where the windows are that take clicks: moving the mouse there is not a takeover, and the engine never clicks there.
+    /// The notification it keeps away from.
+    pub fn under(&self) -> Option<Rect> { self.under }
     pub fn hits(&self) -> Vec<Rect> {
         self.panel_at.filter(|_| self.on() && self.list_look() != Look::Strip).into_iter().chain(self.card_at).collect()
     }
@@ -1943,6 +1995,32 @@ mod tests {
     }
 
     /// DrawTextW with an empty buffer read a dangling pointer: what ended 0.3.0 under Wine.
+    #[test]
+    fn the_field_for_his_words_is_in_the_list_wherever_that_goes_and_it_does_not_run_from_his_mouse() {
+        let with = |v: &mut View| v.apply(Cmd::Panel(json!({ "stop": "Stop", "title": "Draw", "steps": [{ "state": "now", "text": "Draw it" }], "say": { "hint": "Say it" } })), screen(1.0), 0);
+        let mut v = View::default();
+        v.apply(Cmd::Status("working".into(), "Works".into(), "Draw".into(), json!({})), screen(1.0), 0);
+        let ops = with(&mut v);
+        let inside = |v: &View| { let (f, p) = (v.say_at.expect("there is a field"), v.panel_at.unwrap()); assert!(p.intersect(f) == Some(f) && f.height > 20, "{f:?} in {p:?}"); f };
+        let f = inside(&v);
+        assert!(ops.contains(&Op::Place(Win::Say, f)));
+        let small = f.height;
+        v.apply(Cmd::Writes(true), screen(1.0), 0);
+        assert!(inside(&v).height > small * 2);
+        v.apply(Cmd::Writes(false), screen(1.0), 0);
+        // More to say: its text grows, and the field does not move from under his mouse.
+        let f = inside(&v);
+        v.apply(Cmd::Panel(json!({ "stop": "Stop", "title": "Draw", "steps": [{ "state": "done", "text": "One" }, { "state": "done", "text": "Two" }, { "state": "now", "text": "Draw it" }], "say": { "hint": "Say it" } })), screen(1.0), 0);
+        assert_eq!(inside(&v), f);
+        // Just beside the field: no timer that takes it away. Out of its way it goes with the list.
+        let f = inside(&v);
+        v.pointed(Point { x: 10, y: 10 });
+        assert!(v.pointed(Point { x: f.x + 30, y: v.panel_at.unwrap().y - 12 }).is_empty());
+        v.make_way(&[f.center()], screen(1.0), 0);
+        assert!(inside(&v) != f);
+        v.apply(Cmd::Status("off".into(), String::new(), String::new(), json!({})), screen(1.0), 0);
+        assert!(v.say_at.is_none());
+    }
     #[test]
     fn an_empty_text_is_never_drawn() {
         let mut v = View::default();
@@ -2616,7 +2694,7 @@ mod tests {
             v.apply(Cmd::Fold, screen(scale), 0);
             assert_eq!(lines(&v, Win::Strip), ["Press Esc twice to stop at once", "Tidy the notes", "Typing"]);
             let (says, handle) = (v.ink(Win::Strip).unwrap().0, v.ink(Win::Panel).unwrap().0);
-            assert!(inside(says, work) && inside(handle, work) && handle.y + handle.height == says.y);
+            assert!(inside(says, work) && inside(handle, work) && says.y + says.height == handle.y, "what it says stands above its buttons in the lower half");
             assert_eq!(v.hits(), [handle], "only the handle takes clicks");
             assert!(handle.height * 2 <= says.height * 3 && v.away().is_empty());
             for state in ["working", "waiting", "paused"] {
@@ -2656,10 +2734,10 @@ mod tests {
         v.make_way(&[Point { x: 700, y: 300 }], screen(1.0), 0);
         assert_eq!(v.list_rect(Look::Float), home);
         // The user's pointer rests on what it says.
-        let over = Point { x: home.center().x, y: home.y + home.height - 20 };
+        let over = Point { x: home.center().x, y: home.y + 20 };
         assert!(v.pointed(Point { x: 10, y: 10 }).is_empty());
         assert_eq!(v.pointed(over), [Op::Timer(Win::Strip, ASIDE_MS)]);
-        assert_eq!(v.pointed(Point { x: home.x + 20, y: home.y + 10 }), [Op::StopTimer(Win::Strip)], "on the way to its buttons");
+        assert_eq!(v.pointed(Point { x: home.x + 20, y: home.y + home.height - 10 }), [Op::StopTimer(Win::Strip)], "on the way to its buttons");
         v.pointed(over);
         assert!(v.timer(Win::Strip, 0).contains(&Op::Layer(Win::Strip)) && v.list_rect(Look::Float) == aside);
         assert_eq!(v.pointed(Point { x: 10, y: 10 }), [Op::Timer(Win::Strip, HOME_MS)]);
@@ -2676,10 +2754,10 @@ mod tests {
             assert_eq!(v.place.aside, None);
         }
         // Taken by its handle both parts go along; its place is kept.
-        let from = v.panel_at.unwrap();
+        let (from, says) = (v.panel_at.unwrap(), v.float_says().unwrap().height);
         v.apply(Cmd::Grab(Win::Panel, Point { x: from.x + 6, y: from.y + 6 }), screen(1.0), 0);
         let ops = v.apply(Cmd::DragTo(Point { x: 206, y: 306 }), screen(1.0), 0);
-        assert_eq!(ops, [Op::Move(Win::Panel, Point { x: 200, y: 300 }), Op::Move(Win::Strip, Point { x: 200, y: 300 + from.height })]);
+        assert_eq!(ops, [Op::Move(Win::Panel, Point { x: 200, y: 300 }), Op::Move(Win::Strip, Point { x: 200, y: 300 - says })]);
         v.apply(Cmd::Panel(steps()), screen(1.0), 0);
         assert_eq!(v.panel_at.map(|r| (r.x, r.y)), Some((200, 300)), "a new step does not pull it out of the hand");
         v.apply(Cmd::Drop(Point { x: 206, y: 306 }), screen(1.0), 0);

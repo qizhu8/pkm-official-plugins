@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0-beta.41
+
+- **Say what should be different, while PKM works.** At the foot of the task list is a field for your words: type, press the microphone (Windows' own voice typing), paste a picture with Ctrl+V, or frame one that is on your screen. From your
+  first click PKM stands still, also when you go and fetch a picture in between; Enter sends it, Esc goes on as before. Whatever it does then hears it at once: a drawing stops and begins anew with your picture, a model reads your words next.
+- **What it found is shown.** A picture that was looked up for a drawing stood there only by its title. Now you see it in the list, with *Yes*, *Another* and *Only a simple sketch*; or you say what you meant, or give your own. Of all that were
+  found the model first takes the one that fits your sentence.
+- The buttons of the floating list and its field stay where they are: in the lower half of the screen the text stands above them. They had moved by a line just when you went for them. A notification of Windows no longer covers the list, and
+  PKM's own goes away when it is answered.
+- When a window of yours lies over the place where PKM draws, it says which, and goes on when you have moved it; before, the task failed. What is already on the paper stays, and the rest is no longer taken for a smaller paper.
+
 ## 0.7.0-beta.40
 
 - **A task nobody did before is no reason to give up.** Where PKM's own way ends (a picture that did not become like it, a text with a wrong format, a stroke a sketch lacks, an error on the way), a model now goes on, and is told what was tried and why it

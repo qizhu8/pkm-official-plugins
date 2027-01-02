@@ -29,6 +29,8 @@ pub const ROW: i32 = 20;
 pub const FOOT: i32 = 8;
 /// The floating list's part that takes the mouse.
 pub const HANDLE: i32 = 40;
+/// The field for his words: one line, and open.
+pub const SAY: (i32, i32) = (42, 112);
 /// How much of the screen the floating list hides; the user chooses.
 pub const VEILS: [f32; 3] = [0.6, 0.4, 0.86];
 const STRIP: (i32, i32) = (300, 26);
@@ -158,6 +160,8 @@ pub struct Content {
     /// More buttons, by their ids: how fast it goes, where to see the page.
     pub tools: Vec<(String, String)>,
     pub trail: Option<Trail>,
+    /// He can say something here: what stands in the field and on its buttons (win/say.rs).
+    pub say: Value,
 }
 
 /// One line: no line breaks or control characters.
@@ -177,7 +181,7 @@ impl Content {
         let tools = v["tools"].as_array().into_iter().flatten().filter_map(|t| Some((if t["id"] == "copy" { "copy".into() } else { format!("tool:{}", one_line(&t["id"], 20)) }, one_line(&t["label"], 24)))).filter(|(id, label)| !matches!(id.as_str(), "" | "tool:") && !label.is_empty()).take(3).collect();
         let t = &v["trail"];
         let trail = t.is_object().then(|| Trail { now: one_line(&t["now"], 300), goal: one_line(&t["goal"], 300), how: Badge::read(&t["how"]), sum: one_line(&t["sum"], 200), news: t["news"] == true, mouse: t["mouse"] == true, keys: t["keys"] == true, asks: one_line(&t["asks"], 500) });
-        Content { icon: v["icon"].as_str().unwrap_or("").into(), trail, tools, part: v["part"].as_f64().filter(|p| (0.0..=1.0).contains(p)), copy: v["copy"].as_str().unwrap_or("").chars().take(200_000).collect(), short: one_line(&v["short"], 200), stop: one_line(&v["stop"], 80), title: one_line(&v["title"], 2000), usage: one_line(&v["usage"], 200), sees: one_line(&v["sees"], 120), steps }
+        Content { say: if v["say"].is_object() { v["say"].clone() } else { Value::Null }, icon: v["icon"].as_str().unwrap_or("").into(), trail, tools, part: v["part"].as_f64().filter(|p| (0.0..=1.0).contains(p)), copy: v["copy"].as_str().unwrap_or("").chars().take(200_000).collect(), short: one_line(&v["short"], 200), stop: one_line(&v["stop"], 80), title: one_line(&v["title"], 2000), usage: one_line(&v["usage"], 200), sees: one_line(&v["sees"], 120), steps }
     }
     pub fn now(&self) -> Option<&str> {
         self.steps.iter().rev().find(|e| matches!(e.mark, Mark::Now | Mark::Waits)).map(|e| e.text.as_str())
@@ -249,6 +253,8 @@ pub struct Place {
     pub veil: usize,
     /// The floating list's handle is higher by this (units): it has another row of buttons.
     pub extra: i32,
+    /// So high is the field at its foot in which he says something (units); 0: there is none.
+    pub say: i32,
     /// So many rows at least: what is asked is never cut, however small he made it.
     pub least: i32,
     /// It shows how each step is done: wider, unless the user changed its size.
@@ -298,16 +304,23 @@ impl Place {
     fn float_at(&self, screen: &Screen, rows: i32, (x, y): (f64, f64)) -> Rect {
         let (w, gap) = (screen.work, screen.px(GAP));
         let width = screen.px(self.width(screen, Look::Float));
-        let height = screen.px(HANDLE + self.extra + rows.max(1) * ROW + FOOT).min(w.height - 2 * gap);
+        let height = screen.px(HANDLE + self.extra + self.say + rows.max(1) * ROW + FOOT).min(w.height - 2 * gap);
         let along = |start: i32, room: i32, part: f64| start + gap + ((room - 2 * gap).max(0) as f64 * part).round() as i32;
-        Rect { x: along(w.x, w.width - width, x), y: along(w.y, w.height - height, y), width, height }
+        // By the edge at which its buttons are, which stays where it is however much it says.
+        let edge = along(w.y, w.height, y);
+        let top = if y > 0.5 { edge - height } else { edge }.min(w.y + w.height - gap - height).max(w.y + gap);
+        Rect { x: along(w.x, w.width - width, x), y: top, width, height }
     }
 
-    /// The user let go of the floating list with its corner at `p`.
-    pub fn put_float(&mut self, screen: &Screen, rows: i32, p: Point) {
-        let (w, gap, r) = (screen.work, screen.px(GAP), self.float_rect(screen, rows));
+    /// In the lower half of the screen its buttons are below what it says, else above.
+    pub fn low(&self) -> bool { self.aside.or(self.float).unwrap_or(SPOTS[0]).1 > 0.5 }
+
+    /// The user let go of the floating list with its handle there.
+    pub fn put_float(&mut self, screen: &Screen, handle: Rect) {
+        let (w, gap) = (screen.work, screen.px(GAP));
         let part = |v: i32, start: i32, room: i32| ((v - start - gap) as f64 / (room - 2 * gap).max(1) as f64).clamp(0.0, 1.0);
-        (self.float, self.aside) = (Some((part(p.x, w.x, w.width - r.width), part(p.y, w.y, w.height - r.height))), None);
+        let y = if handle.center().y > w.center().y { part(handle.y + handle.height, w.y, w.height).max(0.51) } else { part(handle.y, w.y, w.height).min(0.5) };
+        (self.float, self.aside) = (Some((part(handle.x, w.x, w.width - handle.width), y)), None);
     }
 
     /// Whether the floating list has to leave its own place because of `points` or `card`, or can go back to it. It stays
@@ -336,7 +349,7 @@ impl Place {
     pub fn rows(&self, screen: &Screen, rows: i32) -> i32 {
         let most = screen.units(screen.work.height) - 2 * GAP;
         let high = self.size.map_or(LIST.1, |s| s.1.max(LEAST.1)).min(most);
-        let fit = ((high - HEAD - FOOT - BUTTONS - self.extra) / ROW).max(3);
+        let fit = ((high - HEAD - FOOT - BUTTONS - self.extra - self.say) / ROW).max(3);
         if self.size.is_some() { fit } else { rows.min(fit).max(3) }.max(self.least)
     }
 
@@ -348,8 +361,8 @@ impl Place {
         let (w, gap) = (screen.work, screen.px(GAP));
         let high = match look {
             Look::Strip => STRIP.1,
-            Look::Line => HEAD + rows.clamp(1, 3) * ROW + BUTTONS + FOOT,
-            _ => HEAD + self.rows(screen, rows) * ROW + FOOT + BUTTONS + self.extra,
+            Look::Line => HEAD + rows.clamp(1, 3) * ROW + BUTTONS + FOOT + self.say,
+            _ => HEAD + self.rows(screen, rows) * ROW + FOOT + BUTTONS + self.extra + self.say,
         };
         let (width, height) = (screen.px(self.width(screen, look)), screen.px(high).min(w.height - 2 * gap));
         let along = |start: i32, room: i32, part: f64| start + gap + ((room - 2 * gap).max(0) as f64 * part).round() as i32;
@@ -476,7 +489,7 @@ mod tests {
 
     #[test]
     fn its_place_is_kept_as_plain_data() {
-        let p = Place { dock: Dock::Right, at: Some((0.5, 0.25)), size: Some((420, 600)), expanded: Some(true), screen: Some(r"\\.\DISPLAY2".into()), squeezed: true, extra: 0, least: 0, wide: false, moved: Some(5), float: Some((0.25, 1.0)), aside: Some((0.0, 0.0)), veil: 2 };
+        let p = Place { say: 0, dock: Dock::Right, at: Some((0.5, 0.25)), size: Some((420, 600)), expanded: Some(true), screen: Some(r"\\.\DISPLAY2".into()), squeezed: true, extra: 0, least: 0, wide: false, moved: Some(5), float: Some((0.25, 1.0)), aside: Some((0.0, 0.0)), veil: 2 };
         assert_eq!(Place::read(&p.value()), Some(Place { squeezed: false, moved: None, aside: None, ..p }));
         let old = Place::read(&json!({ "dock": "top", "expanded": false, "screen": "a", "float": [0.5, 0.5], "veil": 1 })).unwrap();
         assert_eq!(old, Place { float: Some((0.5, 0.5)), veil: 1, ..Place::default() }, "a bar at the top, folded long ago, is open again");
@@ -525,10 +538,10 @@ mod tests {
                 assert!(p.squeezed || !overlap(p.float_rect(&s, 5), at, 0));
             }
             let mut p = Place::default();
-            p.put_float(&s, 5, Point { x: s.work.x - 500, y: s.work.y + s.work.height * 2 });
+            p.put_float(&s, Rect { x: s.work.x - 500, y: s.work.y + s.work.height * 2, ..p.float_rect(&s, 1) });
             assert_eq!(p.float, Some((0.0, 1.0)), "let go outside of the screen");
             let to = Point { x: s.work.x + s.px(40), y: s.work.y + s.px(60) };
-            p.put_float(&s, 5, to);
+            p.put_float(&s, Rect { x: to.x, y: to.y, width: p.float_rect(&s, 1).width, height: s.px(HANDLE) });
             let r = p.float_rect(&s, 5);
             assert!((r.x - to.x).abs() <= 1 && (r.y - to.y).abs() <= 1, "where the user let go");
         }

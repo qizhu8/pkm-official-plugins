@@ -115,16 +115,18 @@ export async function ownColours(task: DesktopTask, o: { picture: number; canvas
 }
 export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual | null = null): Promise<Drawn> {
   const { link } = task, seconds = Math.min(3600, Math.max(5, Math.round(wish.seconds ?? 30))), way = wish.way ?? "dots", tools = { ...toolsOf(manual), ...wish.tools };
-  let app: string | undefined, taken = 0, again = 0;
+  let app: string | undefined, paper: number[] | undefined, taken = 0, again = 0;
   try {
     if (!(WAYS as readonly string[]).includes(way)) throw new Error(`way: ${WAYS.join(", ")}`);
-    const picture = typeof wish.picture === "string" ? (await link.request<{ picture: number }>("paint.read", { path: wish.picture }, 30_000)).picture : wish.picture.kept;
+    const its = await link.request<{ picture: number; width: number; height: number }>("paint.read", typeof wish.picture === "string" ? { path: wish.picture } : { kept: wish.picture.kept }, 30_000), picture = its.picture;
     if (!(await task.myTurn())) throw new Error("the task is over");
     const place = await link.request<{ canvas: number[]; app: string; used?: number; colour?: number[]; at?: number[] }>("paint.canvas", wish.goesOn || wish.only ? { on: true, known: wish.paper } : {}, 20_000), has = await link.request<Has>("paint.tools", { canvas: place.canvas }, 20_000);
     app = place.app;
-    let paper = place.at && [place.canvas[0] - place.at[0], place.canvas[1] - place.at[1], place.canvas[2], place.canvas[3], place.at[2], place.at[3]];
+    paper = place.at && [place.canvas[0] - place.at[0], place.canvas[1] - place.at[1], place.canvas[2], place.canvas[3], place.at[2], place.at[3]];
     // An even part of something that is there looks like a small paper, or like a coloured one.
     const k = wish.paper, small = !!paper && k?.length === 6 && k[4] === paper[4] && k[5] === paper[5] && paper[2] * paper[3] < k[2] * k[3] * .9;
+    // What is still bare of a paper that was begun is not the paper.
+    if (wish.goesOn && small && place.at) { place.canvas = [place.at[0] + k![0], place.at[1] + k![1], k![2], k![3]]; paper = k; }
     if (wish.fresh && ((place.used ?? 0) > 3 || small || place.colour?.some(c => c < 235))) return { ok: false, used: true, way, app, why: "something is on this paper already: open a new one, or draw over it (goes_on)" };
     if (wish.only === "compare") { const r = await link.request<Record<string, any>>("paint.compare", { picture, canvas: place.canvas, way, tools: has }, 60_000); return { ok: true, way, app, paper, ...said(r) }; }
     if (!has.colours.length) {
@@ -183,7 +185,7 @@ export async function drawPicture(task: DesktopTask, wish: Wish, manual: Manual 
       const file = wish.save && r.at ? (await link.request<{ file: string }>("paint.read", { region: r.at, save: wish.save, new: true }, 30_000)).file : undefined;
       return { ok: true, way, app, paper, ...(file ? { file } : {}), ...own, colours: has.colours.length, pens: has.pens?.length ?? 1, widths: widths(r.widths), ...(placed.filter(p => p.to !== undefined).length > 1 && new Set(widths(r.widths).map(w => w.px)).size < 2 && !placed.some(p => p.width) ? { dead: [...new Set(placed.map(p => p.name))] } : {}), strokes: r.strokes, seconds: r.seconds, ...said(r), ...(taken ? { taken } : {}) };
     }
-  } catch (error) { return { ok: false, why: (error as Error).message, way, ...(app ? { app } : {}), ...(taken ? { taken } : {}) }; }
+  } catch (error) { return { ok: false, why: (error as Error).message, way, ...(app ? { app } : {}), ...(paper ? { paper } : {}), ...(taken ? { taken } : {}) }; }
 }
 /** What is wrong with it, in words; "": nothing that was noticed. */
 export function wrongText(d: Drawn, lang: Lang = "en"): string {

@@ -607,7 +607,7 @@ fn handles(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT 
 pub fn font_for(hwnd: HWND, size: i32) -> HFONT {
     font_with(hwnd, size, 400)
 }
-fn font_with(hwnd: HWND, size: i32, weight: i32) -> HFONT {
+pub(super) fn font_with(hwnd: HWND, size: i32, weight: i32) -> HFONT {
     unsafe {
         let height = -(size * GetDpiForWindow(hwnd).max(96) as i32 / 96);
         CreateFontW(height, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"))

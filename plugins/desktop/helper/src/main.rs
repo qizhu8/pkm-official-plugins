@@ -333,6 +333,16 @@ impl Shared {
         self.emit(event);
     }
 
+    /// He writes at the foot of the task list (`begins`): keyboard and mouse are his, so PKM stops at once. `ends`: without a word; `said`: what, and with which picture.
+    pub fn writes(&self, is: &str, text: &str, picture: Option<Value>) {
+        self.last_physical.store(now_ms(), Ordering::SeqCst);
+        if is == "begins" { self.pause(json!({ "event": "takeover", "reason": "words" })); }
+        let mut event = json!({ "event": "words", "is": is });
+        if !text.is_empty() { event["text"] = json!(text); }
+        if let Some(p) = picture { event["picture"] = p; }
+        self.emit(event);
+    }
+
     /// What the user did, as an event. One without a device tells how long ago we sent input: always a few ms would mean
     /// that Windows drops our tag and the agent stops for itself.
     fn told(&self, mut event: Value, from: InputFrom) -> Value {
@@ -1525,7 +1535,7 @@ fn handle(shared: &Arc<Shared>, op: &str, p: &Value, id: &Value) -> Option<Resul
         }
         // After `off` a late one must not bring the panel back.
         "panel" if !shared.shown.load(Ordering::SeqCst) => Err("the panel belongs to a session, and none is shown now".into()),
-        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "sees": p["sees"], "steps": p["steps"], "tools": p["tools"], "part": p["part"], "short": p["short"], "copy": p["copy"], "trail": p["trail"], "icon": icons_of(shared, p) })).map(|()| json!({ "shown": true })),
+        "panel" => shared.overlay.panel(&json!({ "stop": p["stop"], "title": p["title"], "usage": p["usage"], "sees": p["sees"], "steps": p["steps"], "tools": p["tools"], "part": p["part"], "short": p["short"], "copy": p["copy"], "trail": p["trail"], "say": p["say"], "icon": icons_of(shared, p) })).map(|()| json!({ "shown": true })),
         // What the page looks like now, for the list on this screen; it is kept nowhere.
         "panel.picture" if !shared.shown.load(Ordering::SeqCst) => Err("the list belongs to a session, and none is shown now".into()),
         "panel.picture" => match p["data"].as_str() {

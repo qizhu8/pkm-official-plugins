@@ -20,6 +20,8 @@ export interface PanelContent {
   steps: Array<{ state: "done" | "failed" | "now" | "next" | "row" | "waits"; text: string; /** A step of the row above it. */ inner?: boolean } & HowShown>;
   /** How each step is done, and one question (trail.ts). */
   trail?: TrailPanel;
+  /** At its foot he can say what should be different. */
+  say?: { hint: string; note: string; frame: Record<string, string> };
   /** How much of a job is done, 0 to 1. */
   part?: number;
   /** For the folded list: how far it is, and the row. */
@@ -68,7 +70,11 @@ export function panel(record: TaskRecord, phase: PanelPhase, lang: Lang, watch?:
   // The rows that come next.
   if (job && job.only === undefined) steps.push(...job.items.slice(at + 1).filter(i => i.state === "open" && !i.later).slice(0, 4).map(i => ({ state: "next" as const, text: line(i.name) })));
   const only = record.apps?.length === 1 ? record.appEntries?.[record.apps[0]] : undefined;
-  const base: PanelContent = { op: "panel", ...(watch ? { tools: watch.tools(w.web.tools) } : {}), stop: record.way === "browser" ? w.web.panelStop : w.panelStop, ...(job && job.items.length > 1 ? { part: job.items.filter(i => i.state !== "open" && i.state !== "working").length / job.items.length } : {}), ...(job ? { short: `${progress(job, lang)}${at >= 0 ? ` · ${clean(job.items[at].name, 60)}` : ""}` } : {}), title: job ? `${job.title}: ${progress(job, lang)}` : clean(record.goal, 2000), ...(record.usage && !record.hands && !job?.steps ? { usage: head(record, ms, lang) } : {}), ...(record.sees && record.way !== "browser" ? { sees: record.sees.whole ? w.seesAll : fill(w.seesOnly, { app: record.sees.app }) } : {}), ...(only ? { icon: only } : {}), steps: [...over, ...steps] };
+  // What he said last stands above what it does now.
+  const said = record.words?.at(-1);
+  if (said) steps.splice(Math.max(0, steps.findIndex(s => s.state === "now" || s.state === "waits")), 0, { state: "row", text: line(fill(w.say.heard, { text: said.text || w.say.yours })) });
+  const says = record.kind === "task" && !record.job && ["running", "paused", "confirm", "handoff"].includes(record.state), his = record.state === "paused" && record.banner?.kind === "takeover";
+  const base: PanelContent = { op: "panel", ...(watch ? { tools: watch.tools(w.web.tools) } : {}), ...(says ? { say: { hint: record.trail?.asks ? w.say.other : his ? w.say.took : w.say.hint, note: w.say.keys, frame: { frame: w.say.frame, small: w.say.small } } } : {}), stop: record.way === "browser" ? w.web.panelStop : w.panelStop, ...(job && job.items.length > 1 ? { part: job.items.filter(i => i.state !== "open" && i.state !== "working").length / job.items.length } : {}), ...(job ? { short: `${progress(job, lang)}${at >= 0 ? ` · ${clean(job.items[at].name, 60)}` : ""}` } : {}), title: job ? `${job.title}: ${progress(job, lang)}` : clean(record.goal, 2000), ...(record.usage && !record.hands && !job?.steps ? { usage: head(record, ms, lang) } : {}), ...(record.sees && record.way !== "browser" ? { sees: record.sees.whole ? w.seesAll : fill(w.seesOnly, { app: record.sees.app }) } : {}), ...(only ? { icon: only } : {}), steps: [...over, ...steps] };
   if (job || !record.trail) return base;
   // How each step is done. A task in parts shows them all from the start; else it is the list as it was, each step worked out.
   const t = trailPanel(record, lang, ms, line(now) || w.panelChoosing, asks), parts = record.trail.steps.length > 0, list = parts ? [...forBar(record, lang), ...(asks ? [{ state: "waits" as const, text: line(now) }] : [])] : steps, question = record.trail.asks;

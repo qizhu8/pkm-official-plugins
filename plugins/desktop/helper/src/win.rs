@@ -58,6 +58,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub mod board;
 pub mod pick;
+mod say;
 pub mod target;
 use windows::Win32::UI::Controls::{CreateSyntheticPointerDevice, DestroySyntheticPointerDevice, HSYNTHETICPOINTERDEVICE, POINTER_FEEDBACK_NONE, POINTER_TYPE_INFO, POINTER_TYPE_INFO_0};
 use windows::Win32::UI::Input::Pointer::*;
@@ -2110,6 +2111,7 @@ fn carry_out(ops: &[Op]) -> Done {
     for op in ops {
         unsafe {
             match *op {
+                Op::Place(Win::Say, r) => say::goes(hwnd(Win::Say), r, reveal(Win::Say)),
                 Op::Place(w, r) => drop(SetWindowPos(hwnd(w), Some(HWND_TOPMOST), r.x, r.y, r.width, r.height, reveal(w))),
                 Op::Move(w, p) => drop(SetWindowPos(hwnd(w), None, p.x, p.y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER)),
                 Op::Layer(w) => done = done.and(layer(w)),
@@ -2351,8 +2353,22 @@ fn layer(win: Win) -> Done {
     }
 }
 
+/// A notification of Windows over the list takes every click that is meant for it, and nothing of ours can be above it: the list makes room.
+fn told_over() {
+    let Some((ours, was)) = view(|v| (v.hits(), v.under())) else { return };
+    let over = ours.first().and_then(|r| [(2, 2), (1, 1), (3, 1), (1, 3), (3, 3)].iter().find_map(|(x, y)| unsafe {
+        let h = GetAncestor(WindowFromPoint(POINT { x: r.x + r.width * x / 4, y: r.y + r.height * y / 4 }), GA_ROOT);
+        (class_of(h) == "Windows.UI.Core.CoreWindow" && process_of(h) != GetCurrentProcessId()).then(|| bounds_of(h)).filter(|o| o.width * 2 < GetSystemMetrics(SM_CXSCREEN))
+    }));
+    // Where it was it may still be: then the list does not go back under it.
+    let still = was.filter(|w| unsafe { let h = GetAncestor(WindowFromPoint(POINT { x: w.x + w.width / 2, y: w.y + w.height / 2 }), GA_ROOT); class_of(h) == "Windows.UI.Core.CoreWindow" && process_of(h) != GetCurrentProcessId() });
+    let now = over.or(still);
+    if now != was { tell(apply(Cmd::Under(now))); }
+}
+
 fn show_panel(content: Value) -> Done {
     apply(Cmd::Panel(content))?;
+    told_over();
     let there = HIDDEN.load(Ordering::SeqCst) || unsafe { IsWindowVisible(hwnd(Win::Panel)).as_bool() || IsWindowVisible(hwnd(Win::Strip)).as_bool() };
     if there { Ok(()) } else { Err("Windows did not show the panel".into()) }
 }
@@ -2842,6 +2858,9 @@ fn notify(note: Option<(String, String, String)>) -> Done {
     let mut shown = lock(&NOTE);
     unsafe {
         if shown.take().is_some() {
+            // Without its icon it would stay where it is, on Windows 11 for as long as the mouse rests on it: emptied it goes.
+            data.uFlags = NIF_INFO;
+            let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
             let _ = Shell_NotifyIconW(NIM_DELETE, &data);
         }
         let Some((id, title, text)) = note else { return Ok(()) };
@@ -3019,6 +3038,10 @@ fn create(win: Win, instance: HINSTANCE, warnings: &mut Vec<String>) -> Result<(
         Win::Pointer | Win::Mark | Win::Strip | Win::Away(_) => (true, None, 0),
         Win::Card => (false, None, 245),
         Win::Label => (true, None, 235),
+        Win::Say => {
+            WINDOWS[win.index()].store(say::create(instance)?.0 as isize, Ordering::SeqCst);
+            return Ok(());
+        }
     };
     let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | if through { WS_EX_TRANSPARENT } else { WINDOW_EX_STYLE(0) };
     unsafe {

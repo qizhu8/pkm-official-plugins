@@ -57,6 +57,7 @@ import { handsOf } from "./show/hands.js";
 import { answered, byId, left, Lesson, MOST, toPractise } from "./show/guide.js";
 import { keepTask, kindOfFile, numberRead } from "./keep.js";
 import { Line } from "./line.js";
+import type { Said } from "./says.js";
 import { doShown, showOne } from "./show/one.js";
 import { filled, type Tried } from "./show/steps.js";
 import { sentence, type Tongue } from "./show/words.js";
@@ -459,10 +460,19 @@ export function createPlugin(options: Options = {}) {
         // A program whose manual has proven functions: they are taken first, from wherever the task comes. The rest goes on as in any task.
         const byManual = (app: string, here: boolean, others: Other[] = [], fresh?: string) => new Loop(ctx, task, { provider: choice.provider, model: choice.model, label: choice.label }, { app, goal: goal.goal, limits: { nano: Math.min(s.maxCredits, goal.most?.credits ?? Infinity) * 1e9, minutes: s.workMinutes }, auto: { here, his: !who || fromChat }, others, ...(fresh ? { fresh } : {}) }, lang);
         const works = async (loop: Loop): Promise<boolean> => {
-          const rest = await (working = loop).run();
+          task.onSaid = s => loop.hears(s);
+          const rest = await (working = loop).run().finally(() => { task.onSaid = null; });
+          if (loop.again && !task.final) return anew(loop, loop.again);
           if (rest === null || task.final) return true;
           if (rest) task.record.context = [task.record.context, rest].filter(Boolean).join("\n");
           return false;
+        };
+        // He said something in the middle: the same with his words in it. They count more than what was asked first. His picture is the picture.
+        const anew = async (was: Loop, s: Said): Promise<boolean> => {
+          goal.goal = `${goal.goal}\nWhile it was done the user said, and that counts more: ${s.text || "take the picture I give you"}`;
+          const next = byManual(was.app, true);
+          await next.follows(was, s).catch(error => ctx.log.warn(`what he said: ${(error as Error).message}`));
+          return works(next);
         };
         const his = !who || fromChat, meansIt = async () => { const m = await manualMeant(ctx, task.record); if (m) return byManual(m.app, false, m.others); if (!his || !ordinary(task.record)) return null; const p = program ?? named(goal.goal, await programs.all(task.link).catch(() => [])); 
           if (p) return byManual(p.exe.toLowerCase(), false, [], p.name);
